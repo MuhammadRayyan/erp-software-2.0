@@ -7,8 +7,11 @@ import { getSystemDb } from "@/core/db/system";
 import { businesses } from "@/core/db/system-schema";
 import { businessProfile, businessTaxSettings } from "@/core/db/business-schema";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { whatChanged } from "@/modules/activity-log/what-changed";
 import { getBusinessForUser } from "@/core/businesses/business-service";
 import {
+  DATE_FORMAT_LABELS,
+  MONTH_NAMES,
   businessProfileInputSchema,
   localizationInputSchema,
   type BusinessProfileInput,
@@ -304,7 +307,25 @@ export function updateBusinessProfile(
       action: "settings_changed",
       entityType: "business_profile",
       entityId: "default",
-      summary: `Updated business profile "${data.tradingName || data.legalName || "Workspace"}"`,
+      summary: `Updated business profile "${data.tradingName || data.legalName || "Workspace"}": ${whatChanged([
+        { label: "Legal name", from: existing?.legalName, to: data.legalName },
+        { label: "Trading name", from: existing?.tradingName, to: data.tradingName },
+        { label: "TRN", from: taxRow?.trn, to: effectiveTaxId },
+        { label: "Registration number", from: existing?.companyRegistrationNumber, to: data.companyRegistrationNumber },
+        { label: "Email", from: existing?.email, to: data.email },
+        { label: "Phone", from: existing?.phone, to: data.phone },
+        { label: "Website", from: existing?.website, to: data.website },
+        { label: "Address line 1", from: existing?.addressLine1, to: data.addressLine1 },
+        { label: "Address line 2", from: existing?.addressLine2, to: data.addressLine2 },
+        { label: "City", from: existing?.city, to: data.city },
+        { label: "Emirate or state", from: existing?.stateOrEmirate, to: effectiveEmirate },
+        { label: "Postal code", from: existing?.postalCode, to: data.postalCode },
+        { label: "Country", from: existing?.country, to: data.country },
+        { label: "MOHRE establishment ID", from: existing?.molEstablishmentId, to: data.molEstablishmentId },
+        { label: "WPS bank routing code", from: existing?.wpsBankRoutingCode, to: data.wpsBankRoutingCode },
+        // The picture itself is no text.
+        { label: "Logo", from: "before", to: (existing?.logoUrl ?? "") === data.logoUrl ? "before" : data.logoUrl ? "changed" : "removed" },
+      ], 8) || "nothing changed"}`,
       details: { legalName: data.legalName, tradingName: data.tradingName, trn: effectiveTaxId, country: data.country },
       sqlite,
     });
@@ -333,6 +354,7 @@ export function updateLocalization(
 ): ResolvedBusinessProfile {
   assertBusinessAdministrator(businessId, userId);
   const data = localizationInputSchema.parse(input);
+  const before = getBusinessProfile(businessId, userId);
   const { db, sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
 
@@ -369,6 +391,17 @@ export function updateLocalization(
         now,
       );
   }
+
+  const monthName = (month: number) => MONTH_NAMES[month - 1] ?? month;
+  recordActivity(businessId, {
+    userId, action: "settings_changed", entityType: "business_profile", entityId: "default",
+    summary: `Regional formats: ${whatChanged([
+      { label: "Dates on documents", from: DATE_FORMAT_LABELS[before.dateFormat], to: DATE_FORMAT_LABELS[data.dateFormat] },
+      { label: "Financial year starts", from: monthName(before.financialYearStartMonth), to: monthName(data.financialYearStartMonth) },
+    ]) || "nothing changed"}`,
+    details: { before: { dateFormat: before.dateFormat, financialYearStartMonth: before.financialYearStartMonth }, after: data },
+    sqlite,
+  });
 
   // Sync financial year start month to system DB
   try {

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
 import {
   changeBaseCurrency,
+  deleteCurrency,
   deleteExchangeRate,
   saveCurrency,
   saveExchangeRate,
@@ -45,6 +46,15 @@ export async function saveCurrencyAction(businessId: string, input: unknown): Pr
     revalidatePath(`/b/${businessId}/settings/currencies`);
     return {};
   } catch (error) { return { error: actionErrorMessage(error, "The currency could not be saved.") }; }
+}
+
+export async function deleteCurrencyAction(businessId: string, code: string): Promise<ActionResult> {
+  try {
+    const { user } = await administrator(businessId);
+    deleteCurrency(businessId, user.id, code);
+    revalidatePath(`/b/${businessId}/settings/currencies`);
+    return {};
+  } catch (error) { return { error: actionErrorMessage(error, "The currency could not be deleted.") }; }
 }
 
 export async function saveExchangeRateAction(businessId: string, input: unknown): Promise<ActionResult> {

@@ -1,6 +1,8 @@
 import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { whatChanged } from "@/modules/activity-log/what-changed";
+import { emirateLabels } from "./uae-vat-config";
 import { taxSettingsInputSchema, type TaxSettingsInput } from "./tax-settings-input";
 import { markVatAnswered } from "./vat-answer";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
@@ -51,6 +53,9 @@ export function updateTaxSettings(
   const normalizedTrn = data.trn?.trim() || null;
   const normalizedSupplyEmirate = data.defaultSupplyEmirate || null;
 
+  const before = getTaxSettings(businessId, userId);
+  const emirate = (slug: string | null) => (slug ? (emirateLabels[slug as keyof typeof emirateLabels] ?? slug) : null);
+
   sqlite.transaction(() => {
     sqlite.prepare(`
       INSERT INTO business_tax_settings (
@@ -81,7 +86,13 @@ export function updateTaxSettings(
       action: "settings_changed",
       entityType: "tax_settings",
       entityId: "default",
-      summary: `Updated UAE VAT settings: ${data.vatRegistered ? `VAT Registered (TRN: ${normalizedTrn || "N/A"})` : "VAT Not Registered"}`,
+      summary: `Updated VAT settings: ${whatChanged([
+        { label: "Registered for VAT", from: before.vatRegistered, to: data.vatRegistered },
+        { label: "TRN", from: before.trn, to: normalizedTrn },
+        { label: "Registered from", from: before.vatRegistrationEffectiveDate, to: data.vatRegistrationEffectiveDate },
+        { label: "Deregistered from", from: before.vatDeregistrationDate, to: data.vatDeregistrationDate },
+        { label: "VAT emirate", from: emirate(before.defaultSupplyEmirate), to: emirate(normalizedSupplyEmirate) },
+      ]) || "nothing changed"}`,
       details: { vatRegistered: data.vatRegistered, trn: normalizedTrn, defaultSupplyEmirate: normalizedSupplyEmirate },
       sqlite,
     });

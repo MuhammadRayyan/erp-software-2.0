@@ -10,7 +10,6 @@ import { getBusinessTodayIso } from "@/core/format";
 import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
 import { orderLinesFromQuote } from "@/modules/documents/engine/document-prefill";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
-import { defaultTermsSections } from "@/modules/document-sections/terms-options";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
@@ -70,7 +69,7 @@ export default async function NewPurchaseProformaPage({
           showFullValue: true,
           amountsIncludeTax: source ? Boolean(source.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
           ...documentDiscountInputOf(source ?? undefined),
-          ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: defaultTermsSections(form.termsOptions) }),
+          ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: [] }),
           lines: sourceLines.length
             ? carryLineFields(businessId, user.id, "purchase_proforma_line", orderLinesFromQuote(sourceLines, currencyCode, minorUnit, defaultTax))
             : [{ itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none", discountValue: "0", taxCodeId: defaultTax, projectId: "" }],

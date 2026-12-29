@@ -1,11 +1,18 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
+import type Database from "better-sqlite3";
 import { asc, eq, inArray, or } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
-import { accounts, taxCodes } from "@/core/db/business-schema";
+import { taxCodes } from "@/core/db/business-schema";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { isExportTaxCode, taxCodeInputSchema, type TaxCodeInput } from "../tax-code-input";
+import { isReferenced } from "@/core/db/references";
+import { assertNameFree } from "@/lib/same-name";
+import { rateBasisPointsToPercent } from "../calculations/money";
+import { whatChanged } from "@/modules/activity-log/what-changed";
+import { taxDirectionLabels, vatCategoryLabels } from "@/modules/tax/uae-vat-config";
+import { accountsForUse, type AccountForUse } from "./account-use-service";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 function rateToBasisPoints(rate: string) {
@@ -17,6 +24,28 @@ function rateToBasisPoints(rate: string) {
   return value;
 }
 
+/** Whether VAT may be kept in this account: one of its side that no other part of the app keeps (bank, customers, suppliers, stock, payroll). */
+const holdsVat = (account: AccountForUse, type: "asset" | "liability") => account.type === type && (!account.control || account.control === "vat");
+
+/**
+ * The accounts a tax code can be given, the ones it has already (also wrong
+ * ones, to be seen and put right), and the two a new one starts with.
+ */
+export function getTaxCodeAccounts(businessId: string, userId: string) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const all = [...accountsForUse(sqlite).values()].sort((a, b) => a.name.localeCompare(b.name));
+  const codes = sqlite.prepare("SELECT sales_tax_account_id AS sales, purchase_tax_account_id AS purchases FROM tax_codes").all() as { sales: string | null; purchases: string | null }[];
+  const settings = sqlite.prepare("SELECT vat_output_account_id AS sales, input_vat_account_id AS purchases FROM business_accounting_settings WHERE id = 'default'").get() as { sales: string | null; purchases: string | null } | undefined;
+  const side = (type: "asset" | "liability", key: "sales" | "purchases") => {
+    const used = new Set(codes.map((code) => code[key]));
+    return all.filter((account) => (account.isActive && holdsVat(account, type)) || used.has(account.id))
+      .map((account) => ({ id: account.id, name: account.name, fits: account.isActive && holdsVat(account, type) }));
+  };
+  const [sales, purchases] = [side("liability", "sales"), side("asset", "purchases")];
+  const start = (accounts: typeof sales, id: string | null | undefined) => (accounts.some((account) => account.id === id && account.fits) ? id! : "");
+  return { sales, purchases, defaultSalesAccountId: start(sales, settings?.sales), defaultPurchaseAccountId: start(purchases, settings?.purchases) };
+}
+
 function validateTaxAccount(
   businessId: string,
   userId: string,
@@ -24,15 +53,19 @@ function validateTaxAccount(
   accountId: string,
   expectedType: "asset" | "liability",
   label: string,
+  /** The account the code has already: it stays until another one is chosen. */
+  currentId?: string | null,
 ) {
   if (rateBasisPoints === 0 || !accountId) return null;
-  const account = getBusinessDb(businessId, userId).db
-    .select()
-    .from(accounts)
-    .where(eq(accounts.id, accountId))
-    .get();
+  if (accountId === currentId) return accountId;
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const account = accountsForUse(sqlite).get(accountId);
   if (!account || !account.isActive || account.type !== expectedType) {
     throw new Error(`The selected ${label} is missing, inactive, or not an ${expectedType}.`);
+  }
+  if (!holdsVat(account, expectedType)) {
+    const own = sqlite.prepare(`SELECT a.name FROM accounts a JOIN business_accounting_settings s ON a.id = s.${expectedType === "liability" ? "vat_output_account_id" : "input_vat_account_id"}`).pluck().get() as string | undefined;
+    throw new Error(`${account.name} can't keep VAT.${own ? ` Choose ${own}.` : ""}`);
   }
   return account.id;
 }
@@ -44,6 +77,8 @@ export const listTaxCodes = cache((businessId: string, userId: string) => {
     .orderBy(asc(taxCodes.rateBasisPoints), asc(taxCodes.name))
     .all();
 });
+
+const listTaxCodeNames = (sqlite: Database.Database) => sqlite.prepare("SELECT id, name, is_active AS isActive FROM tax_codes").all() as { id: string; name: string; isActive: number }[];
 
 export function createTaxCode(businessId: string, userId: string, input: TaxCodeInput) {
   assertMutationPermission(businessId, userId, "settings", "edit");
@@ -70,6 +105,7 @@ export function createTaxCode(businessId: string, userId: string, input: TaxCode
   const now = new Date().toISOString();
   const id = randomUUID();
   const context = getBusinessDb(businessId, userId);
+  assertNameFree(listTaxCodeNames(context.sqlite), "tax code", data.name);
   context.db
     .insert(taxCodes)
     .values({
@@ -122,6 +158,10 @@ export function updateTaxCode(
 ) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const data = taxCodeInputSchema.parse(input);
+  const context = getBusinessDb(businessId, userId);
+  const current = context.db.select().from(taxCodes).where(eq(taxCodes.id, taxCodeId)).get();
+  if (!current) throw new Error("Tax code not found.");
+  assertNameFree(listTaxCodeNames(context.sqlite), "tax code", data.name, current);
   const rateBasisPoints = rateToBasisPoints(data.rate);
   validateClassification(data.vatCategory, data.direction, rateBasisPoints, data.isRecoverable);
   const salesTaxAccountId = validateTaxAccount(
@@ -131,6 +171,7 @@ export function updateTaxCode(
     data.salesTaxAccountId,
     "liability",
     "a sales tax liability account",
+    current.salesTaxAccountId,
   );
   const purchaseTaxAccountId = validateTaxAccount(
     businessId,
@@ -139,11 +180,9 @@ export function updateTaxCode(
     data.purchaseTaxAccountId,
     "asset",
     "a purchase tax asset account",
+    current.purchaseTaxAccountId,
   );
   validateRequiredMappings(data, rateBasisPoints, salesTaxAccountId, purchaseTaxAccountId);
-  const context = getBusinessDb(businessId, userId);
-  const current = context.db.select().from(taxCodes).where(eq(taxCodes.id, taxCodeId)).get();
-  if (!current) throw new Error("Tax code not found.");
   // Posted documents recalculate from the code when they are credited or corrected: a new rate means a new code.
   if (
     (current.rateBasisPoints !== rateBasisPoints || current.vatCategory !== data.vatCategory) &&
@@ -168,18 +207,21 @@ export function updateTaxCode(
     })
     .where(eq(taxCodes.id, taxCodeId))
     .run();
-  const otherChanges =
-    current.name !== data.name ||
-    current.rateBasisPoints !== rateBasisPoints ||
-    current.direction !== data.direction ||
-    current.vatCategory !== data.vatCategory ||
-    current.isRecoverable !== data.isRecoverable ||
-    current.isExport !== isExportTaxCode(data) ||
-    (current.salesTaxAccountId ?? null) !== salesTaxAccountId ||
-    (current.purchaseTaxAccountId ?? null) !== purchaseTaxAccountId;
-  const summary = current.isActive !== data.isActive && !otherChanges
+  const accountName = (id: string | null) => (id ? (context.sqlite.prepare("SELECT name FROM accounts WHERE id = ?").pluck().get(id) as string | undefined) : undefined);
+  const changed = whatChanged([
+    { label: "Name", from: current.name, to: data.name },
+    { label: "Rate", from: `${rateBasisPointsToPercent(current.rateBasisPoints)}%`, to: `${rateBasisPointsToPercent(rateBasisPoints)}%` },
+    { label: "Used for", from: taxDirectionLabels[current.direction], to: taxDirectionLabels[data.direction] },
+    { label: "VAT category", from: current.vatCategory && vatCategoryLabels[current.vatCategory], to: vatCategoryLabels[data.vatCategory] },
+    { label: "Sales tax account", from: accountName(current.salesTaxAccountId), to: accountName(salesTaxAccountId) },
+    { label: "Purchase tax account", from: accountName(current.purchaseTaxAccountId), to: accountName(purchaseTaxAccountId) },
+    { label: "Claimable", from: current.isRecoverable, to: data.isRecoverable },
+    { label: "Export", from: current.isExport, to: isExportTaxCode(data) },
+    { label: "Exemption reason", from: current.exemptionReasonCode, to: data.vatCategory === "exempt" ? data.exemptionReasonCode : "" },
+  ]);
+  const summary = current.isActive !== data.isActive && !changed
     ? `${data.isActive ? "Activated" : "Deactivated"} tax code "${data.name}"`
-    : `Updated tax code "${data.name}"${current.isActive !== data.isActive ? ` (${data.isActive ? "activated" : "deactivated"})` : ""}`;
+    : `Updated tax code "${data.name}"${current.isActive !== data.isActive ? ` (${data.isActive ? "activated" : "deactivated"})` : ""}: ${changed || "nothing changed"}`;
   logTaxCodeActivity(businessId, userId, context.sqlite, "updated", taxCodeId, summary, data, rateBasisPoints, {
     name: current.name,
     rateBasisPoints: current.rateBasisPoints,
@@ -189,6 +231,24 @@ export function updateTaxCode(
     isExport: current.isExport,
   });
   checkEInvoicesAgain(businessId, userId);
+}
+
+/** Deletes a tax code nothing uses: no document, rule, item or start value. */
+export function deleteTaxCode(businessId: string, userId: string, taxCodeId: string) {
+  assertMutationPermission(businessId, userId, "settings", "edit");
+  const { db, sqlite } = getBusinessDb(businessId, userId);
+  const code = db.select().from(taxCodes).where(eq(taxCodes.id, taxCodeId)).get();
+  if (!code) return;
+  sqlite.transaction(() => {
+    if (isReferenced(sqlite, taxCodeId, /tax_code_id$/, ["tax_codes"]) || sqlite.prepare("SELECT 1 FROM form_defaults WHERE instr(payload_json, ?) > 0 LIMIT 1").get(taxCodeId)) {
+      throw new Error(`"${code.name}" is in use, so it can't be deleted. Deactivate it instead.`);
+    }
+    db.delete(taxCodes).where(eq(taxCodes.id, taxCodeId)).run();
+    recordActivity(businessId, {
+      userId, action: "deleted", entityType: "tax_code", entityId: taxCodeId, entityNumber: code.name,
+      summary: `Deleted tax code "${code.name}"`, details: { name: code.name, rateBasisPoints: code.rateBasisPoints, vatCategory: code.vatCategory, direction: code.direction }, sqlite,
+    });
+  }).immediate();
 }
 
 // Push the is_active filter to SQL instead of JS to avoid a full table scan.

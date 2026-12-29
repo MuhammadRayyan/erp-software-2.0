@@ -154,7 +154,7 @@ test("same-day customer statement lists the invoice before its credit note", () 
 });
 
 test("an administrator can delete a terms & conditions section", () => {
-  const sectionId = createTermsSectionSetting(businessId, adminId, { name: "QA Delete Me", defaultBody: { type: "doc", content: [] }, defaultOn: false });
+  const sectionId = createTermsSectionSetting(businessId, adminId, { name: "QA Delete Me", defaultBody: { type: "doc", content: [] }, defaultOn: [] });
   deleteTermsSectionSetting(businessId, adminId, sectionId);
   assert.equal(listTermsSectionSettings(businessId, adminId).some((section) => section.id === sectionId), false);
 });

@@ -407,8 +407,8 @@ export const documentTermsSections = sqliteTable("document_terms_sections", {
   name: text("name").notNull(),
   /** Default text (formatted-text JSON) copied onto a document when the section is ticked. */
   defaultBody: text("default_body"),
-  /** Ticked automatically on new documents. */
-  defaultOn: integer("default_on", { mode: "boolean" }).notNull().default(false),
+  /** The new sales documents it is on from the start: 0 none, 1 all, else 2 quotes + 4 orders + 8 invoices (see terms-settings-service). */
+  defaultOn: integer("default_on").notNull().default(0),
   position: integer("position").notNull().default(0),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: text("created_at").notNull(),

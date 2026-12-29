@@ -14,7 +14,7 @@ import {
 } from "./services/account-service";
 import { createAccountGroup, deleteAccountGroup, renameAccountGroup, reorderChart } from "./services/account-group-service";
 import { updateInvoiceNumbering } from "./services/accounting-settings-service";
-import { createTaxCode, updateTaxCode } from "./services/tax-code-service";
+import { createTaxCode, deleteTaxCode, updateTaxCode } from "./services/tax-code-service";
 import { taxCodeInputSchema } from "./tax-code-input";
 
 
@@ -124,6 +124,17 @@ export async function saveTaxCodeAction(
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The tax code could not be saved.") };
+  }
+}
+
+export async function deleteTaxCodeAction(businessId: string, taxCodeId: string): Promise<ActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "settings", "edit");
+    deleteTaxCode(businessId, user.id, String(taxCodeId));
+    revalidatePath(`/b/${businessId}/settings/tax`);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The tax code could not be deleted.") };
   }
 }
 

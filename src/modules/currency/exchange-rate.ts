@@ -10,6 +10,9 @@ import { getSystemDb } from "@/core/db/system";
 import { getBaseCurrency, getCurrency, listCurrencies } from "./currency";
 import { validateExchangeRate, validateMinorUnit } from "./conversion";
 import { sqliteTableExists } from "@/core/db/migrations/schema-validation";
+import { isReferenced } from "@/core/db/references";
+import { whatChanged } from "@/modules/activity-log/what-changed";
+import { currencyList, isListedCurrency } from "./currency-list";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 const knownCurrencyNames: Record<string, { name: string; symbol: string | null; minorUnit: number }> = {
@@ -228,6 +231,7 @@ export const getCurrencySettings = cache((businessId: string, userId: string) =>
   return {
     base: getBaseCurrency(context.sqlite),
     currencies: listCurrencies(context.sqlite),
+    listed: currencyList(),
     rates: context.sqlite.prepare(`
       SELECT er.*, c.name AS currency_name, c.minor_unit
       FROM exchange_rates er INNER JOIN currencies c ON c.code = er.currency_code
@@ -272,6 +276,8 @@ export function saveRealizedFxAccounts(
   if (!loss || !["other_expense", "expense"].includes(loss.type)) {
     throw new Error("Choose an active expense account for realized FX losses.");
   }
+  const before = context.sqlite.prepare("SELECT realized_fx_gain_account_id AS gain, realized_fx_loss_account_id AS loss FROM business_accounting_settings WHERE id = 'default'").get() as { gain: string | null; loss: string | null } | undefined;
+  const accountName = (id?: string | null) => context.sqlite.prepare("SELECT name FROM accounts WHERE id = ?").pluck().get(id ?? "") as string | undefined;
   context.sqlite.prepare(`
     UPDATE business_accounting_settings
     SET realized_fx_gain_account_id = ?, realized_fx_loss_account_id = ?, updated_at = ?
@@ -279,7 +285,10 @@ export function saveRealizedFxAccounts(
   `).run(input.gainAccountId, input.lossAccountId, new Date().toISOString());
   recordActivity(businessId, {
     userId, action: "settings_changed", entityType: "currency", entityId: "fx-accounts",
-    summary: "Updated the exchange gain and loss accounts", details: { ...input }, sqlite: context.sqlite,
+    summary: `Exchange gain and loss accounts: ${whatChanged([
+      { label: "Gain", from: accountName(before?.gain), to: accountName(input.gainAccountId) },
+      { label: "Loss", from: accountName(before?.loss), to: accountName(input.lossAccountId) },
+    ]) || "nothing changed"}`, details: { ...input }, sqlite: context.sqlite,
   });
 }
 
@@ -295,8 +304,10 @@ export function saveCurrency(
   const name = z.string().trim().min(2).max(80).parse(input.name);
   const symbol = z.string().trim().max(8).optional().parse(input.symbol) || null;
   const minorUnit = validateMinorUnit(Number(input.minorUnit));
-  const current = context.sqlite.prepare("SELECT is_base, minor_unit FROM currencies WHERE code = ?")
-    .get(code) as { is_base: number; minor_unit: number } | undefined;
+  const current = context.sqlite.prepare("SELECT name, symbol, is_base, minor_unit, is_active FROM currencies WHERE code = ?")
+    .get(code) as { name: string; symbol: string | null; is_base: number; minor_unit: number; is_active: number } | undefined;
+  // One that was typed by hand before the list came stays, and can be changed.
+  if (!current && !isListedCurrency(code)) throw new Error(`${code} is not a currency in use. Choose one from the list.`);
   if (current?.is_base && !input.isActive) throw new Error("The base currency cannot be disabled.");
   if (current && current.minor_unit !== minorUnit) {
     const used = ["sales_invoices", "sales_credit_notes", "purchase_orders", "purchase_invoices", "receipts", "supplier_payments"]
@@ -310,7 +321,29 @@ export function saveCurrency(
     ON CONFLICT(code) DO UPDATE SET name = excluded.name, symbol = excluded.symbol,
       minor_unit = excluded.minor_unit, is_active = excluded.is_active, updated_at = excluded.updated_at
   `).run(code, name, symbol, minorUnit, input.isActive ? 1 : 0, now, now);
-  logCurrency(businessId, userId, context.sqlite, code, `${current ? "Updated" : "Added"} currency ${code}${input.isActive ? "" : " (inactive)"}`, { name, minorUnit, isActive: input.isActive });
+  logCurrency(businessId, userId, context.sqlite, code, current ? `Updated currency ${code}: ${whatChanged([
+    { label: "Name", from: current.name, to: name },
+    { label: "Symbol", from: current.symbol, to: symbol },
+    { label: "Decimals", from: current.minor_unit, to: minorUnit },
+    { label: "Enabled", from: Boolean(current.is_active), to: input.isActive },
+  ]) || "nothing changed"}` : `Added currency ${code}${input.isActive ? "" : " (disabled)"}`, { name, minorUnit, isActive: input.isActive });
+}
+
+/** Deletes a currency nothing uses, with its rates. */
+export function deleteCurrency(businessId: string, userId: string, codeInput: string) {
+  assertMutationPermission(businessId, userId, "settings", "edit");
+  const { sqlite, membership } = getBusinessDb(businessId, userId);
+  if (membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED: Only an administrator can do this.");
+  const code = normalizedCode(codeInput);
+  sqlite.transaction(() => {
+    const current = sqlite.prepare("SELECT name, is_base FROM currencies WHERE code = ?").get(code) as { name: string; is_base: number } | undefined;
+    if (!current) return;
+    if (current.is_base) throw new Error("The base currency can't be deleted.");
+    if (isReferenced(sqlite, code, /currency(_code)?$/, ["currencies", "exchange_rates"])) throw new Error(`${code} is in use, so it can't be deleted. Disable it instead.`);
+    const rates = sqlite.prepare("DELETE FROM exchange_rates WHERE currency_code = ?").run(code).changes;
+    sqlite.prepare("DELETE FROM currencies WHERE code = ?").run(code);
+    logCurrency(businessId, userId, sqlite, code, `Deleted currency ${code} (${current.name})${rates ? ` and its ${rates} exchange rate${rates === 1 ? "" : "s"}` : ""}`, { name: current.name, rates });
+  }).immediate();
 }
 
 export function saveExchangeRate(
@@ -333,6 +366,7 @@ export function saveExchangeRate(
   const rateToBase = validateExchangeRate(input.rateToBase);
   const source = z.enum(["Manual", "CBUAE"]).parse(input.source);
   const reference = z.string().trim().max(160).optional().parse(input.sourceReference) || null;
+  const before = context.sqlite.prepare("SELECT rate_to_base FROM exchange_rates WHERE currency_code = ? AND rate_date = ? AND source = ?").pluck().get(currency.code, rateDate, source) as string | undefined;
   context.sqlite.prepare(`
     INSERT INTO exchange_rates
       (id, currency_code, rate_date, rate_to_base, source, source_reference, created_by, created_at)
@@ -341,7 +375,7 @@ export function saveExchangeRate(
       rate_to_base = excluded.rate_to_base, source_reference = excluded.source_reference,
       created_by = excluded.created_by, created_at = excluded.created_at
   `).run(randomUUID(), currency.code, rateDate, rateToBase, source, reference, userId, new Date().toISOString());
-  logCurrency(businessId, userId, context.sqlite, currency.code, `Saved the ${currency.code} exchange rate for ${rateDate}: ${rateToBase}`, { rateDate, rateToBase, source });
+  logCurrency(businessId, userId, context.sqlite, currency.code, `Saved the ${currency.code} exchange rate for ${rateDate}: ${before && before !== rateToBase ? `${before} → ` : ""}${rateToBase}`, { rateDate, rateToBase, source });
 }
 
 export function deleteExchangeRate(businessId: string, userId: string, rateId: string) {

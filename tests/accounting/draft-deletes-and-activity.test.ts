@@ -265,8 +265,8 @@ test("books and settings: each change is logged once; secrets are not", () => {
 
   const email = one(() => saveEmailSettings(businessId, userId, { smtpHost: "smtp.example.com", smtpPort: 587, smtpUser: "me", smtpPass: "hunter2-secret", isActive: true } as never));
   assert.ok(!JSON.stringify(email).includes("hunter2"), "never the password");
-  assert.equal(one(() => saveEmailTemplate(businessId, userId, "receipt", { subject: "S", body: "B" })).summary, 'Updated the "Receipt" email template');
-  assert.equal(one(() => resetEmailTemplate(businessId, userId, "receipt")).summary, 'Reset the "Receipt" email template');
+  assert.equal(one(() => saveEmailTemplate(businessId, userId, "receipt", { subject: "S", body: "B" })).summary, 'Updated the "Receipt" email template: Subject: as delivered → S; Text: as delivered → B');
+  assert.match(one(() => resetEmailTemplate(businessId, userId, "receipt")).summary, /^Reset the "Receipt" email template: Subject: S → /);
 
   let period = "";
   assert.equal(one(() => { period = vat.createVatPeriod(businessId, userId, { periodReference: "2037-Q1", startDate: "2037-01-01", endDate: "2037-03-31", filingDueDate: "2037-04-28" } as never); }).summary, "Created VAT period 2037-Q1");

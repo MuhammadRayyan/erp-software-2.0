@@ -116,7 +116,8 @@ test("an employee opens their own page, and records of the same name stay apart"
 test("amounts print with the decimals of their currency", () => {
   assert.deepEqual([formatAmount(1500, "VND"), formatAmount(1500, "TND"), formatAmount(1500, "INR"), formatAmount(1500, "INR", 0)], ["1,500", "1.500", "15.00", "1,500"]);
   // A currency the business set up itself, with four decimals.
-  saveCurrency(b, owner, { code: "XTS", name: "Test money", minorUnit: 4, isActive: true });
+  // No currency of the list has four decimals; one typed by hand before the list came can.
+  sqlite.prepare("INSERT INTO currencies (code, name, minor_unit, is_base, is_active, created_at, updated_at) VALUES ('XTS', 'Test money', 4, 0, 1, '', '')").run();
   saveExchangeRate(b, owner, { currencyCode: "XTS", rateDate: today, rateToBase: "0.5", source: "Manual" });
   createInvoice(b, owner, { customerId: id(createCustomer(b, owner, { name: "Pays in XTS", isActive: true } as never)), invoiceDate: today, dueDate: today, currencyCode: "XTS", lines: [{ description: "Work", quantity: "1", unitPrice: "1234.5678", salesAccountId: "acct-sales-4000", taxCodeId: "tax-out-of-scope" }] } as never, "post");
   const number = (sqlite.prepare("SELECT invoice_number AS number FROM sales_invoices WHERE currency_code = 'XTS'").get() as { number: string }).number;

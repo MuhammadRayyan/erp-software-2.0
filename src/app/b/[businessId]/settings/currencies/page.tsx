@@ -27,6 +27,7 @@ export default async function CurrencySettingsPage({
         baseLocked={settings.baseLocked}
         isAdmin={access.membership.role === "administrator"}
         currencies={settings.currencies}
+        listed={settings.listed}
         rates={settings.rates}
         gainAccounts={settings.gainAccounts}
         lossAccounts={settings.lossAccounts}

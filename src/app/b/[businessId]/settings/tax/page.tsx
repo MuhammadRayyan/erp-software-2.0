@@ -8,8 +8,7 @@ import { formatDate } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { TaxCodeManager } from "@/modules/accounting/components/tax-code-manager";
-import { listAccounts } from "@/modules/accounting/services/account-service";
-import { listTaxCodes } from "@/modules/accounting/services/tax-code-service";
+import { getTaxCodeAccounts, listTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { TaxSettingsForm } from "@/modules/tax/tax-settings-form";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 import { EInvoicingSettingsSection, eInvoicingActive } from "../_sections/einvoicing-settings";
@@ -20,7 +19,6 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "settings");
   const settings = getTaxSettings(businessId, user.id);
-  const accounts = listAccounts(businessId, user.id).filter((account) => account.isActive);
 
   const tabs: SettingsTab[] = [
     {
@@ -63,8 +61,7 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
         <TaxCodeManager
           businessId={businessId}
           taxCodes={listTaxCodes(businessId, user.id)}
-          liabilityAccounts={accounts.filter((account) => account.type === "liability")}
-          assetAccounts={accounts.filter((account) => account.type === "asset")}
+          accounts={getTaxCodeAccounts(businessId, user.id)}
         />
       ),
     },

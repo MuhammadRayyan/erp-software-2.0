@@ -33,6 +33,7 @@ export function PaymentTermsManager({ businessId, terms }: { businessId: string;
       isDefault={(term) => term.is_default === 1}
       makeDefault={(term) => setDefaultPaymentTermAction(businessId, term.id)}
       remove={{
+        can: (term) => term.is_default !== 1,
         run: (term) => deletePaymentTermAction(businessId, term.id),
         description: () => "Customers and documents that use it keep their stored days.",
       }}

@@ -2,6 +2,7 @@ import { assertAccountWritable, assertBusinessAdministrator, assertMutationPermi
 import { assertAccountFeature, getBusinessAccess } from "@/core/permissions/permissions";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { recordChanges, whatChanged } from "@/modules/activity-log/what-changed";
 import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
@@ -712,7 +713,8 @@ export function saveDocumentTemplateSettings(businessId: string, userId: string,
   sqlite
     .prepare("UPDATE document_templates SET settings_json = ?, custom_html = ?, updated_at = ? WHERE id = ?")
     .run(JSON.stringify(parsed), parsed.customHtml || null, new Date().toISOString(), templateId);
-  logTemplate(businessId, userId, sqlite, "updated", templateId, `PDF template "${template.name}" saved`);
+  const changes = whatChanged(recordChanges(storedSettings(template) as Record<string, unknown>, parsed as Record<string, unknown>), 4);
+  logTemplate(businessId, userId, sqlite, "updated", templateId, `PDF template "${template.name}" saved: ${changes || "nothing changed"}`);
 }
 
 /**

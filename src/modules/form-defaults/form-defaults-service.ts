@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { formDefaults } from "@/core/db/business-schema";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { whatChanged } from "@/modules/activity-log/what-changed";
 
 /**
  * The shape of stored form defaults. All fields optional — a form falls
@@ -25,6 +27,12 @@ export type FormDefaultValues = {
   defaultNotes?: string;
   /** Default terms text pre-filled on new documents. */
   defaultTerms?: string;
+};
+
+const FORM_LABELS: Record<string, string> = {
+  "sales-quote": "Sales quote", "sales-order": "Sales order", "sales-invoice": "Sales invoice", "sales-credit-note": "Credit note",
+  "purchase-quote": "Purchase quote", "purchase-order": "Purchase order", "purchase-invoice": "Purchase invoice", "debit-note": "Debit note",
+  "delivery-note": "Delivery note", "goods-receipt": "Goods receipt", "stock-adjustment": "Stock adjustment",
 };
 
 export const FORM_TYPES = [
@@ -75,6 +83,7 @@ export function saveFormDefaults(
   if (!isFormType(formType)) throw new Error("Unsupported form type.");
   if (!values || typeof values !== "object" || Array.isArray(values) || payloadJson.length > 16_384) throw new Error("Form defaults must be an object smaller than 16 KB.");
   const now = new Date().toISOString();
+  const before = getFormDefaults(businessId, userId, formType);
   const existing = db.select().from(formDefaults).where(eq(formDefaults.formType, formType)).get();
   if (existing) {
     sqlite
@@ -85,4 +94,20 @@ export function saveFormDefaults(
       .prepare("INSERT INTO form_defaults (id, form_type, payload_json, updated_at) VALUES (?, ?, ?, ?)")
       .run(randomUUID(), formType, payloadJson, now);
   }
+  const after = { ...BUILT_IN_FORM_DEFAULTS, ...values };
+  const nameIn = (table: "payment_terms" | "tax_codes" | "accounts", id?: string) => (id ? ((sqlite.prepare(`SELECT name FROM ${table} WHERE id = ?`).pluck().get(id) as string | undefined) ?? "deleted") : "business default");
+  recordActivity(businessId, {
+    userId, action: "settings_changed", entityType: "settings", entityId: `form-defaults-${formType}`,
+    summary: `Defaults of a new ${FORM_LABELS[formType].toLowerCase()}: ${whatChanged([
+      { label: "Prices include VAT", from: before.amountsIncludeTax, to: after.amountsIncludeTax },
+      { label: "Payment term", from: nameIn("payment_terms", before.defaultPaymentTermId), to: nameIn("payment_terms", after.defaultPaymentTermId) },
+      { label: "Days to pay", from: before.defaultPaymentTermsDays, to: after.defaultPaymentTermsDays },
+      { label: "Tax code", from: nameIn("tax_codes", before.defaultTaxCodeId), to: nameIn("tax_codes", after.defaultTaxCodeId) },
+      { label: "Income account", from: nameIn("accounts", before.defaultSalesAccountId), to: nameIn("accounts", after.defaultSalesAccountId) },
+      { label: "Expense account", from: nameIn("accounts", before.defaultExpenseAccountId), to: nameIn("accounts", after.defaultExpenseAccountId) },
+      { label: "Notes", from: before.defaultNotes, to: after.defaultNotes },
+      { label: "Terms", from: before.defaultTerms, to: after.defaultTerms },
+    ]) || "nothing changed"}`,
+    details: { area: "form-defaults", formType, before, after }, sqlite,
+  });
 }

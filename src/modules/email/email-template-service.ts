@@ -2,6 +2,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { getBusinessDb } from "@/core/db/business";
 import { randomUUID } from "node:crypto";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { whatChanged } from "@/modules/activity-log/what-changed";
 
 export * from "./email-template-types";
 import {
@@ -59,7 +60,10 @@ export function saveEmailTemplate(
   const logged = (template: EmailTemplate) => {
     recordActivity(businessId, {
       userId, action: "settings_changed", entityType: "email_template", entityId: template.document_type, entityNumber: name,
-      summary: `${verb} the "${name}" email template`, sqlite,
+      summary: `${verb} the "${name}" email template: ${whatChanged([
+        { label: "Subject", from: existing ? existing.subject : "as delivered", to: input.subject },
+        { label: "Text", from: existing ? existing.body : "as delivered", to: input.body },
+      ]) || "nothing changed"}`, sqlite,
     });
     return template;
   };

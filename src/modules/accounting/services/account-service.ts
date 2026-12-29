@@ -25,7 +25,8 @@ import {
   type ChartGroup,
 } from "../chart-layout";
 import { getBaseCurrency } from "@/modules/currency/currency";
-import { accountNamed, insertAccountRow, isNameGivenFor, nameKey, nextSortOrderInGroup, readAccountGroup, readAccountGroups } from "./account-group-service";
+import { nameKey } from "@/lib/same-name";
+import { accountNamed, insertAccountRow, isNameGivenFor, nextSortOrderInGroup, readAccountGroup, readAccountGroups } from "./account-group-service";
 import { accountFits, accountsForUse } from "./account-use-service";
 
 

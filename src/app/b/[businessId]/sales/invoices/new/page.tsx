@@ -254,7 +254,7 @@ export default async function NewInvoicePage({
             ...(part
               ? { documentDiscountType: part.documentDiscountType, documentDiscountValue: part.documentDiscountValue }
               : documentDiscountInputOf(nothingLeft ? undefined : sourceOrder?.order ?? sourceQuote?.quote)),
-            ...(sourceOrder || sourceQuote ? documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),
+            ...(sourceOrder || sourceQuote ? documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions, "invoices") }),
             lines,
             ...(fromDelivery
               ? {

@@ -1,3 +1,4 @@
+import { nameKey } from "@/lib/same-name";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { cache } from "react";
@@ -74,9 +75,6 @@ export function nextSortOrderInGroup(sqlite: Sqlite, groupId: string | null) {
   if (!groupId) return 0;
   return (sqlite.prepare("SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM accounts WHERE group_id = ?").get(groupId) as { next: number }).next;
 }
-
-/** Names are the same whatever their capitals and spaces: "Shop rent", "shop  RENT". */
-export const nameKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** Another account of the chart with this name, an active one first. */
 export function accountNamed(sqlite: Sqlite, name: string, exceptId = "") {

@@ -31,6 +31,39 @@ const customFieldEntityTypes = [
   "supplier_payment",
   "employee",
 ] as const;
+
+export const customFieldEntityLabels: Record<CustomFieldEntityType, string> = {
+  customer: "Customers",
+  supplier: "Suppliers",
+  sales_invoice: "Sales invoices",
+  sales_quote: "Sales quotes",
+  sales_order: "Sales orders",
+  sales_credit_note: "Credit notes",
+  purchase_quote: "Purchase quotes",
+  purchase_order: "Purchase orders",
+  purchase_invoice: "Purchase invoices",
+  debit_note: "Debit notes",
+  sales_invoice_line: "Sales invoice lines",
+  sales_quote_line: "Sales quote lines",
+  sales_order_line: "Sales order lines",
+  sales_credit_note_line: "Credit note lines",
+  purchase_quote_line: "Purchase quote lines",
+  purchase_order_line: "Purchase order lines",
+  purchase_invoice_line: "Purchase invoice lines",
+  debit_note_line: "Debit note lines",
+  sales_proforma: "Pro forma invoices",
+  purchase_proforma: "Supplier pro formas",
+  sales_proforma_line: "Pro forma invoice lines",
+  purchase_proforma_line: "Supplier pro forma lines",
+  delivery_note: "Delivery notes",
+  goods_receipt: "Goods receipts",
+  delivery_note_line: "Delivery note lines",
+  goods_receipt_line: "Goods receipt lines",
+  receipt: "Receipts",
+  supplier_payment: "Payments",
+  employee: "Employees",
+};
+
 const customFieldFieldTypes = ["text", "number", "date", "select", "checkbox"] as const;
 
 export type CustomFieldEntityType = (typeof customFieldEntityTypes)[number];

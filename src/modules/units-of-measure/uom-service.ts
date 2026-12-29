@@ -90,8 +90,9 @@ export function setUnitUneceCode(businessId: string, userId: string, id: string,
   const { sqlite } = getBusinessDb(businessId, userId);
   const trimmed = uneceCode.trim().toUpperCase();
   assertUneceCode(trimmed);
+  const before = sqlite.prepare("SELECT unece_code FROM units_of_measure WHERE id = ?").pluck().get(id) as string | null | undefined;
   sqlite.prepare("UPDATE units_of_measure SET unece_code = ?, updated_at = ? WHERE id = ?").run(trimmed, new Date().toISOString(), id);
-  logUnit(businessId, userId, sqlite, id, "updated", (unit) => `Changed the UN/ECE code of unit ${unit} to ${trimmed}`);
+  logUnit(businessId, userId, sqlite, id, "updated", (unit) => `Changed the UN/ECE code of unit ${unit}: ${before || "empty"} → ${trimmed}`);
   checkEInvoicesAgain(businessId, userId);
 }
 

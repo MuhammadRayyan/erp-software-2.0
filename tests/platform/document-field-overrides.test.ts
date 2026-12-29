@@ -595,5 +595,5 @@ test("the Complete template: created for all documents with every field on, refr
   assert.equal(refreshed.settings.showPageNumbers, true);
   assert.equal(templates.listTemplates(businessId, adminId).filter((template) => template.name === "Complete").length, 1);
   const logged = (sqlite.prepare("SELECT summary FROM activity_logs WHERE entity_id = ? ORDER BY rowid").all(first.id) as { summary: string }[]).map((r) => r.summary);
-  assert.ok(logged.includes('PDF template "Complete" created') && logged.includes('PDF template "Complete" saved'), logged.join(" | "));
+  assert.ok(logged.includes('PDF template "Complete" created') && logged.some((summary) => summary.startsWith('PDF template "Complete" saved: ')), logged.join(" | "));
 });

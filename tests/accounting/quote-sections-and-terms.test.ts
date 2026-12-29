@@ -124,15 +124,26 @@ test("terms sections in Settings: seeded list, defaults ticked on new quotes, or
   assert.deepEqual(seededNames.slice(0, 3), ["Payment Terms", "Delivery Terms", "Warranty Terms"]);
   assert.ok(seededNames.includes("Force Majeure Disclaimer"));
 
-  const id = termsSettings.createTermsSectionSetting(businessId, userId, { name: "Disclaimer 2", defaultBody: bullets("Prices exclude civil work"), defaultOn: true });
+  const id = termsSettings.createTermsSectionSetting(businessId, userId, { name: "Disclaimer 2", defaultBody: bullets("Prices exclude civil work"), defaultOn: ["quotes", "orders"] });
   assert.throws(() => termsSettings.createTermsSectionSetting(businessId, userId, { name: "disclaimer 2", defaultBody: null }), /already exists/);
   termsSettings.moveTermsSectionSetting(businessId, userId, id, "up");
   const names = termsSettings.listTermsSectionSettings(businessId, userId).map((section) => section.name);
   assert.equal(names.indexOf("Disclaimer 2"), names.length - 2);
 
-  const defaults = defaultTermsSections(termsSettings.getTermsSectionOptions(businessId, userId));
+  const options = () => termsSettings.getTermsSectionOptions(businessId, userId);
+  const defaults = defaultTermsSections(options(), "quotes");
   assert.deepEqual(defaults.map((section) => section.title), ["Disclaimer 2"]);
   assert.equal(richText.richDocToPlainText(defaults[0].body), "• Prices exclude civil work");
+  assert.equal(defaultTermsSections(options(), "orders").length, 1);
+  assert.equal(defaultTermsSections(options(), "invoices").length, 0, "an offer's conditions stay off the tax invoice");
+  // The one tick of before stands for all three, and all three are kept as it.
+  const kept = () => sqlite.prepare("SELECT default_on FROM document_terms_sections WHERE id = ?").pluck().get(id);
+  assert.equal(kept(), 6);
+  sqlite.prepare("UPDATE document_terms_sections SET default_on = 1 WHERE id = ?").run(id);
+  const all = options().find((option) => option.id === id)!.defaultOn;
+  assert.deepEqual(all, ["quotes", "orders", "invoices"]);
+  termsSettings.updateTermsSectionSetting(businessId, userId, id, { name: "Disclaimer 2", defaultBody: bullets("Prices exclude civil work"), defaultOn: all });
+  assert.equal(kept(), 1);
 
   termsSettings.setTermsSectionSettingActive(businessId, userId, id, false);
   assert.equal(termsSettings.getTermsSectionOptions(businessId, userId).some((option) => option.id === id), false, "inactive sections are not offered");

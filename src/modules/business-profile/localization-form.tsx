@@ -12,22 +12,10 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useSavedHere } from "@/hooks/use-way-back";
 import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { updateLocalizationAction } from "./actions";
-import type { LocalizationInput } from "./business-profile-input";
+import { DATE_FORMAT_LABELS, MONTH_NAMES, type LocalizationInput } from "./business-profile-input";
 import type { ResolvedBusinessProfile } from "./business-profile-service";
 import { Callout } from "@/components/ui/callout";
 import { saveAnswer } from "@/lib/action-result";
-
-const MONTH_NAMES = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
-
-const DATE_FORMAT_OPTIONS = [
-  { id: "DD MMM YYYY", label: "31 Dec 2026" },
-  { id: "DD/MM/YYYY", label: "31/12/2026" },
-  { id: "YYYY-MM-DD", label: "2026-12-31" },
-  { id: "MM/DD/YYYY", label: "12/31/2026" },
-] as const;
 
 export function LocalizationForm({
   businessId,
@@ -95,13 +83,13 @@ export function LocalizationForm({
           <InfoTip label="About dates on documents">For documents, statements, report PDFs and emails. The app itself always shows 31 Dec 2026.</InfoTip>
         </div>
         <ChoiceCardGroup ariaLabel="Dates on documents" className="sm:grid-cols-4">
-          {DATE_FORMAT_OPTIONS.map((opt) => (
+          {(Object.keys(DATE_FORMAT_LABELS) as (keyof typeof DATE_FORMAT_LABELS)[]).map((format) => (
             <ChoiceCard
-              key={opt.id}
-              selected={values.dateFormat === opt.id}
-              onSelect={() => setValues({ ...values, dateFormat: opt.id })}
+              key={format}
+              selected={values.dateFormat === format}
+              onSelect={() => setValues({ ...values, dateFormat: format })}
               disabled={!isAdmin}
-              title={opt.label}
+              title={DATE_FORMAT_LABELS[format]}
             />
           ))}
         </ChoiceCardGroup>
@@ -111,14 +99,14 @@ export function LocalizationForm({
       <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <DollarSign className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Financial & fiscal year</h2>
+          <h2 className="text-base font-semibold text-foreground">Financial year and currency</h2>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="fiscalStart">Fiscal year start month</Label>
+            <Label htmlFor="fiscalStart">Financial year starts</Label>
             <Combobox
               id="fiscalStart"
-              ariaLabel="Fiscal year start month"
+              ariaLabel="Financial year starts"
               searchable={false}
               disabled={!isAdmin}
               value={String(values.financialYearStartMonth)}
@@ -127,7 +115,7 @@ export function LocalizationForm({
               }
               options={MONTH_NAMES.map((name, idx) => ({
                 value: String(idx + 1),
-                label: `${name} (Month ${idx + 1})`,
+                label: name,
               }))}
             />
           </div>

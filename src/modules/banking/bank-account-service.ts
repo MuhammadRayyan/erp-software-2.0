@@ -1,6 +1,7 @@
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
-import { freeAccountName, insertAccountRow, isNameGivenFor, nameKey } from "@/modules/accounting/services/account-group-service";
+import { freeAccountName, insertAccountRow, isNameGivenFor } from "@/modules/accounting/services/account-group-service";
+import { nameKey } from "@/lib/same-name";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";

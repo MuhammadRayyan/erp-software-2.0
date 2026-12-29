@@ -5,6 +5,8 @@ import type Database from "better-sqlite3";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { BUILT_IN_TERM, type PaymentTermRule, type PaymentTermRules } from "./terms";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { whatChanged } from "@/modules/activity-log/what-changed";
+import { assertNameFree } from "@/lib/same-name";
 
 export type PaymentTerm = {
   id: string;
@@ -41,6 +43,8 @@ function getPaymentTerm(businessId: string, userId: string, id: string): Payment
   );
 }
 
+const termWords = (term: { days: number; is_eom: number }) => (term.is_eom ? `end of month${term.days ? ` + ${term.days} days` : ""}` : `${term.days} days from invoice date`);
+
 function logPaymentTerm(businessId: string, userId: string, sqlite: Database.Database, action: "created" | "updated" | "deleted", id: string, name: string, summary: string) {
   recordActivity(businessId, { userId, action, entityType: "payment_term", entityId: id, entityNumber: name, summary, sqlite });
 }
@@ -68,6 +72,7 @@ export function createPaymentTerm(
   if (!name) {
     throw new Error("Payment term name is required.");
   }
+  assertNameFree(listPaymentTerms(businessId, userId), "payment term", name);
 
   const tx = sqlite.transaction(() => {
     if (isDefault === 1) {
@@ -107,12 +112,14 @@ export function updatePaymentTerm(
   const name = input.name.trim();
   const days = Math.max(0, input.days ?? input.days_count ?? 0);
   const isEom = input.is_eom === 1 || input.is_eom === true || input.term_type === "end_of_month" ? 1 : 0;
-  const isDefault = input.is_default ? 1 : 0;
+  // There is always one default: it moves only when another term takes over.
+  const isDefault = input.is_default || existing.is_default ? 1 : 0;
   const now = new Date().toISOString();
 
   if (!name) {
     throw new Error("Payment term name is required.");
   }
+  assertNameFree(listPaymentTerms(businessId, userId), "payment term", name, existing);
 
   const tx = sqlite.transaction(() => {
     if (isDefault === 1) {
@@ -124,7 +131,11 @@ export function updatePaymentTerm(
        SET name = ?, days = ?, is_eom = ?, is_default = ?, updated_at = ?
        WHERE id = ?`
     ).run(name, days, isEom, isDefault, now, id);
-    logPaymentTerm(businessId, userId, sqlite, "updated", id, name, `Updated payment term "${name}"`);
+    logPaymentTerm(businessId, userId, sqlite, "updated", id, name, `Updated payment term "${name}": ${whatChanged([
+      { label: "Name", from: existing.name, to: name },
+      { label: "Due", from: termWords(existing), to: termWords({ days, is_eom: isEom }) },
+      { label: "Default", from: Boolean(existing.is_default), to: isDefault === 1 },
+    ]) || "nothing changed"}`);
   });
 
   tx();
@@ -136,6 +147,7 @@ export function deletePaymentTerm(businessId: string, userId: string, id: string
   const { sqlite } = getBusinessDb(businessId, userId);
   const term = getPaymentTerm(businessId, userId, id);
   if (!term) return;
+  if (term.is_default) throw new Error("This is the default payment term. Make another one the default first.");
   sqlite.transaction(() => {
     // Whoever agreed it keeps its number of days. A form opened before must not put the deleted term back.
     const now = new Date().toISOString();
@@ -149,10 +161,12 @@ export function setDefaultPaymentTerm(businessId: string, userId: string, id: st
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
   const tx = sqlite.transaction(() => {
+    const term = getPaymentTerm(businessId, userId, id);
+    if (!term) throw new Error("Payment term not found.");
+    const before = sqlite.prepare("SELECT name FROM payment_terms WHERE is_default = 1 AND id <> ?").pluck().get(id) as string | undefined;
     sqlite.prepare(`UPDATE payment_terms SET is_default = 0`).run();
     sqlite.prepare(`UPDATE payment_terms SET is_default = 1 WHERE id = ?`).run(id);
-    const term = getPaymentTerm(businessId, userId, id);
-    if (term) logPaymentTerm(businessId, userId, sqlite, "updated", id, term.name, `Made "${term.name}" the default payment term`);
+    logPaymentTerm(businessId, userId, sqlite, "updated", id, term.name, before ? `Default payment term: ${before} → ${term.name}` : `Made "${term.name}" the default payment term`);
   });
   tx();
 }

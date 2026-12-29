@@ -71,7 +71,7 @@ export default async function NewSalesProformaPage({
           showFullValue: true,
           amountsIncludeTax: source ? Boolean(source.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
           ...documentDiscountInputOf(source ?? undefined),
-          ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: defaultTermsSections(form.termsOptions) }),
+          ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: defaultTermsSections(form.termsOptions, "quotes") }),
           lines: sourceLines.length
             ? carryLineFields(businessId, user.id, "sales_proforma_line", orderLinesFromQuote(sourceLines, currencyCode, minorUnit, defaultTax))
             : [{ itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none", discountValue: "0", taxCodeId: defaultTax, projectId: "" }],

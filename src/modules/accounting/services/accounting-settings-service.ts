@@ -8,6 +8,7 @@ import {
   type InvoiceNumberingInput,
 } from "../numbering-input";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { recordChanges, whatChanged } from "@/modules/activity-log/what-changed";
 import { highestIssuedNumber, POSTING_NUMBERED, type PostingNumberedKind } from "./numbering-service";
 
 export const getAccountingSettings = cache((businessId: string, userId: string) => {
@@ -181,12 +182,13 @@ export function updateInvoiceNumbering(
     })
     .where(eq(accountingSettings.id, "default"))
     .run();
-  const changed = Object.entries(readSettings())
+  const after = readSettings();
+  const changed = Object.entries(after)
     .filter(([column, value]) => column !== "updated_at" && before[column] !== value)
     .map(([column, value]) => [column, { from: before[column], to: value }]);
   recordActivity(businessId, {
     userId, action: "settings_changed", entityType: "numbering", entityId: "default",
-    summary: "Updated document numbering", details: { changed: Object.fromEntries(changed) }, sqlite,
+    summary: `Updated document numbering: ${whatChanged(recordChanges({ ...before, updated_at: null }, { ...after, updated_at: null })) || "nothing changed"}`, details: { changed: Object.fromEntries(changed) }, sqlite,
   });
 }
 

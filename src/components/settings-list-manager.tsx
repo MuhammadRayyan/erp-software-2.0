@@ -75,7 +75,7 @@ export function SettingsListManager<T, D>({
   isActive?: (item: T) => boolean;
   setActive?: (ids: string[], active: boolean) => Promise<BatchActionResult>;
   move?: (item: T, direction: "up" | "down") => Promise<Result>;
-  remove?: { run: (item: T) => Promise<Result>; description: (item: T) => string };
+  remove?: { run: (item: T) => Promise<Result>; description: (item: T) => string; /** Without it every item has Delete. */ can?: (item: T) => boolean };
 }) {
   const router = useRouter();
   const canEdit = useActionPermission("edit");
@@ -183,7 +183,7 @@ export function SettingsListManager<T, D>({
                     disabled={pending}
                     onEdit={() => open(item)}
                     onDelete={
-                      remove
+                      remove && (remove.can?.(item) ?? true)
                         ? () =>
                             ask({
                               title: `Delete ${name}?`,

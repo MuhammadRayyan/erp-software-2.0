@@ -4,6 +4,10 @@ import { assertBusinessAdministrator, assertMutationPermission } from "@/core/pe
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { formatMoney } from "@/core/format";
+import { minorToInput } from "@/modules/accounting/calculations/money";
+import { getBaseCurrency } from "@/modules/currency/currency";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { whatChanged } from "@/modules/activity-log/what-changed";
 import { notifyApproversInTransaction } from "@/modules/notifications/notification-service";
 
 import {
@@ -135,6 +139,23 @@ export function listApprovalRules(businessId: string, userId: string): ApprovalR
   }));
 }
 
+function logApprovalRules(businessId: string, userId: string, before: ApprovalRuleRecord[], after: ApprovalRuleRecord[]) {
+  const { minor_unit: decimals } = getBaseCurrency(getBusinessDb(businessId, userId).sqlite);
+  const changes = after.flatMap((rule) => {
+    const label = APPROVAL_ENTITY_CONFIG[rule.entityType as ApprovalEntityType]?.label ?? rule.entityType;
+    const old = before.find((item) => item.entityType === rule.entityType);
+    return [
+      { label: `${label}, needs approval`, from: old?.isEnabled ?? false, to: rule.isEnabled },
+      { label: `${label}, from an amount of`, from: minorToInput(old?.thresholdMinor ?? 0, decimals), to: minorToInput(rule.thresholdMinor, decimals) },
+      { label: `${label}, by somebody else`, from: old?.requireCheckerSeparation ?? rule.requireCheckerSeparation, to: rule.requireCheckerSeparation },
+    ];
+  });
+  recordActivity(businessId, {
+    userId, action: "settings_changed", entityType: "settings", entityId: "approvals",
+    summary: `Approvals: ${whatChanged(changes) || "nothing changed"}`, details: { area: "approvals", before, after },
+  });
+}
+
 export function saveApprovalRule(
   businessId: string,
   userId: string,
@@ -151,6 +172,7 @@ export function saveApprovalRule(
   const now = new Date().toISOString();
 
   const existing = getApprovalRuleRow(sqlite, input.entityType);
+  const before = listApprovalRules(businessId, userId);
   if (!existing) {
     const id = `rule-${input.entityType}`;
     const cfg = APPROVAL_ENTITY_CONFIG[input.entityType as ApprovalEntityType];
@@ -186,6 +208,7 @@ export function saveApprovalRule(
       );
   }
 
+  logApprovalRules(businessId, userId, before, listApprovalRules(businessId, userId));
   return getApprovalRuleRow(sqlite, input.entityType)!;
 }
 
@@ -201,6 +224,7 @@ export function saveApprovalRules(
 ): ApprovalRuleRecord[] {
   assertBusinessAdministrator(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
+  const before = listApprovalRules(businessId, userId);
   const now = new Date().toISOString();
 
   sqlite.transaction(() => {
@@ -244,7 +268,9 @@ export function saveApprovalRules(
     }
   }).immediate();
 
-  return listApprovalRules(businessId, userId);
+  const after = listApprovalRules(businessId, userId);
+  logApprovalRules(businessId, userId, before, after);
+  return after;
 }
 
 export function recordPendingApprovalInTransaction(

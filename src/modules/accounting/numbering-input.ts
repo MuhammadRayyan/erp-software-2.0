@@ -118,6 +118,11 @@ export const invoiceNumberingInputSchema = z.object({
   pdcPrefix: z.string().trim().min(1, "Enter a PDC prefix").max(12).default("PDC-"),
   pdcNextNumber: z.coerce.number().int().positive().max(999_999_999).default(1),
   pdcPadding: z.coerce.number().int().min(1).max(10).default(4),
+}).superRefine((data, context) => {
+  // "INV-{YYYY}-" would print as it stands: a prefix is plain text.
+  for (const [key, value] of Object.entries(data)) {
+    if (/prefix$/i.test(key) && /[{}]/.test(String(value))) context.addIssue({ code: "custom", path: [key], message: "A prefix is plain text, without { and }. The year can't be filled in." });
+  }
 });
 
 export type InvoiceNumberingInput = z.input<typeof invoiceNumberingInputSchema>;
