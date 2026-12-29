@@ -1,3 +1,4 @@
+import { carryLineFields, lineFieldsOf } from "@/modules/custom-fields/carry-custom-fields";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import type { BaseStoredLine } from "@/modules/documents/document-types";
 import { getBusinessDb } from "@/core/db/business";
@@ -619,7 +620,8 @@ export function goodsReceiptLinesFromSource(businessId: string, userId: string, 
   const { sqlite } = getBusinessDb(businessId, userId);
   const baseMinorUnit = getBaseCurrency(sqlite).minor_unit;
   const left = getReceiptSourceLines(businessId, userId, source).map((row) => ({ row, itemId: row.item_id ? String(row.item_id) : null, description: String(row.description), left: Number(row.quantity_micros) - Number(row.completed_micros) }));
-  return (source.invoiceId ? capToOrder(sqlite, PURCHASE_FULFILMENT, source.invoiceId, left) : left)
+  const fields = lineFieldsOf(sqlite, source.invoiceId ? "purchase_invoice_line" : source.orderId ? "purchase_order_line" : "purchase_quote_line", left.map(({ row }) => String(row.source_line_id)));
+  return carryLineFields(businessId, userId, "goods_receipt_line", (source.invoiceId ? capToOrder(sqlite, PURCHASE_FULFILMENT, source.invoiceId, left) : left)
     .filter((line) => line.left > 0)
     .map(({ row, left: leftMicros }) => ({
       itemId: String(row.item_id ?? ""),
@@ -630,5 +632,6 @@ export function goodsReceiptLinesFromSource(businessId: string, userId: string, 
       projectId: String(row.project_id ?? ""),
       purchaseOrderLineId: source.orderId ? String(row.source_line_id) : "",
       purchaseInvoiceLineId: source.invoiceId ? String(row.source_line_id) : "",
-    }));
+      customFields: fields.get(String(row.source_line_id)),
+    })));
 }

@@ -1,5 +1,6 @@
 
 
+import { carriedHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
@@ -18,7 +19,7 @@ import { listCustomers } from "@/modules/customers/customer-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
-import { invoiceLinesFromOrder } from "@/modules/documents/engine/document-prefill";
+import { invoiceLinesFromOrder, type PricedLineInput } from "@/modules/documents/engine/document-prefill";
 import { liveOrderOfQuote, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { getSalesQuote, listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { getSalesOrder, listSalesOrders } from "@/modules/sales-orders/sales-order-service";
@@ -169,13 +170,16 @@ export default async function NewInvoicePage({
   const blankLine = { itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none" as const, discountValue: "0", salesAccountId: defaultSalesAccount, taxCodeId: defaultTax, projectId: "" };
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
   // Once nothing is left on the order (quote), the invoice starts with an empty line for work above it, not the whole order again.
-  const lines = part
+  const lines = carryLineFields<PricedLineInput & { salesAccountId: string }>(businessId, user.id, "sales_invoice_line", part
     ? withLineAccount(part.lines, "salesAccountId", defaultSalesAccount)
     : nothingLeft
     ? [blankLine]
     : sourceLines.length
     ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "salesAccountId", id: defaultSalesAccount }, defaultTax)
-    : [blankLine];
+    : [blankLine]);
+  const customFieldValues = carriedHeaderFields(businessId, user.id, "sales-invoice", [
+    query.deliveryId ? { documentType: "delivery-note", documentId: query.deliveryId } : sourceOrder ? { documentType: "sales-order", documentId: sourceOrder.order.id } : { documentType: "sales-quote", documentId: sourceQuote?.quote.id },
+  ]);
 
   const ready = customers.length && salesAccounts.length && taxCodes.length;
 
@@ -225,6 +229,7 @@ export default async function NewInvoicePage({
             .filter((q) => !["cancelled", "rejected"].includes(q.documentStatus) || q.id === sourceQuote?.quote.id)
             .map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
           customFields={customFields}
+          customFieldValues={customFieldValues}
           lineCustomFields={lineCustomFields}
           currency={access.business.currency}
           currencies={currencySettings.currencies

@@ -1,3 +1,4 @@
+import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
@@ -22,6 +23,7 @@ type DeliveryLine = {
   quantity_micros: number;
   unit_price_minor: number | null;
   project_id: string | null;
+  customFields?: Record<string, string>;
 };
 
 /** The quote when a new invoice can still be linked to it. */
@@ -72,7 +74,7 @@ export function deliveryNoteInvoiceInput(businessId: string, userId: string, del
     id: deliveryId,
     projectId,
     lines: noteLines.map((line) => ({
-      itemId: line.item_id, description: line.description, descriptionRich: line.description_rich, quantityMicros: line.quantity_micros, projectId: line.project_id, price: priceOf(line),
+      itemId: line.item_id, description: line.description, descriptionRich: line.description_rich, quantityMicros: line.quantity_micros, projectId: line.project_id, customFields: line.customFields, price: priceOf(line),
     })),
   }, { order, quote: quote && { order: quote.quote, lines: quote.lines }, orderQuoteId: ofQuote?.orderId ? quoteId : undefined }, currencyCode, { nameInvoices: true });
 
@@ -85,7 +87,7 @@ export function deliveryNoteInvoiceInput(businessId: string, userId: string, del
     number,
     notice: ofQuote?.notice || (quoteInvoice ? `${quote.quote.quoteNumber} is already on sales invoice ${quoteInvoice}.` : notice),
     /** In the note's order. An invoice line needs a text; a note's line can have an item alone. */
-    lines: lines.map((line) => ({ ...line, description: line.description || itemNames.get(line.itemId) || "" })),
+    lines: carryLineFields(businessId, userId, "sales_invoice_line", lines).map((line) => ({ ...line, description: line.description || itemNames.get(line.itemId) || "" })),
     initial: {
       customerId,
       projectId,

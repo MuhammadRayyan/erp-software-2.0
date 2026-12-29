@@ -1,5 +1,6 @@
 "use server";
 
+import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { laterDateRefusal } from "@/modules/documents/engine/later-date";
 import { openSaved } from "@/lib/open-saved";
 import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
@@ -143,8 +144,9 @@ export async function convertPurchaseQuoteToOrderAction(businessId: string, quot
       notes: quote.notes || "",
       terms: quote.terms || "",
       ...exchangeRateToInput(quote, "Manual"),
-      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode),
+      lines: carryLineFields(businessId, user.id, "purchase_order_line", pricedLinesToInput(quoteData.lines, quote.currencyCode)),
     }, "draft", undefined, { ordersKnown: [] });
+    carryHeaderFields(businessId, user.id, { documentType: "purchase-order", documentId: orderId }, [{ documentType: "purchase-quote", documentId: quoteId }]);
 
     revalidateDocumentPaths(quotesPath(businessId), quoteId);
     revalidateDocumentPaths(`/b/${businessId}/purchases/orders`, orderId);

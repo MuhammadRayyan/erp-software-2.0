@@ -7,6 +7,7 @@ import { actionFieldErrors } from "@/lib/action-result";
 
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
+import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
 import { salesQuoteInputSchema } from "./quote-input";
@@ -153,8 +154,9 @@ export async function convertSalesQuoteToOrderAction(businessId: string, quoteId
       notes: quote.notes || "",
       terms: quote.terms || "",
       ...exchangeRateToInput(quote, "Manual"),
-      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode),
+      lines: carryLineFields(businessId, user.id, "sales_order_line", pricedLinesToInput(quoteData.lines, quote.currencyCode)),
     }, "draft", undefined, { ordersKnown: [] });
+    carryHeaderFields(businessId, user.id, { documentType: "sales-order", documentId: orderId }, [{ documentType: "sales-quote", documentId: quoteId }]);
 
     revalidateDocumentPaths(quotesPath(businessId), quoteId);
     revalidateDocumentPaths(`/b/${businessId}/sales/orders`, orderId);

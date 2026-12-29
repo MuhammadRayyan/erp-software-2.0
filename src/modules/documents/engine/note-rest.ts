@@ -11,6 +11,7 @@ import {
 import type { StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import type { RichDoc } from "@/modules/document-sections/rich-text";
 import { formattedDescription } from "@/modules/documents/line-description";
+import { lineFieldsOf } from "@/modules/custom-fields/carry-custom-fields";
 import type { NoteSide } from "@/modules/documents/engine/invoice-notes";
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 
@@ -32,7 +33,7 @@ function loadSource(sqlite: Sqlite, side: NoteSide, document: { table: string; l
   const { account, purchases } = tablesOf(side);
   const header = sqlite.prepare(`SELECT amounts_include_tax AS inclusive, document_discount_type AS type, document_discount_value AS value, document_discount_minor AS minor FROM ${document.table} WHERE id = ?`)
     .get(document.id) as { inclusive: number; type: string | null; value: string | null; minor: number | null };
-  const rows = sqlite.prepare(`SELECT l.item_id AS itemId, l.description, l.description_rich AS descriptionRich, l.quantity_micros AS quantityMicros, l.unit_price_minor AS unitPriceMinor,
+  const rows = sqlite.prepare(`SELECT l.id, l.item_id AS itemId, l.description, l.description_rich AS descriptionRich, l.quantity_micros AS quantityMicros, l.unit_price_minor AS unitPriceMinor,
       l.discount_type AS discountType, l.discount_value AS discountValue, l.${account} AS accountId, l.tax_code_id AS taxCodeId, l.project_id AS projectId,
       l.net_amount_minor AS netAmountMinor, l.tax_amount_minor AS taxAmountMinor, l.gross_amount_minor AS grossAmountMinor, t.rate_basis_points AS rateBasisPoints, t.vat_category AS category
     FROM ${document.lines} l INNER JOIN tax_codes t ON t.id = l.tax_code_id WHERE l.${document.parent} = ? ORDER BY l.position`).all(document.id) as (Omit<RestSourceLine, "groupKey" | "selfAssessed"> & { category: string | null })[];
@@ -125,6 +126,8 @@ export function settleNoteLines(
 export type NoteLineStart = {
   itemId: string; description: string; descriptionRich?: RichDoc; quantity: string; unitPrice: string;
   discountType: "none" | "percentage" | "fixed"; discountValue: string; accountId: string; taxCodeId: string; projectId: string;
+  /** Of the invoice's line, under the ids of its fields (`carryLineFields`). */
+  customFields?: Record<string, string>;
 };
 /** What a note made from an invoice starts with: all that is left of it. */
 export type NoteStart = {
@@ -149,13 +152,17 @@ export function noteStart(sqlite: Sqlite, side: NoteSide, invoiceId: string): No
   const { purchases } = tablesOf(side);
   // A debit note doesn't take stock back. The line of an item starts on the account of stock adjustments, where the adjustment that takes the goods out meets it.
   const stockAccountId = purchases ? sqlite.prepare("SELECT a.id FROM business_accounting_settings s INNER JOIN accounts a ON a.id = s.inventory_adjustment_account_id WHERE s.id = 'default' AND a.is_active = 1").pluck().get() as string | undefined : undefined;
+  const lines = rest?.lines ?? invoice.lines;
+  // A line that stands for several ("Rest of INV-0004") has none of its own.
+  const words = new Map(invoice.lines.map((line) => [line.id, line.description]));
+  const fields = lineFieldsOf(sqlite, purchases ? "purchase_invoice_line" : "sales_invoice_line", lines.flatMap((line) => (line.id && words.get(line.id) === line.description ? [line.id] : [])));
   return {
     amountsIncludeTax: invoice.amountsIncludeTax,
     documentDiscountType: discount.type,
     documentDiscountValue: discount.type === "none" ? "" : discount.value,
     known: rest ? [rest.known] : [],
     complete: rest !== null,
-    lines: (rest?.lines ?? invoice.lines).map((line) => ({
+    lines: lines.map((line) => ({
       itemId: line.itemId ?? "",
       description: line.description,
       ...formattedDescription(line),
@@ -166,6 +173,7 @@ export function noteStart(sqlite: Sqlite, side: NoteSide, invoiceId: string): No
       accountId: purchases && line.itemId ? stockAccountId ?? "" : line.accountId,
       taxCodeId: line.taxCodeId,
       projectId: line.projectId ?? "",
+      ...(fields.has(line.id ?? "") ? { customFields: fields.get(line.id!) } : {}),
     })),
   };
 }

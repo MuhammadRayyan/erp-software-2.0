@@ -106,7 +106,7 @@ export default async function NewDebitNotePage({
       <PageHeader title="New debit note" />
       {ready ? (
         <DebitNoteForm
-        formExtras={getDocumentFormExtras(businessId, user.id, "debit-note", null)} lineCustomFields={getLineCustomFieldsForForm(businessId, user.id, "debit_note_line").definitions} termsOptions={termsOptions}
+        formExtras={getDocumentFormExtras(businessId, user.id, "debit-note", null, [{ documentType: "purchase-invoice", documentId: start ? sourceInvoice?.invoice.id : null }])} lineCustomFields={getLineCustomFieldsForForm(businessId, user.id, "debit_note_line").definitions} termsOptions={termsOptions}
           businessId={businessId}
           suppliers={suppliers.map(({ id, name, isActive, countryCode, trn }) => ({ id, name, isActive, countryCode, trn }))}
           taxDefaults={taxDefaults}

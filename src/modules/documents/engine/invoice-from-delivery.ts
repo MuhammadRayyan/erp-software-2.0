@@ -21,6 +21,8 @@ type Sqlite = Database.Database;
 export type DeliveredLine = DeliveredGoods & {
   descriptionRich: string | null;
   projectId: string | null;
+  /** Under the ids of the delivery's fields, as on the lines that come back (`carryLineFields`). */
+  customFields?: Record<string, string>;
   /**
    * Per unit, for a line that is on neither the order nor the quote;
    * `discounted`: it already has every discount; `addVat`: it is before VAT and
@@ -93,7 +95,8 @@ export function invoiceLinesFromDelivery(
 
   const onSource = priced.lines.map(({ part, input }) => {
     const { index } = parts[part];
-    return { index, input: { ...input, projectId: delivery.lines[index].projectId || input.projectId } };
+    const customFields = { ...input.customFields, ...delivery.lines[index].customFields };
+    return { index, input: { ...input, projectId: delivery.lines[index].projectId || input.projectId, ...(Object.keys(customFields).length ? { customFields } : {}) } };
   });
   const percentage = priced.documentDiscountType === "percentage" ? priced.documentDiscountValue : "0";
   const extra = delivery.lines.flatMap(({ price, ...line }, index) => {

@@ -342,6 +342,7 @@ export function NoteDocumentForm({
     setValue("knownAmounts", start.knownAmounts);
     bringHead("reference", start.reference);
     bringHead("projectId", start.projectId);
+    extras.bring(start.customFields);
     const take = () => {
       replace(start.lines);
       setValue("amountsIncludeTax", start.amountsIncludeTax, { shouldDirty: true });

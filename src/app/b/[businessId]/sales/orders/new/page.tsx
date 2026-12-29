@@ -1,3 +1,4 @@
+import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
@@ -65,7 +66,7 @@ export default async function NewOrderPage({
     currencySettings.currencies.find((c) => c.code === documentCurrency)?.minor_unit ?? 2;
 
   const lines = sourceQuote?.lines.length
-    ? orderLinesFromQuote(sourceQuote.lines, documentCurrency, documentMinorUnit, defaultTax)
+    ? carryLineFields(businessId, user.id, "sales_order_line", orderLinesFromQuote(sourceQuote.lines, documentCurrency, documentMinorUnit, defaultTax))
     : [
         {
           itemId: "",
@@ -91,7 +92,7 @@ export default async function NewOrderPage({
       <PageHeader title="New sales order" />
       <VatQuestion businessId={businessId} userId={user.id} />
       <SalesOrderForm
-        formExtras={getDocumentFormExtras(businessId, user.id, "sales-order", null)} termsOptions={termsOptions}
+        formExtras={getDocumentFormExtras(businessId, user.id, "sales-order", null, [{ documentType: "sales-quote", documentId: sourceQuote?.quote.id }])} termsOptions={termsOptions}
         businessId={businessId}
         taxDefaults={taxDefaults}
         customers={customers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}

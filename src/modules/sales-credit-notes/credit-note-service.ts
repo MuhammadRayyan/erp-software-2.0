@@ -1,3 +1,4 @@
+import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -638,8 +639,9 @@ export function cancelInvoiceWithCreditNote(businessId: string, userId: string, 
       reference: invoice.reference ?? "",
       reason: `Cancellation of invoice ${invoice.invoiceNumber}${options.reason?.trim() ? `: ${options.reason.trim()}` : ""}`,
       einvoiceReasonCode: "DL8.61.1.A",
-      lines: start.lines.map(({ accountId, ...line }) => ({ ...line, salesAccountId: accountId })),
+      lines: carryLineFields(businessId, userId, "sales_credit_note_line", start.lines).map(({ accountId, ...line }) => ({ ...line, salesAccountId: accountId })),
     }, "post");
+    carryHeaderFields(businessId, userId, { documentType: "sales-credit-note", documentId: noteId }, [{ documentType: "sales-invoice", documentId: invoiceId }]);
     if (creditableInvoiceAmount(context.sqlite, invoiceId) !== 0) throw new Error("A tax code on this invoice has changed since it was posted, so a credit note would not match it. Create a credit note and check its amounts.");
     // The invoice's own history says it was cancelled (the credit note logs its issue on itself).
     const noteNumber = (context.sqlite.prepare("SELECT credit_note_number AS number FROM sales_credit_notes WHERE id = ?").get(noteId) as { number: string } | undefined)?.number ?? "";
