@@ -898,8 +898,8 @@ export const IMAGES_CSS = `.l-images{padding-top:2px}.l-image-row{display:flex;g
 
 /** Each line of text runs the way its own first letter does: Arabic from the right, whatever stands around it. */
 export const DIRECTION_CSS = ".l-page :is(div,p,td,th){unicode-bidi:plaintext}\n";
-/** The totals with what explains them stay on one page, with the last line when they stand in its table; and the small AED amount under a line's own. */
-export const TOGETHER_CSS = ".l-together,.l-table tfoot{break-inside:avoid}.l-table tfoot{display:table-row-group;break-before:avoid}.l-with-table{break-before:avoid}\n.l-base{font-size:.8em;color:#4b5563}\n";
+/** The totals with what explains them stay on one page, in the line table too; and the small AED amount under a line's own. */
+export const TOGETHER_CSS = ".l-together,.l-table tfoot{break-inside:avoid}.l-table tfoot{display:table-row-group}.l-with-table{break-before:avoid}\n.l-base{font-size:.8em;color:#4b5563}\n";
 
 /** Where a line item's values sit beside a longer description: template setting rowAlign (unset = the middle). */
 const rowAlignOf = (settings: TemplateSettings) => ROW_ALIGNS.find((value) => value === settings.rowAlign) ?? ROW_ALIGN_DEFAULT;

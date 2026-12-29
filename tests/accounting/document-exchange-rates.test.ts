@@ -69,7 +69,7 @@ test("dollars start at 3.6725; the last published rate counts and keeps its own 
   assert.deepEqual(rateOf(invoice("EUR", day(4))).slice(0, 3), ["4.00", day(10), "CBUAE"], "with VAT the Central Bank's, although another is newer");
   assert.deepEqual(rateOf(invoice("EUR", day(4), "post", { lines: [line({ salesAccountId: "acct-sales-4000", taxCodeId: "tax-out-of-scope" })] })).slice(0, 3), ["4.00", day(10), "CBUAE"]);
   const id = invoice("EUR", day(4));
-  assert.match(JSON.stringify(getDocumentViewData(b, u, "Demo", "AED", "sales-invoice", id)), new RegExp(`1 EUR = 4\\.00 AED \\(CBUAE, ${day(10)}\\)`));
+  assert.match(JSON.stringify(getDocumentViewData(b, u, "Demo", "AED", "sales-invoice", id)), new RegExp(`1 EUR = 4\\.00 AED \\(CBUAE, ${formatDate(day(10), "DD MMM YYYY")}\\)`));
 });
 
 const rates = (currencyCode: string) => sqlite.prepare("SELECT rate_to_base, rate_date, source, source_reference FROM exchange_rates WHERE currency_code = ? ORDER BY rate_date, rate_to_base").all(currencyCode).map((row) => Object.values(row as object));

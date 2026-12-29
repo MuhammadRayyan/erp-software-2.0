@@ -49,7 +49,7 @@ const richData = {
   references: [{ label: "PO", value: "PO-77" }],
   companyWebsite: "golden.example",
   customerPhone: "+971 50 000 0000",
-  lines: [{ description: "Fit-out", note: "Phase one", customFields: [{ name: "Colour", value: "Teal" }], quantity: "2", unit: "pcs", unitPrice: "100.00", discount: "5%", tax: "VAT 5%", amount: "190.00", project: "Tower" }],
+  lines: [{ description: "Fit-out", note: "Phase one", customFields: [{ name: "Colour", value: "Teal" }], quantity: "2", unit: "pcs", baseAmount: "AED 1.00", unitPrice: "100.00", discount: "5%", tax: "VAT 5%", amount: "190.00", project: "Tower" }],
 };
 const richContext = (look: Partial<Settings> = {}) => goldenContext("sales-invoice", richData as never, { signatureImageUrl: PNG, ...look });
 /** The HTML a template prints for the rich invoice. */

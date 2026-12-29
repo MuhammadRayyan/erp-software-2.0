@@ -871,7 +871,7 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
 /* Rich-text editor content (emails and signatures). */
 .rich-text-content p { margin: 0 0 0.6em; }
 /* Arabic runs from the right, line by line. */
-.rich-text-content :is(p, h1, h2, h3) { unicode-bidi: plaintext; text-align: start; }
+.rich-text-content :is(p, h1, h2, h3) { unicode-bidi: plaintext; }
 .rich-text-content p:last-child { margin-bottom: 0; }
 .rich-text-content ul { list-style: disc; padding-left: 1.4em; margin: 0 0 0.6em; }
 .rich-text-content ol { list-style: decimal; padding-left: 1.4em; margin: 0 0 0.6em; }
@@ -913,7 +913,7 @@ ul[data-bullet-style="dash"] { list-style-type: "\2013\00a0\00a0"; }
 /* "Show as table": the tables in the text reach the sides of its box, as on the PDF. */
 [data-as-table] .rich-text-content > .tableWrapper { margin-inline: -0.75rem; }
 .rich-text-content table { width: 100%; table-layout: fixed; border-collapse: collapse; counter-reset: table-row; }
-.rich-text-content :is(th, td) { position: relative; padding: 0.3rem 0.5rem; border: 1px solid var(--border-strong); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.rich-text-content :is(th, td) { position: relative; padding: 0.3rem 0.5rem; border: 1px solid var(--border-strong); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
 .rich-text-content th { background: var(--surface-muted); font-weight: 600; }
 .rich-text-content th[data-fill] { background: var(--fill); }
 .rich-text-content :is(th, td) > :last-child { margin-bottom: 0; }

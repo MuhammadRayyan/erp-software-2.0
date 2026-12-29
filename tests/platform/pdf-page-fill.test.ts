@@ -219,7 +219,7 @@ test("space above: on the part's first block that prints, adding to the margin b
   assert.match(html(withProps(base, { PartiesPart: { spaceAbove: 20 } }), doc), /<table class="l-columns" style="margin-top:calc\(\d+px \+ 20pt\)">/);
   // The first thing on the page: the gap alone.
   const first = html(withContent([{ type: "Text", props: { id: "t", text: "Hello", spaceAbove: 30 } }, { type: "Text", props: { id: "u", text: "World" } }]));
-  assert.ok(first.includes('<div class="l-block" style="margin-top:30pt"><div style="text-align:left;">Hello'));
+  assert.ok(first.includes('<div class="l-block" style="margin-top:30pt"><div style="text-align:start;">Hello'));
   // Unusable values: within range, or nothing.
   assert.ok(html(withContent([{ type: "Text", props: { id: "t", text: "Hi", spaceAbove: 1e6 } }])).includes("margin-top:300pt"));
   assert.ok(html(withContent([{ type: "Text", props: { id: "t", text: "Hi", spaceAbove: 7.6 } }])).includes("margin-top:8pt"));
@@ -480,6 +480,18 @@ test("Chromium: a gap moves what follows down by exactly its size, is cut at a p
     near(top(spaced[0], "Line") - top(plain[0], "Line"), 0, "above the gaps nothing moves");
     near(top(spaced[0], "before") - top(plain[0], "before"), 40, "totals");
     near(top(spaced[0], "Deliver") - top(plain[0], "Deliver"), 100, "notes (both gaps)");
+    // The totals, the amount in words and what explains them share a page, under the lines and in their table.
+    for (const placement of ["box", "in-table"]) {
+      let moved = 0;
+      for (const lines of [16, 18, 20, 22, 24, 26]) {
+        const pages = await print(withProps(template(), { TotalsPart: { placement } }), { ...invoice(lines), foreignDetail: "Rate: 1 USD" });
+        const holding = ["before", "Only", "Rate:"].map((word) => pages.findIndex((words) => words.some((entry) => entry.text === word)));
+        assert.ok(holding[0] >= 0 && holding.every((page) => page === holding[0]), `${placement}, ${lines} lines: pages ${holding}`);
+        assert.ok(pages[0].some((entry) => entry.text === "Line"), `${placement}, ${lines} lines: the table starts on the first page`);
+        if (holding[0] > 0) moved += 1;
+      }
+      assert.ok(moved > 0, "some of them reach the next page");
+    }
     // Under a row of columns (the customer part) the same.
     const subject = await print(withProps(template(), { SubjectPart: { spaceAbove: 12 } }), { ...doc, subject: "Fit-out works" });
     const subjectPlain = await print(template(), { ...doc, subject: "Fit-out works" });
