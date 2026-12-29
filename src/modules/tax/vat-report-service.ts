@@ -257,6 +257,26 @@ export function buildVatSnapshot(businessId: string, userId: string, periodId: s
   };
 }
 
+/**
+ * Purchases with ordinary 5% VAT claimed from a supplier abroad without a UAE
+ * TRN: nobody charged it, so box 9 is wrong and the reverse charge (boxes 3 and
+ * 10) is missing. The return and the ledger agree, so no other check finds it.
+ */
+export function listVatFromAbroad(businessId: string, userId: string) {
+  return (getBusinessDb(businessId, userId).sqlite.prepare(`
+    SELECT te.source_id, te.source_type, te.source_number, te.tax_date, s.name AS supplier, SUM(te.recoverable_vat_minor) AS vat
+    FROM suppliers s
+    INNER JOIN purchase_invoices pi ON pi.supplier_id = s.id AND pi.document_status = 'posted'
+    INNER JOIN tax_entries te ON te.source_type = 'purchase_invoice' AND te.source_id = pi.id AND te.vat_category = 'standard'
+    WHERE s.country_code IS NOT NULL AND s.country_code NOT IN ('', 'AE') AND COALESCE(s.trn, '') = ''
+    GROUP BY te.source_id HAVING vat > 0
+    ORDER BY te.tax_date DESC LIMIT 200
+  `).all() as { source_id: string; source_type: string; source_number: string; tax_date: string; supplier: string; vat: number }[]).map((row) => ({
+    id: `abroad:${row.source_id}`, tax_date: row.tax_date, source_number: row.source_number, source_type: row.source_type, source_id: row.source_id, issue_type: "supplier_abroad",
+    details: `UAE VAT 5% is claimed, but ${row.supplier} is abroad and has no TRN. Use Reverse Charge.`,
+  }));
+}
+
 export function listVatReviewItems(businessId: string, userId: string) {
   return getBusinessDb(businessId, userId).sqlite.prepare(`
     SELECT vdr.*, COALESCE(te.source_number,

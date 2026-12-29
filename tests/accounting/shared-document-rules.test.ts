@@ -21,6 +21,7 @@ const taxCodeService = await import("../../src/modules/accounting/services/tax-c
 const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 const { getTaxDefaults } = await import("../../src/modules/tax/tax-defaults-service");
 const taxSettings = await import("../../src/modules/tax/tax-settings-service");
+const { listVatFromAbroad } = await import("../../src/modules/tax/vat-report-service");
 const { vatAnswered } = await import("../../src/modules/tax/vat-answer");
 const { getSetupChecklist } = await import("../../src/modules/onboarding/setup-checklist-service");
 const { updateBusinessProfile } = await import("../../src/modules/business-profile/business-profile-service");
@@ -77,6 +78,15 @@ test("a new code doesn't become the default of a real business", () => {
   taxCodeService.createTaxCode(b, u, { name: "Blocked VAT 5% (entertainment)", rate: "5", direction: "purchases", vatCategory: "standard", isRecoverable: false, salesTaxAccountId: "", purchaseTaxAccountId: "", isActive: true } as never);
   assert.equal(defaultTaxCodeId(getTaxDefaults(b, u, "purchases"), today), "tax-uae-vat-5");
   assert.equal(defaultTaxCodeId(getTaxDefaults(b, u, "purchases"), today, { countryCode: "CN" }), "tax-reverse-charge-purchases");
+});
+
+test("5% claimed from a supplier abroad is listed for review, reverse charge and a UAE TRN are not", () => {
+  const bill = (supplierId: string, taxCodeId: string, number: string) => idOf(bills.savePurchaseInvoice(b, u, { supplierId, supplierInvoiceNumber: number, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [priced({ expenseAccountId: EXPENSE, taxCodeId })] } as never, "post"));
+  const abroad = newSupplier("Ningbo Fans", { countryCode: "CN" });
+  const wrong = bill(abroad, "tax-uae-vat-5", "N-1");
+  bill(abroad, "tax-reverse-charge-purchases", "N-2");
+  bill(newSupplier("Local"), "tax-uae-vat-5", "N-3");
+  assert.deepEqual(listVatFromAbroad(b, u).filter((row) => /Ningbo|Local/.test(row.details)).map((row) => [row.source_id, row.details]), [[wrong, "UAE VAT 5% is claimed, but Ningbo Fans is abroad and has no TRN. Use Reverse Charge."]]);
 });
 
 test("the VAT step of the setup is done only once it was answered", () => {

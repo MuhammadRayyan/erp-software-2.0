@@ -121,7 +121,7 @@ export default async function NewPurchaseInvoicePage({
         today,
         baseCurrency: access.business.currency,
         activeCurrencies: currencySettings.currencies.filter((entry) => entry.is_active).map((entry) => ({ code: entry.code, minorUnit: entry.minor_unit })),
-        suppliers,
+        suppliers: suppliers.filter((supplier) => supplier.isActive),
         taxes,
         items,
         units: listUnitsOfMeasure(businessId, user.id).filter((unit) => unit.isActive),

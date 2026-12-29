@@ -68,7 +68,9 @@ export function assertInventoryPostingOrder(
   for (const key of uniqueKeys(keys)) {
     const row = statement.get({ itemId: key.itemId, locationId: key.locationId, date, sourceType: source.sourceType, sourceId: source.sourceId ?? "" }) as
       | { item: string; source_type: string; description: string | null; date: string } | undefined;
-    if (row) throw new Error(`${row.item} already moved on ${paperOf(row)}. Choose ${formatDate(row.date)} or a later date.`);
+    if (!row) continue;
+    const paperOnly = source.sourceType === "delivery_note" || source.sourceType === "goods_receipt" ? ", or untick \"Update stock\"" : "";
+    throw new Error(`${row.item} already moved on ${paperOf(row)}. Choose ${formatDate(row.date)} or a later date${paperOnly}.`);
   }
 }
 

@@ -61,7 +61,7 @@ test("a voided later note and its void don't hold the earlier one", () => {
   assert.deepEqual(stock(item), { quantity: 7, value: 70000 });
   // A forgotten note can still be entered on its own day.
   const forgotten = deliver(item, "1", day(8));
-  assert.throws(() => deliver(item, "1", day(12)), { message: /^AC unit already moved on DEL-.+\. Choose .+ or a later date\.$/ });
+  assert.throws(() => deliver(item, "1", day(12)), { message: /^AC unit already moved on DEL-.+\. Choose .+ or a later date, or untick "Update stock"\.$/ });
   deliveries.voidDeliveryNote(b, u, forgotten);
   deliveries.voidDeliveryNote(b, u, first);
   assert.deepEqual(stock(item), { quantity: 10, value: 100000 });
