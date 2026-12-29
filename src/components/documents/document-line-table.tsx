@@ -557,7 +557,7 @@ export function DocumentLineTable({
       cols.push({
         id: "item",
         header: "Item",
-        width: 156,
+        width: 162,
         flex: !showDescription,
         resizable: true,
         isEditable: true,
@@ -587,7 +587,7 @@ export function DocumentLineTable({
     cols.push({
       id: "description",
       header: "Description",
-      width: 134,
+      width: 130,
       flex: true,
       resizable: true,
       isVisible: showDescription,
@@ -654,7 +654,7 @@ export function DocumentLineTable({
       id: "unitPrice",
       header: plainPrice?.label ?? "Unit price",
       isVisible: plainPrice?.shown ?? true,
-      width: 98,
+      width: 96,
       resizable: true,
       align: "right",
       isEditable: true,
@@ -735,7 +735,7 @@ export function DocumentLineTable({
     cols.push({
       id: "account",
       header: accountColumnLabel,
-      width: 100,
+      width: 96,
       resizable: true,
       isVisible: Boolean(accountFieldName),
       isEditable: true,
@@ -804,7 +804,7 @@ export function DocumentLineTable({
     cols.push({
       id: "taxCode",
       header: "Tax code",
-      width: 122,
+      width: 126,
       resizable: true,
       isVisible: showLineTaxCodes,
       isEditable: true,
@@ -1009,7 +1009,7 @@ export function DocumentLineTable({
       id: "total",
       header: plainPrice ? "Amount" : "Total",
       isVisible: plainPrice?.shown ?? true,
-      width: 108,
+      width: 106,
       resizable: true,
       align: "right",
       isEditable: false,

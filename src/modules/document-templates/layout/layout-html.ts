@@ -1107,7 +1107,7 @@ function pageFillCss(container: string, page: string) {
 /** What a PDF reader shows as the name of the file: "Tax invoice INV-0049", "Statement of account Palm Court". */
 export function pdfTitle(data: Partial<Pick<DocumentTemplateData, "invoiceTitle" | "invoiceNumber" | "customerName">>, title = data.invoiceTitle ?? "") {
   // The page prints it in capitals.
-  const name = title === title.toUpperCase() ? title.charAt(0) + title.slice(1).toLowerCase().replace(/\bvat\b/g, "VAT") : title;
+  const name = title === title.toUpperCase() ? (title.charAt(0) + title.slice(1).toLowerCase()).replace(/\bvat\b/gi, "VAT") : title;
   return [name, data.invoiceNumber || data.customerName].filter(Boolean).join(" ").trim();
 }
 
