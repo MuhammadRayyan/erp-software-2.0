@@ -298,7 +298,7 @@ export function DocumentViewActions({
         description={asked && <LinkedText text={asked.description} links={asked.links} />}
         confirmLabel={asked?.action ? asked.confirmLabel ?? asked.label : null}
         cancelLabel={asked?.keep}
-        tone={asked?.tone ?? "danger"}
+        tone={asked && !asked.action ? "warning" : asked?.tone ?? "danger"}
         pending={pending}
         error={error}
         onConfirm={handleConfirm}

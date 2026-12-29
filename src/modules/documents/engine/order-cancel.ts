@@ -50,7 +50,7 @@ export function orderCancelBlock(sqlite: Database.Database, side: FulfilmentSide
   const status = sqlite.prepare(`SELECT ${order.orderStatus} FROM ${order.orders} WHERE id = ?`).pluck().get(orderId) as string;
   const completes = status === order.open;
   return {
-    text: `${andList(parts)} on this order, so it isn't cancelled. ${completes ? `Is nothing more expected? Mark it as completed: ${posted.length > 1 ? "they stay" : `${posted[0].number} stays`}.` : "It is completed already."}`,
+    text: `${andList(parts)} on this order, so it isn't cancelled. ${completes ? `If nothing more is expected, mark it as completed; ${posted.length > 1 ? "they stay" : `${posted[0].number} stays`}.` : "It is completed already."}`,
     links: linksOf(posted), completes,
   };
 }

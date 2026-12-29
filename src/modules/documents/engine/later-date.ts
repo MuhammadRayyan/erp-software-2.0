@@ -17,7 +17,7 @@ const DATES = {
 } as const;
 
 /** The refusal for the field, or null. `id`: the document being edited; its own dates may stay as they are. */
-export function laterDateRefusal(businessId: string, userId: string, table: keyof typeof DATES, id: string | null, data: object): { error: string; fieldErrors: Record<string, string[]> } | null {
+export function laterDateRefusal(businessId: string, userId: string, table: keyof typeof DATES, id: string | null, data: object): { fieldErrors: Record<string, string[]> } | null {
   const { date, later, dateField, field, text } = DATES[table];
   const { [dateField]: own, [field]: second } = data as Record<string, string | undefined>;
   if (!own || !second || second >= own) return null;
@@ -25,5 +25,5 @@ export function laterDateRefusal(businessId: string, userId: string, table: keyo
     const stored = getBusinessDb(businessId, userId).sqlite.prepare(`SELECT ${date} AS own, ${later} AS second FROM ${table} WHERE id = ?`).get(id) as { own: string; second: string | null } | undefined;
     if (stored?.own === own && stored.second === second) return null;
   }
-  return { error: text, fieldErrors: { [field]: [text] } };
+  return { fieldErrors: { [field]: [text] } };
 }

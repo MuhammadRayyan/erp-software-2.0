@@ -17,7 +17,7 @@ export function CancelledWithNotes({ notes, noteLabel, basePath, money }: {
       {notes.map((note, index) => (
         <span key={note.id}>{index > 0 && ", "}<Link href={`${basePath}/${note.id}`} className="font-medium text-primary hover:underline">{note.number}</Link></span>
       ))}
-      {money.map((entry) => <span key={entry.text}> · <LinkedText text={entry.text} links={entry.links} /></span>)}
+      {money.map((entry) => <span key={entry.text}> · <LinkedText text={entry.text} links={entry.links} linkClassName="text-primary hover:underline" /></span>)}
     </p>
   );
 }

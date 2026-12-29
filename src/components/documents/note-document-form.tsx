@@ -296,6 +296,15 @@ export function NoteDocumentForm({
   const broughtLines = useRef(noteId ? null : linesText(initial.lines, config.account.field));
   const untouched = () => [broughtLines.current, linesText([], config.account.field)].includes(linesText(getValues("lines"), config.account.field));
   const chosen = useRef<string>(initial[invoiceField] ?? "");
+  // Reference and project that came with the invoice go with it, unless somebody typed another.
+  const broughtHead = useRef<Record<"reference" | "projectId", string>>({ reference: !noteId && initial[invoiceField] ? initial.reference : "", projectId: !noteId && initial[invoiceField] ? initial.projectId : "" });
+
+  function bringHead(field: "reference" | "projectId", value: string) {
+    const typed = getValues(field) ?? "";
+    if (typed && typed !== broughtHead.current[field]) return;
+    broughtHead.current[field] = value;
+    if (typed !== value) setValue(field, value, { shouldDirty: true });
+  }
 
   function emptyLine() {
     return {
@@ -314,6 +323,8 @@ export function NoteDocumentForm({
       broughtLines.current = linesText([], config.account.field);
     }
     setValue("knownAmounts", []);
+    bringHead("reference", "");
+    bringHead("projectId", "");
   }
 
   /** Everything that is left of the chosen invoice: lines, VAT setting, discount, project and reference. Typed lines are only replaced when somebody says so. */
@@ -326,13 +337,13 @@ export function NoteDocumentForm({
     if (!start) return;
     setTaken({ accounts: start.accounts, taxCodes: start.taxCodes, projects: start.projects });
     setValue("knownAmounts", start.knownAmounts);
+    bringHead("reference", start.reference);
+    bringHead("projectId", start.projectId);
     const take = () => {
       replace(start.lines);
       setValue("amountsIncludeTax", start.amountsIncludeTax, { shouldDirty: true });
       setValue("documentDiscountType", start.documentDiscountType, { shouldDirty: true });
       setValue("documentDiscountValue", start.documentDiscountValue, { shouldDirty: true });
-      setValue("projectId", start.projectId, { shouldDirty: true });
-      if (start.reference || !getValues("reference")) setValue("reference", start.reference, { shouldDirty: true });
       if (config.invoice.side === "sales") setValue("supplyEmirate", start.supplyEmirate);
       setGlobalTaxCodeId(start.lines[0]?.taxCodeId || globalTaxCodeId);
       broughtLines.current = linesText(start.lines, config.account.field);

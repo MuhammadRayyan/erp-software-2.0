@@ -365,7 +365,7 @@ test("an order of which something was received or invoiced is completed, not can
   const receiptNumber = pluck<string>("SELECT receipt_number FROM goods_receipts WHERE id = ?", came);
   const billed = bill([{ description: "Fans", quantity: "6", unitPrice: "100" }], { purchaseOrderId: id });
   assert.deepEqual(stateOf(id), {
-    text: `6 of 10 were received (${receiptNumber}) and ${nr(billed)} was billed on this order, so it isn't cancelled. Is nothing more expected? Mark it as completed: they stay.`,
+    text: `6 of 10 were received (${receiptNumber}) and ${nr(billed)} was billed on this order, so it isn't cancelled. If nothing more is expected, mark it as completed; they stay.`,
     links: [{ number: nr(billed), path: `purchases/invoices/${billed}` }, { number: receiptNumber, path: `purchases/goods-receipts/${came}` }], completes: true,
   });
   assert.equal(refusal(() => purchaseOrders.cancelPurchaseOrder(b, u, id)).text, stateOf(id)!.text);
@@ -394,5 +394,5 @@ test("an empty quote or order stays a draft, one for nothing may go out; dates t
   assert.equal(refused(null, today, day(-1)), "Valid until is before the quote date.");
   assert.deepEqual([refused(null, today, today), refused(null, today, ""), refused(old, today, day(-5))], [undefined, undefined, undefined], "its own dates may stay");
   assert.equal(refused(old, today, day(-6)), "Valid until is before the quote date.");
-  assert.deepEqual(laterDateRefusal(b, u, "purchase_invoices", null, { invoiceDate: today, dueDate: day(-1) }), { error: "The due date is before the invoice date.", fieldErrors: { dueDate: ["The due date is before the invoice date."] } });
+  assert.deepEqual(laterDateRefusal(b, u, "purchase_invoices", null, { invoiceDate: today, dueDate: day(-1) }), { fieldErrors: { dueDate: ["The due date is before the invoice date."] } });
 });
