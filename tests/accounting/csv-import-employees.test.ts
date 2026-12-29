@@ -56,7 +56,7 @@ test("columns match their usual headings and the template's own", () => {
   // FULL is a file made before the three columns of a business that moves over were added.
   const added = ["leavingDate", "annualLeaveLeft", "gratuityEligible"];
   assert.deepEqual(matchHeadings("employees", headings), Object.fromEntries(fields.filter(({ key }) => !added.includes(key)).map(({ key }, index) => [key, index])));
-  assert.deepEqual(matchHeadings("employees", ["Name", "Last working day", "Leave balance", "Gratuity"]), { name: 0, leavingDate: 1, annualLeaveLeft: 2, gratuityEligible: 3 });
+  assert.deepEqual(matchHeadings("employees", ["Name", "Last working day", "Leave balance", "Gratuity eligible"]), { name: 0, leavingDate: 1, annualLeaveLeft: 2, gratuityEligible: 3 });
   assert.deepEqual(matchHeadings("employees", fields.map(({ label }) => label)), Object.fromEntries(fields.map(({ key }, index) => [key, index])));
   assert.deepEqual(matchHeadings("employees", ["Code", "Name", "Position", "Labour card number", "Account number"]), { code: 0, name: 1, designation: 2, molPersonId: 3, iban: 4 });
   // What everyone earns in all is not the basic salary.
@@ -196,6 +196,16 @@ test("a business that moves over brings the leave left, who left, and who gets g
     ["Annual leave left “many”: Enter a number of days, such as 12.5", "Gets gratuity “perhaps”: Use Yes or No", "Leaving date “2024-04-01”: The leaving date is before the joining date"],
     ["Annual leave left “500”: Enter fewer days"],
   ]);
+});
+
+test("columns that mean something else are left alone, and the file goes in as it did before", () => {
+  const b = newBusiness("Old file LLC");
+  const headings = ["Employee ID", "Name", "Start date", "End date", "Resignation date", "Basic", "Gratuity", "End of service gratuity"];
+  assert.deepEqual(matchHeadings("employees", headings), { code: 0, name: 1, joiningDate: 2, basicSalary: 5 });
+  const result = run(b, [headings.join(), "E-1,Ali,2024-01-15,2027-01-14,2026-12-01,3000,14500.00,14500.00"]);
+  assert.equal(result.imported, true, JSON.stringify(notes(result)));
+  const ali = byName(b).get("Ali")!;
+  assert.deepEqual([ali.leavingDate, ali.gratuityEligible, ali.basicSalaryMinor], [null, true, 300_000]);
 });
 
 test("2,000 employees go in at once", () => {
