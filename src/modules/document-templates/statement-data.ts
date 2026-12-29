@@ -7,7 +7,7 @@ import { getBusinessProfile } from "@/modules/business-profile/business-profile-
 import { getCustomer } from "@/modules/customers/customer-service";
 import { getCustomerAging, getCustomerStatement } from "@/modules/reports/customer-statement-service";
 import type { AgingBuckets, StatementOptions } from "@/modules/reports/party-statement-service";
-import { statementAgings, statementTotalsByCurrency } from "@/modules/reports/statement-summary";
+import { statementAgings, statementTotalsByCurrency, transactionName } from "@/modules/reports/statement-summary";
 import { getSupplierAging, getSupplierStatement } from "@/modules/reports/supplier-statement-service";
 import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { getSupplier } from "@/modules/suppliers/supplier-service";
@@ -39,12 +39,6 @@ export function statementQuery({ fromDate, toDate, currencyCode }: StatementOpti
   if (toDate) query.set("to", toDate);
   if (currencyCode) query.set("currency", currencyCode);
   return query.size ? `?${query}` : "";
-}
-
-/** "Sales invoice INV-1" as the customer or supplier reads it: "Invoice INV-1". */
-function transactionName(description: string) {
-  const name = description.replace(/^(Sales|Customer|Purchase|Supplier) /, "");
-  return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 function periodLabel({ fromDate, toDate }: StatementOptions, asOf: string, formatDate: (value: string) => string) {

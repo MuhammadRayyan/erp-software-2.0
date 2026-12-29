@@ -83,10 +83,10 @@ test("sections list accounts under the chart's groups in chart order; no group, 
   assert.deepEqual(empty.groups, []);
   assert.equal(empty.totalMinor, 0);
 
-  // Retained earnings closes a section on its own line, counted in the total.
-  const equity = appendSummaryLine(empty, { key: "retained-earnings", name: "Retained earnings", amountMinor: -5_00, link: { kind: "retained_earnings" } });
+  // The profit to date closes a section on its own line, counted in the total.
+  const equity = appendSummaryLine(empty, { key: "profit-this-year", name: "Profit this year", amountMinor: -5_00, link: { kind: "profit", dateFrom: "2026-01-01", dateTo: "2026-03-31" } });
   assert.equal(equity.totalMinor, -5_00);
-  assert.deepEqual(equity.groups.map((group) => [group.key, group.standalone]), [["retained-earnings", true]]);
+  assert.deepEqual(equity.groups.map((group) => [group.key, group.standalone]), [["profit-this-year", true]]);
 });
 
 test("report-only lines sit last in Current liabilities / Current assets, or under Other when that group is gone", () => {
@@ -112,8 +112,8 @@ test("summary amounts open the report behind them for the same period", () => {
   assert.equal(href({ kind: "receivables" }, period), "/b/biz/reports/accounts-receivable?asOf=2026-03-31");
   assert.equal(href({ kind: "payables" }, period), "/b/biz/reports/accounts-payable?asOf=2026-03-31");
   assert.equal(href({ kind: "vat" }, period), "/b/biz/tax/vat");
-  // Retained earnings is all profit to date; net profit is the period's.
-  assert.equal(href({ kind: "retained_earnings" }, period), "/b/biz/reports/profit-loss?dateTo=2026-03-31");
+  // The profit lines of the balance sheet have days of their own; net profit is the period's.
+  assert.equal(href({ kind: "profit", dateTo: "2025-12-31" }, period), "/b/biz/reports/profit-loss?dateTo=2025-12-31");
   assert.equal(href({ kind: "profit_loss" }, period), "/b/biz/reports/profit-loss?dateFrom=2026-01-01&dateTo=2026-03-31");
   assert.equal(href({ kind: "balance_sheet" }, period), "/b/biz/reports/balance-sheet?throughDate=2026-03-31");
 

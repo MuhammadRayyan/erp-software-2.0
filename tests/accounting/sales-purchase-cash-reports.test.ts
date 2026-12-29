@@ -191,7 +191,7 @@ test("an edited invoice counts once, for its new customer, date and lines; a voi
   const all = getReportDrilldown(b, u, { kind: "sales", partyId: beta });
   assert.equal(all.totalNetMinor, party("sales", "Beta", {})!.totalMinor);
   assert.deepEqual(all.rows.filter((row) => row.sourceType === "sales_invoice_void").length, 2);
-  assert.ok(all.rows.every((row) => row.sourceHref?.includes("/sales/invoices/")));
+  assert.ok(all.rows.every((row) => row.href?.includes("/sales/invoices/")));
   tradeTies();
 });
 

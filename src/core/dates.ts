@@ -35,3 +35,16 @@ export function businessDayStart(iso: string): string {
   parseDateOnly(iso);
   return new Date(`${iso}T00:00:00.000+04:00`).toISOString();
 }
+
+/**
+ * `iso` moved by whole months. The last day of a month moves to the last day
+ * of a month (31 Dec, a month back: 30 Nov; 30 Nov: 31 Oct); any other day
+ * stays that day, or the last one there is (30 Mar, a month back: 28 Feb).
+ */
+export function addMonthsIso(iso: string, months: number): string {
+  const date = parseDateOnly(iso);
+  const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()];
+  const lastDay = (offset: number) => new Date(Date.UTC(year, month + offset + 1, 0)).getUTCDate();
+  const target = day === lastDay(0) ? lastDay(months) : Math.min(day, lastDay(months));
+  return new Date(Date.UTC(year, month + months, target)).toISOString().slice(0, 10);
+}

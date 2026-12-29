@@ -199,9 +199,9 @@ function assertPrintsOverpaid(report: "accounts-receivable" | "accounts-payable"
   const print = REPORT_PRINTS[report].build({ businessId, userId: adminId, currency: "AED", query: { asOf: daysAgo(days) }, day: (iso) => iso });
   const row = print.tables[1].rows.find((entry) => entry.cells[0].startsWith(number))!;
   assert.equal(row.cells[0], `${number} · Overpaid`);
-  assert.equal(row.cells[3], "Credit");
+  assert.equal(row.cells[3], "–", "its age says nothing");
   assert.match(print.tables[2].rows.at(-1)!.cells[0], /\(matches\)/);
-  assert.match(reportCsv(print), new RegExp(`${number} · Overpaid,.*,Credit,.*-`));
+  assert.match(reportCsv(print), new RegExp(`${number} · Overpaid,.*,,.*-`));
 }
 
 for (const currency of ["AED", "USD"] as const) {
@@ -270,7 +270,7 @@ for (const currency of ["AED", "USD"] as const) {
     assert.equal(twice.foreign_open_minor, -33_333);
     assert.equal(twice.base_carrying_minor, -base(33_333));
     assert.equal(twice.age_bucket, "Credit");
-    assertPrintsOverpaid("accounts-payable", 1, twice.document_number);
+    assertPrintsOverpaid("accounts-payable", 1, `${twice.supplier_number} · ${twice.document_number}`);
     assert.equal(at(0), undefined, "from the void date the bill is settled once");
     assert.equal(getAccountsPayable(businessId, adminId, daysAgo(1)).some((row) => row.document_id === billId), false, "not an open bill");
     assert.equal(getCashFlowForecast(businessId, adminId, { asOfDate: daysAgo(1) }).outflows.some((row) => row.documentId === billId), false, "no money to go");

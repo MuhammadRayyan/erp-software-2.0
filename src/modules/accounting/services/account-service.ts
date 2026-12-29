@@ -6,6 +6,9 @@ import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { accounts } from "@/core/db/business-schema";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { addMinor } from "@/modules/accounting/calculations/money";
+import { getBusinessTodayIso } from "@/core/format";
+import { balanceDatedAhead, balanceUpToToday } from "../balance-today";
 import { accountInputSchema, type AccountInput } from "../account-input";
 import {
   accountSectionLabels,
@@ -266,21 +269,20 @@ export function getAssetAccountOptions(businessId: string, userId: string) {
   );
 }
 
-/** Every account with its ledger balance (posted entries), in chart order. */
+/** Every account with its ledger balance up to today, and what the entries dated ahead add to it (`laterMinor`), in chart order. */
 export function listAccountsWithBalances(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const rows = sqlite
     .prepare(`
       SELECT a.id, a.name, a.type, a.subtype, a.is_system as isSystem, a.is_active as isActive,
              a.group_id as groupId, a.sort_order as sortOrder,
-             COALESCE(SUM(CASE WHEN je.status = 'posted' THEN jl.debit_minor ELSE 0 END), 0) as debit_total,
-             COALESCE(SUM(CASE WHEN je.status = 'posted' THEN jl.credit_minor ELSE 0 END), 0) as credit_total
+             ${balanceUpToToday("jl.debit_minor - jl.credit_minor")} as balance, ${balanceDatedAhead("jl.debit_minor - jl.credit_minor")} as later
       FROM accounts a
       LEFT JOIN journal_lines jl ON jl.account_id = a.id
-      LEFT JOIN journal_entries je ON je.id = jl.journal_entry_id
+      LEFT JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
       GROUP BY a.id
     `)
-    .all() as {
+    .all({ today: getBusinessTodayIso() }) as {
       id: string;
       name: string;
       type: AccountType;
@@ -289,15 +291,12 @@ export function listAccountsWithBalances(businessId: string, userId: string) {
       isActive: number;
       groupId: string | null;
       sortOrder: number;
-      debit_total: number;
-      credit_total: number;
+      balance: number;
+      later: number;
     }[];
 
   return sortByChart(rows, readAccountGroups(sqlite)).map((r) => {
-    const isDebitNormal = r.type === "asset" || r.type === "expense";
-    const netBalanceMinor = isDebitNormal
-      ? r.debit_total - r.credit_total
-      : r.credit_total - r.debit_total;
+    const sign = r.type === "asset" || r.type === "expense" ? 1 : -1;
     return {
       id: r.id,
       name: r.name,
@@ -307,7 +306,8 @@ export function listAccountsWithBalances(businessId: string, userId: string) {
       isActive: Boolean(r.isActive),
       groupId: r.groupId,
       sortOrder: r.sortOrder,
-      balanceMinor: netBalanceMinor,
+      balanceMinor: addMinor([sign * r.balance]),
+      laterMinor: addMinor([sign * r.later]),
     };
   });
 }

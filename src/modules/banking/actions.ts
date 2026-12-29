@@ -19,7 +19,7 @@ import { csvMappingSchema } from "./csv-import";
 import { confirmStatementMatch, confirmStatementMatches, ignoreStatementLine, resetStatementLine } from "./matching-service";
 import { MATCH_SOURCE_TYPES, type MatchSourceRef, type MatchSourceType } from "./matching-types";
 import { completeReconciliation, deleteOpenReconciliations, startReconciliation, undoReconciliation } from "./reconciliation-service";
-import { accountEntryFilters, bankReportFilters, listBankEntries, type BankEntry } from "./bank-entries";
+import { accountEntryFilters, listBankEntries, type BankEntry } from "./bank-entries";
 import { reconciliationInputSchema } from "./reconciliation-input";
 import { deleteStatementImport, importBankStatement, listStatementLines, previewBankStatement, type StatementLineRow } from "./statement-service";
 import type { StatementPreview } from "./statement-file";
@@ -190,15 +190,6 @@ export async function exportBankEntriesAction(businessId: string, bankAccountId:
   try {
     const { user } = await requirePermission(businessId, "banking", "export");
     return { rows: listBankEntries(businessId, user.id, accountEntryFilters(bankAccountId, filtersFrom(state) as DocumentListQuery)) };
-  } catch (error) { return { error: actionErrorMessage(error, "The list couldn't be exported. Try again.") }; }
-}
-
-/** Every row of the report Bank transactions, for the CSV. */
-export async function exportBankReportAction(businessId: string, query: unknown): Promise<{ rows?: BankEntry[]; error?: string }> {
-  try {
-    const { user } = await requirePermission(businessId, "reports", "export");
-    await requirePermission(businessId, "banking", "view");
-    return { rows: listBankEntries(businessId, user.id, bankReportFilters(filtersFrom(query))) };
   } catch (error) { return { error: actionErrorMessage(error, "The list couldn't be exported. Try again.") }; }
 }
 

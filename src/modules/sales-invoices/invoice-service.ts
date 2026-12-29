@@ -1,3 +1,5 @@
+import { openInvoicesToday } from "@/modules/reports/aging-service";
+import { reportEnd } from "@/modules/reports/report-periods";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { dueDateFor } from "@/modules/payment-terms/terms";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -24,7 +26,7 @@ import {
   salesInvoiceLines,
   salesInvoices,
 } from "@/core/db/business-schema";
-import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
+import { addMinor, quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
 import {
   describeAmendment,
@@ -523,49 +525,24 @@ export function getOverviewInvoiceMetrics(
   filters?: { from?: string; to?: string },
 ): OverviewInvoiceMetrics {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const businessToday = getBusinessTodayIso();
   const dateFrom = validIsoDate(filters?.from) ?? null;
-  const dateTo = validIsoDate(filters?.to) ?? null;
+  const dateTo = reportEnd(filters?.to, filters?.from);
 
-  const aggRow = sqlite
+  const sales = sqlite
     .prepare(`
-      WITH ${SALES_ALLOCATED_CTE},
-      posted_balances AS (
-        SELECT
-          i.invoice_date,
-          i.due_date,
-          i.base_total_minor,
-          (i.total_minor - (${SALES_ALLOCATED_FOREIGN_EXPR})) AS foreign_balance_minor,
-          (i.base_total_minor - (${SALES_ALLOCATED_BASE_EXPR})) AS base_balance_minor
-        FROM sales_invoices i
-        LEFT JOIN receipt_alloc ra ON ra.invoice_id = i.id
-        LEFT JOIN credit_alloc ca ON ca.invoice_id = i.id
-        WHERE i.document_status = 'posted'
-      )
       SELECT
-        COALESCE(SUM(CASE
-          WHEN (@from IS NULL OR invoice_date >= @from)
-           AND (@to IS NULL OR invoice_date <= @to)
-          THEN base_total_minor ELSE 0 END), 0)
+        COALESCE((SELECT SUM(i.base_total_minor) FROM sales_invoices i
+            WHERE i.document_status = 'posted' AND (@from IS NULL OR i.invoice_date >= @from) AND i.invoice_date <= @to), 0)
           - COALESCE((SELECT SUM(cn.base_total_minor) FROM sales_credit_notes cn
-              WHERE cn.document_status = 'posted' AND (@from IS NULL OR cn.date >= @from) AND (@to IS NULL OR cn.date <= @to)), 0) AS postedSalesBaseMinor,
+              WHERE cn.document_status = 'posted' AND (@from IS NULL OR cn.date >= @from) AND cn.date <= @to), 0) AS postedSalesBaseMinor,
         (SELECT COUNT(*) FROM sales_invoices si
-          WHERE si.document_status = 'posted' AND (@from IS NULL OR si.invoice_date >= @from) AND (@to IS NULL OR si.invoice_date <= @to)
-            AND ${notFullyCredited(SALES_ORDER_SIDE)}) AS postedSalesCount,
-        COALESCE(SUM(base_balance_minor), 0) AS outstandingBaseMinor,
-        COALESCE(SUM(CASE WHEN foreign_balance_minor > 0 THEN 1 ELSE 0 END), 0) AS openCount,
-        COALESCE(SUM(CASE WHEN foreign_balance_minor > 0 AND due_date < @today THEN base_balance_minor ELSE 0 END), 0) AS overdueBaseMinor,
-        COALESCE(SUM(CASE WHEN foreign_balance_minor > 0 AND due_date < @today THEN 1 ELSE 0 END), 0) AS overdueCount
-      FROM posted_balances
+          WHERE si.document_status = 'posted' AND (@from IS NULL OR si.invoice_date >= @from) AND si.invoice_date <= @to
+            AND ${notFullyCredited(SALES_ORDER_SIDE)}) AS postedSalesCount
     `)
-    .get({ today: businessToday, from: dateFrom, to: dateTo }) as {
-    postedSalesBaseMinor: number;
-    postedSalesCount: number;
-    outstandingBaseMinor: number;
-    openCount: number;
-    overdueBaseMinor: number;
-    overdueCount: number;
-  };
+    .get({ from: dateFrom, to: dateTo }) as { postedSalesBaseMinor: number; postedSalesCount: number };
+  // The open invoices of the receivables ageing, so the cards and the reports say the same today.
+  const open = openInvoicesToday(businessId, userId);
+  const overdue = open.filter((row) => row.overdue_minor > 0);
 
   const recentRows = sqlite
     .prepare(`
@@ -605,12 +582,11 @@ export function getOverviewInvoiceMetrics(
   }>;
 
   return {
-    postedSalesBaseMinor: Number(aggRow.postedSalesBaseMinor || 0),
-    postedSalesCount: Number(aggRow.postedSalesCount || 0),
-    outstandingBaseMinor: Number(aggRow.outstandingBaseMinor || 0),
-    openCount: Number(aggRow.openCount || 0),
-    overdueBaseMinor: Number(aggRow.overdueBaseMinor || 0),
-    overdueCount: Number(aggRow.overdueCount || 0),
+    ...sales,
+    outstandingBaseMinor: addMinor(open.map((row) => row.base_carrying_minor)),
+    openCount: open.length,
+    overdueBaseMinor: addMinor(overdue.map((row) => row.base_carrying_minor)),
+    overdueCount: overdue.length,
     recentInvoices: recentRows.map((row) => ({
       id: row.id,
       invoiceNumber: row.invoice_number,

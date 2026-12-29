@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { ExpandableReportRows } from "@/components/reports/expandable-report-rows";
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
+import { LaterEntries, ReportBody } from "@/components/reports/report-notes";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { ReportSortHeader } from "@/components/reports/report-sort-header";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
@@ -16,7 +17,7 @@ import { formatQuantityMicros } from "@/modules/inventory/inventory-format";
 import { listProjects } from "@/modules/projects/project-service";
 import type { DrilldownParams } from "./drilldown-service";
 import { listSavedReports } from "./saved-report-service";
-import { getSalesByItem, getTradeByParty, ITEM_COLUMNS, PARTY_REPORTS, type ItemTradeRow, type PartyTradeRow, type ProfitLossCheck } from "./trade-report-service";
+import { countLaterDocuments, getSalesByItem, getTradeByParty, ITEM_COLUMNS, PARTY_REPORTS, type ItemTradeRow, type PartyTradeRow, type ProfitLossCheck } from "./trade-report-service";
 
 export type TradeReportQuery = { dateFrom?: string; dateTo?: string; projectId?: string; customerId?: string; sort?: string; dir?: string; viewId?: string };
 type Props = { business: { id: string; currency: string }; modules: readonly string[]; userId: string; query: TradeReportQuery };
@@ -24,7 +25,7 @@ type Props = { business: { id: string; currency: string }; modules: readonly str
 const TOTAL = "h-11 px-3";
 
 /** Title, saved views, CSV and PDF, and the period and other filters of a report. `children`: its table. */
-export function PeriodReportShell({ business, userId, report, title, query, filters, children }: Omit<Props, "modules"> & { report: "sales-by-customer" | "sales-by-item" | "purchases-by-supplier" | "cash-flow-statement"; title: string; filters?: ReactNode; children: ReactNode }) {
+export function PeriodReportShell({ business, userId, report, title, query, filters, later, children }: Omit<Props, "modules"> & { report: "sales-by-customer" | "sales-by-item" | "purchases-by-supplier" | "cash-flow-statement"; title: string; filters?: ReactNode; /** Entries dated ahead, not counted. */ later: number; children: ReactNode }) {
   const reportType = report.replaceAll("-", "_") as Parameters<typeof SavedReportToolbar>[0]["reportType"];
   const { viewId, ...currentConfig } = query;
   return (
@@ -41,7 +42,10 @@ export function PeriodReportShell({ business, userId, report, title, query, filt
         {query.sort ? <input type="hidden" name="sort" value={query.sort} /> : null}
         {query.dir ? <input type="hidden" name="dir" value={query.dir} /> : null}
       </ReportFilterBar>
-      {children}
+      <ReportBody query={query}>
+        {children}
+        <LaterEntries count={later} />
+      </ReportBody>
     </div>
   );
 }
@@ -87,13 +91,13 @@ export function PartyTradeReportPage({ report, ...props }: Props & { report: key
       <td className="tabular text-right">{row.invoices || "—"}</td>
       <Amount minor={row.netMinor} currency={currency} />
       <Amount minor={row.creditMinor} currency={currency} />
-      <td className="money text-right">{drill ? <ReportDrilldownButton businessId={businessId} currency={currency} label={formatMoney(row.afterMinor, currency)} query={drill} title="Show documents" /> : formatMoney(row.afterMinor, currency)}</td>
+      <td className="money text-right">{drill ? <ReportDrilldownButton businessId={businessId} currency={currency} label={formatMoney(row.afterMinor, currency)} query={drill} /> : formatMoney(row.afterMinor, currency)}</td>
       <Amount minor={row.vatMinor} currency={currency} />
       <Amount minor={row.totalMinor} currency={currency} className="in-[tbody]:font-medium" />
     </>
   );
   return (
-    <PeriodReportShell {...props} report={report} title={title} filters={<ProjectFilter {...props} />}>
+    <PeriodReportShell {...props} report={report} title={title} later={countLaterDocuments(businessId, userId, side, query)} filters={<ProjectFilter {...props} />}>
       {rows.length ? (
         <div className="data-panel overflow-x-auto">
           <table className="data-table min-w-table-xl">
@@ -128,14 +132,14 @@ export function SalesByItemReportPage(props: Props) {
       <Amount minor={row.averageMinor ?? null} currency={currency} />
       <Amount minor={row.netMinor} currency={currency} />
       <Amount minor={row.creditMinor} currency={currency} />
-      <td className="money text-right in-[tbody]:font-medium">{drill ? <ReportDrilldownButton businessId={businessId} currency={currency} label={formatMoney(row.afterMinor, currency)} query={drill} title="Show documents" /> : formatMoney(row.afterMinor, currency)}</td>
+      <td className="money text-right in-[tbody]:font-medium">{drill ? <ReportDrilldownButton businessId={businessId} currency={currency} label={formatMoney(row.afterMinor, currency)} query={drill} /> : formatMoney(row.afterMinor, currency)}</td>
     </>
   );
   const drill = (what: { itemId: string } | { text: string }): DrilldownParams => ({ kind: "sales", ...what, partyId: query.customerId, projectId: query.projectId, dateFrom: query.dateFrom, dateTo: query.dateTo });
   const nested = items.length > 0;
   const descriptions = freeText.rows.map((row) => <tr key={row.id}><td className={nested ? "pl-8!" : ""}>{row.name}</td>{cells(row, drill({ text: row.id }))}</tr>);
   return (
-    <PeriodReportShell {...props} report="sales-by-item" title="Sales by item" filters={<>
+    <PeriodReportShell {...props} report="sales-by-item" title="Sales by item" later={countLaterDocuments(businessId, userId, "sales", { ...query, partyId: query.customerId })} filters={<>
       <ReportFilter label="Customer"><Select searchable name="customerId" ariaLabel="Customer" defaultValue={query.customerId ?? ""} className="mt-1 min-w-48" options={[{ value: "", label: "All customers" }, ...listCustomers(businessId, userId).map((customer) => ({ value: customer.id, label: customer.name }))]} /></ReportFilter>
       <ProjectFilter {...props} />
     </>}>

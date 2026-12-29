@@ -185,7 +185,7 @@ test("payments mirror receipts", () => {
   assert.deepEqual(entries(id).map((row) => row.source_type), ["supplier_payment_superseded", "supplier_payment_amendment", "supplier_payment"]);
   assert.equal(journalSourceHref(b, "supplier_payment_superseded", `${id}:1`), `/b/${b}/purchases/payments/${id}`);
   assert.equal(journalSourceLabel("supplier_payment_amendment"), "Payment amendment reversal");
-  assert.equal(journalSourceLabel("sales_invoice_superseded"), "Sales invoice (superseded version)");
+  assert.equal(journalSourceLabel("sales_invoice_superseded"), "Sales invoice (earlier version)");
   assert.equal(journalSourceHref(b, "receipt_credit_allocation_amendment", "x:1"), null);
   sound();
 });

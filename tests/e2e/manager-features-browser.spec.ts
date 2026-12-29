@@ -205,7 +205,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await expect(page).not.toHaveURL(/basis=cash/);
 
     // Verify export CSV button is present
-    await expect(page.getByRole('button', { name: /Export CSV/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Export CSV/i })).toBeVisible();
   });
 
   test('9. Commercial register multi-select batch operations bar', async ({ page }) => {

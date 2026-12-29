@@ -3,6 +3,7 @@ import { BackLink } from "@/components/back-link";
 import { getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import {
+  getFxRevaluationChange,
   getFxRevaluationLines,
   getFxRevaluationRateDefaults,
   listFxRevaluations,
@@ -47,6 +48,12 @@ export default async function FxRevaluationPage({
     reversal_journal_entry_id: run.reversal_journal_entry_id,
   }));
   const selectedRun = runs.find((run) => run.id === search.run) ?? null;
+  // Only the newest one matters for the books of today, and the one that is open.
+  const checked = new Map([runs.find((run) => run.status === "posted"), selectedRun].flatMap((run) => (run ? [[run.id, run]] : [])));
+  const outdated = [...checked.values()].flatMap((run) => {
+    const change = getFxRevaluationChange(businessId, user.id, run.id);
+    return change ? [{ id: run.id, number: run.revaluation_number, date: run.date, wasMinor: run.net_adjustment_minor, nowMinor: change.missingRates.length ? null : change.netAdjustmentMinor }] : [];
+  });
 
   return (
     <div className="page-container space-y-6">
@@ -59,6 +66,7 @@ export default async function FxRevaluationPage({
         date={date}
         rateDefaults={getFxRevaluationRateDefaults(businessId, user.id, date)}
         runs={runs}
+        outdated={outdated}
         selectedRun={selectedRun}
         selectedRunLines={selectedRun ? getFxRevaluationLines(businessId, user.id, selectedRun.id) : []}
       />

@@ -5,6 +5,7 @@ import type { DocumentListQuery } from "@/lib/list-query-params";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { buildLikePattern, resolvePage, resolveSortSql } from "@/modules/shared/list-query-helpers";
 import { BANK_AMOUNT_SQL, CURRENT_ENTRIES_SQL } from "./bank-currency";
+import { reportEnd } from "@/modules/reports/report-periods";
 import { MATCH_SOURCE_TYPES } from "./matching-types";
 import type { EntryState } from "./words";
 
@@ -180,9 +181,9 @@ export function entryStateOf(sqlite: Database.Database, bankAccountId: string, s
 export const accountEntryFilters = (bankAccountId: string, query: DocumentListQuery): BankEntryFilters =>
   ({ bankAccountId, dateFrom: query.from, dateTo: query.to, state: query.status, q: query.q });
 
-/** What the report's address asks for. */
+/** What the report's address asks for: up to today without an end date. */
 export function bankReportFilters(query: Record<string, string | string[] | undefined>): BankEntryFilters {
   const one = (key: string) => (typeof query[key] === "string" && query[key] ? query[key] as string : undefined);
   const reconciled = one("reconciled");
-  return { bankAccountId: one("bankAccountId"), dateFrom: one("dateFrom"), dateTo: one("dateTo"), sourceType: one("sourceType"), reconciled: reconciled === "yes" || reconciled === "no" ? reconciled : undefined };
+  return { bankAccountId: one("bankAccountId"), dateFrom: one("dateFrom"), dateTo: reportEnd(one("dateTo"), one("dateFrom")), sourceType: one("sourceType"), reconciled: reconciled === "yes" || reconciled === "no" ? reconciled : undefined };
 }

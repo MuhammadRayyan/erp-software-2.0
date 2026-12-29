@@ -12,7 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
 import { formatDate, formatMoney } from "@/core/format";
-import { postFxRevaluationAction, previewFxRevaluationAction, voidFxRevaluationAction } from "./fx-revaluation-actions";
+import { Callout } from "@/components/ui/callout";
+import { postFxRevaluationAction, previewFxRevaluationAction, redoFxRevaluationAction, voidFxRevaluationAction } from "./fx-revaluation-actions";
 import type { FxRevaluationKind, FxRevaluationPreview } from "./services/fx-revaluation-service";
 import { InfoTip } from "@/components/ui/info-tip";
 import { saveAnswer } from "@/lib/action-result";
@@ -26,6 +27,9 @@ export type FxRunSummary = {
   status: "posted" | "void"; line_count: number; rates: Record<string, string>;
   journal_entry_id: string | null; reversal_journal_entry_id: string | null;
 };
+
+/** A run whose day has changed since: what it comes to now, null while a rate is missing. */
+export type OutdatedFxRun = { id: string; number: string; date: string; wasMinor: number; nowMinor: number | null };
 
 export type FxRunLine = {
   id: string; kind: FxRevaluationKind; source_number: string; party_name: string | null; account_name: string;
@@ -74,12 +78,13 @@ function FxRevaluationLinesTable({ lines, baseCurrency }: {
   </tr>)}</tbody></table></div>;
 }
 
-export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDefaults, runs, selectedRun, selectedRunLines }: {
+export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDefaults, runs, outdated, selectedRun, selectedRunLines }: {
   businessId: string;
   baseCurrency: string;
   date: string;
   rateDefaults: FxRateDefault[];
   runs: FxRunSummary[];
+  outdated: OutdatedFxRun[];
   selectedRun: FxRunSummary | null;
   selectedRunLines: FxRunLine[];
 }) {
@@ -138,7 +143,23 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
     });
   }
 
+  function redo(run: OutdatedFxRun) {
+    startTransition(async () => {
+      const result = await saveAnswer(redoFxRevaluationAction(businessId, run.id));
+      if (result.error) { toast.error(result.error); return; }
+      toast.success(result.revaluationNumber ? `Voided ${run.number}, posted ${result.revaluationNumber}` : `Voided ${run.number}; nothing is left to revalue`);
+      router.push(`/b/${businessId}/accounting/fx-revaluation?date=${run.date}&run=${result.id}`);
+      router.refresh();
+    });
+  }
+
   return <div className="space-y-8">
+    {outdated.map((run) => <Callout key={run.id} tone="warning">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p><span className="font-medium">{run.number}: entries dated up to {formatDate(run.date)} have changed since.</span>{run.nowMinor !== null && run.nowMinor !== run.wasMinor && <> It says <SignedMoney minor={run.wasMinor} currency={baseCurrency} />, now it comes to <SignedMoney minor={run.nowMinor} currency={baseCurrency} />.</>}</p>
+        <Button press type="button" size="sm" variant="secondary" permission="delete" disabled={pending} onClick={() => redo(run)}>Do it again</Button>
+      </div>
+    </Callout>)}
     <section className="rounded-lg border border-border bg-surface-raised p-5">
       <div className="flex items-center gap-1.5"><h2 className="text-base font-semibold">New revaluation</h2><InfoTip label="About revaluation">Restates open foreign-currency invoices, advances and bank balances at closing rates. The entry reverses the next day, so later payments are not affected.</InfoTip></div>
       {error && <div className="mt-4"><FormError message={error} /></div>}

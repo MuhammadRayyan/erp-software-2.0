@@ -11,10 +11,6 @@ import { getPayablesAging, getReceivablesAging, type AgingRow } from "./aging-se
 
 export type CashFlowHorizon = 30 | 60 | 90;
 
-type ForecastBucket = "Overdue" | "1–7 Days" | "8–30 Days" | "31–60 Days" | "61–90 Days" | "Beyond 90 Days";
-const forecastBucket = (days: number): ForecastBucket =>
-  days < 0 ? "Overdue" : days <= 7 ? "1–7 Days" : days <= 30 ? "8–30 Days" : days <= 60 ? "31–60 Days" : days <= 90 ? "61–90 Days" : "Beyond 90 Days";
-
 type ForecastLiquidAccount = {
   id: string;
   name: string;
@@ -39,7 +35,6 @@ type ForecastInflowItem = {
   baseCarryingMinor: number;
   daysFromAsOf: number;
   isOverdue: boolean;
-  ageBucket: ForecastBucket;
 };
 
 type ForecastOutflowItem = {
@@ -57,7 +52,6 @@ type ForecastOutflowItem = {
   baseCarryingMinor: number;
   daysFromAsOf: number;
   isOverdue: boolean;
-  ageBucket: ForecastBucket;
 };
 
 type ForecastDayLedger = {
@@ -90,13 +84,6 @@ type CashFlowForecastSummary = {
   runwayStatus: "healthy" | "caution" | "deficit";
   overdueInflowsMinor: number;
   overdueOutflowsMinor: number;
-  bucketSummaries: {
-    overdue: { inflowsMinor: number; outflowsMinor: number; netMinor: number };
-    days1To7: { inflowsMinor: number; outflowsMinor: number; netMinor: number };
-    days8To30: { inflowsMinor: number; outflowsMinor: number; netMinor: number };
-    days31To60: { inflowsMinor: number; outflowsMinor: number; netMinor: number };
-    days61To90: { inflowsMinor: number; outflowsMinor: number; netMinor: number };
-  };
 };
 
 export type CashFlowForecastData = {
@@ -182,7 +169,7 @@ export function getCashFlowForecast(
   const aging = { includeFutureDated: asOfDate >= getBusinessTodayIso() };
   const dueIn = (dueDate: string) => {
     const daysFromAsOf = Math.floor((Date.parse(`${dueDate}T00:00:00Z`) - asOfTs) / 86_400_000);
-    return { dueDate, daysFromAsOf, isOverdue: daysFromAsOf < 0, ageBucket: forecastBucket(daysFromAsOf) };
+    return { dueDate, daysFromAsOf, isOverdue: daysFromAsOf < 0 };
   };
   const openItems = (rows: AgingRow[]) =>
     rows
@@ -206,11 +193,8 @@ export function getCashFlowForecast(
   const inflows: ForecastInflowItem[] = openItems(getReceivablesAging(businessId, userId, asOfDate, aging).rows)
     .map(({ row, item }) => ({ ...item, customerId: row.party_id, customerName: row.party_name }));
 
-  const supplierNumbers = new Map(
-    (sqlite.prepare("SELECT id, supplier_invoice_number AS number FROM purchase_invoices").all() as { id: string; number: string }[]).map((bill) => [bill.id, bill.number]),
-  );
   const outflows: ForecastOutflowItem[] = openItems(getPayablesAging(businessId, userId, asOfDate, aging).rows)
-    .map(({ row, item }) => ({ ...item, supplierId: row.party_id, supplierName: row.party_name, supplierInvoiceNumber: supplierNumbers.get(row.document_id) ?? "" }));
+    .map(({ row, item }) => ({ ...item, supplierId: row.party_id, supplierName: row.party_name, supplierInvoiceNumber: row.supplier_number ?? "" }));
   for (const { period, dueOn, amountMinor } of salariesDueByMonth(sqlite, asOfDate, aging)) {
     outflows.push({
       href: `/b/${businessId}/payroll/payslips?month=${period}`, documentId: `salaries-${period}`, documentNumber: "", supplierId: "", supplierName: `Salaries, ${periodLabel(period)}`, supplierInvoiceNumber: "",
@@ -309,36 +293,7 @@ export function getCashFlowForecast(
     });
   }
 
-  // 5. Bucket summaries
-  const bucketSummaries = {
-    overdue: { inflowsMinor: 0, outflowsMinor: 0, netMinor: 0 },
-    days1To7: { inflowsMinor: 0, outflowsMinor: 0, netMinor: 0 },
-    days8To30: { inflowsMinor: 0, outflowsMinor: 0, netMinor: 0 },
-    days31To60: { inflowsMinor: 0, outflowsMinor: 0, netMinor: 0 },
-    days61To90: { inflowsMinor: 0, outflowsMinor: 0, netMinor: 0 },
-  };
-
-  for (const inf of inflows) {
-    if (inf.ageBucket === "Overdue") bucketSummaries.overdue.inflowsMinor += inf.baseCarryingMinor;
-    else if (inf.ageBucket === "1–7 Days") bucketSummaries.days1To7.inflowsMinor += inf.baseCarryingMinor;
-    else if (inf.ageBucket === "8–30 Days") bucketSummaries.days8To30.inflowsMinor += inf.baseCarryingMinor;
-    else if (inf.ageBucket === "31–60 Days") bucketSummaries.days31To60.inflowsMinor += inf.baseCarryingMinor;
-    else if (inf.ageBucket === "61–90 Days") bucketSummaries.days61To90.inflowsMinor += inf.baseCarryingMinor;
-  }
-
-  for (const out of outflows) {
-    if (out.ageBucket === "Overdue") bucketSummaries.overdue.outflowsMinor += out.baseCarryingMinor;
-    else if (out.ageBucket === "1–7 Days") bucketSummaries.days1To7.outflowsMinor += out.baseCarryingMinor;
-    else if (out.ageBucket === "8–30 Days") bucketSummaries.days8To30.outflowsMinor += out.baseCarryingMinor;
-    else if (out.ageBucket === "31–60 Days") bucketSummaries.days31To60.outflowsMinor += out.baseCarryingMinor;
-    else if (out.ageBucket === "61–90 Days") bucketSummaries.days61To90.outflowsMinor += out.baseCarryingMinor;
-  }
-
-  bucketSummaries.overdue.netMinor = bucketSummaries.overdue.inflowsMinor - bucketSummaries.overdue.outflowsMinor;
-  bucketSummaries.days1To7.netMinor = bucketSummaries.days1To7.inflowsMinor - bucketSummaries.days1To7.outflowsMinor;
-  bucketSummaries.days8To30.netMinor = bucketSummaries.days8To30.inflowsMinor - bucketSummaries.days8To30.outflowsMinor;
-  bucketSummaries.days31To60.netMinor = bucketSummaries.days31To60.inflowsMinor - bucketSummaries.days31To60.outflowsMinor;
-  bucketSummaries.days61To90.netMinor = bucketSummaries.days61To90.inflowsMinor - bucketSummaries.days61To90.outflowsMinor;
+  const overdue = (items: readonly { isOverdue: boolean; baseCarryingMinor: number }[]) => items.filter((item) => item.isOverdue).reduce((sum, item) => sum + item.baseCarryingMinor, 0);
 
   // Horizon-filtered totals
   const inHorizonInflows = inflows.filter((inf) => inf.daysFromAsOf <= horizonDays);
@@ -352,8 +307,8 @@ export function getCashFlowForecast(
   let runwayStatus: "healthy" | "caution" | "deficit" = "healthy";
   if (minProjectedCash < 0) {
     runwayStatus = "deficit";
-  } else if (minProjectedCash < startingCashMinor * 0.25 || minProjectedCash < 500_000) {
-    // Under 25% of starting cash or under 5,000 in base currency
+  } else if (minProjectedCash < startingCashMinor && (minProjectedCash < startingCashMinor * 0.25 || minProjectedCash < 500_000)) {
+    // It goes down, to under 25% of starting cash or under 5,000 in base currency
     runwayStatus = "caution";
   }
 
@@ -371,9 +326,8 @@ export function getCashFlowForecast(
     deficitDaysCount,
     firstDeficitDate,
     runwayStatus,
-    overdueInflowsMinor: bucketSummaries.overdue.inflowsMinor,
-    overdueOutflowsMinor: bucketSummaries.overdue.outflowsMinor,
-    bucketSummaries,
+    overdueInflowsMinor: overdue(inflows),
+    overdueOutflowsMinor: overdue(outflows),
   };
 
   return {

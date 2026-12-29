@@ -47,8 +47,10 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "prior_period");
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page).toHaveURL(/compareMode=prior_period/);
-  await expect(page.getByRole("columnheader", { name: "Variance" })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Var %" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Change", exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Change %" })).toBeVisible();
+  // The dates it compares stand in the fields.
+  await expect(page.locator('input[name="dateFrom"]')).toHaveValue(/^\d{4}-\d\d-01$/);
 
   // Custom date inputs toggle immediately client-side before submitting & submit cleanly
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "custom");
@@ -59,8 +61,8 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page).toHaveURL(/compareMode=custom/);
   await expect(page).toHaveURL(/compareDateFrom=2025-01-01/);
-  await expect(page.getByRole("columnheader", { name: "01 Jan 2025 – 31 Dec 2025" })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Variance" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "1 Jan to 31 Dec 2025" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Change", exact: true })).toBeVisible();
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "prior_period");
   await expect(page.locator('input[name="compareDateFrom"]')).toHaveCount(0);
 
@@ -74,16 +76,16 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await expect(page).toHaveURL(/compareMode=custom/);
   await expect(page).toHaveURL(/compareThroughDate=2025-12-31/);
   await expect(page.getByRole("columnheader", { name: "As of 31 Dec 2025" })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Change" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Change", exact: true })).toBeVisible();
   await page.goto(`/b/${f.businessId}/reports/profit-loss?compareMode=prior_period`);
 
   // Click first non-zero balance to open drill-down modal
-  const drillBtn = page.locator('button[title^="Drill down into"]').first();
+  const drillBtn = page.locator("table td.money button").first();
   await expect(drillBtn).toBeVisible();
   await drillBtn.click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Document", exact: true })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Net", exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Amount", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).first().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -99,7 +101,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await expect(savedSelect).toBeVisible();
   await selectComboboxOption(page, savedSelect, "E2E Comparative View");
   await expect(page).toHaveURL(/compareMode=prior_period/);
-  await expect(page.getByRole("columnheader", { name: "Variance" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Change", exact: true })).toBeVisible();
 
   // 3. Create an unpaid Purchase Invoice so both AR & AP reports have live rows, then verify drill-down links
   await page.goto(`/b/${f.businessId}/purchases/invoices/new`);

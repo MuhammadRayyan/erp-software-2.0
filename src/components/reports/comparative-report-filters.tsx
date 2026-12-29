@@ -2,6 +2,7 @@
 
 import { ReportDate, ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
 import { useState } from "react";
+import { COMPARE_WORDS } from "@/modules/reports/report-periods";
 import { Select } from "@/components/ui/select";
 
 const BASIS_OPTIONS = [
@@ -11,8 +12,8 @@ const BASIS_OPTIONS = [
 
 const PL_COMPARE_OPTIONS = [
   { value: "none", label: "No comparison" },
-  { value: "prior_period", label: "Prior period + variance" },
-  { value: "prior_year", label: "Prior year + variance" },
+  { value: "prior_period", label: COMPARE_WORDS.periodBefore },
+  { value: "prior_year", label: "Same period last year" },
   { value: "last_3_months", label: "Last 3 months" },
   { value: "last_4_quarters", label: "Last 4 quarters" },
   { value: "custom", label: "Custom dates" },
@@ -20,9 +21,9 @@ const PL_COMPARE_OPTIONS = [
 
 const BS_COMPARE_OPTIONS = [
   { value: "none", label: "No comparison" },
-  { value: "prior_month", label: "Prior month" },
-  { value: "prior_quarter", label: "Prior quarter" },
-  { value: "prior_year", label: "Prior year" },
+  { value: "prior_month", label: "Month before" },
+  { value: "prior_quarter", label: "Quarter before" },
+  { value: "prior_year", label: "Year before" },
   { value: "custom", label: "Custom date" },
 ];
 

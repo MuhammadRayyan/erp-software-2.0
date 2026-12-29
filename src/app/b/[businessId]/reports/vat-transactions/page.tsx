@@ -1,3 +1,4 @@
+import { ReportBody } from "@/components/reports/report-notes";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { PageHeader } from "@/components/page-header";
 import { BackLink } from "@/components/back-link";
@@ -94,6 +95,7 @@ export default async function VatTransactionsPage({
       </div>
     </form>
 
+    <ReportBody query={query}>
     <div className="data-panel">
       <div className="overflow-x-auto">
       <table className="data-table min-w-table-2xl">
@@ -115,5 +117,6 @@ export default async function VatTransactionsPage({
         <ListPagination pathname={`/b/${businessId}/reports/vat-transactions`} searchParams={pageParams} info={info} defaultPageSize={REPORT_PAGE_SIZE} />
       )}
     </div>
+    </ReportBody>
   </div>;
 }

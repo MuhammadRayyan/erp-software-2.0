@@ -8,7 +8,8 @@ import { requireModule } from "@/core/permissions/require-module";
 import { listBankAccounts } from "@/modules/banking/bank-account-service";
 import { bankReportFilters, pageBankEntries } from "@/modules/banking/bank-entries";
 import { EntryName, EntryStateBadge, EntryType } from "@/modules/banking/entry-cells";
-import { BankReportCsvButton } from "@/modules/reports/bank-report-csv-button";
+import { countLaterEntries } from "@/modules/reports/later-entries";
+import { LaterEntries, ReportBody } from "@/components/reports/report-notes";
 import { Select } from "@/components/ui/select";
 
 const SOURCE_OPTIONS = [
@@ -62,13 +63,12 @@ export default async function BankTransactionsReportPage({
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
       
       <PageHeader title="Bank transactions">
-        <BankReportCsvButton businessId={businessId} rows={rows} total={info.total} />
-        <ReportExportButtons businessId={businessId} report="bank-transactions" csv={false} />
+        <ReportExportButtons businessId={businessId} report="bank-transactions" />
       </PageHeader>
 
       <ReportFilterBar>
         <ReportDate label="From" name="dateFrom" value={filters.dateFrom} />
-        <ReportDate label="To" name="dateTo" value={filters.dateTo} />
+        <ReportDate label="To" name="dateTo" value={single.get("dateTo") ?? undefined} />
         <ReportFilter label="Account">
           <Select searchable
             key={filters.bankAccountId ?? ""}
@@ -101,6 +101,7 @@ export default async function BankTransactionsReportPage({
         </ReportFilter>
       </ReportFilterBar>
 
+      <ReportBody query={filters}>
       {info.total > 0 ? (
         <div className="data-panel">
           <div className="overflow-x-auto">
@@ -150,6 +151,8 @@ export default async function BankTransactionsReportPage({
       ) : (
         <EmptyState title="No bank activity for these filters" description="Change the account, date, type or reconciliation filter." />
       )}
+      <LaterEntries count={countLaterEntries(businessId, user.id, "cash", { ...filters, accountId: accounts.find((account) => account.id === filters.bankAccountId)?.ledger_account_id })} />
+      </ReportBody>
     </div>
   );
 }

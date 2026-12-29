@@ -77,7 +77,7 @@ test("a customer statement: one view, a period, PDF and email", async ({ page })
 
 test("a supplier statement, and the statement reports show the same statement", async ({ page }) => {
   const supplierId = await openStatement(page, "supplier");
-  await expect(page.getByRole("region", { name: "Statement" })).toContainText("Payable balance");
+  await expect(page.getByRole("region", { name: "Statement" })).toContainText("You owe");
   await page.goto(`/b/${demoBusinessId()}/reports/supplier-statement?supplierId=${supplierId}`);
   await expect(page.getByRole("region", { name: "Statement" })).toContainText("Period total");
   await expect(page.getByRole("link", { name: "PDF", exact: true })).toBeVisible();

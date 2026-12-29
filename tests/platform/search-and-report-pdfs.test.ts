@@ -149,8 +149,9 @@ test("the printed figures are the reports' own", () => {
   assert.deepEqual(cell(build("trial-balance"), "Total"), ["Total", "", amount(trial.debitMinor), amount(trial.creditMinor)]);
   const sheet = build("balance-sheet");
   assert.equal(cell(sheet, "Total assets")![1], cell(sheet, "Total liabilities & equity")![1]);
-  // The profit of all time is what the balance sheet calls retained earnings.
-  assert.equal(cell(build("profit-loss"), "Net profit / (loss)")![1], cell(sheet, "Retained earnings (current period)")![1]);
+  // The profit of all time is on the balance sheet, apart for this year and the years before.
+  const plain = (value?: string) => Number((value ?? "0").replaceAll(",", ""));
+  assert.equal(plain(cell(build("profit-loss"), "Net profit / (loss)")![1]).toFixed(2), (plain(cell(sheet, "Profit this year")?.[1]) + plain(cell(sheet, "Profit of earlier years")?.[1])).toFixed(2));
   const aging = getReceivablesAging(b, owner, today);
   const receivable = build("accounts-receivable");
   assert.equal(cell(receivable, "Total", 1)![5], amount(aging.tieOut.subledgerMinor));
@@ -161,11 +162,11 @@ test("the printed figures are the reports' own", () => {
   const query = { dateFrom: today };
   const ledger = build("general-ledger", query).tables[0].rows;
   const rows = getGeneralLedger(b, owner, query);
-  assert.equal(ledger.filter((row) => !row.kind && row.cells[1]).length, rows.length);
+  assert.equal(ledger.filter((row) => !row.kind && row.cells[6]).length, rows.length);
   const closings = new Map([...getLedgerOpenings(b, owner, query)].filter(([, balance]) => balance));
   assert.ok([...closings.keys()].some((account) => !rows.some((row) => row.account_id === account)), "an account that only carries a balance");
   for (const row of rows) closings.set(row.account_id, row.balanceMinor);
-  assert.deepEqual(ledger.filter((row) => row.kind === "total").map((row) => row.cells[6]).sort(), [...closings.values()].map(amount).sort());
+  assert.deepEqual(ledger.filter((row) => row.kind === "total").map((row) => row.cells[5]).sort(), [...closings.values()].map(amount).sort());
   assert.throws(() => build("vat-return"), /not found/);
 });
 
@@ -197,7 +198,7 @@ test("ageing shows the check against the ledger, and the bank report what is rec
   const { tieOut } = getReceivablesAging(b, owner, today);
   const check = build("accounts-receivable").tables.at(-1)!;
   assert.equal(check.title, "Check against the ledger");
-  assert.deepEqual(check.rows.map((row) => row.cells[1]), [tieOut.subledgerMinor, tieOut.glMinor, tieOut.differenceMinor].map((minor) => formatAmount(minor, "AED")));
+  assert.deepEqual(check.rows.map((row) => row.cells[1]), [tieOut.subledgerMinor, ...tieOut.revaluations.map((run) => run.amountMinor), tieOut.glMinor, tieOut.differenceMinor].map((minor) => formatAmount(minor, "AED")));
   const bank = build("bank-transactions");
   assert.ok(bank.tables.length > 0);
   const column = bank.tables[0].columns.findIndex((entry) => entry.label === "Bank statement");
@@ -215,11 +216,11 @@ test("a report prints on the letterhead whatever the template hides, escaped, an
     const settings = { ...defaultSettings, ...preset.look, templateType: "layout" as const, watermarkText: "COPY" };
     const html = renderLayoutDocument(parts.expandPage(parts.presetPage(preset.key)), { data, variant, settings });
     const body = html.slice(html.indexOf("<body"));
-    for (const expected of ["ACCOUNTS RECEIVABLE", "As at", "&lt;img src=x onerror=1&gt;", "Unapplied credits"]) assert.ok(body.includes(expected), `${preset.key}: ${expected}`);
+    for (const expected of ["ACCOUNTS RECEIVABLE", "As at", "&lt;img src=x onerror=1&gt;", "Unused credits"]) assert.ok(body.includes(expected), `${preset.key}: ${expected}`);
     for (const absent of ["<img src=x", "CUSTOMER<", "Authorized Signatory", "Thank you", "COPY", "For customer"]) assert.ok(!body.includes(absent), `${preset.key}: ${absent}`);
   }
   const bare = renderLayoutDocument({ content: [] }, { data, variant, settings: defaultSettings });
-  for (const expected of ["ACCOUNTS RECEIVABLE", "As at", "Unapplied credits"]) assert.ok(bare.includes(expected), `an empty page: ${expected}`);
+  for (const expected of ["ACCOUNTS RECEIVABLE", "As at", "Unused credits"]) assert.ok(bare.includes(expected), `an empty page: ${expected}`);
   assert.equal((await renderReportPdf(b, owner, "Biz", report)).subarray(0, 4).toString(), "%PDF");
 });
 
