@@ -1126,6 +1126,8 @@ export function DocumentLineTable({
       if (column === "account") return holds(held, "accounts");
       if (column === "project") return holds(held, "projects");
       if (column === "item" || column === "quantity" || column === "actions") return linesHeld || (goodsHeld && (column === "item" || Boolean(line?.itemId)));
+      // What stock came in at.
+      if (column === "unitPrice" && plainPrice?.field === "unitCost" && goodsHeld) return Boolean(line?.itemId);
       return linesHeld && (column === "unitPrice" || column === "discount" || column === "taxCode");
     };
     if (!held?.length) return cols;

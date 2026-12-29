@@ -54,7 +54,7 @@ test("a voided later note and its void don't hold the earlier one", () => {
   const first = deliver(item, "1", day(10));
   const second = deliver(item, "2", day(5));
   assert.throws(() => deliveries.voidDeliveryNote(b, u, first), { message: new RegExp(`^AC unit moved again on ${numberOf(second)} \\(.+\\)\\. Void ${numberOf(second)} first, or put the stock right with a stock adjustment\\.$`) });
-  assert.match(deliveries.getDeliveryNote(b, u, first)!.editLock!, /^AC unit moved again on DEL-.+ Date, items, quantities and location stay/);
+  assert.match(deliveries.getDeliveryNote(b, u, first)!.editLock!.text, /^AC unit moved again on DEL-.+ Date, items, quantities and location stay/);
   deliveries.voidDeliveryNote(b, u, second);
   assert.equal(deliveries.getDeliveryNote(b, u, first)!.editLock, null);
   saveNote(first, { lines: [{ ...note(first).lines[0], quantity: "3" }] });

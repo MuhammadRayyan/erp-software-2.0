@@ -2,7 +2,7 @@ import { recordVersion } from "@/modules/shared/record-version";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
-import { Callout } from "@/components/ui/callout";
+import { EditLockNotice } from "@/components/documents/held-fields";
 import { requireModule } from "@/core/permissions/require-module";
 import { getGoodsReceipt, goodsReceiptToInput } from "@/modules/inventory/goods-receipt-service";
 import { StockDocumentForm } from "@/modules/inventory/stock-document-form";
@@ -26,8 +26,9 @@ export default async function EditGoodsReceiptPage({ params }: { params: Promise
         ]}
       />
       <PageHeader title="Edit goods receipt" />
-      {record.editLock && <Callout className="mb-5">{record.editLock}</Callout>}
+      <EditLockNotice lock={record.editLock} />
       <StockDocumentForm
+        held={record.editLock?.held}
         kind="goods-receipt"
         businessId={businessId}
         documentId={receiptId}

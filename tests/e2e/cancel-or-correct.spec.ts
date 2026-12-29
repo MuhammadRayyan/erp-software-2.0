@@ -81,12 +81,15 @@ test.describe("Cancel or correct", () => {
     await shot(page, "cancel-paid");
     await dialog.getByLabel("Reason").fill("Ordered twice");
     await dialog.getByRole("button", { name: "Issue credit note" }).click();
+    // One stays on the invoice; the credit note is a link there.
+    await expect(page.getByText(/^Cancelled with credit note/)).toBeVisible();
+    await expect(page.getByText(/unused/)).toBeVisible();
+    await page.getByText(/^Cancelled with credit note/).getByRole("link").first().click();
     await page.waitForURL(/\/sales\/credit-notes\/[0-9a-f-]{36}/);
     await expect(page.getByRole("button", { name: "Refund", exact: true })).toBeVisible();
     await shot(page, "cancel-credit-note");
 
     await page.goto(`${s.base}/sales/invoices/${id}`);
-    await expect(page.getByText(/^Cancelled with credit note/)).toBeVisible();
     await shot(page, "cancelled-invoice");
     await page.getByRole("button", { name: /^More/ }).first().click();
     await expect(page.getByRole("menuitem", { name: "Cancel or correct" })).toBeVisible();
