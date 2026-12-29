@@ -116,26 +116,92 @@ test("a note that goes over by rounding alone is the rest; one that credits a fi
   assert.equal(document([{ quantity: 10_000, price: 9_999 }], { settle: all }).totalMinor, 10_499);
 });
 
+test("the rest typed by hand is the rest, whichever way its VAT rounds", () => {
+  // 100.10 and 5.01 of VAT: half takes 2.50, and the other half typed as an amount of its own 2.50 as well.
+  const invoice = document([{ quantity: 10_000, price: 10_010 }]);
+  const half = document([{ quantity: 5_000, price: 10_010 }], { settle: rest(invoice)! });
+  const typed = document([{ quantity: 10_000, price: 5_005, description: "Rest" }], { settle: rest(invoice, half)! });
+  assert.deepEqual([invoice.totalMinor, half.totalMinor, typed.totalMinor], [10_511, 5_255, 5_256]);
+  assert.equal(rest(invoice, half, typed), null);
+  // The same with prices that include VAT: the total stays as typed, its VAT is what is left.
+  const inclusive = document([{ quantity: 10_000, price: 10_009 }], { inclusive: true });
+  const first = document([{ quantity: 10_000, price: 5_003, description: "Part" }], { inclusive: true, settle: rest(inclusive)! });
+  const last = document([{ quantity: 10_000, price: 5_006, description: "Rest" }], { inclusive: true, settle: rest(inclusive, first)! });
+  assert.deepEqual([last.totalMinor, rest(inclusive, first, last)], [5_006, null]);
+});
+
+test("one VAT rate credited in full takes all of its VAT, while another stays open", () => {
+  const invoice = document([{ quantity: 10_000, price: 10_010, description: "A" }, { quantity: 10_000, price: 20_000, rate: "zero", description: "B" }]);
+  const notes = [document([{ quantity: 5_000, price: 10_010, description: "A" }], { settle: rest(invoice)! })];
+  notes.push(document([{ quantity: 10_000, price: 5_005, description: "Rest of A" }], { settle: rest(invoice, ...notes)! }));
+  assert.equal(notes[1].totalMinor, 5_256);
+  assert.equal(closeWith(invoice, notes).last.totalMinor, 20_000);
+});
+
+test("many small notes never take more VAT than there is", () => {
+  // Each 0.10 rounds its VAT up to 0.01, so ten of twenty take all 0.10 of it.
+  for (const inclusive of [false, true]) {
+    const invoice = document([{ quantity: 200_000, price: 10 }], { inclusive });
+    const notes: ReturnType<typeof document>[] = [];
+    for (let piece = 0; piece < 19; piece += 1) notes.push(document([{ quantity: 10_000, price: 10 }], { inclusive, settle: rest(invoice, ...notes)! }));
+    closeWith(invoice, notes);
+  }
+  // Twenty deliveries of 10.10: nineteen take 9.69 of 10.10 VAT, the last one 0.41 instead of 0.51.
+  const invoice = document([{ quantity: 200_000, price: 1_010 }]);
+  const notes = Array.from({ length: 19 }, () => document([{ quantity: 10_000, price: 1_010 }]));
+  const { left, last } = closeWith(invoice, notes);
+  assert.deepEqual([typedOf(left.lines)[0].quantity, last.totalMinor], [10_000, 1_051]);
+});
+
+test("a fil of VAT that stands alone, because the invoice was changed after its notes: a line without a price takes it", () => {
+  const invoice = document([{ quantity: 10_000, price: 10_010 }, { quantity: 10_000, price: 1_000, rate: "zero", description: "B" }]);
+  const halves = [1, 2].map(() => document([{ quantity: 10_000, price: 5_005, description: "Half" }]));
+  const { left, last } = closeWith(invoice, halves);
+  assert.deepEqual([left.lines.map((line) => line.unitPriceMinor), last.totalMinor], [[1_000, 0], 1_001]);
+  const alone = document([{ quantity: 10_000, price: 10_010 }]);
+  assert.equal(closeWith(alone, halves).last.totalMinor, 1);
+});
+
 test("any invoice, credited in any parts, ends at zero", () => {
   let seed = 20261229;
   const random = (limit: number) => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) % limit;
   const rates = Object.keys(RATES) as Rate[];
-  for (let round = 0; round < 400; round += 1) {
+  let taken = 0;
+  for (let round = 0; round < 1_500; round += 1) {
     const inclusive = random(2) === 1;
-    const discount: DocumentDiscount = [NONE, { type: "percentage" as const, value: `${1 + random(30)}.${random(10)}` }, { type: "fixed" as const, value: `${random(5)}.${10 + random(89)}` }][random(3)];
+    const small = random(4) === 0;
+    const discount: DocumentDiscount = [NONE, { type: "percentage" as const, value: `${1 + random(30)}.${random(10)}` }, { type: "fixed" as const, value: `${random(5)}.${10 + random(89)}` }][random(small ? 2 : 3)];
     const typed: Typed[] = Array.from({ length: 1 + random(5) }, (_, index) => ({
-      quantity: 2_500 * (1 + random(30)), price: 500 + random(90_000), rate: rates[random(4)], description: `Line ${index}`,
-      ...(random(4) === 0 ? { discount: random(2) ? ["percentage", `${random(50)}.5`] as ["percentage", string] : ["fixed", "1.07"] as ["fixed", string] } : {}),
+      quantity: 2_500 * (1 + random(30)), price: small ? 1 + random(200) : 500 + random(90_000), rate: rates[random(4)], description: `Line ${index}`,
+      ...(random(4) === 0 ? { discount: random(2) ? ["percentage", `${random(50)}.5`] as ["percentage", string] : ["fixed", small ? "0.00" : "1.07"] as ["fixed", string] } : {}),
     }));
     const invoice = document(typed, { inclusive, discount });
+    if (invoice.totalMinor === 0) continue;
     const notes: ReturnType<typeof document>[] = [];
-    for (let part = random(4); part > 0; part -= 1) {
+    /** What is left at a rate in the terms of the lines; nobody takes more than that, but for rounding. */
+    const open = (key: string, of: (line: RestSourceLine) => number) => [invoice, ...notes].reduce((sum, source, index) => sum + (index ? -1 : 1) * source.lines.filter((line) => line.groupKey === key).reduce((all, line) => all + of(line), 0), 0);
+    for (let part = random(7); part > 0; part -= 1) {
       const left = rest(invoice, ...notes);
       if (!left) break;
-      const lines = typedOf(left.lines).map((line) => ({ ...line, quantity: Math.max(1, Math.floor(line.quantity / (2 + random(4)))) }));
-      const note = document(lines, { inclusive, discount: left.discount.type === "percentage" ? left.discount : NONE });
-      if (note.totalMinor <= invoice.totalMinor - notes.reduce((sum, entry) => sum + entry.totalMinor, 0) && rest(invoice, ...notes, note)) notes.push(note);
+      const all = typedOf(left.lines);
+      // Pieces of the lines, amounts typed by hand, or one VAT rate credited in full.
+      const lines = [
+        () => all.map((line) => ({ ...line, quantity: Math.max(1, Math.floor(line.quantity / (2 + random(4)))) })),
+        () => all.map((line) => ({ ...line, quantity: 10_000, price: Math.floor(line.price * line.quantity / 10_000 / (1 + random(3))), discount: undefined, description: "By hand" })),
+        () => all.filter((line) => line.rate === all[0].rate),
+      ][random(3)]();
+      const note = document(lines, { inclusive, discount: left.discount.type === "percentage" ? left.discount : NONE, settle: left });
+      const own = (line: RestSourceLine) => (inclusive && !line.selfAssessed ? line.grossAmountMinor : line.netAmountMinor);
+      const fits = note.totalMinor <= invoice.totalMinor - notes.reduce((sum, entry) => sum + entry.totalMinor, 0)
+        && [...new Set(note.lines.map((line) => line.groupKey))].every((key) => note.lines.filter((line) => line.groupKey === key).reduce((sum, line) => sum + own(line), 0) <= open(key, own));
+      if (!fits) continue;
+      notes.push(note);
+      taken += 1;
+      const money = [...new Set(invoice.lines.map((line) => line.groupKey))].flatMap((key) => [open(key, (line) => line.netAmountMinor), open(key, (line) => line.taxAmountMinor)]);
+      assert.ok(money.every((amount) => amount >= 0), `no rate goes below zero in round ${round}: ${money}`);
+      assert.equal(rest(invoice, ...notes) === null, money.every((amount) => amount === 0), `what is left can be told in round ${round}: ${money}`);
     }
-    closeWith(invoice, notes, `in round ${round}`);
+    if (rest(invoice, ...notes)) closeWith(invoice, notes, `in round ${round}`);
   }
+  assert.ok(taken > 1_500, `${taken} notes were taken`);
 });

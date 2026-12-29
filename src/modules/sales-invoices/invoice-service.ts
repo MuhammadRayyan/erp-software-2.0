@@ -12,7 +12,7 @@ import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing"
 import { notFullyCredited, releaseSalesQuoteIfUnused, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { keptRecords, type KeptFrom } from "@/modules/documents/engine/kept-records";
-import { buyerOnSave } from "@/modules/documents/engine/buyer-details";
+import { buyerOnSave, logBuyerDetails } from "@/modules/documents/engine/buyer-details";
 import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { invoiceLineProjects, moveNotesWithInvoice } from "@/modules/documents/engine/note-project";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
@@ -1365,6 +1365,7 @@ export function updateInvoice(
         coverWithSourceNotes(businessId, userId, context.sqlite, receiptConfig, [invoiceId]);
       }
     }
+    if (buyer.changed) logBuyerDetails(context.sqlite, businessId, { userId }, "sales_invoice", invoiceId, documentNumber);
     if (projectsBefore) moveNotesWithInvoice(context.sqlite, { businessId, userId }, SALES_NOTES, invoiceId, projectsBefore);
     // Both the order it is on now and the one it left follow the change (once posted, the invoice counts).
     syncSalesOrderInvoicing(context.sqlite, effectiveSalesOrderId);

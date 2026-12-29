@@ -133,9 +133,13 @@ export type NoteStart = {
   documentDiscountType: DocumentDiscount["type"];
   documentDiscountValue: string;
   known: KnownAmounts[];
-  /** It takes off all that is left. False when notes took more off a VAT rate than the invoice has there: then the invoice's own lines are given. */
+  /** It takes off all that is left. False when notes took more off a VAT rate than the invoice has there: then the invoice's own lines are given (`restUnclear`). */
   complete: boolean;
 };
+
+/** Why the rest of an invoice can't be worked out, and what to do. */
+export const restUnclear = (note: "credit note" | "debit note") =>
+  `Its ${note}s take off more at one VAT rate than the invoice has there, so the rest can't be worked out. Void them first, or make a new ${note} yourself.`;
 
 export function noteStart(sqlite: Sqlite, side: NoteSide, invoiceId: string): NoteStart {
   const invoice = invoiceSource(sqlite, side, invoiceId);

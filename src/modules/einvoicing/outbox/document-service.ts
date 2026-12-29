@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { cancelJobs, enqueueOrExpediteJob } from "@/core/jobs/job-queue";
 import { formatDate } from "@/core/format";
+import { hasActionPermission } from "@/core/permissions/permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { bringBuyerUpToDate, buyerDiffers, logBuyerDetails } from "@/modules/documents/engine/buyer-details";
 import { parseCanonical, type CanonicalDocument } from "@/modules/einvoicing/domain/canonical";
@@ -10,8 +11,9 @@ import { displayStatus, isRebuildableStatus, type EInvoiceStatus, type NotApplic
 import { EINVOICE_STATUS_WORDS } from "@/modules/einvoicing/domain/status-words";
 import { notApplicable, type NotApplicable } from "@/modules/einvoicing/mapping/applicability";
 import { buildCanonicalDocument, type EInvoiceSourceType } from "@/modules/einvoicing/mapping/build-canonical";
+import { isPrintedAddress, printedAddress, readBuyerParty } from "@/modules/einvoicing/mapping/parties";
 import { CURRENT_PINT_AE_VERSION, generateXml } from "@/modules/einvoicing/pint-ae/registry";
-import { documentIssues, hasBlockingIssues, type ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
+import { documentIssues, hasBlockingIssues, isExportDocument, withChangedCustomer, type ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
 import { eInvoicingActive, readEInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { JOB_POLL, JOB_SUBMIT, JOB_VALIDATE } from "./job-kinds";
 import { pendingSchematron, type SchematronRecord } from "./validation";
@@ -167,21 +169,24 @@ function store(
 
 /**
  * The customer the document prints, when that isn't how he is now; null when
- * both are the same. "Check again" takes his present details onto the document;
- * by itself only what is missing there is filled in.
+ * both are the same. "Check again" takes his present details onto the document,
+ * when that person may edit it; otherwise only what is missing there is filled
+ * in. `held`: its period keeps him as he was.
  */
 function paperBuyer(
   sqlite: Database.Database,
   input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason: RecordReason; background?: boolean },
   existing: EInvoiceDocumentRow | undefined,
 ) {
-  const taken = bringBuyerUpToDate(sqlite, input.sourceType, input.sourceId, input.reason === "recheck" && !input.background);
+  const ask = input.reason === "recheck" && !input.background && (["edit", "post"] as const).every((right) => hasActionPermission(input.businessId, input.userId, "sales", right));
+  const taken = bringBuyerUpToDate(sqlite, input.sourceType, input.sourceId, ask);
   if (!taken) return null;
   if (taken.changed) logBuyerDetails(sqlite, input.businessId, input.background ? SYSTEM_ACTOR : { userId: input.userId }, input.sourceType, input.sourceId, sourceNumber(sqlite, input.sourceType, input.sourceId)!.number);
   if (!buyerDiffers(sqlite, input.sourceType, input.sourceId)) return null;
-  const earlier = existing?.canonical_json ? parseCanonical(existing.canonical_json)?.buyer : undefined;
-  const { buyer } = taken;
-  return { legalName: buyer.legalName, trn: buyer.trn, address: taken.presentAddress ? null : earlier && earlier.legalName === buyer.legalName && (earlier.trn ?? "") === buyer.trn ? earlier.address : buyer.address };
+  const { buyer, held } = taken;
+  // Its parts are known only from an e-invoice made while he still had it.
+  const earlier = existing?.canonical_json ? parseCanonical(existing.canonical_json)?.buyer.address : undefined;
+  return { legalName: buyer.legalName, trn: buyer.trn, held, address: taken.presentAddress ? null : earlier && isPrintedAddress(earlier, buyer.address) ? earlier : printedAddress(buyer.address) };
 }
 
 function buildAndStore(
@@ -208,14 +213,14 @@ function buildAndStore(
   if (existing && !isRebuildable(existing)) return { documentId: existing.id, status: existing.status, changed: false };
 
   const uuid = existing?.uuid ?? randomUUID();
-  const { document, context } = buildCanonicalDocument(sqlite, {
-    sourceType: input.sourceType, sourceId: input.sourceId, uuid, settings, now: input.now, paper: paperBuyer(sqlite, input, existing),
-  });
+  const paper = paperBuyer(sqlite, input, existing);
+  const { document, context } = buildCanonicalDocument(sqlite, { sourceType: input.sourceType, sourceId: input.sourceId, uuid, settings, now: input.now, paper });
   const why: NotApplicable | null = settings.startDate && document.issueDate < settings.startDate
     ? { code: "before_start", reason: `Dated before e-invoicing started (${formatDate(settings.startDate)}).` }
     : notApplicable(document, context);
   const reason = why?.reason ?? null;
-  const readiness = reason ? [] : documentIssues(document, context);
+  const issues = reason ? [] : documentIssues(document, context);
+  const readiness = paper ? withChangedCustomer(document, issues, readBuyerParty(sqlite, document.buyer.customerId, { export: isExportDocument(document) })!, paper.held) : issues;
   let status: EInvoiceStatus;
   let xml: string | null = null;
   let hash: string | null = null;

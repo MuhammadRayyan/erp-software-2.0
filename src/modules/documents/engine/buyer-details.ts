@@ -13,10 +13,10 @@ import { isVatSourceLocked } from "@/modules/tax/tax-lock-service";
  *
  * They stay as they were when it was posted, because the customer holds the
  * paper. A correction reaches it when a person asks for it: Edit and Save, "Use
- * the new ones" on its page, or "Check again" of its e-invoice. Never in a closed
- * period or a finalized VAT return, and never after the e-invoice was sent (the
- * database refuses that). What was missing is filled in by itself: nothing on
- * the paper is replaced by that, and an e-invoice may wait for it.
+ * the new ones" on its page, or "Check again" of its e-invoice. What was missing
+ * is filled in by itself: nothing on the paper is replaced by that, and an
+ * e-invoice may wait for it. Neither happens in a closed period or a finalized
+ * VAT return, nor after the e-invoice was sent (the database refuses that).
  */
 
 type Sqlite = Database.Database;
@@ -49,17 +49,18 @@ export const buyerIsHeld = (sqlite: Sqlite, source: BuyerSource, document: { id:
   isDateLocked(sqlite, document.date) || isVatSourceLocked(sqlite, source, document.id, document.taxDate);
 
 /** What the paper says with the customer's present details: all of them, or only those that were missing. */
-function details(sqlite: Sqlite, source: BuyerSource, id: string, paper: Paper, ask: boolean): PartySnapshot {
+function details(sqlite: Sqlite, source: BuyerSource, id: string, paper: Paper, ask: boolean): PartySnapshot & { changed: boolean } {
+  const held = buyerIsHeld(sqlite, source, { id, ...paper });
   const present = customerSnapshot(sqlite, paper.customerId);
-  const all = ask && !buyerIsHeld(sqlite, source, { id, ...paper });
-  const part = (name: (typeof PARTS)[number]) => (all || missing(sqlite, name, paper) ? present[name] : paper[name]);
-  return { legalName: part("legalName"), trn: part("trn"), address: part("address") };
+  const part = (name: (typeof PARTS)[number]) => (!held && (ask || missing(sqlite, name, paper)) ? present[name] : paper[name]);
+  const buyer = { legalName: part("legalName"), trn: part("trn"), address: part("address") };
+  return { ...buyer, changed: PARTS.some((name) => buyer[name] !== paper[name]) };
 }
 
-/** What to print on a posted document that is saved again. */
-export function buyerOnSave(sqlite: Sqlite, source: BuyerSource, id: string, customerId: string): PartySnapshot {
+/** What to print on a document that is saved again. `changed`: a posted one gets other details of the same customer (`logBuyerDetails`). */
+export function buyerOnSave(sqlite: Sqlite, source: BuyerSource, id: string, customerId: string): PartySnapshot & { changed: boolean } {
   const paper = paperOf(sqlite, source, id);
-  return paper?.status === "posted" && paper.customerId === customerId ? details(sqlite, source, id, paper, true) : customerSnapshot(sqlite, customerId);
+  return paper?.status === "posted" && paper.customerId === customerId ? details(sqlite, source, id, paper, true) : { ...customerSnapshot(sqlite, customerId), changed: false };
 }
 
 /** The customer has other details now than the ones on this document. */
@@ -88,14 +89,13 @@ export function logBuyerDetails(sqlite: Sqlite, businessId: string, actor: { use
  * asked for them; otherwise only what is missing on it is filled in. Returns
  * what the document then has, and whether anything changed.
  */
-export function bringBuyerUpToDate(sqlite: Sqlite, source: BuyerSource, id: string, ask: boolean): { buyer: PartySnapshot; changed: boolean; /** The address is the customer's present one. */ presentAddress: boolean } | null {
+export function bringBuyerUpToDate(sqlite: Sqlite, source: BuyerSource, id: string, ask: boolean): { buyer: PartySnapshot; changed: boolean; /** The address is the customer's present one. */ presentAddress: boolean; /** Its period keeps the customer as he was. */ held: boolean } | null {
   const paper = paperOf(sqlite, source, id);
   if (!paper || paper.status !== "posted") return null;
-  const buyer = details(sqlite, source, id, paper, ask);
-  const changed = PARTS.some((part) => buyer[part] !== paper[part]);
+  const { changed, ...buyer } = details(sqlite, source, id, paper, ask);
   if (changed) {
     sqlite.prepare(`UPDATE ${TABLES[source].table} SET customer_legal_name = ?, customer_trn = ?, customer_address = ?, updated_at = ? WHERE id = ?`)
       .run(buyer.legalName || null, buyer.trn || null, buyer.address || null, new Date().toISOString(), id);
   }
-  return { buyer, changed, presentAddress: buyer.address === customerSnapshot(sqlite, paper.customerId).address };
+  return { buyer, changed, presentAddress: buyer.address === customerSnapshot(sqlite, paper.customerId).address, held: buyerIsHeld(sqlite, source, { id, ...paper }) };
 }

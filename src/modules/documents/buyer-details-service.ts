@@ -1,7 +1,7 @@
 import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
-import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { bringBuyerUpToDate, buyerCanBeUpdated, logBuyerDetails, type BuyerSource } from "@/modules/documents/engine/buyer-details";
 import { assertSourceMutable, sourceLockReason } from "@/modules/documents/source-mutability";
 import { recordEInvoiceAtPosting } from "@/modules/einvoicing/outbox/document-service";
@@ -13,9 +13,9 @@ export function customerDetailsChanged(businessId: string, userId: string, sourc
   return buyerCanBeUpdated(sqlite, source, id) && sourceLockReason(sqlite, source, id, "fiscal", businessId) === null;
 }
 
-/** "Use the new ones": the customer's present name, TRN and address on the paper, and with them on the e-invoice. */
+/** "Use the new ones": the customer's present name, TRN and address on the paper, and with them on the e-invoice. It takes the same rights as Edit and Save. */
 export function takeCustomerDetails(businessId: string, userId: string, source: BuyerSource, id: string) {
-  assertMutationPermission(businessId, userId, "sales", "post");
+  assertSavePermission(businessId, userId, "sales", id, "post");
   const { sqlite } = getBusinessDb(businessId, userId);
   sqlite.transaction(() => {
     assertSourceMutable(sqlite, source, id, "fiscal", { businessId, userId });

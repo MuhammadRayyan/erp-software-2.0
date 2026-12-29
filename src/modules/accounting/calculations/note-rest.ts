@@ -7,7 +7,8 @@ import { NO_DOCUMENT_DISCOUNT, priceDocumentLines, type DiscountType, type Docum
  * Two halves of an invoice, each rounded for itself, can come to a fil more or
  * less than the whole: INV-00061 over 1,110.01 is 555.02 and 554.99. So the
  * last note is not calculated from its lines alone: for each VAT rate it gets
- * the invoice less its earlier notes, and invoice and notes end at zero.
+ * the invoice less its earlier notes, and invoice and notes end at zero. No
+ * note takes more VAT than is left at a rate, so there always is a rest.
  *
  * Pure, so the server and the totals in the form come to the same figures.
  */
@@ -29,8 +30,8 @@ export type VatAmounts = { netMinor: number; taxMinor: number };
 export type KnownAmounts = {
   key: string;
   rates: Record<string, VatAmounts>;
-  /** What is left of an invoice: a note that comes out above it by rounding alone is the rest as well. */
-  isRest?: boolean;
+  /** What is left of an invoice, and how many lines rounded on the way there. */
+  rest?: { lineCount: number };
 };
 
 type Amounts = {
@@ -49,19 +50,32 @@ function sumByRate(lines: readonly Amounts[], rateOf: (index: number) => LineRat
   return sums;
 }
 
-/**
- * How far rounding alone can take the lines from `rates`, or false when more
- * than rounding lies between them. Without a discount on the total the lines'
- * own amounts add up exactly, so only the VAT may differ.
- */
-function onlyRounding(sums: Record<string, VatAmounts>, rates: Record<string, VatAmounts>, lineCount: number, inclusive: boolean, discounted: boolean) {
-  const slack = lineCount + 2;
+const NOTHING: VatAmounts = { netMinor: 0, taxMinor: 0 };
+const pricedWithTax = (key: string, inclusive: boolean) => inclusive && !key.endsWith("|self");
+/** What the lines themselves add up to: including VAT when their prices do. */
+const ownAmount = (key: string, rate: VatAmounts, inclusive: boolean) => rate.netMinor + (pricedWithTax(key, inclusive) ? rate.taxMinor : 0);
+/** How many fils rounding can take those from what is left; without a discount on the total they add up exactly. */
+const ownSlack = (lineCount: number, discounted: boolean) => (discounted ? lineCount + 2 : 0);
+
+/** Whether nothing but rounding lies between the lines and what is left. The VAT carries what every earlier note rounded. */
+function onlyRounding(sums: Record<string, VatAmounts>, rates: Record<string, VatAmounts>, lineCount: number, earlierLines: number, inclusive: boolean, discounted: boolean) {
   return [...new Set([...Object.keys(sums), ...Object.keys(rates)])].every((key) => {
-    const net = (sums[key]?.netMinor ?? 0) - (rates[key]?.netMinor ?? 0);
-    const tax = (sums[key]?.taxMinor ?? 0) - (rates[key]?.taxMinor ?? 0);
-    const own = inclusive && !key.endsWith("|self") ? net + tax : net;
-    return Math.abs(own) <= (discounted ? slack : 0) && Math.abs(tax) <= slack;
+    const [sum, left] = [sums[key] ?? NOTHING, rates[key] ?? NOTHING];
+    return Math.abs(ownAmount(key, sum, inclusive) - ownAmount(key, left, inclusive)) <= ownSlack(lineCount, discounted)
+      && Math.abs(sum.taxMinor - left.taxMinor) <= lineCount + earlierLines + 2;
   });
+}
+
+/** What a note takes at one VAT rate: all of it when its own amounts say so, otherwise never more VAT than is left. */
+function withinRest(key: string, sum: VatAmounts, left: VatAmounts, inclusive: boolean, slack: number): VatAmounts {
+  const own = ownAmount(key, sum, inclusive);
+  const over = own - ownAmount(key, left, inclusive);
+  if (over > slack) return sum;
+  if (over >= 0) return left;
+  const taxMinor = Math.min(sum.taxMinor, left.taxMinor);
+  if (!pricedWithTax(key, inclusive)) return { netMinor: sum.netMinor, taxMinor };
+  const netMinor = Math.min(own - taxMinor, left.netMinor);
+  return { netMinor, taxMinor: own - netMinor };
 }
 
 const owed = (rates: Record<string, VatAmounts>) => Object.entries(rates).reduce((sum, [key, rate]) => sum + rate.netMinor + (key.endsWith("|self") ? 0 : rate.taxMinor), 0);
@@ -69,7 +83,7 @@ const owed = (rates: Record<string, VatAmounts>) => Object.entries(rates).reduce
 /** Puts a difference on the largest lines first; none goes below zero. */
 function spread(lines: { amounts: Amounts; rate: LineRate }[], difference: number, field: "Net" | "Tax", discounted: boolean) {
   let left = difference;
-  for (const { amounts, rate } of [...lines].sort((a, b) => b.amounts.grossAmountMinor - a.amounts.grossAmountMinor)) {
+  for (const { amounts, rate } of lines) {
     if (left === 0) return;
     const amount = field === "Net" ? "netAmountMinor" : "taxAmountMinor";
     const change = Math.max(left, -amounts[amount]);
@@ -84,7 +98,11 @@ function spread(lines: { amounts: Amounts; rate: LineRate }[], difference: numbe
   }
 }
 
-/** Gives priced lines the amounts per VAT rate that are known for them. Changes the lines; false when they are others. */
+/**
+ * Gives priced lines the amounts per VAT rate that are known for them. Changes
+ * the lines, and returns whether it did; a note for the rest that is no such
+ * note (`known.key`, but more than rounding apart) stays as it is.
+ */
 export function applyKnownAmounts(
   lines: Amounts[],
   rateOf: (index: number) => LineRate,
@@ -92,19 +110,36 @@ export function applyKnownAmounts(
   known: KnownAmounts,
 ): boolean {
   const sums = sumByRate(lines, rateOf);
-  if (!known.isRest) {
-    // A posted note keeps the amounts it was posted with.
-    if (note.key !== known.key) return false;
-  } else {
-    if (!onlyRounding(sums, known.rates, lines.length, note.amountsIncludeTax, note.discounted)) return false;
-    if (note.key !== known.key && owed(sums) <= owed(known.rates)) return false;
+  const give = (key: string, target: VatAmounts) => {
+    // The same line takes up both differences, so its own amount stays.
+    const own = lines.flatMap((amounts, index) => (rateOf(index).groupKey === key ? [{ amounts, rate: rateOf(index) }] : []))
+      .sort((a, b) => b.amounts.grossAmountMinor - a.amounts.grossAmountMinor);
+    const sum = sums[key] ?? NOTHING;
+    spread(own, target.netMinor - sum.netMinor, "Net", note.discounted);
+    spread(own, target.taxMinor - sum.taxMinor, "Tax", note.discounted);
+  };
+  const all = () => {
+    for (const [key, rate] of Object.entries(known.rates)) give(key, rate);
+    return true;
+  };
+  const same = note.key === known.key;
+  // A posted note keeps the amounts it was posted with.
+  if (!known.rest) return same && all();
+  const { amountsIncludeTax: inclusive, discounted } = note;
+  const rounding = onlyRounding(sums, known.rates, lines.length, known.rest.lineCount, inclusive, discounted);
+  if (rounding && (same || owed(sums) > owed(known.rates))) return all();
+  if (same) return false;
+  // Another note: at each rate it can take everything, or a part.
+  let changed = false;
+  for (const [key, sum] of Object.entries(sums)) {
+    const left = known.rates[key];
+    if (!left) continue;
+    const target = withinRest(key, sum, left, inclusive, ownSlack(lines.length, discounted));
+    if (target.netMinor === sum.netMinor && target.taxMinor === sum.taxMinor) continue;
+    give(key, target);
+    changed = true;
   }
-  for (const [key, rate] of Object.entries(known.rates)) {
-    const own = lines.flatMap((amounts, index) => (rateOf(index).groupKey === key ? [{ amounts, rate: rateOf(index) }] : []));
-    spread(own, rate.netMinor - (sums[key]?.netMinor ?? 0), "Net", note.discounted);
-    spread(own, rate.taxMinor - (sums[key]?.taxMinor ?? 0), "Tax", note.discounted);
-  }
-  return true;
+  return changed;
 }
 
 export type RestSourceLine = AmountLine & LineRate & {
@@ -202,7 +237,7 @@ function linesByRate(invoice: RestSource, notes: readonly RestSource[], keyOf: (
 /**
  * What is left of an invoice after its notes: the lines a note for the rest
  * starts with, and its amounts per VAT rate. Null when nothing is left, or when
- * notes took off a VAT rate more than the invoice has there.
+ * notes took more off a VAT rate than the invoice has there.
  */
 export function restOfInvoice(invoice: RestSource, notes: readonly RestSource[], options: { calculationVersion: number; minorUnit: number; name: string }): NoteRest | null {
   const { minorUnit } = options;
@@ -228,11 +263,15 @@ export function restOfInvoice(invoice: RestSource, notes: readonly RestSource[],
   ];
   for (const attempt of attempts) {
     const { lines, discount: taken } = attempt();
-    if (!lines?.length) continue;
+    if (!lines) continue;
+    // A fil of VAT alone can be left at a rate (the invoice was changed since): a line without a price carries it.
+    const bare = Object.entries(rates).filter(([key, rate]) => (rate.netMinor || rate.taxMinor) && !lines.some((line) => line.groupKey === key));
+    if (bare.some(([, rate]) => rate.netMinor !== 0)) continue;
+    for (const [key] of bare) lines.push({ ...asAmount(invoice.lines.find((line) => line.groupKey === key)!, 0), itemId: null, description: options.name, descriptionRich: null });
     const priced = pricedLines(lines, { amountsIncludeTax: invoice.amountsIncludeTax, calculationVersion: options.calculationVersion, discount: taken, minorUnit });
     if (!priced) continue;
     const key = amountsKey(lines, { amountsIncludeTax: invoice.amountsIncludeTax, discount: taken });
-    const known: KnownAmounts = { key, rates, isRest: true };
+    const known: KnownAmounts = { key, rates, rest: { lineCount: [invoice, ...notes].reduce((sum, source) => sum + source.lines.length, 0) } };
     if (applyKnownAmounts(priced, (index) => lines[index], { key, amountsIncludeTax: invoice.amountsIncludeTax, discounted: taken.type !== "none" }, known)) return { lines, discount: taken, known };
   }
   return null;

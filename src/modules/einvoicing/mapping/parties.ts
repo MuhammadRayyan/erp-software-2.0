@@ -4,6 +4,7 @@ import { endpointFromTrn, normalizeTinInput, offNetworkEndpoint, tinFromTrn, UAE
 import type { CanonicalAddress, CanonicalBuyer, CanonicalParty } from "@/modules/einvoicing/domain/canonical";
 import type { EInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { cleanIdentifier, cleanText } from "@/modules/einvoicing/domain/text";
+import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { meetsPintAeTrnRule, normalizeTrnInput } from "@/modules/tax/trn-validation";
 import { vatRegisteredOn } from "@/modules/tax/vat-registration";
 
@@ -24,6 +25,17 @@ function address(input: {
     countryCode,
   };
 }
+
+/**
+ * The address as a document prints it, where only that text is known: which
+ * part of it is the city and which the emirate can't be told, and it is never
+ * completed from the customer's present address. The e-invoice waits then.
+ */
+export const printedAddress = (text: string): CanonicalAddress => address({ line1: text, line2: null, city: null, subdivision: null, postalCode: null, countryCode: null });
+
+/** Whether this address is the one a document prints. */
+export const isPrintedAddress = (parts: CanonicalAddress, text: string) =>
+  clean(formatPartyAddress({ addressLine1: parts.line1, addressLine2: parts.line2, city: parts.city, countrySubdivision: parts.subdivision, postalCode: parts.postalCode, countryCode: parts.countryCode })) === clean(text);
 
 /**
  * Seller identity from its single owners: business profile, tax settings,

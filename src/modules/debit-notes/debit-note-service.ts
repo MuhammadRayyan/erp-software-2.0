@@ -25,7 +25,7 @@ import { assertNotAfterVoidedRefund } from "@/modules/settlement/credit-sources"
 import { coverWithSourceNotes, undoSourceNoteFx } from "@/modules/settlement/note-credit";
 import { LinkedError } from "@/lib/document-links";
 import { assertNoteEditable, noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
-import { noteStart, settleNoteLines } from "@/modules/documents/engine/note-rest";
+import { noteStart, restUnclear, settleNoteLines } from "@/modules/documents/engine/note-rest";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
 import {
   moveTaxEntriesToProjects,
@@ -460,11 +460,11 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
 
     recordActivity(businessId, {
       userId,
-      action: shouldPost ? "posted" : (noteId ? "updated" : "created"),
+      action: shouldPost && !posted ? "posted" : (noteId ? "updated" : "created"),
       entityType: "debit_note",
       entityId: id,
       entityNumber: number,
-      summary: `${shouldPost ? "Issued" : (noteId ? "Updated" : "Created")} debit note ${number}`,
+      summary: `${shouldPost && !posted ? "Issued" : (noteId ? "Updated" : "Created")} debit note ${number}`,
       details: { debitNoteNumber: number, totalMinor: amounts.totalMinor, currency: rate.currencyCode, supplierId: data.supplierId, purchaseInvoiceId: data.purchaseInvoiceId, ...(shouldPost ? { appliedToInvoiceMinor: appliedMinor, unallocatedCreditMinor: amounts.totalMinor - appliedMinor } : {}) },
       sqlite: context.sqlite,
     });
@@ -603,7 +603,7 @@ export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: s
     const stock = debitNoteStockBlock(sqlite, invoiceId);
     if (stock) throw new Error(stock);
     const start = noteStart(sqlite, PURCHASE_NOTES, invoiceId);
-    if (!start.complete) throw new Error("Its debit notes use other tax codes than the purchase invoice, so the rest can't be worked out. Void them first, or make a new debit note yourself.");
+    if (!start.complete) throw new Error(restUnclear("debit note"));
     const today = getBusinessTodayIso();
     const reason = options.reason?.trim() ? `: ${options.reason.trim()}` : "";
     const noteId = saveDebitNote(businessId, userId, {

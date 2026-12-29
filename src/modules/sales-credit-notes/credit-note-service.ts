@@ -4,9 +4,9 @@ import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { assertNoteNotNeeded, noteBaseTotal, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
-import { buyerIsHeld, buyerOnSave } from "@/modules/documents/engine/buyer-details";
+import { buyerIsHeld, buyerOnSave, logBuyerDetails } from "@/modules/documents/engine/buyer-details";
 import { assertNoteEditable, noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
-import { noteStart, settleNoteLines } from "@/modules/documents/engine/note-rest";
+import { noteStart, restUnclear, settleNoteLines } from "@/modules/documents/engine/note-rest";
 import { syncSalesOrderOfInvoice } from "@/modules/sales-orders/order-invoicing";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
@@ -315,7 +315,8 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   const customer = context.sqlite.prepare("SELECT name FROM customers WHERE id = ?").get(data.customerId) as { name: string };
 
   const { legalName: sellerLegalName, trn: sellerTrn, address: sellerAddress } = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId), taxDate);
-  const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = noteId ? buyerOnSave(context.sqlite, "sales_credit_note", noteId, data.customerId) : customerSnapshot(context.sqlite, data.customerId);
+  const buyer = noteId ? buyerOnSave(context.sqlite, "sales_credit_note", noteId, data.customerId) : { ...customerSnapshot(context.sqlite, data.customerId), changed: false };
+  const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
 
   context.sqlite.transaction(() => {
     const oldLineIds = noteId ? (context.sqlite.prepare("SELECT id FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { id: string }[]).map((row) => row.id) : [];
@@ -457,13 +458,14 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       syncSalesOrderOfInvoice(context.sqlite, data.sourceInvoiceId);
     }
 
+    if (buyer.changed) logBuyerDetails(context.sqlite, businessId, { userId }, "sales_credit_note", id, number);
     recordActivity(businessId, {
       userId,
-      action: shouldPost ? "posted" : (noteId ? "updated" : "created"),
+      action: shouldPost && !posted ? "posted" : (noteId ? "updated" : "created"),
       entityType: "sales_credit_note",
       entityId: id,
       entityNumber: number,
-      summary: `${shouldPost ? "Issued" : (noteId ? "Updated" : "Created")} sales credit note ${number}`,
+      summary: `${shouldPost && !posted ? "Issued" : (noteId ? "Updated" : "Created")} sales credit note ${number}`,
       details: { creditNoteNumber: number, totalMinor: amounts.totalMinor, currency: rate.currencyCode, customerId: data.customerId, sourceInvoiceId: data.sourceInvoiceId, ...(shouldPost ? { appliedToInvoiceMinor: appliedMinor, unallocatedCreditMinor: excessMinor } : {}) },
       sqlite: context.sqlite,
     });
@@ -602,9 +604,6 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
   }).immediate();
 }
 
-/** A note took more off a VAT rate than the invoice has there, so the rest can't be put on a note by itself. */
-const REST_UNCLEAR = "Its credit notes use other tax codes than the invoice, so the rest can't be worked out. Void them first, or make a new credit note yourself.";
-
 /**
  * Cancels a posted invoice by issuing and posting a credit note for everything
  * that earlier notes left of it, with the
@@ -622,7 +621,7 @@ export function cancelInvoiceWithCreditNote(businessId: string, userId: string, 
     const left = creditableInvoiceAmount(context.sqlite, invoiceId);
     if (left <= 0) throw new Error(`${invoice.invoiceNumber} is credited in full already.`);
     const start = noteStart(context.sqlite, SALES_NOTES, invoiceId);
-    if (!start.complete) throw new Error(REST_UNCLEAR);
+    if (!start.complete) throw new Error(restUnclear("credit note"));
     const today = getBusinessTodayIso();
     const noteId = saveCreditNote(businessId, userId, {
       currencyCode: invoice.currencyCode,

@@ -250,7 +250,7 @@ export function buildCanonicalDocument(
   input: {
     sourceType: EInvoiceSourceType; sourceId: string; uuid: string; settings: EInvoiceSettings; now?: Date;
     /** The customer as the document prints him, when he has other details now (`buyer-details.ts`): paper and e-invoice name the same one. */
-    paper?: { legalName: string; trn: string; /** Null: his present one. */ address: CanonicalAddress | string | null } | null;
+    paper?: { legalName: string; trn: string; /** Null: his present one. */ address: CanonicalAddress | null } | null;
   },
 ): { document: CanonicalDocument; context: BuildContext } {
   const header = readHeader(sqlite, input.sourceType, input.sourceId);
@@ -271,7 +271,7 @@ export function buildCanonicalDocument(
   const buyerWithReference = readBuyerParty(sqlite, header.customer_id, { export: flags.export, paper: input.paper });
   if (!buyerWithReference) throw new Error("Customer not found.");
   const { buyerReference, sameTaxGroup, ...buyer } = buyerWithReference;
-  if (input.paper?.address) buyer.address = typeof input.paper.address === "string" ? { ...buyer.address, line1: input.paper.address, line2: null } : input.paper.address;
+  if (input.paper?.address) buyer.address = input.paper.address;
   const amountsIncludeTax = Boolean(header.amounts_include_tax);
   const isInvoice = input.sourceType === "sales_invoice";
   const decimals = header.minor_unit ?? AED_DECIMALS;

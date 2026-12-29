@@ -39,15 +39,46 @@ export function invoiceLineProjects(sqlite: Sqlite, { order }: NoteSide, invoice
     FROM ${order.invoiceLines} l INNER JOIN ${order.invoices} i ON i.id = l.${order.invoiceLineInvoice} WHERE i.id = ? ORDER BY l.position`).all(invoiceId) as Coded[] };
 }
 
-/** Where a line of the note goes: with the invoice line it takes back, or else where everything on its project went; undefined when that can't be told. */
-function projectFinder(before: Coded[], after: Coded[]) {
-  const left = Map.groupBy(after, goods);
-  const moves = before.map((line, index) => ({ line, to: left.get(goods(line))?.shift() ?? after[index] })).flatMap(({ line, to }) => (to ? [{ line, from: line.projectId, to: to.projectId }] : []));
-  const only = (projects: (string | null)[]) => (new Set(projects).size === 1 ? projects[0] : undefined);
+/**
+ * The line of the saved invoice that each of its lines became. Lines of the
+ * same goods go together: in their order, or when one of several was taken
+ * off, those that stayed on their project first. A line that is in neither
+ * list was reworded when it still has its place; otherwise it was taken off or
+ * can't be told, and has no successor.
+ */
+function successors(before: Coded[], after: Coded[]): Map<Coded, Coded> {
+  const found = new Map<Coded, Coded>();
+  const free = Map.groupBy(after, goods);
+  for (const [key, lines] of Map.groupBy(before, goods)) {
+    const now = free.get(key) ?? [];
+    const pair = (line: Coded, index: number) => { if (index >= 0) found.set(line, now.splice(index, 1)[0]); };
+    if (now.length !== lines.length) for (const line of lines) pair(line, now.findIndex((entry) => entry.projectId === line.projectId));
+    for (const line of lines) if (!found.has(line)) pair(line, now.length ? 0 : -1);
+  }
+  const taken = new Set(found.values());
+  const gone = before.filter((line) => !found.has(line));
+  if (gone.length === after.length - taken.size) {
+    for (const line of gone) {
+      const there = after[before.indexOf(line)];
+      if (there && !taken.has(there)) found.set(line, there);
+    }
+  }
+  return found;
+}
+
+/**
+ * Where a line of the note goes: with the invoice line it takes back, or where
+ * everything on its project went, or with the invoice itself; undefined when
+ * that can't be told, and then it stays.
+ */
+function projectFinder(before: InvoiceProjects, after: InvoiceProjects) {
+  const moves = [...successors(before.lines, after.lines)].map(([line, now]) => ({ line, to: now.projectId }));
   return (line: Coded): string | null | undefined => {
-    const from = moves.filter((move) => move.from === line.projectId);
+    const from = moves.filter((move) => move.line.projectId === line.projectId);
     const same = from.filter((move) => sameGoods(move.line, line));
-    return only((same.length ? same : from).map((move) => move.to));
+    const targets = new Set((same.length ? same : from).map((move) => move.to));
+    if (targets.size) return targets.size === 1 ? [...targets][0] : undefined;
+    return line.projectId === before.head ? after.head : undefined;
   };
 }
 
@@ -56,7 +87,7 @@ export function moveNotesWithInvoice(sqlite: Sqlite, actor: { businessId: string
   const after = invoiceLineProjects(sqlite, side, invoiceId);
   const projects = ({ head, lines }: InvoiceProjects) => JSON.stringify([head, lines.map((line) => line.projectId)]);
   if (projects(before) === projects(after)) return;
-  const target = projectFinder(before.lines, after.lines);
+  const target = projectFinder(before, after);
   const t = LINES[side.notes as keyof typeof LINES];
   const invoice = sqlite.prepare(`SELECT ${side.order.invoiceNumber} AS number, 1 FROM ${side.order.invoices} WHERE id = ?`).get(invoiceId) as { number: string };
   const notes = sqlite.prepare(`SELECT id, ${side.numberColumn} AS number, project_id AS projectId FROM ${side.notes} WHERE ${side.invoiceColumn} = ? AND document_status <> 'void'`).all(invoiceId) as { id: string; number: string; projectId: string | null }[];

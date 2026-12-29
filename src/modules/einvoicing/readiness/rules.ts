@@ -168,6 +168,22 @@ export function buyerIssues(buyer: CanonicalParty, options: { customerId?: strin
   return found;
 }
 
+/**
+ * The document names the customer as it prints him, and he was corrected since
+ * (`buyer-details.ts`). What is wrong on it but right at the customer isn't
+ * mended there: one line says what to do on the document instead. `held`: its
+ * month or VAT return is closed, which keeps the old details.
+ */
+export function withChangedCustomer(doc: CanonicalDocument, issues: readonly ReadinessIssue[], present: CanonicalParty, held: boolean): ReadinessIssue[] {
+  const open = new Set(buyerIssues(present, { outOfScope: isOutOfScopeType(doc.typeCode), export: isExportDocument(doc) }).map((entry) => entry.ruleId));
+  const mended = issues.filter((entry) => entry.fix.target === "customer" && entry.severity === "error" && !open.has(entry.ruleId));
+  if (!mended.length) return [...issues];
+  const message = held
+    ? "The customer's details have changed, but the month or VAT return of this document is closed. Reopen it, then use the new ones."
+    : "The customer's details have changed. Use the new ones.";
+  return [issue("BUYER_CHANGED", "buyer", message, [...new Set(mended.flatMap((entry) => entry.specRules))], { target: "document" }), ...issues.filter((entry) => !mended.includes(entry))];
+}
+
 /** Item-level checks for one line (also used by the item form with a synthetic line). */
 export function lineIssues(line: Pick<CanonicalLine, "id" | "unitCode" | "unitLabel" | "item" | "vat">, index: number): ReadinessIssue[] {
   const at = `lines[${index}]`;

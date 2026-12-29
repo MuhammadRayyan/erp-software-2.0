@@ -27,6 +27,7 @@ const { SALES_NOTES, PURCHASE_NOTES } = await import("../../src/modules/document
 const { LinkedError } = await import("../../src/lib/document-links");
 const { cancelOrCorrectInvoice, getCancelPlan, moneyAfterCancelling } = await import("../../src/modules/documents/engine/cancel-or-correct");
 const { customerDetailsChanged, takeCustomerDetails } = await import("../../src/modules/documents/buyer-details-service");
+const { computeDocumentTotals } = await import("../../src/components/documents/document-calculations");
 const { laterDateRefusal } = await import("../../src/modules/documents/engine/later-date");
 const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
@@ -143,6 +144,35 @@ for (const side of ["sales", "purchases"] as const) {
   });
 }
 
+for (const side of ["sales", "purchases"] as const) {
+  test(`${side}: half credited, the other half typed by hand: its VAT takes the fil, and nothing is left`, () => {
+    const id = side === "sales" ? invoice([{ description: "Work", unitPrice: "100.10" }]) : bill([{ description: "Work", unitPrice: "100.10" }]);
+    const take = side === "sales" ? credit : debit;
+    take(id, [{ description: "Work", quantity: "0.5", unitPrice: "100.10" }]);
+    // The form shows what the server will save.
+    const start = noteFormStart(b, u, side, id)!;
+    const typed = { description: "Rest", quantity: "1", unitPrice: "50.05", taxCodeId: side === "sales" ? VAT : VAT_IN };
+    const taxCodes = [{ id: typed.taxCodeId, name: "5%", rateBasisPoints: 500, vatCategory: "standard" }];
+    assert.equal(computeDocumentTotals([typed], taxCodes, 2, false, 2, undefined, start.knownAmounts).totalMinor, 5_256);
+    assert.equal(totalOf(take(id, [typed])), 5_256);
+    assert.deepEqual([vatLeft(side, id), noteFormStart(b, u, side, id), outcome(side, id, "copy").way], [[], null, "none"]);
+  });
+
+  test(`${side}: a fil of VAT that is left alone can still be cancelled`, () => {
+    // The invoice was lowered to what its two notes took, whose VAT rounded down twice.
+    const id = side === "sales" ? invoice([{ description: "Work", unitPrice: "200" }]) : bill([{ description: "Work", unitPrice: "200" }]);
+    const take = side === "sales" ? credit : debit;
+    for (const description of ["First", "Second"]) take(id, [{ description, unitPrice: "50.05" }]);
+    if (side === "sales") invoices.updateInvoice(b, u, id, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: priced([{ description: "Work", unitPrice: "100.10" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
+    else bills.savePurchaseInvoice(b, u, { supplierId, supplierInvoiceNumber: `PR-${supplierNo}`, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: priced([{ description: "Work", unitPrice: "100.10" }], { expenseAccountId: EXPENSE, taxCodeId: VAT_IN }) } as never, "post", id);
+    assert.deepEqual(vatLeft(side, id).map((row) => [row.net, Math.abs(Number(row.vat))]), [[0, 1]]);
+    assert.equal(outcome(side, id).blocked, null);
+    if (side === "purchases") taxLock(day(-1));
+    const { noteId } = side === "sales" ? run(side, id, "note") : { noteId: debitNotes.cancelPurchaseInvoiceWithDebitNote(b, u, id) };
+    assert.deepEqual([totalOf(noteId!), vatLeft(side, id)], [1, []]);
+  });
+}
+
 test("a paid invoice of which a part was credited: the rest becomes credit, and it says where the money went", () => {
   const id = invoice([{ description: "Work", unitPrice: "1000" }]);
   receipt(id, "1050.00");
@@ -166,7 +196,7 @@ test("a paid invoice of which a part was credited: the rest becomes credit, and 
 test("Cancel or correct with a credit note in an earlier month's other tax code: the rest can't be told, and it says so", () => {
   const id = invoice([{ description: "Work", unitPrice: "1000" }]);
   credit(id, [{ description: "Work", unitPrice: "100", taxCodeId: taxCode("zero_rated", "sales") }]);
-  assert.match(outcome("sales", id).blocked!, /use other tax codes than the invoice/);
+  assert.match(outcome("sales", id).blocked!, /take off more at one VAT rate than the invoice has there/);
   assert.equal(noteFormStart(b, u, "sales", id)!.lines[0].unitPrice, "1000.00", "a new note still starts with the invoice's lines");
 });
 
@@ -320,6 +350,35 @@ test("an invoice moved to another project takes its credit note along, also when
   assert.throws(() => recodeSelectedLines(b, u, { lines: [{ sourceType: "sales_invoice", sourceId: id, lineId: line }], action: { type: "taxCode", targetTaxCodeId: taxCode("zero_rated", "sales") } } as never), /VAT/);
 });
 
+test("a credit note goes along only with its own line: one taken off or put in between doesn't move it", () => {
+  type Typed = [description: string, unitPrice: string, projectId: string];
+  const typed = (lines: Typed[]) => lines.map(([description, unitPrice, projectId]) => ({ description, unitPrice, projectId }));
+  const booked = (note: string) => rows("SELECT DISTINCT project_id FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE je.source_id = @note AND jl.project_id IS NOT NULL UNION SELECT project_id FROM tax_entries WHERE source_id = @note", { note }).map((row) => row.project_id);
+  const three = pluck<string>("SELECT id FROM projects WHERE code = 'THREE'");
+  const A: Typed = ["A", "1000", one];
+  const B: Typed = ["B", "1000", two];
+  const cases: [name: string, before: Typed[], after: Typed[], head: string, goes: string][] = [
+    ["its line is taken off", [A, B], [B], "", one],
+    ["its line is taken off and another is added", [A, B], [B, ["C", "1000", two]], "", one],
+    ["one of two lines of the same goods is taken off", [A, ["A", "1000", two]], [["A", "1000", two]], "", one],
+    ["a line is put in above a reworded one", [A], [["New", "500", two], ["A, two days", "1000", one]], "", one],
+    ["reworded and moved", [A, B], [["A, two days", "1000", three], B], "", three],
+    ["the order of the lines changes", [A, B], [B, A], "", one],
+    ["moved, with a line put in above", [A, B], [["New", "500", two], ["A", "1000", three], B], "", three],
+  ];
+  for (const [name, before, after, head, goes] of cases) {
+    const id = invoice(typed(before), { projectId: head });
+    const note = credit(id, typed([["A", "500", one]]));
+    invoices.updateInvoice(b, u, id, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", projectId: head, lines: priced(typed(after), { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
+    assert.deepEqual(booked(note), [goes], name);
+  }
+  // The invoice as a whole moved, and none of its lines is known any more.
+  const id = invoice([{ description: "A", unitPrice: "1000" }], { projectId: one });
+  const note = credit(id, [{ description: "A", unitPrice: "500" }], { projectId: one });
+  invoices.updateInvoice(b, u, id, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", projectId: three, lines: priced([{ description: "First half", unitPrice: "500" }, { description: "Second half", unitPrice: "500" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
+  assert.deepEqual(booked(note), [three]);
+});
+
 test("the customer's corrected details reach the paper on Edit and Save or when asked, never by themselves, and not a filed one", () => {
   const buyer = createCustomer(b, u, { name: "Sara Tailoring", countryCode: "AE", trn: "100222222200003", isActive: true } as never);
   const make = (date = today) => invoice([{ description: "Work", unitPrice: "100" }], { customerId: buyer, invoiceDate: date, dueDate: today });
@@ -338,11 +397,12 @@ test("the customer's corrected details reach the paper on Edit and Save or when 
   const edit = (id: string, date: string) => invoices.updateInvoice(b, u, id, { customerId: buyer, invoiceDate: date, dueDate: today, currencyCode: "AED", lines: priced([{ description: "Work", unitPrice: "100" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
   edit(saved, today);
   edit(filed, day(-20));
-  assert.deepEqual([asked, saved, filed].map((id) => paper(id)), [fresh, fresh, { ...old, address: fresh.address }], "in the finalized return name and TRN stay; the address was missing");
+  assert.deepEqual([asked, saved, filed].map((id) => paper(id)), [fresh, fresh, old], "in the finalized return nothing changes, not even the address that was missing");
   assert.equal(customerDetailsChanged(b, u, "sales_invoice", asked), false);
   assert.throws(() => takeCustomerDetails(b, u, "sales_invoice", asked), /nothing to change/);
   creditNotes.saveCreditNote(b, u, { customerId: buyer, sourceInvoiceId: saved, date: today, reason: "Too much", lines: priced([{ description: "Work", unitPrice: "10" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post", note);
   assert.deepEqual(paper(note, "sales_credit_notes"), fresh);
+  assert.deepEqual(rows("SELECT action, substr(summary, 1, 7) AS said FROM activity_logs WHERE entity_id = ? ORDER BY rowid", note).map((row) => [row.action, row.said]), [["posted", "Issued "], ["updated", "Took th"], ["updated", "Updated"]]);
   const names = (all: Row[][]) => all.map((table) => table.map((row) => ({ ...row, party_name: null })));
   assert.deepEqual(names(books()), names(before), "no figure moved");
   assert.match(pluck<string>("SELECT summary FROM activity_logs WHERE entity_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1", asked), /present name, TRN and address/);

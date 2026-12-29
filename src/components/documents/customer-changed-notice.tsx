@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useMayEditDocument } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { saveAnswer } from "@/lib/action-result";
@@ -12,9 +12,9 @@ import { takeCustomerDetailsAction } from "@/modules/documents/buyer-details-act
 /** On a posted invoice or credit note whose customer was corrected since. It never changes by itself: the customer may hold the paper. */
 export function CustomerChangedNotice({ businessId, source, documentId }: { businessId: string; source: "sales_invoice" | "sales_credit_note"; documentId: string }) {
   const router = useRouter();
-  const mayPost = useActionPermission("post");
+  const mayEdit = useMayEditDocument()("posted");
   const [pending, setPending] = useState(false);
-  if (!mayPost) return null;
+  if (!mayEdit) return null;
   async function take() {
     setPending(true);
     const result = await saveAnswer(takeCustomerDetailsAction(businessId, source, documentId));

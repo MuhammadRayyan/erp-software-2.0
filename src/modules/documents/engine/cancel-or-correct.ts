@@ -2,7 +2,7 @@ import { shortList } from "@/lib/and-list";
 import type { DocumentLink } from "@/lib/document-links";
 import { CANCEL_OR_CORRECT, NO_LONGER_COUNTS } from "@/lib/undo-words";
 import { noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
-import { noteStart } from "@/modules/documents/engine/note-rest";
+import { noteStart, restUnclear } from "@/modules/documents/engine/note-rest";
 import "server-only";
 
 import type Database from "better-sqlite3";
@@ -213,7 +213,7 @@ function noteObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
   if (vatClosed) return { message: vatClosed };
   if (!hasActionPermission(businessId, userId, module, "post") || !hasActionPermission(businessId, userId, module, "create")) return { message: noRight(`post ${note}s`), person: true };
   // Whoever could not have posted the invoice alone can't cancel it alone either.
-  if (!noteStart(sqlite, SIDES[side].notes, invoice.id).complete) return { message: `Its ${note}s use other tax codes than the invoice, so the rest can't be worked out. Void them first, or make a new ${note} yourself.` };
+  if (!noteStart(sqlite, SIDES[side].notes, invoice.id).complete) return { message: restUnclear(note) };
   if (evaluateApprovalRequirement(businessId, userId, source, invoice.baseTotalMinor, sqlite).requiresApproval) return { message: `Ask an approver to cancel this ${label === "sales invoice" ? "invoice" : label}.`, person: true };
   return null;
 }

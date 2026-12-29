@@ -14,6 +14,8 @@ const { createInvoice, updateInvoice } = await import("../../src/modules/sales-i
 const { saveEInvoiceSettings } = await import("../../src/modules/einvoicing/settings-service");
 const { getEInvoiceDocumentBySource } = await import("../../src/modules/einvoicing/outbox/document-service");
 const { handleRefreshJob } = await import("../../src/modules/einvoicing/outbox/refresh");
+const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
+const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { recheckEInvoice } = await import("../../src/modules/einvoicing/einvoice-service");
 const { customerDetailsChanged, takeCustomerDetails } = await import("../../src/modules/documents/buyer-details-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
@@ -96,4 +98,82 @@ test("one that is on its way or was sent never changes", () => {
   assert.throws(() => takeCustomerDetails(b, u, "sales_invoice", id));
   assert.throws(() => recheckEInvoice(b, u, "sales_invoice", id));
   assert.deepEqual([named(id), customerDetailsChanged(b, u, "sales_invoice", id)], [before, false]);
+});
+
+const address = (id: string) => (JSON.parse(getEInvoiceDocumentBySource(sqlite, "sales_invoice", id)!.canonical_json!) as { buyer: { address: Record<string, string | null> } }).buyer.address;
+const errors = (id: string) => (JSON.parse(getEInvoiceDocumentBySource(sqlite, "sales_invoice", id)!.validation_json!) as { readiness: { severity: string; message: string; fix: { target: string } }[] }).readiness.filter((issue) => issue.severity === "error").map((issue) => [issue.message, issue.fix.target]);
+const CHANGED = "The customer's details have changed. Use the new ones.";
+const IN_DUBAI = { ...complete, addressLine1: "Villa 8", city: "Dubai", countrySubdivision: "dubai" };
+
+test("an old address is never sent with the customer's new city and emirate", () => {
+  // Posted while e-invoicing was off, so nothing tells the parts of the old address apart.
+  const { id, customerId } = make(IN_DUBAI);
+  sqlite.prepare("DELETE FROM einvoice_documents WHERE source_id = ?").run(id);
+  updateCustomer(b, u, customerId, { name: "Moved Buyer", ...complete } as never);
+  saveEInvoiceSettings(b, u, { enabled: true, startDate: today, aspEnvironment: "mock", submissionMode: "manual", legalRegistrationType: "TL", legalRegistrationAuthority: "Dubai DET", defaultPaymentMeansCode: "10" } as never);
+  for (let pass = 0; pass < 2; pass += 1) {
+    handleRefreshJob(sqlite, b);
+    assert.deepEqual([status(id), errors(id)], ["NeedsData", [[CHANGED, "document"]]]);
+    assert.deepEqual(address(id), { line1: "Villa 8, Dubai, United Arab Emirates", line2: null, city: null, subdivision: null, postalCode: null, countryCode: null });
+  }
+  takeCustomerDetails(b, u, "sales_invoice", id);
+  assert.deepEqual([status(id), address(id).city, address(id).subdivision], ["Ready", "Al Ain", "AUH"]);
+
+  // Its first e-invoice knows the parts: a TRN that was missing comes in, and the old address stays whole.
+  const known = make({ ...IN_DUBAI, trn: "" });
+  updateCustomer(b, u, known.customerId, { name: "Moved Buyer", ...complete } as never);
+  handleRefreshJob(sqlite, b);
+  assert.deepEqual([status(known.id), address(known.id).line1, address(known.id).city, address(known.id).subdivision], ["Ready", "Villa 8", "Dubai", "DXB"]);
+
+  // Wrong at the customer as well: then he is what has to be mended.
+  const both = make({ ...complete, trn: "" });
+  updateCustomer(b, u, both.customerId, { name: "Moved Buyer", ...complete, trn: "", addressLine1: "9 Corniche" } as never);
+  handleRefreshJob(sqlite, b);
+  assert.deepEqual(errors(both.id).map(([, target]) => target), ["customer"]);
+});
+
+test("in a closed month nothing is filled in, by itself or on saving, and the e-invoice says why it waits", () => {
+  const { id, customerId } = make({ ...complete, trn: "" });
+  const name = named(id).paper[0];
+  updateCustomer(b, u, customerId, { name, ...complete } as never);
+  for (const [lock, open] of [
+    [() => setFinancialLockDate(b, u, today), () => setFinancialLockDate(b, u, null)],
+    [() => sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = ? WHERE id = 'default'").run(today), () => sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = NULL WHERE id = 'default'").run()],
+  ]) {
+    lock();
+    handleRefreshJob(sqlite, b);
+    updateInvoice(b, u, id, { ...(input(customerId) as object), reference: "LPO 3" } as never, "post");
+    recheckEInvoice(b, u, "sales_invoice", id);
+    same(id, [name, null, true]);
+    assert.deepEqual([status(id), errors(id)], ["NeedsData", [["The customer's details have changed, but the month or VAT return of this document is closed. Reopen it, then use the new ones.", "document"]]]);
+    open();
+  }
+  handleRefreshJob(sqlite, b);
+  same(id, [name, NEW, true]);
+});
+
+test("new details on a posted invoice take the rights to edit and to post, whichever way they are asked for", async () => {
+  const user = async (name: string, sales: string[]) => (await createAndAddBusinessUser(b, u, { name, email: `${name}@details.test`, password: "password123", role: "standard", capabilities: { sales, einvoicing: ["view", "submit"] } } as never)).userId;
+  const [poster, editor, clerk] = [await user("poster", ["view", "post"]), await user("editor", ["view", "edit"]), await user("clerk", ["view", "edit", "post"])];
+  const { id, customerId } = make({ ...complete, trn: OLD });
+  const name = named(id).paper[0];
+  updateCustomer(b, u, customerId, { name: "Right Buyer LLC", ...complete } as never);
+  for (const person of [poster, editor]) {
+    assert.throws(() => takeCustomerDetails(b, person, "sales_invoice", id), /PERMISSION_DENIED/);
+    recheckEInvoice(b, person, "sales_invoice", id);
+    same(id, [name, OLD, true]);
+  }
+  recheckEInvoice(b, clerk, "sales_invoice", id);
+  same(id, ["Right Buyer LLC", NEW, true]);
+});
+
+test("the activity log says when Edit and Save changed the customer on a posted invoice, and only then", () => {
+  const { id, customerId } = make({ ...complete, trn: OLD });
+  const said = () => sqlite.prepare("SELECT COUNT(*) FROM activity_logs WHERE entity_id = ? AND summary LIKE 'Took the customer''s present name%'").pluck().get(id);
+  updateInvoice(b, u, id, input(customerId), "post");
+  assert.equal(said(), 0);
+  updateCustomer(b, u, customerId, { name: "Right Buyer LLC", ...complete } as never);
+  updateInvoice(b, u, id, input(customerId), "post");
+  updateInvoice(b, u, id, input(customerId), "post");
+  assert.equal(said(), 1);
 });
