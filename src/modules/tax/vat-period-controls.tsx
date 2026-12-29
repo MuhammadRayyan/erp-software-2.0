@@ -145,7 +145,7 @@ export function VatPeriodActions({ businessId, period, adjustments, variant }: {
       open={open === "delete"}
       onOpenChange={(next) => { if (!next) setOpen(null); }}
       title={`Delete ${saved.periodReference}?`}
-      description={`${adjustments ? `${countLabel(adjustments, "adjustment")} on it will be deleted too. ` : ""}Invoices and bills stay.`}
+      description={`${adjustments ? `${countLabel(adjustments, "adjustment")} on it will be deleted too. ` : ""}The invoices of these dates stay.`}
       confirmLabel="Delete"
       pending={pending}
       error={refusal.message}
