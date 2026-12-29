@@ -1,3 +1,4 @@
+import { withMade } from "@/lib/way-back";
 import { redirect } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
@@ -12,10 +13,10 @@ export const metadata = { title: "New payslip" };
 export default async function NewPayslipPage({ params, searchParams }: {
   params: Promise<{ businessId: string }>;
   /** From End of service: `final`, with the days of unpaid and of unused leave the settlement was worked out with. */
-  searchParams: Promise<{ employeeId?: string; period?: string; date?: string; final?: string; unpaid?: string; unused?: string }>;
+  searchParams: Promise<{ made?: string; employeeId?: string; period?: string; date?: string; final?: string; unpaid?: string; unused?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const query = withMade(await searchParams);
   const { user } = await requireModule(businessId, "payroll");
   const { form, isBlocked } = newPayslipFormData(businessId, user.id, { employeeId: query.employeeId, period: query.period, date: validIsoDate(query.date), final: query.final === "1", unpaidDays: settlementDays(query.unpaid), unusedDays: settlementDays(query.unused) });
   if (isBlocked) redirect(`/b/${businessId}/payroll/end-of-service/${query.employeeId}?lastDay=${query.date}`);

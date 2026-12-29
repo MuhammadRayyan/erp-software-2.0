@@ -1,4 +1,5 @@
 "use client";
+import { NoneYet } from "@/components/none-yet";
 import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
@@ -52,7 +53,7 @@ export function ProjectForm({ businessId, projectId, customers, initial }: { bus
       <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5 lg:col-span-2"><Label htmlFor="name" required>Project name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="code">Project code <span className="font-normal text-muted-foreground">(automatic if blank)</span></Label><Input id="code" className="tabular" {...register("code")} {...fieldErrorProps("code", errors.code)} /><FieldError name="code" message={errors.code?.message} /></div>
-        <div className="space-y-1.5"><Label htmlFor="customerId">Customer</Label><FormSelect searchable control={control} name="customerId" id="customerId" ariaLabel="Customer" ariaDescribedBy={errors.customerId ? fieldErrorId("customerId") : undefined} options={[{ value: "", label: "No customer" }, ...customers.map((customer) => ({ value: customer.id, label: customer.name }))]} /><FieldError name="customerId" message={errors.customerId?.message} /></div>
+        <div className="space-y-1.5"><Label htmlFor="customerId">Customer</Label><FormSelect searchable control={control} name="customerId" id="customerId" ariaLabel="Customer" ariaDescribedBy={errors.customerId ? fieldErrorId("customerId") : undefined} options={[{ value: "", label: "No customer" }, ...customers.map((customer) => ({ value: customer.id, label: customer.name }))]} noneYet={<NoneYet kind="customer" />} /><FieldError name="customerId" message={errors.customerId?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="status" required>Status</Label><FormSelect control={control} name="status" id="status" ariaLabel="Status" options={PROJECT_STATUS_OPTIONS} /></div>
         <div className="space-y-1.5"><Label htmlFor="startDate">Start date</Label><Input id="startDate" type="date" {...register("startDate")} {...fieldErrorProps("startDate", errors.startDate)} /><FieldError name="startDate" message={errors.startDate?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="targetEndDate">Target end date</Label><Input id="targetEndDate" type="date" {...register("targetEndDate")} {...fieldErrorProps("targetEndDate", errors.targetEndDate)} /><FieldError name="targetEndDate" message={errors.targetEndDate?.message} /></div>

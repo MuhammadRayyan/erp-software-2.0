@@ -41,3 +41,4 @@ export function RowActiveMenuItem({
     </DropdownMenuItem>
   );
 }
+RowActiveMenuItem.rights = () => ({ permission: "edit" as const });

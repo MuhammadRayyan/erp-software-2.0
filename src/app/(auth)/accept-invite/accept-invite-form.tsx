@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { ArrowRight, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { InfoTip } from "@/components/ui/info-tip";
 import { PasswordInput } from "@/components/ui/password-input";
 import { FormError } from "@/components/form-error";
+import { authClient } from "@/core/auth/auth-client";
+import { noteSignIn } from "@/lib/browser-choices";
 import { completeInvitationAction } from "./actions";
 
 export function AcceptInviteForm({
@@ -22,7 +22,6 @@ export function AcceptInviteForm({
   defaultName: string;
   businessName: string | null;
 }) {
-  const router = useRouter();
   const [name, setName] = useState(defaultName || "");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -61,8 +60,12 @@ export function AcceptInviteForm({
         return;
       }
 
-      router.push(`/login?registered=1&email=${encodeURIComponent(res.email || email)}`);
-      router.refresh();
+      // They have just chosen the password: nobody types it twice.
+      const signedIn = await authClient.signIn.email({ email, password }).catch(() => null);
+      if (signedIn?.data) noteSignIn(signedIn.data.user.id);
+      const home = res.businessId ? `/b/${res.businessId}` : "/businesses";
+      // Full page load on purpose: the new session cookie must reach the server render.
+      window.location.assign(signedIn?.data ? home : `/login?registered=1&email=${encodeURIComponent(email)}&redirect=${encodeURIComponent(home)}`);
     } catch {
       setError("Could not create your account. Try again.");
       setPending(false);
@@ -77,13 +80,8 @@ export function AcceptInviteForm({
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {businessName ? (
-            <>
-              You&apos;ve been invited to join <strong className="text-foreground">{businessName}</strong>. Choose your
-              name and password.
-            </>
-          ) : (
-            <>Your UAE Manager account is ready. Choose your name and password to sign in.</>
-          )}
+            <><strong className="text-foreground">{businessName}</strong> invited you. Choose your name and password.</>
+          ) : "Choose your name and password."}
         </p>
       </div>
 
@@ -131,13 +129,8 @@ export function AcceptInviteForm({
 
       <div className="pt-2">
         <Button type="submit" size="lg" className="w-full gap-1.5" loading={pending}>
-          Complete registration <ArrowRight className="size-4" />
+          Continue
         </Button>
-      </div>
-
-      <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground pt-1">
-        <ShieldCheck className="size-3.5 text-success" />
-        <span>End-to-end encrypted session & isolated business access</span>
       </div>
     </form>
   );

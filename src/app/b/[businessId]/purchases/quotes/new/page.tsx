@@ -1,3 +1,4 @@
+import { withMade } from "@/lib/way-back";
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
@@ -21,10 +22,10 @@ export default async function NewPurchaseQuotePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ supplierId?: string; projectId?: string; fresh?: string }>;
+  searchParams: Promise<{ made?: string; supplierId?: string; projectId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const query = withMade(await searchParams);
   const { user, access } = await requireModule(businessId, "purchases");
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "purchase-quote");

@@ -1,5 +1,6 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
 import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -319,7 +320,7 @@ export function TradeDocumentForm({
                   ariaLabel={partyLabel}
                   ariaInvalid={!!errors[partyField]}
                   ariaDescribedBy={errors[partyField] ? fieldErrorId(partyField) : undefined}
-                  options={partyChoices}
+                  options={partyChoices} noneYet={<NoneYet kind={isSales ? "customer" : "supplier"} />}
                   value={field.value ?? ""}
                   onValueChange={(next) => {
                     field.onChange(next);

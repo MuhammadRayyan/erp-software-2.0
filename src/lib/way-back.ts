@@ -113,7 +113,19 @@ export function detourHref(href: string, detour: Detour, pathname: string | null
 }
 
 /** The id of the record just made for a form, if it is of this kind. */
-export const madeOf = (made: string | undefined, kind: string) => (made?.startsWith(`${kind}:`) ? made.slice(kind.length + 1) : undefined);
+const madeOf = (made: string | undefined, kind: string) => (made?.startsWith(`${kind}:`) ? made.slice(kind.length + 1) : undefined);
+
+/** The query of a new form with the customer, supplier or employee just added for it filled in, as if it had been opened from there. */
+export function withMade<Query extends { made?: string; customerId?: string; supplierId?: string; employeeId?: string }>(query: Query): Query {
+  const { made } = query;
+  if (!made) return query;
+  return {
+    ...query,
+    customerId: query.customerId || madeOf(made, "customer"),
+    supplierId: query.supplierId || madeOf(made, "supplier"),
+    employeeId: query.employeeId || madeOf(made, "employee"),
+  };
+}
 
 export type Saved = {
   /** The saved record's page. */

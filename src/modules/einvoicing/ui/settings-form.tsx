@@ -135,7 +135,7 @@ export function EInvoiceSettingsForm({
   return (
     <div className="max-w-4xl space-y-6">
       <UnfinishedBanner unfinished={unfinished} />
-      {!canConfigure && <Callout tone="info">You can view these settings. Changing them needs the e-invoicing “Configure” permission.</Callout>}
+      {!canConfigure && <Callout tone="info">An administrator sets this up.</Callout>}
 
       <Step number={1} title="Your details" done={detailsReady}>
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
@@ -148,7 +148,7 @@ export function EInvoiceSettingsForm({
         </dl>
         {sellerIssues.length > 0 && (
           <ul className="divide-y divide-border rounded-md border border-border text-sm">
-            {[...missing].map(([href, messages]) => <Missing key={href} messages={messages} href={href || undefined} />)}
+            {[...missing].map(([href, messages]) => <Missing key={href} messages={messages} href={(canConfigure && href) || undefined} />)}
           </ul>
         )}
         <div className="grid gap-4 md:grid-cols-2">

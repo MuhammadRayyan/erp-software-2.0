@@ -1,5 +1,6 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
 import { Held, holds } from "@/components/documents/held-fields";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { partyOptions } from "@/components/documents/party-options";
@@ -236,6 +237,7 @@ export function StockDocumentForm({
                   ariaInvalid={!!partyError}
                   ariaDescribedBy={partyError ? fieldErrorId(party.field) : undefined}
                   options={partyOptions(parties)}
+                  noneYet={<NoneYet kind={party.field === "customerId" ? "customer" : "supplier"} />}
                   value={field.value ?? ""}
                   onValueChange={field.onChange}
                   placeholder={`Choose a ${party.noun}…`}

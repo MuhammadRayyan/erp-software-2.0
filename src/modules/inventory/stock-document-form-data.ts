@@ -27,7 +27,7 @@ import { getDefaultInventoryLocation, listInventoryLocations, usesInventoryLocat
 import type { StockDocumentKind, StockDocumentLinkOption } from "./stock-document-form";
 
 /** The document a new delivery note or goods receipt is made from. */
-export type StockDocumentSource = { quoteId?: string; orderId?: string; invoiceId?: string; itemId?: string };
+export type StockDocumentSource = { quoteId?: string; orderId?: string; invoiceId?: string; itemId?: string; /** The customer or supplier, where no document says it. */ partyId?: string };
 
 type SourceTable = { table: string; number: string; date: string; status: string; linkable: readonly string[]; /** Has revisions: only the one in force is offered. */ revised?: boolean };
 const SOURCES: Record<StockDocumentKind, { party: string; quote: SourceTable; order: SourceTable; invoice: SourceTable }> = {
@@ -118,7 +118,7 @@ export function newDeliveryNoteInput(businessId: string, userId: string, source:
   const withPrices = hasActionPermission(businessId, userId, "sales", "view");
   return {
     ...newDocument("delivery-note", businessId, userId),
-    customerId: header?.party_id ?? "",
+    customerId: header?.party_id ?? source.partyId ?? "",
     salesQuoteId: source.quoteId ?? header?.quote_id ?? header?.sales_quote_id ?? "",
     salesOrderId: source.orderId ?? header?.sales_order_id ?? "",
     salesInvoiceId: source.invoiceId ?? "",
@@ -185,7 +185,7 @@ export function newGoodsReceiptInput(businessId: string, userId: string, source:
   const minorUnit = getBaseCurrency(sqlite).minor_unit;
   return {
     ...newDocument("goods-receipt", businessId, userId),
-    supplierId: header?.party_id ?? "",
+    supplierId: header?.party_id ?? source.partyId ?? "",
     purchaseQuoteId: source.quoteId ?? header?.purchase_quote_id ?? "",
     purchaseOrderId: source.orderId ?? header?.purchase_order_id ?? "",
     purchaseInvoiceId: source.invoiceId ?? "",

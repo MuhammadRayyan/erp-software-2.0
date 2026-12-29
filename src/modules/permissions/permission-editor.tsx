@@ -18,6 +18,7 @@ import {
   isColumnOn,
   isExtraOn,
   rowState,
+  sameRights,
   setAll,
   setColumn,
   setColumnForAll,
@@ -28,21 +29,45 @@ import {
 
 export type CopySource = { id: string; name: string; capabilities: ModuleCapabilities };
 
+/** What a choice of "Start from" ticks. */
+function startingRights(choice: string, allowedModules: readonly ModuleKey[], copySources: readonly CopySource[]): ModuleCapabilities | null {
+  if (choice.startsWith("preset:")) return capabilitiesForPreset(choice.slice(7) as PermissionPresetId, allowedModules);
+  const source = copySources.find((user) => `user:${user.id}` === choice);
+  if (!source) return null;
+  const caps = getEmptyCapabilities();
+  for (const mod of allowedModules) caps[mod] = [...(source.capabilities[mod] ?? [])];
+  return caps;
+}
+
+/** The role or user whose rights are ticked right now: the one chosen last, else a ready-made role; "" once a tick was changed. */
+export function startedFrom(value: ModuleCapabilities, chosen: string, allowedModules: readonly ModuleKey[], copySources: readonly CopySource[]): string {
+  const choices = [chosen, ...PERMISSION_PRESETS.map((preset) => `preset:${preset.id}`)];
+  return choices.find((choice) => {
+    const rights = startingRights(choice, allowedModules, copySources);
+    return rights && sameRights(rights, value, allowedModules);
+  }) ?? "";
+}
+
 /**
  * "Start from" picker: a ready-made role or another user's permissions.
  * Choosing one replaces the editor's selection; the admin edits from there.
+ * It names the role until a tick is changed, then says "Custom".
  */
 export function StartFromSelect({
   id,
   allowedModules,
   copySources,
+  value,
   onApply,
 }: {
   id: string;
   allowedModules: ModuleKey[];
   copySources: CopySource[];
+  /** What is ticked now. */
+  value: ModuleCapabilities;
   onApply: (capabilities: ModuleCapabilities) => void;
 }) {
+  const [chosen, setChosen] = React.useState("");
   const options = [
     ...PERMISSION_PRESETS.map((p) => ({ value: `preset:${p.id}`, label: p.label, group: "Roles" })),
     ...copySources.map((u) => ({ value: `user:${u.id}`, label: `Same as ${u.name}`, group: "Copy from a user" })),
@@ -51,18 +76,12 @@ export function StartFromSelect({
     <Select
       id={id}
       ariaLabel="Start from"
-      value=""
-      onValueChange={(value) => {
-        if (value.startsWith("preset:")) {
-          onApply(capabilitiesForPreset(value.slice(7) as PermissionPresetId, allowedModules));
-        } else if (value.startsWith("user:")) {
-          const source = copySources.find((u) => u.id === value.slice(5));
-          if (source) {
-            const caps = getEmptyCapabilities();
-            for (const m of allowedModules) caps[m] = [...(source.capabilities[m] ?? [])];
-            onApply(caps);
-          }
-        }
+      value={startedFrom(value, chosen, allowedModules, copySources)}
+      placeholder={countEnabledModules(value, [...allowedModules]) ? "Custom" : undefined}
+      onValueChange={(choice) => {
+        const rights = startingRights(choice, allowedModules, copySources);
+        setChosen(choice);
+        if (rights) onApply(rights);
       }}
       options={options}
       className="w-full sm:w-64"

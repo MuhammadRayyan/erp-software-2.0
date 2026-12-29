@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, ChevronsUpDown, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SmoothRows } from "@/components/smooth-order";
 import { cn } from "@/lib/cn";
+import { useMayOpen } from "@/components/permissions-provider";
 
 /** Outer bordered card wrapping `<DataTable framed={false} />`, `<TableTotalsBar />`, and `<ListPagination />`. */
 export function ListTableCard({ children, className }: { children: ReactNode; className?: string }) {
@@ -124,10 +125,16 @@ export function DataTable({
   noResultsMessage = "No results found",
   noResultsSubtext = "Try adjusting your filters.",
   onClearFilters,
-  getRowHref,
+  getRowHref: rowAddress,
   onRowClick,
 }: DataTableProps) {
   const router = useRouter();
+  // A row leads only where this person may go, like the links in it.
+  const mayOpen = useMayOpen();
+  const getRowHref = rowAddress && ((original: any) => {
+    const href = rowAddress(original);
+    return mayOpen(href) ? href : undefined;
+  });
   const rows = table.getRowModel().rows;
   const keys = rowKeys(rows);
 

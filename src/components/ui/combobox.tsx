@@ -48,6 +48,8 @@ export interface ComboboxProps {
   placeholder?: string;
   searchPlaceholder?: string;
   emptyText?: string;
+  /** Said while there is nothing to choose from at all, with the way to the first one (`NoneYet`). */
+  noneYet?: React.ReactNode;
   clearLabel?: string;
   allowClear?: boolean;
   searchable?: boolean;
@@ -198,6 +200,7 @@ export function Combobox({
   placeholder = "Select option…",
   searchPlaceholder = "Type to search…",
   emptyText = "No matching option.",
+  noneYet,
   clearLabel = "Clear selection",
   allowClear = false,
   searchable: searchableProp,
@@ -490,6 +493,14 @@ export function Combobox({
               runCreate();
               return;
             }
+            // The link to the first record: Enter follows it, Tab goes to it.
+            const firstOne = options.length === 0 ? contentRef.current?.querySelector<HTMLAnchorElement>("a[href]") : null;
+            if (firstOne && event.target !== firstOne && !event.nativeEvent.isComposing && (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey))) {
+              event.preventDefault();
+              if (event.key === "Enter") firstOne.click();
+              else firstOne.focus();
+              return;
+            }
             if (event.key === "Tab") {
               if (
                 !event.shiftKey &&
@@ -524,7 +535,7 @@ export function Combobox({
               {search.trim() ? null : clearRow}
 
               {filteredOptions.length === 0 ? (search.trim() && clearRow ? null :
-                <div className="px-3 py-6 text-center text-xs text-muted-foreground">{emptyText}</div>
+                <div className="px-3 py-6 text-center text-xs text-muted-foreground">{options.length === 0 && noneYet ? noneYet : emptyText}</div>
               ) : shouldVirtualize ? (
                   <div
                     ref={setScrollElement}

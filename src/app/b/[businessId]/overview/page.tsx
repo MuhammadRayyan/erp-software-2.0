@@ -2,17 +2,15 @@ import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { PermissionDenied } from "@/components/permission-denied";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowRight, Landmark, Mail, ShieldCheck } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
 import { getPdcMaturitySummary } from "@/modules/banking/pdc-service";
 import { listApprovalRequests } from "@/modules/approvals/approval-service";
 import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { requireUser } from "@/core/auth/session";
-import { getBusinessForUser } from "@/core/businesses/business-service";
 import { countLabel, formatDate, formatDateTime, formatMoney, getBusinessTodayIso } from "@/core/format";
-import { hasActionPermission } from "@/core/permissions/permissions";
+import { getBusinessAccess, hasActionPermission } from "@/core/permissions/permissions";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import {
@@ -34,7 +32,7 @@ import { getCashFlowForecastOverview } from "@/modules/reports/cash-flow-forecas
 import type { OverviewChartsPayload } from "./overview-charts-panel";
 import { OverviewTabsLayout } from "./overview-tabs-layout";
 import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-service";
-import { isNavPathVisible } from "@/components/app-shell/nav-customization";
+import { isNavPathVisible, resolveDefaultLandingPath } from "@/components/app-shell/nav-customization";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 /** KPI cards and sections whose figures depend on the selected period. */
@@ -67,18 +65,22 @@ export default async function OverviewPage({
   const { businessId } = await params;
   const { from: rawFrom, to: rawTo, view: rawView } = await searchParams;
   const user = await requireUser();
-  const access = getBusinessForUser(businessId, user.id);
+  const access = getBusinessAccess(businessId, user.id);
   if (!access) notFound();
 
   const from = DATE_PATTERN.test(rawFrom ?? "") ? rawFrom : undefined;
   const to = DATE_PATTERN.test(rawTo ?? "") ? rawTo : undefined;
-  const initialView = rawView === "charts" || rawView === "operations" ? "charts" : "financial";
   const currency = access.business.currency;
 
   const canViewBanking = hasActionPermission(businessId, user.id, "banking", "view");
   const canViewSales = hasActionPermission(businessId, user.id, "sales", "view");
   const canViewReports = hasActionPermission(businessId, user.id, "reports", "view");
   const canViewPurchases = hasActionPermission(businessId, user.id, "purchases", "view");
+  if (!canViewBanking && !canViewSales && !canViewReports && !canViewPurchases) {
+    // Nothing on this page is for them: they start on the first page that is.
+    redirect(`/b/${businessId}${resolveDefaultLandingPath([...getHiddenNavPaths(businessId, user.id), "/overview"], new Set(access.modules), access.features)}`);
+  }
+  const initialView = canViewReports && (rawView === "charts" || rawView === "operations") ? "charts" : "financial";
   // VAT pages are part of the Reports module.
   const canViewTax = canViewReports;
   const hiddenNavPaths = getHiddenNavPaths(businessId, user.id);
@@ -254,6 +256,7 @@ export default async function OverviewPage({
       <OverviewTabsLayout
         businessId={businessId}
         initialView={initialView}
+        charts={canViewReports}
         initialChartData={initialChartData}
         financialView={
           isChartView ? null : (
@@ -292,7 +295,6 @@ export default async function OverviewPage({
             </CustomizableSection>}
             <KpiCards cards={cards} />
             {canViewReports && <CustomizableSection id="financial-summary"><FinancialSummary businessId={businessId} userId={user.id} currency={currency} from={from} to={to} /></CustomizableSection>}
-            {!cards.length && !canViewReports && <PermissionDenied module="reports" returnHref={`/b/${businessId}/settings/profile`} returnLabel="Open your profile" />}
             <div className="flex flex-col gap-5 lg:flex-row">
               {canViewSales && <CustomizableSection id="recent-invoices" className="min-w-0 lg:flex-[2]"><section className="data-panel h-full">
                 <div className="flex h-12 items-center justify-between border-b border-border px-4">

@@ -2,6 +2,7 @@
 
 import NextLink from "next/link";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useMayOpen } from "@/components/permissions-provider";
 
 type LinkProps = ComponentProps<typeof NextLink>;
 
@@ -14,8 +15,23 @@ function canPrefetch(href: LinkProps["href"]): boolean {
   return path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/api/");
 }
 
+/** What makes a word look like a link; without the right to follow it, it is an ordinary word. */
+const LINK_LOOK = /(^|\s)(text-primary|underline|underline-offset-\d+|cursor-pointer|(group-)?(hover|focus|focus-visible|active):\S+)(?=\s|$)/g;
+
 /**
- * The app's link. Every page reads live business data, so Next.js does not preload
+ * The app's link. To a page of the business this person may not open it is
+ * plain text (a button or menu entry isn't there at all: `ui/button`,
+ * `ui/dropdown-menu`), so no link ends in a refusal and no page has to ask.
+ */
+export default function Link({ href, ...props }: LinkProps) {
+  const mayOpen = useMayOpen();
+  if (mayOpen(href)) return <OpenLink {...props} href={href} />;
+  const { className, style, id, title, children } = props;
+  return <span id={id} title={title} style={style} className={className?.replace(LINK_LOOK, "$1")}>{children}</span>;
+}
+
+/**
+ * Every page reads live business data, so Next.js does not preload
  * them while links are merely visible. This link preloads the whole page as soon as
  * the user shows intent (hover, keyboard focus or touch), so the page is usually
  * ready by the time the click lands, with no loading placeholder.
@@ -23,7 +39,7 @@ function canPrefetch(href: LinkProps["href"]): boolean {
  * Preloaded pages are reused for at most `experimental.staleTimes.static` seconds
  * (next.config.ts), and any save that revalidates clears them.
  */
-function Link({ href, prefetch, onMouseEnter, onMouseLeave, onFocus, onTouchStart, ...props }: LinkProps) {
+function OpenLink({ href, prefetch, onMouseEnter, onMouseLeave, onFocus, onTouchStart, ...props }: LinkProps) {
   const [intent, setIntent] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const enabled = prefetch !== false && canPrefetch(href);
@@ -65,5 +81,3 @@ function Link({ href, prefetch, onMouseEnter, onMouseLeave, onFocus, onTouchStar
     />
   );
 }
-
-export default Link;

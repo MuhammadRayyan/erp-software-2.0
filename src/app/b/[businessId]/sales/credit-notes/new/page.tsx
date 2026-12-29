@@ -1,3 +1,4 @@
+import { withMade } from "@/lib/way-back";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -20,9 +21,9 @@ import { getBusinessTodayIso } from "@/core/format";
 import type { CreditNoteInput } from "@/modules/sales-credit-notes/credit-note-input";
 import { getDocumentFormExtras, getLineCustomFieldsForForm } from "@/modules/documents/document-form-extras";
 
-export default async function NewCreditNotePage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<{ invoiceId?: string; customerId?: string }> }) {
+export default async function NewCreditNotePage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<{ made?: string; invoiceId?: string; customerId?: string }> }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const query = withMade(await searchParams);
   const { user, access } = await requireModule(businessId, "sales");
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "sales-credit-note");

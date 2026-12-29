@@ -1,5 +1,6 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
 import { useMemo, useState } from "react";
 import { Controller, useWatch } from "react-hook-form";
 import { DocumentFormFooter } from "@/components/document-form-footer";
@@ -120,7 +121,7 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
       <FormError message={serverError} />
       {closed && <Callout tone="warning">{closed}</Callout>}
       <FormField label="Employee" htmlFor="employeeId" required error={errors.employeeId?.message}>
-        <FormSelect control={control} name="employeeId" id="employeeId" searchable options={employees} placeholder="Choose an employee"
+        <FormSelect control={control} name="employeeId" id="employeeId" searchable options={employees} noneYet={<NoneYet kind="employee" />} placeholder="Choose an employee"
           onValueChange={(id) => { if (!advanceId && !isAccountTyped) setValue("bankAccountId", usualAccounts[people.find((row) => row.value === id)?.payMethod ?? "wps"]); }} />
       </FormField>
       <div className="grid gap-5 sm:grid-cols-2">

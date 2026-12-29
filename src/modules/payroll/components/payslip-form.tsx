@@ -1,5 +1,6 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
 import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
@@ -292,7 +293,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
       <section className="border-b border-border pb-7">
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr]">
           <FormField label="Employee" htmlFor="employeeId" required error={noEmployee && !employeeId ? "Choose an employee" : undefined} className="sm:col-span-2 lg:col-span-1">
-            <Select id="employeeId" ariaInvalid={noEmployee && !employeeId} searchable value={employeeId} disabled={posted} onValueChange={(value) => void choose(value, period)} options={employees} placeholder="Choose an employee" />
+            <Select id="employeeId" ariaInvalid={noEmployee && !employeeId} searchable value={employeeId} disabled={posted} onValueChange={(value) => void choose(value, period)} options={employees} noneYet={<NoneYet kind="employee" />} placeholder="Choose an employee" />
           </FormField>
           <FormField label="Month" htmlFor="period" required>
             <MonthInput id="period" value={period} onValueChange={(value) => void choose(employeeId, value)} />

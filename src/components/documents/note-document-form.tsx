@@ -1,5 +1,6 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
 import { Held, holds } from "@/components/documents/held-fields";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import type { DocumentLink } from "@/lib/document-links";
@@ -409,7 +410,7 @@ export function NoteDocumentForm({
                     id={partyField}
                     ariaLabel={config.party.label}
                     ariaInvalid={!!partyError} ariaDescribedBy={partyError ? fieldErrorId(partyField) : undefined}
-                    options={partyChoices}
+                    options={partyChoices} noneYet={<NoneYet kind={partyField === "customerId" ? "customer" : "supplier"} />}
                     value={field.value ?? ""}
                     onValueChange={(next) => {
                       field.onChange(next);

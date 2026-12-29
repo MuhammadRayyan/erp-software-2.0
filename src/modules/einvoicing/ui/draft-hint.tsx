@@ -1,6 +1,7 @@
 "use client";
 
 import { DetourLink } from "@/components/detour-link";
+import { useMayOpen } from "@/components/permissions-provider";
 import { useEffect, useMemo, useState } from "react";
 import { useWatch, type Control, type FieldValues } from "react-hook-form";
 import { cn } from "@/lib/cn";
@@ -29,6 +30,7 @@ export function EInvoiceDraftHint<T extends FieldValues>({ businessId, control, 
     lines: (values.lines ?? []).map((line) => ({ itemId: line.itemId || null, taxCodeId: line.taxCodeId || null, description: line.description ? "x" : "" })),
   }), [values.customerId, values.invoiceDate, values.currencyCode, values.paymentMeansCode, values.lines]);
   const [hints, setHints] = useState<Hint[]>([]);
+  const mayOpen = useMayOpen();
 
   // Something it lacks may have been filled in on another tab.
   const [asked, askAgain] = useState(0);
@@ -49,15 +51,16 @@ export function EInvoiceDraftHint<T extends FieldValues>({ businessId, control, 
   }, [active, businessId, request, asked]);
 
   if (!hints.length) return null;
+  const hrefOf = (fix: Hint["fix"]) => fixHref(businessId, { target: fix.target as ReadinessFixTarget, id: fix.id }, "");
   const fixes = new Map<string, Hint["fix"]>();
-  for (const hint of hints) if (hint.fix.target !== "document") fixes.set(`${hint.fix.target}:${hint.fix.id ?? ""}`, hint.fix);
+  for (const hint of hints) if (hint.fix.target !== "document" && mayOpen(hrefOf(hint.fix))) fixes.set(`${hint.fix.target}:${hint.fix.id ?? ""}`, hint.fix);
   return (
     <p role="status" className={cn("text-xs text-muted-foreground", className)} title={hints.map((hint) => hint.message).join("\n")}>
       E-invoice: {hints.length === 1 ? hints[0].message : `${hints.length} details missing`}
       {[...fixes.values()].map((fix) => (
         <span key={`${fix.target}:${fix.id ?? ""}`}>
           {" · "}
-          <DetourLink back="resume" href={fixHref(businessId, { target: fix.target as ReadinessFixTarget, id: fix.id }, "")} className="font-medium text-primary hover:underline">
+          <DetourLink back="resume" href={hrefOf(fix)} className="font-medium text-primary hover:underline">
             {FIX_GROUP[fix.target as ReadinessFixTarget].action}
           </DetourLink>
         </span>

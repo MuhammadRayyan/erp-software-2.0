@@ -9,7 +9,7 @@ import { toast } from "@/lib/toast";
 import { useAccountFeature, useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, useHasMenuEntries } from "@/components/ui/dropdown-menu";
 import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
 
 type CopyToAction = {
@@ -84,10 +84,11 @@ export function DocumentViewActions({
   const canCreate = useActionPermission("create");
   const canDelete = useActionPermission("delete");
   const canExport = useActionPermission("export");
+  const hasMenuEntries = useHasMenuEntries();
   // No Email button (nor ?composeEmail=1 opening it) while the platform admin has emailing documents off for the account.
   const onEmail = useAccountFeature("email.send_documents") ? onEmailProp : undefined;
 
-  const hasDesktopUpperItems = Boolean((xmlHref && canExport) || (onDuplicate && canCreate) || extraActions);
+  const hasDesktopUpperItems = Boolean((xmlHref && canExport) || (onDuplicate && canCreate) || hasMenuEntries(extraActions));
   const hasDesktopLowerItems = Boolean((onClose && canEdit) || (onVoid && canDelete) || (onDelete && canDelete));
   const hasAnyDesktopMoreItems = hasDesktopUpperItems || hasDesktopLowerItems;
   // On a phone the menu also holds Email and PDF.

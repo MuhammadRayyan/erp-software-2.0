@@ -304,12 +304,12 @@ test("Record receipt and Record payment are offered to whoever the form opens fo
     }
   }
   // Opened by its address, the page says which right is missing, and where.
-  const refused = async (user: string, query: Record<string, string>) => /You don't have the right to [^.]*\./.exec(plain(await asUser(user, async () => html(user, "/sales/receipts/new", await MoneyFormPage({ list: "receipts", params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve(query) })))))?.[0];
-  assert.equal(await refused(seller, {}), "You don't have the right to post in Sales & invoicing.");
-  assert.equal(await refused(seller, { from: "customer" }), "You don't have the right to post in Sales & invoicing.");
-  assert.equal(await refused(seller, { from: "supplier" }), "You don't have the right to create in Purchases.");
-  assert.equal(await refused(await member({ sales: ["view"] }), {}), "You don't have the right to create in Sales & invoicing.");
-  assert.equal(await refused(await member({ banking: ["view"], sales: ["view"] }), {}), "You don't have the right to create in Sales & invoicing or Banking & accounts.");
+  const refused = async (user: string, query: Record<string, string>) => /Ask an administrator for the right to [^.]*\./.exec(plain(await asUser(user, async () => html(user, "/sales/receipts/new", await MoneyFormPage({ list: "receipts", params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve(query) })))))?.[0];
+  assert.equal(await refused(seller, {}), "Ask an administrator for the right to post in Sales & invoicing.");
+  assert.equal(await refused(seller, { from: "customer" }), "Ask an administrator for the right to post in Sales & invoicing.");
+  assert.equal(await refused(seller, { from: "supplier" }), "Ask an administrator for the right to create in Purchases.");
+  assert.equal(await refused(await member({ sales: ["view"] }), {}), "Ask an administrator for the right to create in Sales & invoicing.");
+  assert.equal(await refused(await member({ banking: ["view"], sales: ["view"] }), {}), "Ask an administrator for the right to create in Sales & invoicing or Banking & accounts.");
 });
 
 test("a refusal names the right and the module as Users does, wherever it comes from", async () => {
@@ -327,6 +327,6 @@ test("a refusal names the right and the module as Users does, wherever it comes 
     await assert.rejects(requirePermission(b, typist, "sales", right), { message: `PERMISSION_DENIED: ${post}` });
   }
   const forbidden = plain(await asUser(typist, async () => html(typist, "/forbidden", await page.forbidden({ params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ module: "inventory" }) } as never))));
-  assert.match(forbidden, /You don't have the right to view Inventory\. Ask an administrator\./);
+  assert.match(forbidden, /You can't open this page Ask an administrator for the right to view Inventory\. Go back/);
   assert.equal(describeLog({ level: "error", message: `Action failed: ${post}` }).cause, "The person did not have permission for this.");
 });

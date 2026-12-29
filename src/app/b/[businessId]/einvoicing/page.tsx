@@ -42,6 +42,7 @@ export default async function EInvoiceRegisterPage({
   const settings = getEInvoiceSettings(businessId, user.id);
   const active = eInvoicingActive(settings);
   const canSubmit = active && hasActionPermission(businessId, user.id, "einvoicing", "submit");
+  const canConfigure = hasActionPermission(businessId, user.id, "einvoicing", "configure");
   const allCount = counts.all ?? 0;
 
   return (
@@ -54,7 +55,7 @@ export default async function EInvoiceRegisterPage({
       </PageHeader>
       {!active && (
         <Callout tone="info" className="mb-4">
-          E-invoicing is off. <Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/settings/einvoicing`}>Set it up</Link>
+          E-invoicing is off. {canConfigure ? <Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/settings/einvoicing`}>Set it up</Link> : "An administrator sets this up."}
         </Callout>
       )}
       {active && settings.aspEnvironment === "mock" && (

@@ -33,7 +33,7 @@ const rateSchema = z.object({
 async function administrator(businessId: string) {
   const context = await requirePermission(businessId, "settings", "edit");
   if (context.access.membership.role !== "administrator") {
-    throw new Error("Only a business Administrator can change currency settings.");
+    throw new Error("Only an administrator can change currencies.");
   }
   return context;
 }

@@ -1,15 +1,13 @@
+import { SetupMissing } from "@/components/documents/setup-missing";
 
 
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
-import { madeOf } from "@/lib/way-back";
-import { DetourLink } from "@/components/detour-link";
+import { withMade } from "@/lib/way-back";
 import { PageHeader } from "@/components/page-header";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { dueDateFor } from "@/modules/payment-terms/terms";
-import { ContactRound } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
@@ -50,8 +48,7 @@ export default async function NewInvoicePage({
   searchParams: Promise<{ customerId?: string; made?: string; projectId?: string; quoteId?: string; orderId?: string; deliveryId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
-  const asked = await searchParams;
-  const query = { ...asked, customerId: asked.customerId ?? madeOf(asked.made, "customer") };
+  const query = withMade(await searchParams);
   const { user, access } = await requireModule(businessId, "sales");
   const termsOptions = getTermsSectionOptions(businessId, user.id);
 
@@ -91,7 +88,7 @@ export default async function NewInvoicePage({
   // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
   const today = getBusinessTodayIso();
   const formDefaults = getFormDefaults(businessId, user.id, "sales-invoice");
-  // None when every sales tax code is inactive: the page then says that the setup needs attention.
+  // None when every sales tax code is inactive: the page then says so.
   const taxDefaults = getTaxDefaults(businessId, user.id, "sales", formDefaults.defaultTaxCodeId);
   const defaultTax = defaultTaxCodeId(taxDefaults, today);
   const defaultTaxCode = taxCodes.find((code) => code.id === defaultTax);
@@ -177,7 +174,7 @@ export default async function NewInvoicePage({
     ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "salesAccountId", id: defaultSalesAccount }, defaultTax)
     : [blankLine];
 
-  const ready = customers.length && salesAccounts.length && taxCodes.length;
+  const ready = salesAccounts.length && taxCodes.length;
 
   return (
     <div className="page-container">
@@ -266,16 +263,7 @@ export default async function NewInvoicePage({
           }}
         />
       ) : (
-        <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
-          <ContactRound className="size-6 text-primary" />
-          <h2 className="mt-4 text-base font-semibold">Invoice setup needs attention</h2>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Add a customer and ensure at least one active sales account and tax code exist.
-          </p>
-          <Button permission="create" asChild className="mt-5">
-            <DetourLink back="resume" href={`/b/${businessId}/customers/new`}>New customer</DetourLink>
-          </Button>
-        </div>
+        <SetupMissing businessId={businessId} account={!salesAccounts.length && "sales account"} taxCode={!taxCodes.length && "tax code for sales"} />
       )}
     </div>
   );

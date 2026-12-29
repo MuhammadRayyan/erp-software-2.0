@@ -15,11 +15,13 @@ import { touchBusiness } from "@/core/businesses/business-service";
 import { recordSuperAdminBusinessVisit } from "@/core/admin/tenant-service";
 import { clientIpFromHeaders } from "@/core/auth/client-ip";
 import { getBusinessAccess } from "@/core/permissions/permissions";
-import { moduleForBusinessPath, scopeModules } from "@/core/permissions/module-access";
+import { rightsToOpen, scopeModules } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { NoticeToast } from "@/components/notice-toast";
 import { PermissionsProvider } from "@/components/permissions-provider";
 import { PermissionDenied } from "@/components/permission-denied";
+import { NoLongerAccess } from "@/components/no-longer-access";
+import { getMembershipRow } from "@/core/db/access-rows";
 import { OptionalFieldsProvider } from "@/components/optional-fields-provider";
 import { getOptionalFieldsAsTickBoxes } from "@/modules/form-defaults/optional-fields-service";
 import { getUnreadNotificationCount } from "@/modules/notifications/notification-service";
@@ -40,7 +42,10 @@ export default async function BusinessLayout({ children, params }: { children: R
   const { businessId } = await params;
   const user = await requireUser();
   const access = getBusinessAccess(businessId, user.id);
-  if (!access) notFound();
+  if (!access) {
+    if (getMembershipRow(businessId, user.id)?.membership.status === "suspended") return <main><NoLongerAccess /></main>;
+    notFound();
+  }
 
   const headersList = await headers();
   const pathname = headersList.get("x-pathname") || "";
@@ -65,18 +70,11 @@ export default async function BusinessLayout({ children, params }: { children: R
     redirect(`/b/${businessId}/overview`);
   }
 
-  const requirement = moduleForBusinessPath(pathname);
-  
-  if (requirement && !scopeModules(requirement.module).some((entry) => access.modules.includes(entry))) {
-    redirect(`/b/${businessId}/forbidden?module=${requirement.module}`);
-  }
-
-  const routeAction = pathname.split("/").includes("edit") ? "edit" : pathname.split("/").includes("new") ? "create" : null;
-  const isTransferNew = /\/transfers\/new(?:\/|$)/.test(pathname);
-  // What the form on this page asks for and this person may not do; a transfer is posted as it is saved.
-  const missingRight = requirement && routeAction
-    ? [requirement.module === "settings" ? "edit" : routeAction, ...(isTransferNew ? ["post"] : [])].find((action) => !hasActionPermission(businessId, user.id, requirement.module, action))
-    : undefined;
+  const needed = rightsToOpen(pathname);
+  const closed = needed?.scopes.find((scope) => !scopeModules(scope).some((entry) => access.modules.includes(entry)));
+  if (closed) redirect(`/b/${businessId}/forbidden?module=${closed}`);
+  // What the form on this page asks for and this person may not do.
+  const missingRight = needed?.actions.find((action) => action !== "view" && !hasActionPermission(businessId, user.id, needed.scopes[0], action));
 
   // touchBusiness has its own in-memory throttle to prevent DB thrashing
   touchBusiness(businessId, user.id);
@@ -162,10 +160,9 @@ export default async function BusinessLayout({ children, params }: { children: R
         <OptionalFieldsProvider asTickBoxes={getOptionalFieldsAsTickBoxes(businessId, user.id)}>
         {!missingRight ? children : (
           <PermissionDenied
-            module={requirement?.module}
+            module={needed?.scopes[0]}
             action={missingRight}
             returnHref={`/b/${businessId}/overview`}
-            returnLabel="Return to overview"
             readOnlyMessage={access.readOnly ? accountReadOnlyMessage(access.account) : undefined}
           />
         )}

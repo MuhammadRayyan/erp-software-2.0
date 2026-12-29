@@ -75,6 +75,7 @@ function AddUserDialog({
   const [capabilities, setCapabilities] = useState<ModuleCapabilities>(defaultCaps);
   const [extraBusinessIds, setExtraBusinessIds] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -93,6 +94,7 @@ function AddUserDialog({
 
   async function submit(sendEmail: boolean) {
     const clean = email.trim().toLowerCase();
+    setAttempt((count) => count + 1);
     if (!/^\S+@\S+\.\S+$/.test(clean)) return setError("Enter a valid email address.");
     if (role === "standard" && countEnabledModules(capabilities, modules) === 0) return setError("Turn on at least one module.");
     setPending(true);
@@ -165,7 +167,6 @@ function AddUserDialog({
           </div>
         ) : (
           <div className="mt-4 space-y-5">
-            {error && <FormError message={error} />}
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Email" htmlFor="add-user-email" required>
                 <Input id="add-user-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
@@ -196,7 +197,7 @@ function AddUserDialog({
                     {extraBusinessIds.length === otherBusinesses.length ? "Only this business" : "All businesses"}
                   </Button>
                 </div>
-                <div className="divide-y divide-border rounded-[8px] border border-border">
+                <div className="max-h-52 divide-y divide-border overflow-y-auto rounded-[8px] border border-border">
                   {accountBusinesses.map((b) => {
                     const current = b.id === businessId;
                     return (
@@ -227,6 +228,7 @@ function AddUserDialog({
                       id="add-user-start"
                       allowedModules={allowedModules}
                       copySources={copySources}
+                      value={capabilities}
                       onApply={setCapabilities}
                     />
                   </FormField>
@@ -237,6 +239,8 @@ function AddUserDialog({
               </div>
             )}
 
+            {/* Beside the buttons: the top of this window is out of sight from here. */}
+            <FormError message={error} attempt={attempt} />
             <div className="flex flex-wrap justify-end gap-2">
               <Button
                 variant="secondary"

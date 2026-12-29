@@ -202,7 +202,7 @@ function logCurrency(businessId: string, userId: string, sqlite: Database.Databa
 export function changeBaseCurrency(businessId: string, userId: string, nextCode: string) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const context = getBusinessDb(businessId, userId);
-  if (context.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  if (context.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED: Only an administrator can do this.");
   const code = normalizedCode(nextCode);
   getCurrency(context.sqlite, code, false);
   if (hasBaseCurrencyActivity(context.sqlite)) {
@@ -259,7 +259,7 @@ export function saveRealizedFxAccounts(
 ) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const context = getBusinessDb(businessId, userId);
-  if (context.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  if (context.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED: Only an administrator can do this.");
   const gain = context.sqlite.prepare(`
     SELECT type FROM accounts WHERE id = ? AND is_active = 1
   `).get(input.gainAccountId) as { type: string } | undefined;
@@ -290,7 +290,7 @@ export function saveCurrency(
 ) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const context = getBusinessDb(businessId, userId);
-  if (context.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  if (context.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED: Only an administrator can do this.");
   const code = normalizedCode(input.code);
   const name = z.string().trim().min(2).max(80).parse(input.name);
   const symbol = z.string().trim().max(8).optional().parse(input.symbol) || null;
@@ -326,7 +326,7 @@ export function saveExchangeRate(
 ) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const context = getBusinessDb(businessId, userId);
-  if (context.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  if (context.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED: Only an administrator can do this.");
   const currency = getCurrency(context.sqlite, input.currencyCode, true);
   if (currency.is_base) throw new Error("The base currency always has a rate of 1.");
   const rateDate = z.iso.date().parse(input.rateDate);
@@ -347,7 +347,7 @@ export function saveExchangeRate(
 export function deleteExchangeRate(businessId: string, userId: string, rateId: string) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const context = getBusinessDb(businessId, userId);
-  if (context.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  if (context.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED: Only an administrator can do this.");
   const rate = context.sqlite.prepare("SELECT currency_code, rate_date, rate_to_base FROM exchange_rates WHERE id = ?").get(rateId) as { currency_code: string; rate_date: string; rate_to_base: string } | undefined;
   if (!rate) return;
   context.sqlite.prepare("DELETE FROM exchange_rates WHERE id = ?").run(rateId);

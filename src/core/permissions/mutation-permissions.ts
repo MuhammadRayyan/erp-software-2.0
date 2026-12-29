@@ -14,6 +14,8 @@ export function assertMutationPermission(
   ...actions: ActionKey[]
 ) {
   if (!userId || actions.length === 0) throw new Error("PERMISSION_DENIED: An authorized actor is required.");
+  // Suspended from the business while its form was open: that, not a right to ask for.
+  if (!getBusinessAccess(businessId, userId)) throw new Error("BUSINESS_ACCESS_DENIED");
   if (actions.some((action) => !READ_ONLY_ACTIONS.includes(action))) assertAccountWritable(businessId, userId);
   for (const action of actions) {
     if (!hasActionPermission(businessId, userId, module, action)) {
@@ -62,7 +64,7 @@ export function assertBusinessAdministrator(businessId: string, userId: string) 
   assertMutationPermission(businessId, userId, "settings", "edit");
   const access = getBusinessAccess(businessId, userId);
   if (!access || access.membership.role !== "administrator") {
-    throw new Error("PERMISSION_DENIED: Only a business Administrator can perform this action.");
+    throw new Error("PERMISSION_DENIED: Only an administrator can do this.");
   }
   return access;
 }

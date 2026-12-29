@@ -1,5 +1,6 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
 import { Held, holds } from "@/components/documents/held-fields";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import type { DocumentLink } from "@/lib/document-links";
@@ -320,7 +321,7 @@ export function InvoiceForm({
                     id="customerId"
                     ariaLabel="Customer"
                     ariaInvalid={!!errors.customerId} ariaDescribedBy={errors.customerId ? fieldErrorId("customerId") : undefined}
-                    options={customerOptions}
+                    options={customerOptions} noneYet={<NoneYet kind="customer" />}
                     value={field.value ?? ""}
                     onValueChange={(next) => {
                       field.onChange(next);

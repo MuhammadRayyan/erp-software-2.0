@@ -12,6 +12,7 @@ export function AddDeliveriesMenuItem({ kind, onSelect }: { kind: "delivery-note
     </DropdownMenuItem>
   );
 }
+AddDeliveriesMenuItem.rights = () => ({ permission: "edit" as const });
 
 /** "New delivery note" / "New goods receipt" in the More menu of a quote, order or invoice, filled from it. */
 export function StockDocumentMenuItem({ kind, businessId, source }: {
@@ -22,10 +23,11 @@ export function StockDocumentMenuItem({ kind, businessId, source }: {
   const delivery = kind === "delivery-note";
   const Icon = delivery ? Truck : PackageCheck;
   return (
-    <DropdownMenuItem permission="create" permissionModule={delivery ? "delivery-notes" : "goods-receipts"} asChild>
+    <DropdownMenuItem {...StockDocumentMenuItem.rights({ kind })} asChild>
       <DetourLink back="cancel" href={`/b/${businessId}/${delivery ? "sales/delivery-notes" : "purchases/goods-receipts"}/new?${new URLSearchParams(source)}`}>
         <Icon className="size-4" /> {delivery ? "New delivery note" : "New goods receipt"}
       </DetourLink>
     </DropdownMenuItem>
   );
 }
+StockDocumentMenuItem.rights = ({ kind }: { kind: "delivery-note" | "goods-receipt" }) => ({ permission: "create" as const, permissionModule: `${kind}s` as const });

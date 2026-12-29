@@ -151,3 +151,8 @@ export function setAll(value: ModuleCapabilities, modules: readonly ModuleKey[],
   for (const m of modules) next[m] = setRow(m, on);
   return next;
 }
+
+/** Whether two sets of rights tick the same boxes. */
+export function sameRights(a: ModuleCapabilities, b: ModuleCapabilities, modules: readonly ModuleKey[]): boolean {
+  return modules.every((mod) => normalizeRow(mod, a[mod]).join() === normalizeRow(mod, b[mod]).join());
+}

@@ -40,7 +40,7 @@ type UserInvitationStatus = "registered" | "invited" | "suspended";
 
 export function listBusinessUsers(businessId: string, adminUserId: string) {
   const access = getBusinessAccess(businessId, adminUserId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED: Only an administrator can do this.");
 
   const db = getSystemDb();
   const currentBusiness = db.select().from(businesses).where(eq(businesses.id, businessId)).get();
@@ -52,29 +52,6 @@ export function listBusinessUsers(businessId: string, adminUserId: string) {
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(eq(memberships.businessId, businessId))
     .all();
-
-  // Check pending invites in verification table (only non-expired)
-  const activeInviteTokens = db
-    .select()
-    .from(verifications)
-    .where(like(verifications.identifier, "invite:%"))
-    .all();
-
-  const now = Date.now();
-  const userIdsWithPendingInvite = new Set<string>();
-  for (const inv of activeInviteTokens) {
-    try {
-      const expiresTime = inv.expiresAt instanceof Date ? inv.expiresAt.getTime() : Number(inv.expiresAt);
-      if (expiresTime > now) {
-        const parsed = JSON.parse(inv.value);
-        if (parsed.userId && parsed.businessId === businessId) {
-          userIdsWithPendingInvite.add(parsed.userId);
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
 
   // Check accounts with set passwords
   const userIdsWithAccountPassword = new Set(
@@ -92,7 +69,8 @@ export function listBusinessUsers(businessId: string, adminUserId: string) {
     // Suspended account-wide by the platform admin, or here by a business admin.
     if (user.status === "suspended" || membership.status === "suspended") {
       invitationStatus = "suspended";
-    } else if (!user.emailVerified || userIdsWithPendingInvite.has(user.id) || !userIdsWithAccountPassword.has(user.id)) {
+    } else if (user.id !== ownerUserId && !userIdsWithAccountPassword.has(user.id)) {
+      // Choosing a password is what ends an invitation; whoever has one signs in.
       invitationStatus = "invited";
     }
 

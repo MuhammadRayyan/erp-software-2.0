@@ -3,10 +3,7 @@
 import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
-import { eq } from "drizzle-orm";
 import { requireUser } from "@/core/auth/session";
-import { getSystemDb } from "@/core/db/system";
-import { users } from "@/core/db/system-schema";
 import { auth } from "@/core/auth/auth";
 
 import { validateDisplayName, validatePasswordChange } from "./validation";
@@ -17,17 +14,11 @@ export async function updateDisplayNameAction(name: string) {
     return { error: validation.error };
   }
 
-  const user = await requireUser();
+  await requireUser();
 
   try {
-    getSystemDb()
-      .update(users)
-      .set({
-        name: validation.name,
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, user.id))
-      .run();
+    // Renews the session's cookie too, which holds the name for five minutes.
+    await auth.api.updateUser({ body: { name: validation.name }, headers: await headers() });
 
     revalidatePath("/", "layout");
     return { name: validation.name };

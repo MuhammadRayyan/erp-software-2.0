@@ -128,7 +128,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
       applyServerFieldErrors(setError, result.fieldErrors);
       return setServerError(result.error);
     }
-    openSaved({ path: `/b/${businessId}/payroll/employees/${result.id}`, notice: recordNotice("Employee", !employeeId), created: !employeeId });
+    openSaved({ path: `/b/${businessId}/payroll/employees/${result.id}`, notice: recordNotice("Employee", !employeeId), created: !employeeId && `employee:${result.id}` });
     return true;
   }
 

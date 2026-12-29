@@ -24,6 +24,7 @@ import {
 import { updateMembershipAction } from "./actions";
 import { MemberActionsMenu } from "./member-actions-menu";
 import { PermissionEditor, SelectAllClear, StartFromSelect, type CopySource } from "./permission-editor";
+import { sameRights } from "./permission-matrix";
 import { APPROVAL_OPTIONS, ROLE_OPTIONS } from "./users-list";
 import { saveAnswer } from "@/lib/action-result";
 
@@ -48,14 +49,6 @@ const STATUS_BADGE = {
   invited: { tone: "info", label: "Invited" },
   suspended: { tone: "warning", label: "Suspended" },
 } as const;
-
-function sameCaps(a: ModuleCapabilities, b: ModuleCapabilities, modules: ModuleKey[]) {
-  return modules.every((m) => {
-    const x = [...(a[m] ?? [])].sort();
-    const y = [...(b[m] ?? [])].sort();
-    return x.length === y.length && x.every((v, i) => v === y[i]);
-  });
-}
 
 export type MemberDetailProps = {
   businessId: string;
@@ -92,7 +85,7 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
     () =>
       role !== member.role ||
       (role === "standard" &&
-        (alwaysApproval !== member.requiresApproval || !sameCaps(capabilities, member.capabilities, modules))),
+        (alwaysApproval !== member.requiresApproval || !sameRights(capabilities, member.capabilities, modules))),
     [role, alwaysApproval, capabilities, member, modules],
   );
   useUnsavedChanges(dirty && !saving);
@@ -135,7 +128,7 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
           </FormField>
           {!isAdmin && !locked && (
             <FormField label="Start from" htmlFor="member-start">
-              <StartFromSelect id="member-start" allowedModules={allowedModules} copySources={copySources} onApply={setCapabilities} />
+              <StartFromSelect id="member-start" allowedModules={allowedModules} copySources={copySources} value={capabilities} onApply={setCapabilities} />
             </FormField>
           )}
         </div>

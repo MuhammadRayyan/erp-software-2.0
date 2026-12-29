@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useMemo } from "react";
 import { usePathname } from "next/navigation";
-import { hasPermission, moduleForBusinessPath, type ModuleCapabilities, type PermissionScope, type ActionKey } from "@/core/permissions/module-access";
+import { hasPermission, mayOpen, moduleForBusinessPath, type ModuleCapabilities, type PermissionScope, type ActionKey } from "@/core/permissions/module-access";
 import type { AccountFeatureKey, AccountFeatures } from "@/core/permissions/account-features";
 
 const PermissionsContext = createContext<{
@@ -99,7 +99,18 @@ export function useStatusOptions<T extends { value: string }>(options: T[]): T[]
   return useMemo(() => (approvalsEnabled ? options : options.filter(({ value }) => !value.endsWith("pending_approval"))), [approvalsEnabled, options]);
 }
 
-function usePermissionChecker() {
+/**
+ * Whether this person may open the page an address leads to. Links, buttons
+ * and menu entries ask it by themselves (`ui/link`, `ui/button`,
+ * `ui/dropdown-menu`), so nothing leads to a refusal. Outside a business, and
+ * for addresses that are no page of one, everything may be opened.
+ */
+export function useMayOpen(): (href: unknown) => boolean {
+  const context = useContext(PermissionsContext);
+  return useCallback((href) => !context || typeof href !== "string" || mayOpen(context.capabilities, href), [context]);
+}
+
+export function usePermissionChecker() {
   const context = useContext(PermissionsContext);
   const workflow = useContext(DocumentWorkflowContext);
   const pathname = usePathname() ?? "";
