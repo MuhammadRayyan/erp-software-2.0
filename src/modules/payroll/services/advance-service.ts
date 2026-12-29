@@ -10,7 +10,7 @@ import { assertDateNotLocked } from "@/modules/accounting/services/financial-loc
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
 import { ensureOpeningBalanceEquityAccount, hasOpeningBalance } from "@/modules/accounting/services/opening-balances-service";
 import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
-import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
+import { postTransaction } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { assertMayPostAlone } from "@/modules/approvals/approval-policy";

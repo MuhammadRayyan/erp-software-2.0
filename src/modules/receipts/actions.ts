@@ -1,19 +1,10 @@
 "use server";
 
 import { receiptInputSchema } from "./receipt-input";
-import { createReceipt, updateReceipt, voidReceipt, submitOrPostDraftReceipt, deleteDraftReceipt } from "./receipt-service";
+import { createReceipt, updateReceipt, submitOrPostDraftReceipt, deleteDraftReceipt } from "./receipt-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import type { ActionResult } from "@/lib/action-result";
-import {
-  batchSettlementDocumentAction,
-  createSettlementDocumentAction,
-  deleteDraftSettlementDocumentAction,
-  submitOrPostDraftSettlementDocumentAction,
-  updateSettlementDocumentAction,
-  voidSettlementDocumentAction,
-  type SettlementActionResult,
-  type SettlementActionTarget,
-} from "@/modules/settlement/settlement-document-action-helpers";
+import { batchSettlementDocumentAction, createSettlementDocumentAction, deleteDraftSettlementDocumentAction, submitOrPostDraftSettlementDocumentAction, updateSettlementDocumentAction, type SettlementActionResult, type SettlementActionTarget } from "@/modules/settlement/settlement-document-action-helpers";
 
 export type ReceiptActionResult = SettlementActionResult;
 
@@ -50,10 +41,6 @@ export async function updateReceiptAction(businessId: string, receiptId: string,
   return updateSettlementDocumentAction(RECEIPTS, businessId, receiptId, input, (userId, data) => updateReceipt(businessId, userId, receiptId, data));
 }
 
-export async function voidReceiptAction(businessId: string, receiptId: string): Promise<ActionResult> {
-  return voidSettlementDocumentAction(RECEIPTS, businessId, receiptId, (userId) => voidReceipt(businessId, userId, receiptId));
-}
-
 export async function submitOrPostDraftReceiptAction(
   businessId: string,
   receiptId: string,
@@ -65,10 +52,6 @@ export async function submitOrPostDraftReceiptAction(
 
 export async function deleteDraftReceiptAction(businessId: string, receiptId: string): Promise<ActionResult> {
   return deleteDraftSettlementDocumentAction(RECEIPTS, businessId, (userId) => deleteDraftReceipt(businessId, userId, receiptId));
-}
-
-export async function batchVoidReceiptsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {
-  return batchSettlementDocumentAction(RECEIPTS, businessId, ids, ["overview"], (userId, id) => voidReceipt(businessId, userId, id));
 }
 
 export async function batchDeleteDraftReceiptsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {

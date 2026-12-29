@@ -150,6 +150,7 @@ export function keepVersion(sqlite: Database.Database, input: { type: HistoryTyp
   }
   const last = sqlite.prepare("SELECT revision, action, snapshot_json AS json FROM document_history WHERE document_type = ? AND document_id = ? ORDER BY revision DESC LIMIT 1")
     .get(input.type, input.id) as { revision: number; action: string; json: string } | undefined;
+  if (last?.action === "deleted" && input.action === "voided") return;
   if (last && input.action === "edited" && last.action === "edited" && contentOf(JSON.parse(last.json) as DocumentVersion) === contentOf(version!)) return;
   sqlite.prepare(`
     INSERT INTO document_history (id, document_type, document_id, document_number, revision, action, reason, user_id, user_name, created_at, snapshot_json)

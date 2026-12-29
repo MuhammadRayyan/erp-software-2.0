@@ -7,7 +7,7 @@ import type Database from "better-sqlite3";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
-import { formatMoney, getBusinessTodayIso } from "@/core/format";
+import { formatMoney } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
@@ -26,7 +26,7 @@ import { listAccounts } from "./account-service";
 import { accountHint, accountRefusal, accountsForUse, type AccountForUse } from "./account-use-service";
 import { assertDateNotLocked, closedPeriodText, isDateLocked } from "./financial-lock-service";
 import { allocateNumber } from "./numbering-service";
-import { postTransaction, reverseTransaction } from "./posting-service";
+import { postTransaction } from "./posting-service";
 
 /**
  * Journal entries made by hand. They post to the ledger as source type
@@ -299,7 +299,7 @@ export function saveManualJournal(
       assertDocumentCapacity(businessId, sqlite, "manual_journals");
       const vatPeriodId = data.vatPeriodId || null;
       const clearing = vatPeriodId ? clearingJournalOf(sqlite, vatPeriodId) : undefined;
-      if (clearing) throw new Error(`This VAT period is already cleared by ${clearing.number}. Edit or void that entry instead.`);
+      if (clearing) throw new Error(`This VAT period is already cleared by ${clearing.number}. Edit or delete that entry instead.`);
       if (vatPeriodId && !sqlite.prepare("SELECT 1 FROM vat_periods WHERE id = ?").get(vatPeriodId)) throw new Error("VAT period not found.");
       sqlite.prepare(`
         INSERT INTO manual_journals (id, journal_number, date, reference, narration, document_status, created_by, created_at, updated_at, vat_period_id)

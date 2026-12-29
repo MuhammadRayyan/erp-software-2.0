@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Ban, CheckCircle2 } from "lucide-react";
+import { Ban, Trash2, CheckCircle2 } from "lucide-react";
 import { BatchActionBar } from "@/components/batch-action-bar";
 import { BatchConfirmModal } from "@/components/documents/batch-confirm-modal";
 import { Button } from "@/components/ui/button";
@@ -38,7 +38,7 @@ export function BatchDocumentActions<T extends { id: string }>({
   onSelectAll?: () => void;
   exportConfig?: { filename: string; columns: CsvColumn<T>[] };
   post?: { label: string; action: BatchCall };
-  voidAction?: { action: BatchCall; description: string };
+  voidAction?: { action: BatchCall; description: string; /** They go for good instead of staying in the list as void. */ deletes?: boolean };
   deleteDrafts?: BatchCall;
   children?: ReactNode;
 }) {
@@ -77,7 +77,7 @@ export function BatchDocumentActions<T extends { id: string }>({
         {voidAction && posted.length > 0 ? (
           <Button press permission="delete" type="button" variant="secondary" size="sm" disabled={pending}
             className="h-8 gap-1.5 text-xs text-danger hover:bg-danger/10" onClick={() => setConfirm("void")}>
-            <Ban className="size-3.5" /> Void ({posted.length})
+            {voidAction.deletes ? <Trash2 className="size-3.5" /> : <Ban className="size-3.5" />} {voidAction.deletes ? "Delete" : "Void"} ({posted.length})
           </Button>
         ) : null}
         {children}
@@ -87,14 +87,14 @@ export function BatchDocumentActions<T extends { id: string }>({
         <BatchConfirmModal
           open={confirm === "void"}
           onOpenChange={(open) => setConfirm(open ? "void" : null)}
-          title={`Void selected ${noun.many}`}
+          title={`${voidAction.deletes ? "Delete" : "Void"} selected ${noun.many}`}
           description={voidAction.description}
-          confirmLabel={`Void ${noun.many}`}
+          confirmLabel={`${voidAction.deletes ? "Delete" : "Void"} ${noun.many}`}
           confirmTone="danger"
           itemCount={posted.length}
           itemLabel={posted.length === 1 ? noun.one : noun.many}
           isPending={pending}
-          onConfirm={() => run(() => voidAction.action(ids(posted)), { noun, done: "Voided", verb: "void", onSuccess: finish })}
+          onConfirm={() => run(() => voidAction.action(ids(posted)), { noun, done: voidAction.deletes ? "Deleted" : "Voided", verb: voidAction.deletes ? "delete" : "void", onSuccess: finish })}
         />
       ) : null}
       {deleteDrafts ? (

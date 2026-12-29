@@ -19,10 +19,9 @@ import { customers, salesCreditNoteLines, salesCreditNotes, salesInvoices } from
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { postCreditNote } from "@/modules/accounting/services/credit-note-posting-service";
 import { allocateNumber, hasDraftReference } from "@/modules/accounting/services/numbering-service";
-import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { addCustomerToProjects } from "@/modules/projects/project-clients";
 import { effectiveProjectId, validateProjectReferences } from "@/modules/projects/project-validation";
-import { keepSupplyEmirate, moveTaxEntriesToProjects, postedSupplyEmirate, renameTaxEntryParty, replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
+import { keepSupplyEmirate, moveTaxEntriesToProjects, postedSupplyEmirate, renameTaxEntryParty, replaceTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { CHOOSE_A_REASON } from "./credit-reasons";

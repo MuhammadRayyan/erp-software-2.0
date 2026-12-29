@@ -11,7 +11,7 @@ import { convertToBase, parseCurrencyAmountToMinor } from "@/modules/currency/co
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { bankAccountCurrency, type BankCurrency } from "./bank-currency";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
-import { postTransaction, reverseTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
+import { postTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { bankTransferInputSchema, type BankTransferInput } from "./bank-transfer-input";

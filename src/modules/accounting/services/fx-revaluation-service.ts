@@ -1,5 +1,4 @@
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
-import { keepVersion } from "@/modules/history/history-service";
 import { formatDate, formatMoney } from "@/core/format";
 import { randomUUID } from "node:crypto";
 import { insertAccountRow } from "./account-group-service";

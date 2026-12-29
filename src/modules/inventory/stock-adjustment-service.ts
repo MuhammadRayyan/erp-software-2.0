@@ -11,10 +11,7 @@ import {
   quantityMicrosToInput,
 } from "@/modules/accounting/calculations/money";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
-import {
-  postTransaction,
-  reverseTransaction,
-} from "@/modules/accounting/services/posting-service";
+import { postTransaction } from "@/modules/accounting/services/posting-service";
 import { ensureOpeningBalanceEquityAccount, hasOpeningBalance } from "@/modules/accounting/services/opening-balances-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { stockItemSql } from "./stock-items";
@@ -41,7 +38,6 @@ import {
   unitCostMinorToMicros,
   valueAtAverageCostMinor,
 } from "./inventory-valuation";
-import { getBusinessTodayIso } from "@/core/format";
 
 export type { InventoryDocumentIntent } from "./inventory-document";
 

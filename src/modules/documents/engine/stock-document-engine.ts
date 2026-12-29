@@ -7,7 +7,6 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
-import { getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { parseQuantityToMicros } from "@/modules/accounting/calculations/money";
 import { allocateNumber, type NumberKind } from "@/modules/accounting/services/numbering-service";

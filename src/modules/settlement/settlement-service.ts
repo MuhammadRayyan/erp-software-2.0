@@ -7,7 +7,7 @@ import { recordDocumentTemplateInTransaction } from "@/modules/document-template
 import { createHash, randomUUID } from "node:crypto";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
-import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
+import { postTransaction } from "@/modules/accounting/services/posting-service";
 import { takeBackPosting, removePosting, type AmendableSourceType } from "@/modules/accounting/services/posting-amendment-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { parseCurrencyAmountToMinor, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
@@ -17,7 +17,6 @@ import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { assertBankAcceptsCurrency, ledgerBankCurrency } from "@/modules/banking/bank-currency";
 import { assertTakesMoney } from "@/modules/banking/money-accounts";
-import { getBusinessTodayIso } from "@/core/format";
 
 export type SettlementConfig = {
   partyType: "customer" | "supplier";
@@ -639,7 +638,7 @@ export function updateSettlement(
   const base = getBaseCurrency(sqlite);
   const enteredRate = Number(data.exchangeRateToBase || current.exchange_rate_to_base);
   if (posted && ((data.currencyCode || base.code).toUpperCase() !== current.currency_code || (current.currency_code !== base.code && enteredRate !== Number(current.exchange_rate_to_base)))) {
-    throw new Error(`The currency and exchange rate of a posted ${noun} can't be changed. Void it and record it again.`);
+    throw new Error(`The currency and exchange rate of a posted ${noun} can't be changed. Delete it and record it again.`);
   }
   const terms = readSettlementTerms(sqlite, config, posted ? { ...data, currencyCode: current.currency_code } : data, posted ? {
     currencyCode: current.currency_code,
@@ -670,13 +669,13 @@ export function updateSettlement(
 
   const refunds = refundSql(config);
   if (posted && sqlite.prepare(`SELECT 1 FROM ${refunds.table} WHERE ${refunds.paymentColumn} = ? AND document_status = 'posted' LIMIT 1`).get(paymentId)) {
-    throw new Error(`Part of this ${noun} was refunded. Void the refund first.`);
+    throw new Error(`Part of this ${noun} was refunded. Delete the refund first.`);
   }
   if (posted) assertNotAfterVoidedRefund(sqlite, config.partyType, "payment", paymentId, data.date);
   if (moneyChanged) {
     const chequeColumn = config.partyType === "customer" ? "receipt_id" : "supplier_payment_id";
     const cheque = sqlite.prepare(`SELECT pdc_number AS number FROM post_dated_cheques WHERE ${chequeColumn} = ? AND status = 'cleared'`).get(paymentId) as { number: string } | undefined;
-    if (cheque) throw new Error(`This ${noun} was made when ${config.partyType === "customer" ? `the money of cheque ${cheque.number} arrived` : `the bank paid cheque ${cheque.number}`}, which fixes its ${config.partyType}, date, account and amount. Void it, then record the cheque again.`);
+    if (cheque) throw new Error(`This ${noun} was made when ${config.partyType === "customer" ? `the money of cheque ${cheque.number} arrived` : `the bank paid cheque ${cheque.number}`}, which fixes its ${config.partyType}, date, account and amount. Delete it, then record the cheque again.`);
   }
 
   // The bank knows the day, the account and the amount; who it is from or for, and what it settles, stay free.
@@ -1018,7 +1017,7 @@ export function voidSettlement(
 
     const refunds = refundSql(config);
     if (sqlite.prepare(`SELECT 1 FROM ${refunds.table} WHERE ${refunds.paymentColumn} = ? AND document_status = 'posted' LIMIT 1`).get(paymentId)) {
-      throw new Error(`Part of this ${config.partyType === "customer" ? "receipt" : "payment"} was refunded. Void the refund first.`);
+      throw new Error(`Part of this ${config.partyType === "customer" ? "receipt" : "payment"} was refunded. Delete the refund first.`);
     }
 
     releaseStatementMatchesForSource(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", paymentId);

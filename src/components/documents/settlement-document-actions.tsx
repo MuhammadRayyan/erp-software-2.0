@@ -1,5 +1,6 @@
 "use client";
 
+import { DELETE_POSTED_TEXT } from "@/modules/history/deletable";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpenText, CheckCircle2 } from "lucide-react";
@@ -34,7 +35,7 @@ export function SettlementDocumentViewActions({
   emailDefaults,
   submitOrPost,
   deleteDraft,
-  reverse,
+  deletePosted,
 }: {
   config: SettlementViewConfig;
   businessId: string;
@@ -44,15 +45,15 @@ export function SettlementDocumentViewActions({
   journalEntryId?: string | null;
   /** Where a deleted draft leads back to. */
   listHref?: string;
-  /** Documents this one settles or pays back; voiding it opens them again. */
+  /** Documents this one settles or pays back; deleting it opens them again. */
   reopensDocuments?: string[];
-  /** What voiding it does to the bank line it is matched with (`voidMatchText`). */
+  /** What deleting it does to the bank line it is matched with (`voidMatchText`). */
   voidNote?: string;
   /** Without defaults (not posted) there is no email action. */
   emailDefaults?: DocumentEmailDefaults;
   submitOrPost: (intent: "submit_approval" | "post") => Promise<{ error?: string; documentStatus?: string }>;
   deleteDraft: () => Promise<{ error?: string }>;
-  reverse: () => Promise<{ error?: string }>;
+  deletePosted: () => Promise<{ error?: string }>;
 }) {
   const router = useRouter();
   const canPost = useActionPermission("post");
@@ -108,6 +109,22 @@ export function SettlementDocumentViewActions({
                 router.push(listHref);
               },
             }
+          : status === "posted" || status === "void"
+          ? {
+              label: "Delete",
+              description: [
+                status === "posted" && reopensDocuments.length > 0 && `${config.voidEffect}: ${reopensDocuments.join(", ")}.`,
+                status === "posted" && voidNote,
+                DELETE_POSTED_TEXT,
+              ].filter(Boolean).join(" "),
+              action: async () => {
+                const res = await deletePosted();
+                if (res.error) throw new Error(res.error);
+                broadcastLiveRefresh();
+                toast.success(`${cap(config.noun)} deleted`);
+                router.push(listHref);
+              },
+            }
           : undefined
       }
       extraActions={
@@ -118,25 +135,6 @@ export function SettlementDocumentViewActions({
             </Link>
           </DropdownMenuItem>
         ) : undefined
-      }
-      onVoid={
-        status === "posted"
-          ? {
-              label: "Void",
-              description: [
-                "Records an opposite entry dated today.",
-                reopensDocuments.length > 0 && `${config.voidEffect}: ${reopensDocuments.join(", ")}.`,
-                voidNote,
-              ].filter(Boolean).join(" "),
-              action: async () => {
-                const res = await reverse();
-                if (res.error) throw new Error(res.error);
-                broadcastLiveRefresh();
-                toast.success(`${cap(config.noun)} voided`);
-                router.refresh();
-              },
-            }
-          : undefined
       }
     />
     {emailDefaults && (

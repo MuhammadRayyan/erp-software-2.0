@@ -37,6 +37,7 @@ const PermissionActions = await import("../../src/modules/permissions/actions");
 const BankingActions = await import("../../src/modules/banking/actions");
 const ProjectActions = await import("../../src/modules/projects/actions");
 const CustomerActions = await import("../../src/modules/customers/actions");
+const HistoryActions = await import("../../src/modules/history/actions");
 const RefundActions = await import("../../src/modules/settlement/refund-actions");
 const RecordPaymentActions = await import("../../src/modules/settlement/record-payment-actions");
 const BusinessActions = await import("../../src/app/businesses/actions");
@@ -153,14 +154,14 @@ test("1b. guards that refuse inside other server actions come back as { error },
   const business = B.createBusiness(basics("Read Only Guards LLC"), owner.id);
   T.setAccountReadOnly(owner.id, true, superAdmin.id);
   const results = await as(owner.id, async () => [
-    ["bank transfer void", await BankingActions.voidBankTransferAction(business.id, "nope")],
+    ["bank transfer delete", await HistoryActions.deletePostedDocumentAction(business.id, "bank_transfer", "nope")],
     ["bank transaction", await BankingActions.saveBankTransactionAction(business.id, null, "draft", {})],
     ["statement import", await BankingActions.importStatementAction(business.id, "acc", "s.csv", "", {})],
     ["reconciliation", await BankingActions.startReconciliationAction(business.id, "acc", {})],
     ["project", await ProjectActions.createProjectAction(business.id, {})],
     ["project note", await ProjectActions.addProjectNoteAction(business.id, "p", {})],
     ["customer", await CustomerActions.createCustomerAction(business.id, {})],
-    ["refund void", await RefundActions.voidRefundAction(business.id, "customer", "r")],
+    ["refund delete", await HistoryActions.deletePostedDocumentAction(business.id, "customer_refund", "r")],
     ["record payment", await RecordPaymentActions.getRecordPaymentContextAction(business.id, "receipt", "nope")],
     ["sales quote save", await SalesQuoteActions.saveSalesQuoteAction(business.id, null, {}, "draft")],
     ["sales quote convert", await SalesQuoteActions.convertSalesQuoteToOrderAction(business.id, "q")],

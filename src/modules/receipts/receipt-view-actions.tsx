@@ -1,9 +1,10 @@
 "use client";
 
+import { deletePostedDocumentAction } from "@/modules/history/actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { SettlementDocumentViewActions } from "@/components/documents/settlement-document-actions";
 import { RECEIPT_CONFIG } from "@/components/documents/settlement-document-config";
-import { deleteDraftReceiptAction, submitOrPostDraftReceiptAction, voidReceiptAction } from "./actions";
+import { deleteDraftReceiptAction, submitOrPostDraftReceiptAction } from "./actions";
 
 export function ReceiptViewActions({
   businessId,
@@ -38,7 +39,7 @@ export function ReceiptViewActions({
       emailDefaults={emailDefaults}
       submitOrPost={(intent) => submitOrPostDraftReceiptAction(businessId, receiptId, intent)}
       deleteDraft={() => deleteDraftReceiptAction(businessId, receiptId)}
-      reverse={() => voidReceiptAction(businessId, receiptId)}
+      deletePosted={() => deletePostedDocumentAction(businessId, "receipt", receiptId)}
     />
   );
 }

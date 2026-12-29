@@ -1,5 +1,6 @@
 "use server";
 
+import { closeBooksAgain, getFinancialLockDate, openBooks, setFinancialLockDate } from "./services/financial-lock-service";
 import { revalidatePath } from "next/cache";
 import { isDateOnly } from "@/core/dates";
 import { z } from "zod";
@@ -156,20 +157,32 @@ export async function updateInvoiceNumberingAction(
   }
 }
 
-export async function updateFinancialLockDateAction(
-  businessId: string,
-  lockDate: string | null,
-): Promise<ActionResult> {
+/** `reason` is asked for when months open for good: the lock date moves back or goes. */
+export async function updateFinancialLockDateAction(businessId: string, lockDate: string | null, reason = ""): Promise<ActionResult> {
+  return changeLock(businessId, "Financial lock date could not be updated.", (userId) => {
+    const current = getFinancialLockDate(businessId, userId);
+    if (current && (!lockDate || lockDate < current) && !reason.trim()) throw new Error("Enter a reason.");
+    setFinancialLockDate(businessId, userId, lockDate, reason);
+  });
+}
+
+export async function openBooksAction(businessId: string, input: { from: string; reason: string; onlyMe: boolean; days: number }): Promise<ActionResult> {
+  return changeLock(businessId, "The books could not be opened.", (userId) => openBooks(businessId, userId, input));
+}
+
+export async function closeBooksAgainAction(businessId: string): Promise<ActionResult> {
+  return changeLock(businessId, "The books could not be closed.", (userId) => closeBooksAgain(businessId, userId));
+}
+
+/** Each of these asserts that the caller is a business administrator. */
+async function changeLock(businessId: string, failed: string, run: (userId: string) => void): Promise<ActionResult> {
   try {
     const { user } = await requirePermission(businessId, "accounting", "post");
-    // setFinancialLockDate asserts the caller is a business Administrator.
-    const { setFinancialLockDate } = await import("./services/financial-lock-service");
-    setFinancialLockDate(businessId, user.id, lockDate);
-    revalidatePath(`/b/${businessId}/settings/opening-balances`);
-    revalidatePath(`/b/${businessId}/settings`);
+    run(user.id);
+    revalidatePath(`/b/${businessId}/settings`, "layout");
     return {};
   } catch (error) {
-    return { error: actionErrorMessage(error, "Financial lock date could not be updated.") };
+    return { error: actionErrorMessage(error, failed) };
   }
 }
 

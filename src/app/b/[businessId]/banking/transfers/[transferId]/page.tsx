@@ -12,7 +12,6 @@ import { getBankMatch } from "@/modules/banking/matching-service";
 import { voidMatchText } from "@/modules/banking/words";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { DocumentHistory } from "@/modules/history/components/document-history";
-import { hasActionPermission } from "@/core/permissions/permissions";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 

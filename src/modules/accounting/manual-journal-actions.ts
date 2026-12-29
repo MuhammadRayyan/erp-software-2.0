@@ -8,7 +8,7 @@ import { z } from "zod";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { manualJournalInputSchema, type ManualJournalIntent } from "./manual-journal-input";
-import { deleteManualJournal, postManualJournal, saveManualJournal, voidManualJournal } from "./services/manual-journal-service";
+import { deleteManualJournal, postManualJournal, saveManualJournal } from "./services/manual-journal-service";
 
 function revalidateJournal(businessId: string, journalId?: string) {
   revalidatePath(`/b/${businessId}/accounting/journal`);
@@ -47,17 +47,6 @@ export async function postManualJournalAction(businessId: string, journalId: str
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The journal entry could not be posted.") };
-  }
-}
-
-export async function voidManualJournalAction(businessId: string, journalId: string): Promise<ActionResult> {
-  try {
-    const { user } = await requirePermission(businessId, "accounting", "delete");
-    voidManualJournal(businessId, user.id, journalId);
-    revalidateJournal(businessId, journalId);
-    return {};
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The journal entry could not be voided.") };
   }
 }
 

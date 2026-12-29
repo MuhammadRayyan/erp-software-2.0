@@ -12,9 +12,9 @@ import { bankAccountFormSchema } from "./bank-account-input";
 import { accountWithSameName, saveBankAccount, setBankAccountsActive } from "./bank-account-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { bankTransactionInputSchema } from "./bank-transaction-input";
-import { deleteDraftBankTransaction, postDraftBankTransaction, saveBankTransaction, voidBankTransaction } from "./bank-transaction-service";
+import { deleteDraftBankTransaction, postDraftBankTransaction, saveBankTransaction } from "./bank-transaction-service";
 import { bankTransferInputSchema } from "./bank-transfer-input";
-import { createBankTransfer, updateBankTransfer, voidBankTransfer } from "./bank-transfer-service";
+import { createBankTransfer, updateBankTransfer } from "./bank-transfer-service";
 import { csvMappingSchema } from "./csv-import";
 import { confirmStatementMatch, confirmStatementMatches, ignoreStatementLine, resetStatementLine, watchBankMatch } from "./matching-service";
 import { MATCH_SOURCE_TYPES, type MatchSourceRef, type MatchSourceType } from "./matching-types";
@@ -105,15 +105,6 @@ export async function postDraftBankTransactionAction(businessId: string, transac
   return {};
 }
 
-export async function voidBankTransactionAction(businessId: string, transactionId: string) {
-  try {
-    const { user } = await requirePermission(businessId, "banking", "delete");
-    voidBankTransaction(businessId, user.id, transactionId);
-    refreshMoney(businessId);
-    return {};
-  } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be voided.") }; }
-}
-
 export async function deleteDraftBankTransactionAction(businessId: string, transactionId: string) {
   try {
     const { user } = await requirePermission(businessId, "banking", "delete");
@@ -147,16 +138,6 @@ export async function updateBankTransferAction(businessId: string, transferId: s
   } catch (error) { return { error: actionErrorMessage(error, "The transfer could not be saved.") }; }
   refreshMoney(businessId);
   return openSaved(businessId, { path: `/b/${businessId}/banking/transfers/${transferId}`, notice: [CHANGES_SAVED, openedLines].filter(Boolean).join(". ") });
-}
-
-export async function voidBankTransferAction(businessId: string, transferId: string) {
-  try {
-    const { user } = await requirePermission(businessId, "banking", "delete");
-    voidBankTransfer(businessId, user.id, transferId);
-    refreshMoney(businessId);
-    return {};
-  }
-  catch (error) { return { error: actionErrorMessage(error, "The transfer could not be voided.") }; }
 }
 
 /** Reads a statement file without keeping anything of it. Without `mapping` the app chooses the columns. */

@@ -1,5 +1,7 @@
 "use client";
 
+import { deletePostedDocumentAction } from "@/modules/history/actions";
+import { DELETE_POSTED_TEXT } from "@/modules/history/deletable";
 import { useRouter } from "next/navigation";
 import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { useDetour } from "@/hooks/use-way-back";
@@ -8,7 +10,7 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { someoneElseCan } from "@/core/permissions/module-access";
 import { ASK_APPROVER_TO_POST } from "@/modules/approvals/approval-constants";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
-import { deleteDraftBankTransactionAction, postDraftBankTransactionAction, voidBankTransactionAction, voidBankTransferAction } from "./actions";
+import { deleteDraftBankTransactionAction, postDraftBankTransactionAction } from "./actions";
 import { saveAnswer } from "@/lib/action-result";
 
 type BankingDocument =
@@ -35,16 +37,6 @@ export function BankingDocumentActions({ businessId, id, number, voidNote, ...do
       onDuplicate={async () => router.push(detour(copyHref, "cancel"))}
       hint={draft?.needsApproval ? ASK_APPROVER_TO_POST : draft && !canPost ? someoneElseCan("banking", "Post") : undefined}
       extraPrimaryActions={draft && canPost && !draft.needsApproval && <PostDocumentButton label={draft.type === "money_in" ? "Post receipt" : "Post payment"} success={`${label} posted`} action={() => postDraftBankTransactionAction(businessId, id)} />}
-      onVoid={document.status === "posted" ? {
-        label: "Void",
-        description: ["Its amounts are reversed in your books.", voidNote].filter(Boolean).join(" "),
-        action: async () => {
-          const result = document.kind === "transaction" ? await saveAnswer(voidBankTransactionAction(businessId, id)) : await saveAnswer(voidBankTransferAction(businessId, id));
-          if (result.error) return result;
-          toast.success(`${label} voided`);
-          router.refresh();
-        },
-      } : undefined}
       onDelete={draft ? {
         label: "Delete draft",
         description: "This permanently removes the draft.",
@@ -54,7 +46,16 @@ export function BankingDocumentActions({ businessId, id, number, voidNote, ...do
           toast.success(`Draft ${label.toLowerCase()} deleted`);
           router.push(draft.listHref);
         },
-      } : undefined}
+      } : {
+        label: "Delete",
+        description: [document.status === "posted" && voidNote, DELETE_POSTED_TEXT].filter(Boolean).join(" "),
+        action: async () => {
+          const result = await saveAnswer(deletePostedDocumentAction(businessId, document.kind === "transaction" ? "bank_transaction" : "bank_transfer", id));
+          if (result.error) return result;
+          toast.success(`${label} deleted`);
+          router.push(document.kind === "transaction" ? `/b/${businessId}${document.type === "money_in" ? "/sales/receipts" : "/purchases/payments"}` : `/b/${businessId}/banking/transfers`);
+        },
+      }}
     />
   );
 }

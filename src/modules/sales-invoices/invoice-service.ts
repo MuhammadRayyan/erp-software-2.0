@@ -41,10 +41,9 @@ import {
   type DocumentSnapshot,
 } from "@/modules/accounting/services/posting-amendment-service";
 import { allocateNumber, hasDraftReference } from "@/modules/accounting/services/numbering-service";
-import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { addCustomerToProjects } from "@/modules/projects/project-clients";
 import { effectiveProjectId, validateProjectReferences } from "@/modules/projects/project-validation";
-import { keepSupplyEmirate, postedSupplyEmirate, moveTaxEntriesToProjects, renameTaxEntryParty, replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
+import { keepSupplyEmirate, postedSupplyEmirate, moveTaxEntriesToProjects, renameTaxEntryParty, replaceTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { saveCustomFieldValuesInTransaction, saveLineCustomFieldValuesInTransaction, getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";

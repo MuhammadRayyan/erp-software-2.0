@@ -4,17 +4,8 @@ import type { ActionResult } from "@/lib/action-result";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import type { PartySide } from "./credit-sources";
 import { refundInputSchema } from "./party-credit-input";
-import { createRefund, deleteDraftRefund, submitOrPostDraftRefund, updateRefund, voidRefund } from "./refund-service";
-import {
-  batchSettlementDocumentAction,
-  createSettlementDocumentAction,
-  deleteDraftSettlementDocumentAction,
-  submitOrPostDraftSettlementDocumentAction,
-  updateSettlementDocumentAction,
-  voidSettlementDocumentAction,
-  type SettlementActionResult,
-  type SettlementActionTarget,
-} from "./settlement-document-action-helpers";
+import { createRefund, deleteDraftRefund, submitOrPostDraftRefund, updateRefund } from "./refund-service";
+import { batchSettlementDocumentAction, createSettlementDocumentAction, deleteDraftSettlementDocumentAction, submitOrPostDraftSettlementDocumentAction, updateSettlementDocumentAction, type SettlementActionResult, type SettlementActionTarget } from "./settlement-document-action-helpers";
 
 const shared = {
   schema: refundInputSchema,
@@ -59,10 +50,6 @@ export async function updateRefundAction(businessId: string, side: PartySide, re
   return updateSettlementDocumentAction(targetOf(side), businessId, refundId, input, (userId, data) => updateRefund(businessId, userId, side, refundId, data));
 }
 
-export async function voidRefundAction(businessId: string, side: PartySide, refundId: string): Promise<ActionResult> {
-  return voidSettlementDocumentAction(targetOf(side), businessId, refundId, (userId) => voidRefund(businessId, userId, side, refundId));
-}
-
 export async function submitOrPostDraftRefundAction(
   businessId: string,
   side: PartySide,
@@ -75,10 +62,6 @@ export async function submitOrPostDraftRefundAction(
 
 export async function deleteDraftRefundAction(businessId: string, side: PartySide, refundId: string): Promise<ActionResult> {
   return deleteDraftSettlementDocumentAction(targetOf(side), businessId, (userId) => deleteDraftRefund(businessId, userId, side, refundId));
-}
-
-export async function batchVoidRefundsAction(businessId: string, side: PartySide, ids: string[]): Promise<BatchActionResult> {
-  return batchSettlementDocumentAction(targetOf(side), businessId, ids, ["overview"], (userId, id) => voidRefund(businessId, userId, side, id));
 }
 
 export async function batchDeleteDraftRefundsAction(businessId: string, side: PartySide, ids: string[]): Promise<BatchActionResult> {

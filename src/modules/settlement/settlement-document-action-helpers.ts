@@ -129,25 +129,6 @@ export async function updateSettlementDocumentAction<Data>(
   return openSaved(businessId, { path: `${businessPath(businessId, target.section)}/${documentId}`, notice: [CHANGES_SAVED, openedLines()].filter(Boolean).join(". ") });
 }
 
-export async function voidSettlementDocumentAction(
-  target: SettlementActionTarget,
-  businessId: string,
-  documentId: string,
-  run: (userId: string) => void,
-): Promise<ActionResult> {
-  const permission = await permitted(businessId, target.module, "delete");
-  if (permission.error !== undefined) return { error: permission.error };
-  const { user } = permission;
-  try {
-    run(user.id);
-    // The invoices it settled open again, and so does a cheque cleared into it.
-    revalidateBusinessDocument(businessId, target.section, [documentId], [{ layout: target.invoices }, { layout: "banking/pdcs" }, ...(target.related ?? [])]);
-    return {};
-  } catch (error) {
-    return { error: actionErrorMessage(error, target.messages.voidFailed) };
-  }
-}
-
 export async function submitOrPostDraftSettlementDocumentAction(
   target: SettlementActionTarget,
   businessId: string,

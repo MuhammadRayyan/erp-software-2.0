@@ -1,9 +1,10 @@
 "use client";
 
+import { deletePostedDocumentAction } from "@/modules/history/actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { SettlementDocumentViewActions } from "@/components/documents/settlement-document-actions";
 import { REFUND_CONFIG } from "@/components/documents/settlement-document-config";
-import { deleteDraftRefundAction, submitOrPostDraftRefundAction, voidRefundAction } from "./refund-actions";
+import { deleteDraftRefundAction, submitOrPostDraftRefundAction } from "./refund-actions";
 
 export function RefundViewActions({
   businessId,
@@ -43,7 +44,7 @@ export function RefundViewActions({
       emailDefaults={emailDefaults}
       submitOrPost={(intent) => submitOrPostDraftRefundAction(businessId, side, refundId, intent)}
       deleteDraft={() => deleteDraftRefundAction(businessId, side, refundId)}
-      reverse={() => voidRefundAction(businessId, side, refundId)}
+      deletePosted={() => deletePostedDocumentAction(businessId, side === "customer" ? "customer_refund" : "supplier_refund", refundId)}
     />
   );
 }

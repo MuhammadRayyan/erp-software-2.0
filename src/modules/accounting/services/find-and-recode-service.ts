@@ -1,3 +1,4 @@
+import { lockDateOf } from "./financial-lock-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { countLabel } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -128,10 +129,7 @@ export function findRecodableLines(
 ): RecodableLine[] {
   const { sqlite, business } = getBusinessDb(businessId, userId);
 
-  const lockRow = sqlite
-    .prepare("SELECT financial_lock_date FROM business_accounting_settings WHERE id = 'default'")
-    .get() as { financial_lock_date: string | null } | undefined;
-  const lockDate = lockRow?.financial_lock_date ?? null;
+  const lockDate = lockDateOf(sqlite);
 
   const sourceType = filters.sourceType ?? "all";
   const limit = Math.min(500, Math.max(1, filters.limit ?? 250));

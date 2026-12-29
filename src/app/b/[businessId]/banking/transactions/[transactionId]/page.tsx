@@ -13,7 +13,6 @@ import { voidMatchText } from "@/modules/banking/words";
 import { emirateLabels, type Emirate } from "@/modules/tax/uae-vat-config";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { DocumentHistory } from "@/modules/history/components/document-history";
-import { hasActionPermission } from "@/core/permissions/permissions";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 

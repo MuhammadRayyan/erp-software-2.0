@@ -1,5 +1,6 @@
 "use client";
 
+import { deletePostedDocumentAction } from "@/modules/history/actions";
 import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import Link from "@/components/ui/link";
 import { useState, useTransition } from "react";
@@ -18,7 +19,7 @@ import { useActionPermission, useApprovalPolicy } from "@/components/permissions
 import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { applyPartyCreditAction, removeCreditAllocationAction } from "./party-credit-actions";
-import { createRefundAction, voidRefundAction } from "./refund-actions";
+import { createRefundAction } from "./refund-actions";
 import { saveAnswer } from "@/lib/action-result";
 
 type Side = "customer" | "supplier";
@@ -173,7 +174,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
           const target = voidTarget;
           if (!target) return;
           startTransition(async () => {
-            const result = await saveAnswer(voidRefundAction(businessId, side, target.id));
+            const result = await saveAnswer(deletePostedDocumentAction(businessId, side === "customer" ? "customer_refund" : "supplier_refund", target.id));
             if (result.error) {
               setConfirmError(result.error);
               return;

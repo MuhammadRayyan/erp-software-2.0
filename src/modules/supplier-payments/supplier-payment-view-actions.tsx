@@ -1,9 +1,10 @@
 "use client";
 
+import { deletePostedDocumentAction } from "@/modules/history/actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { SettlementDocumentViewActions } from "@/components/documents/settlement-document-actions";
 import { SUPPLIER_PAYMENT_CONFIG } from "@/components/documents/settlement-document-config";
-import { deleteDraftSupplierPaymentAction, submitOrPostDraftSupplierPaymentAction, voidSupplierPaymentAction } from "./actions";
+import { deleteDraftSupplierPaymentAction, submitOrPostDraftSupplierPaymentAction } from "./actions";
 
 export function SupplierPaymentViewActions({
   businessId,
@@ -38,7 +39,7 @@ export function SupplierPaymentViewActions({
       emailDefaults={emailDefaults}
       submitOrPost={(intent) => submitOrPostDraftSupplierPaymentAction(businessId, paymentId, intent)}
       deleteDraft={() => deleteDraftSupplierPaymentAction(businessId, paymentId)}
-      reverse={() => voidSupplierPaymentAction(businessId, paymentId)}
+      deletePosted={() => deletePostedDocumentAction(businessId, "supplier_payment", paymentId)}
     />
   );
 }

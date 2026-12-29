@@ -234,7 +234,7 @@ test("purchases by supplier: reverse charge, VAT that can't be claimed, stock, d
   assert.deepEqual([row("Stock and other balance sheet accounts"), row("VAT that can't be claimed")], [-2_000, 1_500]);
   bills.voidPurchaseInvoice(b, u, bill(paint, "2025-03-06", [{ unitPrice: "40" }]));
   bill(paint, "2025-03-07", [{ unitPrice: "9999" }], {}, "draft");
-  assert.equal(party("purchases", "Paint Co", {}), undefined, "a void bill is on no day");
+  assert.equal(party("purchases", "Paint Co", month(3)), undefined, "a void bill is on no day");
   tradeTies();
 });
 
@@ -298,7 +298,7 @@ test("the cash flow ties to the bank ledger after every kind of entry", () => {
     spent = idOf(bankTransactions.saveBankTransaction(b, u, { bankAccountId: aed, date: day, type: "money_out", description: "Costs", lines: [bankLine("acct-operating-expenses-6000", "210", VAT), bankLine(EXPENSE, "50"), bankLine("acct-fixed-assets-1500", "3000")] } as never, "post"));
   });
   step("a bank payment that is a draft", {}, () => bankTransactions.saveBankTransaction(b, u, { bankAccountId: aed, date: day, type: "money_out", description: "Draft", lines: [bankLine(EXPENSE, "1")] } as never, "draft"));
-  step("a bank payment voided today", {}, () => bankTransactions.voidBankTransaction(b, u, spent));
+  step("a bank payment voided: it is out of its own month", { "operating: Operating Expenses": 20_000, "operating: General Purchases / Expenses": 5_000, "operating: VAT": 1_000, "investing: Fixed Assets": 300_000 }, () => bankTransactions.voidBankTransaction(b, u, spent));
 
   const loan = idOf(createAccount(b, u, { name: "Bank loan", groupId: "grp-current-liabilities", isActive: true } as never) as never ?? pluck("SELECT id FROM accounts WHERE name = 'Bank loan'"));
   step("a loan and the owner's money", { "financing: Bank loan": 1_000_000, "financing: Owner's Equity / Retained Earnings": 250_000, "operating: Sales": 1_000, "operating: VAT": 50 }, () =>

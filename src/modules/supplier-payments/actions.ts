@@ -1,19 +1,10 @@
 "use server";
 
 import { supplierPaymentInputSchema } from "./supplier-payment-input";
-import { createSupplierPayment, updateSupplierPayment, voidSupplierPayment, submitOrPostDraftSupplierPayment, deleteDraftSupplierPayment } from "./supplier-payment-service";
+import { createSupplierPayment, updateSupplierPayment, submitOrPostDraftSupplierPayment, deleteDraftSupplierPayment } from "./supplier-payment-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import type { ActionResult } from "@/lib/action-result";
-import {
-  batchSettlementDocumentAction,
-  createSettlementDocumentAction,
-  deleteDraftSettlementDocumentAction,
-  submitOrPostDraftSettlementDocumentAction,
-  updateSettlementDocumentAction,
-  voidSettlementDocumentAction,
-  type SettlementActionResult,
-  type SettlementActionTarget,
-} from "@/modules/settlement/settlement-document-action-helpers";
+import { batchSettlementDocumentAction, createSettlementDocumentAction, deleteDraftSettlementDocumentAction, submitOrPostDraftSettlementDocumentAction, updateSettlementDocumentAction, type SettlementActionResult, type SettlementActionTarget } from "@/modules/settlement/settlement-document-action-helpers";
 
 export type SupplierPaymentActionResult = SettlementActionResult;
 
@@ -50,10 +41,6 @@ export async function updateSupplierPaymentAction(businessId: string, paymentId:
   return updateSettlementDocumentAction(PAYMENTS, businessId, paymentId, input, (userId, data) => updateSupplierPayment(businessId, userId, paymentId, data));
 }
 
-export async function voidSupplierPaymentAction(businessId: string, paymentId: string): Promise<ActionResult> {
-  return voidSettlementDocumentAction(PAYMENTS, businessId, paymentId, (userId) => voidSupplierPayment(businessId, userId, paymentId));
-}
-
 export async function submitOrPostDraftSupplierPaymentAction(
   businessId: string,
   paymentId: string,
@@ -65,10 +52,6 @@ export async function submitOrPostDraftSupplierPaymentAction(
 
 export async function deleteDraftSupplierPaymentAction(businessId: string, paymentId: string): Promise<ActionResult> {
   return deleteDraftSettlementDocumentAction(PAYMENTS, businessId, (userId) => deleteDraftSupplierPayment(businessId, userId, paymentId));
-}
-
-export async function batchVoidSupplierPaymentsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {
-  return batchSettlementDocumentAction(PAYMENTS, businessId, ids, ["overview"], (userId, id) => voidSupplierPayment(businessId, userId, id));
 }
 
 export async function batchDeleteDraftSupplierPaymentsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {

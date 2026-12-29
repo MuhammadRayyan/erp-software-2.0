@@ -11,7 +11,7 @@ import { assertDateNotLocked } from "@/modules/accounting/services/financial-loc
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
-import { postTransaction, reverseTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
+import { postTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { assertBankAcceptsCurrency } from "@/modules/banking/bank-currency";
@@ -299,7 +299,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       const kept = posted ? storedRate(sqlite, current) : undefined;
       if (kept && ((data.currencyCode && data.currencyCode !== kept.currencyCode)
         || (kept.exchangeRateSource !== "Base" && data.exchangeRateToBase && Number(data.exchangeRateToBase) !== Number(kept.exchangeRateToBase)))) {
-        throw new Error("The currency and exchange rate of a posted refund can't be changed. Void it and record it again.");
+        throw new Error("The currency and exchange rate of a posted refund can't be changed. Delete it and record it again.");
       }
       const terms = readTerms(sqlite, side, data, kept);
       const before = readLines(sqlite, side, id);

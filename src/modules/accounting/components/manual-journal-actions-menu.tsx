@@ -1,9 +1,11 @@
 "use client";
 
+import { deletePostedDocumentAction } from "@/modules/history/actions";
+import { DELETE_POSTED_TEXT } from "@/modules/history/deletable";
 import { DetourLink } from "@/components/detour-link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, CheckCircle2, Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { CheckCircle2, Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -11,7 +13,7 @@ import { PostDocumentButton } from "@/components/documents/post-document-button"
 import { ListRowActions } from "@/components/list-row-actions";
 import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
-import { deleteManualJournalAction, postManualJournalAction, voidManualJournalAction } from "../manual-journal-actions";
+import { deleteManualJournalAction, postManualJournalAction } from "../manual-journal-actions";
 import type { ManualJournalStatus } from "../manual-journal-input";
 import { saveAnswer } from "@/lib/action-result";
 
@@ -24,7 +26,7 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
   variant: "row" | "page";
 }) {
   const router = useRouter();
-  const [confirm, setConfirm] = useState<"void" | "delete" | null>(null);
+  const [confirm, setConfirm] = useState<"posted" | "delete" | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const canDuplicate = useActionPermission("create");
@@ -36,11 +38,11 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
   async function run() {
     setPending(true);
     setError("");
-    const result = confirm === "void" ? await saveAnswer(voidManualJournalAction(businessId, journalId)) : await saveAnswer(deleteManualJournalAction(businessId, journalId));
+    const result = confirm === "posted" ? await saveAnswer(deletePostedDocumentAction(businessId, "manual_journal", journalId)) : await saveAnswer(deleteManualJournalAction(businessId, journalId));
     setPending(false);
     if (result.error) return setError(result.error);
-    toast.success(confirm === "void" ? "Journal entry voided" : "Draft deleted");
-    if (confirm === "delete" && variant === "page") router.push(listHref);
+    toast.success(confirm === "posted" ? "Journal entry deleted" : "Draft deleted");
+    if (variant === "page") router.push(listHref);
     else router.refresh();
     setConfirm(null);
   }
@@ -52,7 +54,7 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
     router.refresh();
   }
 
-  const hasMenu = canDuplicate || (canDelete && status === "posted") || (canPost && status === "draft" && variant === "row") || (canDelete && status === "draft" && variant === "page");
+  const hasMenu = canDuplicate || (canDelete && status !== "draft") || (canPost && status === "draft" && variant === "row") || (canDelete && status === "draft" && variant === "page");
   const menu = hasMenu ? (
     <>
       {variant === "row" && status === "draft" && (
@@ -61,8 +63,8 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
       <DropdownMenuItem permission="create" asChild>
         <DetourLink back="cancel" href={`${listHref}/new?from=${journalId}`}><Copy className="size-4" /> Duplicate</DetourLink>
       </DropdownMenuItem>
-      {status === "posted" && (
-        <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => setConfirm("void")}><Ban className="size-4" /> Void</DropdownMenuItem>
+      {status !== "draft" && (
+        <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => setConfirm("posted")}><Trash2 className="size-4" /> Delete</DropdownMenuItem>
       )}
       {variant === "page" && status === "draft" && (
         <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => setConfirm("delete")}><Trash2 className="size-4" /> Delete draft</DropdownMenuItem>
@@ -103,9 +105,9 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
       <ConfirmDialog
         open={confirm !== null}
         onOpenChange={(open) => { if (!open) { setConfirm(null); setError(""); } }}
-        title={confirm === "void" ? `Void ${number}?` : `Delete ${number}?`}
-        description={confirm === "void" ? "A reversing journal entry is posted today." : "The draft is deleted for good."}
-        confirmLabel={confirm === "void" ? "Void" : "Delete"}
+        title={`Delete ${number}?`}
+        description={confirm === "posted" ? DELETE_POSTED_TEXT : "The draft is deleted for good."}
+        confirmLabel="Delete"
         pending={pending}
         error={error}
         onConfirm={run}

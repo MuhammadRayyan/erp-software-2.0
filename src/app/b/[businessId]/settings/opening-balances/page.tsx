@@ -3,7 +3,7 @@ import { SettingsShell } from "@/components/settings-shell";
 import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { getOpeningBalances } from "@/modules/accounting/services/opening-balances-service";
 import { OpeningBalancesForm } from "@/modules/accounting/components/opening-balances-form";
-import { getFinancialLockDate } from "@/modules/accounting/services/financial-lock-service";
+import { getFinancialLockDate, listBooksOpenings } from "@/modules/accounting/services/financial-lock-service";
 import { CsvImportButton } from "@/modules/csv-import/csv-import-button";
 import { FinancialLockForm } from "@/modules/accounting/components/financial-lock-form";
 
@@ -41,7 +41,7 @@ export default async function BooksSetupPage({ params }: { params: Promise<{ bus
     tabs.push({
       value: "lock-date",
       label: "Lock date",
-      content: <FinancialLockForm businessId={businessId} currentLockDate={getFinancialLockDate(businessId, user.id)} />,
+      content: <FinancialLockForm businessId={businessId} currentLockDate={getFinancialLockDate(businessId, user.id)} openings={access.membership.role === "administrator" ? listBooksOpenings(businessId, user.id) : null} now={new Date().toISOString()} />,
     });
   }
 

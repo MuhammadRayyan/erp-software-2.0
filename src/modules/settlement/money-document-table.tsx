@@ -130,7 +130,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
   });
 
   const selected = rows.filter((row) => rowSelection[row.id]);
-  const runBatch = (command: "void" | "deleteDraft") => (ids: string[]) =>
+  const runBatch = (command: "deletePosted" | "deleteDraft") => (ids: string[]) =>
     batchMoneyDocumentsAction(businessId, list, command, selected.filter((row) => ids.includes(row.id)).map(({ id, kind }) => ({ id, kind })));
   const hasActiveFilter = Boolean(query || status || type || fromDate || toDate);
   const exportName = `${config.nounPlural}-${getBusinessTodayIso()}.csv`;
@@ -220,8 +220,9 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         onSelectAll={() => table.toggleAllRowsSelected(true)}
         exportConfig={{ filename: config.nounPlural, columns: csvColumns }}
         voidAction={{
-          action: runBatch("void"),
-          description: `Each posted ${config.noun} is reversed. The invoices and credits it used are open again. ${config.numberHeader}s in a completed bank reconciliation are skipped.`,
+          action: runBatch("deletePosted"),
+          deletes: true,
+          description: `They leave your books, and the invoices and credits they used are open again. ${config.numberHeader}s in a completed bank reconciliation are skipped. Their history keeps a copy.`,
         }}
         deleteDrafts={runBatch("deleteDraft")}
       />

@@ -638,6 +638,13 @@ export function migrateDocumentHistory(sqlite: Database.Database) {
     CREATE TRIGGER IF NOT EXISTS "books_openings_no_delete" BEFORE DELETE ON "books_openings"
       BEGIN SELECT RAISE(ABORT, 'The record of an opening cannot be deleted'); END;
   `);
+  sqlite.exec(`
+    DROP TRIGGER IF EXISTS "manual_journals_posted_undeletable";
+    CREATE TRIGGER "manual_journals_posted_undeletable"
+      BEFORE DELETE ON "manual_journals" WHEN OLD.document_status <> 'draft'
+        AND NOT EXISTS (SELECT 1 FROM "document_history" WHERE "document_type" = 'manual_journal' AND "document_id" = OLD.id AND "action" = 'deleted')
+      BEGIN SELECT RAISE(ABORT, 'Only draft journal entries can be deleted'); END;
+  `);
   moveOldVersionsToHistory(sqlite);
   fillEmiratesOnce(sqlite);
 }

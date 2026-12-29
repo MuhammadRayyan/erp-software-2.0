@@ -30,18 +30,13 @@ import { LinkedError } from "@/lib/document-links";
 import { assertNoteEditable, noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { noteStart, restUnclear, settleNoteLines } from "@/modules/documents/engine/note-rest";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
-import {
-  moveTaxEntriesToProjects,
-  replaceTaxEntries,
-  reverseTaxEntries
-} from "@/modules/tax/tax-entry-service";
+import { moveTaxEntriesToProjects, replaceTaxEntries } from "@/modules/tax/tax-entry-service";
 import {
   assertVatDateUnlocked,
   assertVatSourceUnlocked,
 } from "@/modules/tax/tax-lock-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { postDebitNote, settleDebitedGoods } from "@/modules/accounting/services/debit-note-posting-service";
-import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { quantityMicrosToInput, minorToInput } from "@/modules/accounting/calculations/money";
 import { getBusinessTodayIso, moneyText } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";

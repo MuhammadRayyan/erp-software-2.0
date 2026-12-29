@@ -1,3 +1,4 @@
+import { lockDateOf } from "@/modules/accounting/services/financial-lock-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
@@ -169,8 +170,8 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
 /** The date a new item's opening stock is offered on: that of the opening balances while its period is open, else today. */
 export function openingStockDate(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const { opening, locked } = sqlite.prepare("SELECT opening_balances_date AS opening, financial_lock_date AS locked FROM business_accounting_settings WHERE id = 'default'")
-    .get() as { opening: string | null; locked: string | null };
+  const opening = sqlite.prepare("SELECT opening_balances_date FROM business_accounting_settings WHERE id = 'default'").pluck().get() as string | null;
+  const locked = lockDateOf(sqlite);
   return opening && (!locked || opening > locked) ? opening : getBusinessTodayIso();
 }
 

@@ -1,9 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import { getBusinessTodayIso } from "@/core/format";
 import { isDateLocked, openDateFor } from "@/modules/accounting/services/financial-lock-service";
 import { removePosting, takeBackOnOpenDay } from "@/modules/accounting/services/posting-amendment-service";
-import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { formatMinor, getCreditState, sideSql, type CreditState, type PartySide } from "./credit-sources";

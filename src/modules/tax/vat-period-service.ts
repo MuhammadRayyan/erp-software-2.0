@@ -241,7 +241,7 @@ export function deleteVatPeriod(businessId: string, userId: string, periodId: st
     if (!period) throw new Error("This VAT period is not there any more.");
     if (wasFinalized(sqlite, period)) throw new Error(FINALIZED_ONCE);
     const clearing = sqlite.prepare("SELECT journal_number FROM manual_journals WHERE vat_period_id = ? AND document_status <> 'void' LIMIT 1").pluck().get(periodId) as string | undefined;
-    if (clearing) throw new Error(`Journal entry ${clearing} clears the VAT of this period. Void or delete that first.`);
+    if (clearing) throw new Error(`Journal entry ${clearing} clears the VAT of this period. Delete that first.`);
     sqlite.prepare("UPDATE manual_journals SET vat_period_id = NULL WHERE vat_period_id = ?").run(periodId);
     const adjustments = readAdjustments(sqlite, periodId);
     const { code } = getBaseCurrency(sqlite);

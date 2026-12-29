@@ -175,10 +175,10 @@ test("totals count every matching row once, per currency, without voided ones", 
   assert.deepEqual(page({}).currencies.map((entry) => [entry.currencyCode, entry.amounts.total, entry.amounts.base]), [["AED", 50_000 + 7_000 + 5_555 + 1_000, 50_000 + 7_000 + 5_555 + 1_000], ["USD", 10_000, 36_000]]);
   const gone = createReceipt(b, u, { ...base, customerId: buyer, amount: "1.00" } as never);
   const before = page({}).currencies[0]!.amounts.total;
-  return asUser(u, () => batchMoneyDocumentsAction(b, "receipts", "void", [{ kind: "customer", id: gone.id }])).then((result) => {
+  return asUser(u, () => batchMoneyDocumentsAction(b, "receipts", "deletePosted", [{ kind: "customer", id: gone.id }])).then((result) => {
     assert.equal(result.successCount, 1);
     assert.equal(before - page({}).currencies[0]!.amounts.total, 100);
-    assert.equal(page({ status: "void" }).currencies[0]!.amounts.total, 100, "asked for, they are totalled");
+    assert.equal(page({ status: "void" }).total, 0, "deleted is not void: it is gone from the list");
   });
 });
 
@@ -197,13 +197,13 @@ test("each person sees, exports and changes only the kinds of their own modules"
   assert.deepEqual([...new Set((exported.rows as { kind?: string }[]).map((row) => row.kind))], ["customer"], "purchases may be seen, not exported");
   assert.ok((await asUser(purchases, () => exportDocumentListAction(b, "receipts", {}))).rows);
 
-  // Voiding a mixed selection: what is theirs goes, the rest says why not.
+  // Deleting a mixed selection: what is theirs goes, the rest says why not.
   const theirs = createReceipt(b, u, { ...base, customerId: buyer, amount: "2.00" } as never);
-  const result = await asUser(sales, () => batchMoneyDocumentsAction(b, "receipts", "void", [{ kind: "customer", id: theirs.id }, { kind: "supplier", id: fromSeller.id }, { kind: "other", id: scrap }]));
+  const result = await asUser(sales, () => batchMoneyDocumentsAction(b, "receipts", "deletePosted", [{ kind: "customer", id: theirs.id }, { kind: "supplier", id: fromSeller.id }, { kind: "other", id: scrap }]));
   assert.deepEqual([result.successCount, result.failedCount, result.errors.map((error) => error.id).sort()], [1, 2, sorted(fromSeller.id, scrap)]);
   assert.deepEqual([pluck("SELECT document_status FROM supplier_refunds WHERE id = ?", fromSeller.id), pluck("SELECT document_status FROM bank_transactions WHERE id = ?", scrap)], ["posted", "posted"]);
   // A row sent as another kind is not found there, so its own rights can't be gone round.
-  const disguised = await asUser(sales, () => batchMoneyDocumentsAction(b, "receipts", "void", [{ kind: "customer", id: fromSeller.id }]));
+  const disguised = await asUser(sales, () => batchMoneyDocumentsAction(b, "receipts", "deletePosted", [{ kind: "customer", id: fromSeller.id }]));
   assert.equal(disguised.failedCount, 1);
 
   // The menu and the address follow: the lists and the new page are shared, a receipt's own page is Sales'.
@@ -215,18 +215,19 @@ test("each person sees, exports and changes only the kinds of their own modules"
   assert.ok(hasPermission(getBusinessAccess(b, banking)!.capabilities, "payments", "create"));
 });
 
-test("a mixed selection is voided and its drafts deleted, each by its own rules", async () => {
+test("a mixed selection is deleted, posted ones and drafts, each by its own rules", async () => {
   const receipt = createReceipt(b, u, { ...base, customerId: buyer, amount: "9.00" } as never);
   const back = refund("supplier", paid.id, "1.00");
   const cash = other("money_in", "3.00");
-  const done = await asUser(u, () => batchMoneyDocumentsAction(b, "receipts", "void", [{ kind: "customer", id: receipt.id }, { kind: "supplier", id: back.id }, { kind: "other", id: cash }, { kind: "other", id: cash }]));
+  const done = await asUser(u, () => batchMoneyDocumentsAction(b, "receipts", "deletePosted", [{ kind: "customer", id: receipt.id }, { kind: "supplier", id: back.id }, { kind: "other", id: cash }, { kind: "other", id: cash }]));
   assert.deepEqual([done.successCount, done.failedCount], [3, 0]);
-  const again = await asUser(u, () => batchMoneyDocumentsAction(b, "receipts", "void", [{ kind: "other", id: cash }]));
-  assert.deepEqual([again.failedCount, again.errors[0]!.number], [1, pluck("SELECT transaction_number FROM bank_transactions WHERE id = ?", cash)]);
+  const again = await asUser(u, () => batchMoneyDocumentsAction(b, "receipts", "deletePosted", [{ kind: "other", id: cash }]));
+  assert.deepEqual([again.failedCount, again.errors[0]!.error], [1, "Other money not found."]);
+  assert.deepEqual(sqlite.prepare("SELECT action FROM document_history WHERE document_id = ?").pluck().all(cash), ["deleted"], "and its history keeps it");
   const draft = other("money_out", "4.00", {}, "draft");
   assert.equal((await asUser(u, () => batchMoneyDocumentsAction(b, "payments", "deleteDraft", [{ kind: "other", id: draft }, { kind: "supplier", id: paid.id }]))).successCount, 1);
   assert.equal(getBankTransaction(b, u, draft), null);
-  await assert.rejects(asUser(u, () => batchMoneyDocumentsAction(b, "constructor" as never, "void", [])), /Unknown command/);
+  await assert.rejects(asUser(u, () => batchMoneyDocumentsAction(b, "constructor" as never, "deletePosted", [])), /Unknown command/);
 });
 
 test("custom fields that show in lists fill the receipts' rows only", () => {

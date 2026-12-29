@@ -7,11 +7,7 @@ import {
   addMinor,
   quantityMicrosToInput,
 } from "@/modules/accounting/calculations/money";
-import {
-  postTransaction,
-  reverseTransaction,
-  type JournalLineInput,
-} from "@/modules/accounting/services/posting-service";
+import { postTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import {
   effectiveProjectId,
   validateProjectReferences,
@@ -40,7 +36,6 @@ import {
   insertInventoryMovement,
   issueValueMinor,
 } from "./inventory-valuation";
-import { getBusinessTodayIso } from "@/core/format";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { documentSectionColumns, documentSectionsInputOf } from "@/modules/document-sections/sections";

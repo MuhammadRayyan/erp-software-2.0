@@ -144,7 +144,7 @@ export function PayslipTable({ businessId, currency, list, serverSnapshot, emplo
         onSelectAll={() => table.toggleAllRowsSelected(true)}
         exportConfig={{ filename: "payslips", columns: csv }}
         post={{ label: "Post", action: (ids) => batchPostPayslipsAction(businessId, ids) }}
-        voidAction={{ action: (ids) => batchVoidPayslipsAction(businessId, ids), description: "Their journal entries are reversed. A payslip on a salary payment stays." }}
+        voidAction={{ action: (ids) => batchVoidPayslipsAction(businessId, ids), description: "They leave your books and stay in the list. A payslip on a salary payment stays." }}
         deleteDrafts={(ids) => batchDeleteDraftPayslipsAction(businessId, ids)}
       >
         {unpaid.length > 0 && (

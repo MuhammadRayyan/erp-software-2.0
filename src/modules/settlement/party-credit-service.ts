@@ -4,7 +4,7 @@ import type Database from "better-sqlite3";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
-import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
+import { postTransaction } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getCurrency } from "@/modules/currency/currency";

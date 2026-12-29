@@ -69,9 +69,8 @@ function insertReview(
 }
 
 /**
- * The emirate a posted document's VAT is reported in: that of its rows, also
- * while they are being replaced (`supersedeTaxEntries` moved the old ones
- * aside). It stays when the business moves to another emirate.
+ * The emirate a posted document's VAT is reported in: that of its rows. It stays
+ * when the business moves to another emirate.
  */
 export function postedSupplyEmirate(sqlite: Database.Database, sourceType: string, sourceId: string): Emirate | null {
   return (sqlite.prepare(`SELECT supply_emirate FROM tax_entries WHERE supply_emirate IS NOT NULL
@@ -260,83 +259,4 @@ export function moveTaxEntriesToProjects(sqlite: Database.Database, sourceType: 
 /** The party's present name on the VAT rows of a document that is saved again. */
 export function renameTaxEntryParty(sqlite: Database.Database, sourceType: TaxDocument["sourceType"], sourceId: string, partyName: string) {
   sqlite.prepare("UPDATE tax_entries SET party_name = @name WHERE source_type = @type AND source_id = @id AND party_name IS NOT @name").run({ name: partyName, type: sourceType, id: sourceId });
-}
-
-/**
- * Amending a posted document keeps its VAT history: the current tax rows are
- * re-labelled `<type>_superseded` and an equal-and-opposite set is added as
- * `<type>_amendment` on the original tax date, so the VAT report nets the old
- * version to zero before the new version is posted under the live source type.
- * Both carry `revisionSourceId` (`<documentId>:<revision>`), matching the
- * journal entries of the same revision so VAT still reconciles to the GL.
- */
-export function supersedeTaxEntries(
-  sqlite: Database.Database,
-  input: { sourceType: string; sourceId: string; revisionSourceId: string; taxDate: string },
-) {
-  if (!sqlite.inTransaction) throw new Error("Tax-detail amendment must run inside a database transaction.");
-  const supersededType = `${input.sourceType}_superseded`;
-  const amendmentType = `${input.sourceType}_amendment`;
-  const ids = (sqlite.prepare("SELECT id FROM tax_entries WHERE source_type = ? AND source_id = ?")
-    .all(input.sourceType, input.sourceId) as { id: string }[]).map((row) => row.id);
-  if (ids.length === 0) return 0;
-  sqlite.prepare("UPDATE tax_entries SET source_type = ?, source_id = ? WHERE source_type = ? AND source_id = ?")
-    .run(supersededType, input.revisionSourceId, input.sourceType, input.sourceId);
-  const now = new Date().toISOString();
-  sqlite.prepare(`
-    INSERT INTO tax_entries (
-      id, tax_date, source_type, source_id, source_line_id, source_number, party_name,
-      tax_code_id, tax_code_name, rate_basis_points, vat_category, direction,
-      net_amount_minor, vat_amount_minor, document_currency, foreign_net_minor,
-      foreign_vat_minor, exchange_rate_to_base, base_net_minor, base_vat_minor,
-      rate_date, rate_source, output_vat_minor, recoverable_vat_minor,
-      supply_emirate, project_id, created_at
-    )
-    SELECT lower(hex(randomblob(16))), ?, ?, source_id, source_line_id, source_number, party_name,
-      tax_code_id, tax_code_name, rate_basis_points, vat_category, direction,
-      -net_amount_minor, -vat_amount_minor, document_currency, -foreign_net_minor,
-      -foreign_vat_minor, exchange_rate_to_base, -base_net_minor, -base_vat_minor,
-      rate_date, rate_source, -output_vat_minor, -recoverable_vat_minor,
-      supply_emirate, project_id, ?
-    FROM tax_entries WHERE id IN (${ids.map(() => "?").join(", ")})
-  `).run(input.taxDate, amendmentType, now, ...ids);
-  sqlite.prepare("DELETE FROM vat_data_review WHERE source_type = ? AND source_id = ?")
-    .run(input.sourceType, input.sourceId);
-  return ids.length;
-}
-
-export function reverseTaxEntries(
-  sqlite: Database.Database,
-  input: { originalSourceType: string; sourceId: string; reversalSourceType: string; taxDate: string },
-) {
-  if (!sqlite.inTransaction) throw new Error("Tax-detail reversal must run inside a database transaction.");
-  const rows = sqlite.prepare(`
-    SELECT * FROM tax_entries WHERE source_type = ? AND source_id = ? ORDER BY source_line_id
-  `).all(input.originalSourceType, input.sourceId) as Record<string, unknown>[];
-  const insert = sqlite.prepare(`
-    INSERT INTO tax_entries (
-      id, tax_date, source_type, source_id, source_line_id, source_number, party_name,
-      tax_code_id, tax_code_name, rate_basis_points, vat_category, direction,
-      net_amount_minor, vat_amount_minor, document_currency, foreign_net_minor,
-      foreign_vat_minor, exchange_rate_to_base, base_net_minor, base_vat_minor,
-      rate_date, rate_source, output_vat_minor, recoverable_vat_minor,
-      supply_emirate, project_id, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  const now = new Date().toISOString();
-  for (const row of rows) {
-    // Never before the original tax date (see reverseTransaction).
-    insert.run(randomUUID(), input.taxDate < String(row.tax_date) ? String(row.tax_date) : input.taxDate, input.reversalSourceType, input.sourceId,
-      String(row.source_line_id), String(row.source_number), row.party_name ?? null,
-      String(row.tax_code_id), String(row.tax_code_name), Number(row.rate_basis_points),
-      String(row.vat_category), String(row.direction), -Number(row.net_amount_minor),
-      -Number(row.vat_amount_minor), String(row.document_currency),
-      -Number(row.foreign_net_minor), -Number(row.foreign_vat_minor),
-      String(row.exchange_rate_to_base), -Number(row.base_net_minor),
-      -Number(row.base_vat_minor), String(row.rate_date), String(row.rate_source),
-      -Number(row.output_vat_minor),
-      -Number(row.recoverable_vat_minor), row.supply_emirate ?? null, row.project_id ?? null, now);
-  }
-  sqlite.prepare("DELETE FROM vat_data_review WHERE source_type = ? AND source_id = ?")
-    .run(input.originalSourceType, input.sourceId);
 }
