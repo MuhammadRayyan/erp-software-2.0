@@ -392,7 +392,7 @@ test("the VAT of a receipt is in the emirate its form shows: the one chosen, els
   assert.equal(entries(id).length, 1);
   edit(id, { supplyEmirate: "" });
   edit(id, { supplyEmirate: DUBAI, reference: "R" });
-  assert.equal(pluck("SELECT COUNT(*) FROM document_history WHERE document_id = ?", id), 2, "the same one said twice is no change; the reference is");
+  assert.equal(read(id).edits, 2, "the same one said twice is no change; the reference is");
 
   // The business moves: what is posted stays where it was, whatever else is changed, until somebody chooses.
   sqlite.prepare("UPDATE business_tax_settings SET default_supply_emirate = 'sharjah'").run();

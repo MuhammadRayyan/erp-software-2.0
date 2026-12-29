@@ -83,7 +83,7 @@ export type NoteVoidLock = Pick<EditLock, "text" | "links"> | null;
 export function noteVoidLock(sqlite: Sqlite, side: NoteSide, note: EditedNote): (Pick<EditLock, "text" | "links"> & { /** Ends "… can't be voided, because …". */ because: string }) | null {
   const uses = noteCreditUses(sqlite, side.party, note.id, note.invoiceId);
   if (uses.length) {
-    const first = [uses.some((use) => use.kind === "document") && "take it off there", uses.some((use) => use.kind === "refund") && "void the refund"].filter(Boolean).join(" and ");
+    const first = [uses.some((use) => use.kind === "document") && "take it off there", uses.some((use) => use.kind === "refund") && "delete the refund"].filter(Boolean).join(" and ");
     return { text: `${creditUsedText(sqlite, note, uses)}. ${first.charAt(0).toUpperCase()}${first.slice(1)} first.`, links: uses.map((use) => use.link), because: `the credit of ${note.number} is used` };
   }
   const closed = closedPeriodText(sqlite, note.date) ?? closedPeriodText(sqlite, getBusinessTodayIso());

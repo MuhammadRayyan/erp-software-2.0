@@ -130,11 +130,11 @@ test("a closed month comes before what is held in it: payslips, repayments, paym
   advances.voidAdvanceRepayment(b, u, late);
   assert.equal(advances.getAdvance(b, u, repaid)!.advance.repaidMinor, 10_000);
 
-  // Closed up to today: a void is dated today, so nothing can be voided.
+  // Closed up to today: one of an open month leaves that month, whatever today is.
   const later = advances.recordAdvanceRepayment(b, u, repaid, { date: shiftPeriod(today.slice(0, 7), 1) + "-05", amountMinor: 1, bankAccountId: bank });
   setFinancialLockDate(b, u, today);
-  assert.deepEqual(holds(repaid), Array(2).fill(closedPeriodText(sqlite, today)));
-  assert.throws(() => advances.voidAdvanceRepayment(b, u, later), /Books are closed up to/);
+  assert.deepEqual(holds(repaid), [closedPeriodText(sqlite, today), null]);
+  advances.voidAdvanceRepayment(b, u, later);
 });
 
 test("a payslip that pays days after the last day, and gratuity set aside, say beforehand that their month is closed", () => {
