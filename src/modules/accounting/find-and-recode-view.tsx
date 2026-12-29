@@ -104,6 +104,7 @@ export function FindAndRecodeView({
 
   const getLineKey = (line: RecodableLine) => `${line.sourceType}:${line.sourceId}:${line.lineId}`;
 
+  const showProject = initialLines.some((l) => l.projectId);
   const unlockedLines = initialLines.filter((l) => !l.isLocked);
   // Changing the tax code of a bank transaction would change the amount that
   // left the bank, so it is not offered; edit the bank transaction instead.
@@ -259,14 +260,9 @@ export function FindAndRecodeView({
         onSubmit={handleSearch}
         className="rounded-xl border border-border bg-surface p-4 shadow-2xs space-y-4"
       >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal className="size-4 text-muted-foreground" />
-            <h2 className="text-sm font-semibold text-foreground">Find transactions to recode</h2>
-          </div>
-          <span className="text-xs text-muted-foreground">
-            Search lines across invoices, bank transactions, and journals
-          </span>
+        <div className="flex items-center gap-2">
+          <SlidersHorizontal className="size-4 text-muted-foreground" />
+          <h2 className="text-sm font-semibold text-foreground">Find transactions to recode</h2>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -373,7 +369,7 @@ export function FindAndRecodeView({
               <Input
                 id="recode-search"
                 type="search"
-                placeholder="Description, document number or contact"
+                placeholder="Description, number or name"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 className="pl-8 text-xs"
@@ -500,7 +496,7 @@ export function FindAndRecodeView({
                 <th>Description</th>
                 <th>Account</th>
                 <th>Tax code</th>
-                <th>Project</th>
+                {showProject && <th>Project</th>}
                 <th className="text-right!">Net amount</th>
               </tr>
             </thead>
@@ -543,15 +539,15 @@ export function FindAndRecodeView({
                         {line.sourceNumber}
                       </Link>
                     </td>
-                    <td className="text-xs font-medium text-foreground">{line.partyName}</td>
-                    <td className="max-w-[200px] truncate text-xs text-muted-foreground" title={line.description}>
+                    <td className="min-w-28 text-xs font-medium text-foreground">{line.partyName}</td>
+                    <td className="max-w-40 truncate text-xs text-muted-foreground" title={line.description}>
                       {line.description}
                     </td>
-                    <td className="text-xs font-medium">
+                    <td className="min-w-28 text-xs font-medium">
                       {line.accountName}
                     </td>
                     <td className="whitespace-nowrap text-xs text-muted-foreground">{line.taxCodeName || "—"}</td>
-                    <td className="text-xs text-muted-foreground">{line.projectName || "—"}</td>
+                    {showProject && <td className="text-xs text-muted-foreground">{line.projectName || "—"}</td>}
                     <td className="money text-right text-xs">
                       {formatMoney(line.netAmountMinor, line.currencyCode)}
                     </td>
@@ -561,7 +557,7 @@ export function FindAndRecodeView({
             </tbody>
             <tfoot>
               <tr className="border-t border-border-strong bg-surface font-semibold text-xs">
-                <td colSpan={canPost ? 9 : 8} className="h-10 px-3">
+                <td colSpan={7 + Number(canPost) + Number(showProject)} className="h-10 px-3">
                   Showing {initialLines.length} line{initialLines.length === 1 ? "" : "s"}
                 </td>
                 <td className="money text-right font-bold pr-3">

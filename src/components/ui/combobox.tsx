@@ -331,7 +331,8 @@ export function Combobox({
         data-value={opt.value}
         data-option-value={opt.value}
         onSelect={() => handleSelect(opt.value)}
-        className="w-full"
+        // One that can't be chosen, but says what to use instead, has to be readable.
+        className={cn("w-full", opt.description && "data-[disabled=true]:opacity-100")}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Check
@@ -341,7 +342,7 @@ export function Combobox({
             )}
           />
           <div className="min-w-0 flex-1">
-            <div className="truncate font-medium">{opt.label}</div>
+            <div className={cn("truncate font-medium", opt.disabled && opt.description && "text-muted-foreground")}>{opt.label}</div>
             {opt.description && (
               <div className={cn("text-[11px] text-muted-foreground", !opt.disabled && "truncate")}>{opt.description}</div>
             )}

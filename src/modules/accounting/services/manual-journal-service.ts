@@ -234,9 +234,12 @@ const toPrepared = (line: LineRow): PreparedLine =>
   ({ accountId: line.account_id, description: line.description, debitMinor: line.debit_minor, creditMinor: line.credit_minor, projectId: line.project_id });
 
 /** What of a posted entry can't be changed any more, or null. For the form. */
-export function journalEditLock(businessId: string, userId: string, journal: Pick<JournalRow, "date" | "document_status">) {
-  const closed = journal.document_status === "posted" ? closedPeriodText(getBusinessDb(businessId, userId).sqlite, journal.date) : null;
-  return closed && `${closed} Only the reference and wording can be changed.`;
+export const journalEditLock = (businessId: string, userId: string, journal: Pick<JournalRow, "date" | "document_status">) =>
+  journalLockText(getBusinessDb(businessId, userId).sqlite, journal);
+
+function journalLockText(sqlite: Sqlite, journal: Pick<JournalRow, "date" | "document_status">) {
+  const closed = journal.document_status === "posted" ? closedPeriodText(sqlite, journal.date) : null;
+  return closed && `${closed} Only the reference and wording can be changed. For the rest, post a new entry on an open date.`;
 }
 
 /**
@@ -272,7 +275,8 @@ export function saveManualJournal(
     const closed = onlyWords && isDateLocked(sqlite, data.date);
     if (!onlyWords) {
       // A draft is in no period yet, so its date can still be moved to an open one.
-      if (wasPosted) assertDateNotLocked(sqlite, current.date, "Journal entries");
+      const locked = current && journalLockText(sqlite, current);
+      if (locked) throw new Error(locked);
       assertDateNotLocked(sqlite, data.date, "Journal entries");
     }
     // A posted entry keeps the accounts and projects it stands on, also when they were made inactive since.

@@ -28,7 +28,7 @@ const CONTROL_HINTS: Record<AccountControl, string> = {
   vat: "",
 };
 
-export type AccountForUse = { id: string; name: string; type: string; subtype: string; isActive: boolean; control: AccountControl | null };
+export type AccountForUse = { id: string; name: string; type: string; subtype: string; isActive: boolean; control: AccountControl | null; /** Stock adjustments and exchange losses: the app books them itself. */ byApp: boolean };
 
 /** Every account, with the part of the app that keeps its balance (null: none does). */
 export function accountsForUse(sqlite: Sqlite): Map<string, AccountForUse> {
@@ -46,16 +46,17 @@ export function accountsForUse(sqlite: Sqlite): Map<string, AccountForUse> {
         WHEN a.id IN (SELECT value FROM json_each(@payroll)) THEN 'payroll'
         WHEN a.id = 'acct-employee-advances-1220' OR a.id IN (SELECT account_id FROM payslip_items WHERE kind = 'advance') THEN 'advances'
         WHEN a.id IN (COALESCE(s.pdc_receivable_account_id, 'acct-pdc-receivable-1120'), COALESCE(s.pdc_payable_account_id, 'acct-pdc-payable-2020')) THEN 'cheques'
-      END AS control
+      END AS control,
+      a.id IN (s.inventory_adjustment_account_id, s.realized_fx_loss_account_id, s.unrealized_fx_account_id) AND a.id IS NOT s.default_purchase_expense_account_id AS byApp
     FROM accounts a LEFT JOIN business_accounting_settings s ON s.id = 'default'
-  `).all({ gratuity: GRATUITY_PROVISION_ACCOUNT_ID, payroll: JSON.stringify([...payroll]) }) as (Omit<AccountForUse, "isActive"> & { isActive: number })[];
-  return new Map(rows.map((row) => [row.id, { ...row, isActive: Boolean(row.isActive) }]));
+  `).all({ gratuity: GRATUITY_PROVISION_ACCOUNT_ID, payroll: JSON.stringify([...payroll]) }) as (Omit<AccountForUse, "isActive" | "byApp"> & { isActive: number; byApp: number | null })[];
+  return new Map(rows.map((row) => [row.id, { ...row, isActive: Boolean(row.isActive), byApp: Boolean(row.byApp) }]));
 }
 
 const KINDS: Record<RecodableSourceType, { one: string; choose: string; fits: (account: AccountForUse) => boolean }> = {
   sales_invoice: { one: "a sales invoice", choose: "Choose an income account.", fits: (account) => account.type === "income" },
   // Costs, and what is bought to keep: a van, a laptop, a deposit.
-  purchase_invoice: { one: "a purchase invoice", choose: "Choose a cost or an asset account.", fits: (account) => account.type === "expense" || (account.type === "asset" && !account.control) },
+  purchase_invoice: { one: "a purchase invoice", choose: "Choose a cost or an asset account.", fits: (account) => (account.type === "expense" && !account.byApp) || (account.type === "asset" && !account.control) },
   bank_transaction: {
     one: "a bank transaction", choose: "Choose another account.",
     fits: ({ control }) => control !== "bank" && control !== "receivable" && control !== "payable" && control !== "payroll",
@@ -79,5 +80,5 @@ export function accountRefusal(kind: RecodableSourceType, account: AccountForUse
 /** Shown beside an account that is listed, but can't be chosen. */
 export const accountHint = (account: AccountForUse) => (account.control ? CONTROL_HINTS[account.control] : "");
 
-/** The accounts a line of a purchase invoice or debit note can post to, inactive ones included, by id. */
-export const purchaseLineAccounts = (sqlite: Sqlite) => new Map([...accountsForUse(sqlite)].filter(([, account]) => accountFits("purchase_invoice", account)));
+/** The accounts a saved line of a purchase invoice or debit note can post to, by id: also inactive ones and the app's own costs, where a document has them already. */
+export const purchaseLineAccounts = (sqlite: Sqlite) => new Map([...accountsForUse(sqlite)].filter(([, account]) => account.type === "expense" || accountFits("purchase_invoice", account)));

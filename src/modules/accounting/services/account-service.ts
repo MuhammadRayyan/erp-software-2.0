@@ -227,13 +227,9 @@ const ACCOUNT_USAGE: { table: string; columns: readonly string[]; reason: string
 /** Every account in use, with the first thing that uses it. */
 function accountsInUse(sqlite: Database.Database) {
   const existingTables = tableNames(sqlite);
-  const inUse = new Map<string, string>();
-  for (const { table, columns, reason } of ACCOUNT_USAGE) {
-    if (!existingTables.has(table)) continue;
-    const ids = sqlite.prepare(columns.map((column) => `SELECT ${column} FROM ${table}`).join(" UNION ")).pluck().all() as (string | null)[];
-    for (const id of ids) if (id && !inUse.has(id)) inUse.set(id, reason);
-  }
-  return inUse;
+  const uses = ACCOUNT_USAGE.flatMap(({ table, columns }, place) => (existingTables.has(table) ? columns.map((column) => `SELECT ${column} AS id, ${place} AS place FROM ${table}`) : []));
+  const rows = sqlite.prepare(`SELECT id, MIN(place) AS place FROM (${uses.join(" UNION ")}) WHERE id IS NOT NULL GROUP BY id`).all() as { id: string; place: number }[];
+  return new Map(rows.map(({ id, place }) => [id, ACCOUNT_USAGE[place].reason]));
 }
 
 export function deleteAccount(businessId: string, userId: string, accountId: string) {
@@ -312,11 +308,9 @@ export function getPurchaseAccountOptions(businessId: string, userId: string, us
   const { sqlite } = getBusinessDb(businessId, userId);
   const forUse = accountsForUse(sqlite);
   const defaultId = defaultLineAccountIds(businessId, userId).purchase;
-  const own = sqlite.prepare("SELECT inventory_adjustment_account_id, realized_fx_loss_account_id, unrealized_fx_account_id FROM business_accounting_settings WHERE id = 'default'").raw().get() as (string | null)[] | undefined;
-  const bookedByApp = new Set(own);
   const groups = new Map(readAccountGroups(sqlite).map((group) => [group.id, group.name]));
-  const fitting = listAccounts(businessId, userId).filter((account) => usedIds.includes(account.id) || account.id === defaultId || !bookedByApp.has(account.id))
-    .filter((account) => accountFits("purchase_invoice", forUse.get(account.id)!));
+  const fitting = listAccounts(businessId, userId)
+    .filter((account) => accountFits("purchase_invoice", forUse.get(account.id)!) || (account.type === "expense" && usedIds.includes(account.id)));
   const costs = lineAccountOptions(fitting.filter((account) => account.type === "expense"), defaultId, usedIds);
   const assets = lineAccountOptions(fitting.filter((account) => account.type === "asset"), null, usedIds);
   return [
