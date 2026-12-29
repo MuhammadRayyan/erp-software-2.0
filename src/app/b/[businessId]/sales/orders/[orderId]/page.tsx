@@ -6,7 +6,7 @@ import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { getSalesOrder, isSalesOrderRevisable, listSalesOrderRevisions } from "@/modules/sales-orders/sales-order-service";
+import { getSalesOrder, listSalesOrderRevisions } from "@/modules/sales-orders/sales-order-service";
 import { StatusBadge } from "@/components/status-badge";
 import { SalesOrderViewActions } from "@/modules/sales-orders/sales-order-view-actions";
 import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
@@ -14,9 +14,10 @@ import { toRevisionItems } from "@/components/documents/revision-items";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DetailsSection, DetailsTable, DocumentDetails } from "@/components/documents/document-details";
-import { DONE_INVOICE_STATUSES, fulfillmentFlowStep, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
+import { deliveredLines, DONE_INVOICE_STATUSES, fulfillmentFlowStep, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
+import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
+import { RevisionBanner } from "@/components/documents/revision-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
@@ -28,7 +29,7 @@ export default async function OrderViewPage({ params }: { params: Promise<{ busi
   const { businessId, orderId } = await params;
   const { user, access } = await requireModule(businessId, "sales");
   const record = getSalesOrder(businessId, user.id, orderId);
-  const revisions = listSalesOrderRevisions(businessId, user.id, orderId);
+  const revisions = toRevisionItems(listSalesOrderRevisions(businessId, user.id, orderId));
   if (!record) notFound();
   const { order, customer, lines, invoicing } = record;
   // What the customer has paid on the posted invoices, what credit notes took off, and what is still due.
@@ -41,8 +42,7 @@ export default async function OrderViewPage({ params }: { params: Promise<{ busi
       }
     : undefined;
   const currency = order.currencyCode;
-  // Delivery is tracked for stock lines only; a services order has nothing to deliver.
-  const stockLines = lines.filter((line) => line.item);
+  const goods = deliveredLines(lines);
   const proformas = listSalesProformasFor(businessId, user.id, "order", orderId);
 
   const viewBundle = getDocumentViewData(
@@ -112,12 +112,12 @@ export default async function OrderViewPage({ params }: { params: Promise<{ busi
           { label: order.orderNumber },
         ]}
       />
-      <OlderRevisionBanner viewingId={order.id} revisionNumber={order.revisionNumber} status={order.documentStatus} revisions={revisions} numberOf={(r) => r.order_number} baseHref={`/b/${businessId}/sales/orders`} noun="order" />
+      <RevisionBanner viewingId={order.id} revisions={revisions} baseHref={`/b/${businessId}/sales/orders`} />
       <PageHeader
         stacked
         title={order.orderNumber}
         titleClassName="tabular"
-        badges={<><DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/sales/orders`} revisions={toRevisionItems(revisions)} /><StatusBadge status={order.documentStatus} />{invoicing.status === "partly_invoiced" && (order.documentStatus === "active" || order.documentStatus === "completed") && <StatusBadge status="partly_invoiced" />}</>}
+        badges={<><DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/sales/orders`} revisions={revisions} /><StatusBadge status={order.documentStatus} />{invoicing.status === "partly_invoiced" && (order.documentStatus === "active" || order.documentStatus === "completed") && <StatusBadge status="partly_invoiced" />}</>}
         meta={<><p className="mt-2 text-base font-medium"><DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</DetourLink></p><p className="mt-1 text-sm text-muted-foreground">Order date: {formatDate(order.orderDate)}{order.deliveryDate ? ` — Delivery: ${formatDate(order.deliveryDate)}` : ""}</p><div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1"><span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span></div></>}
       >
         <SalesOrderViewActions
@@ -125,13 +125,14 @@ export default async function OrderViewPage({ params }: { params: Promise<{ busi
           orderId={order.id}
           orderNumber={order.orderNumber}
           documentStatus={order.documentStatus}
-          closedByHand={order.documentStatus === "completed" && !order.completedByInvoicing}
+          state={record.state}
           emailDefaults={emailDefaults}
-          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "credited"), revisable: isSalesOrderRevisable(businessId, user.id, orderId) }}
+          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "credited") }}
         />
       </PageHeader>
       {!["cancelled", "superseded"].includes(order.documentStatus) && <VatChargedNotice businessId={businessId} userId={user.id} document="order" date={order.orderDate} lines={lines} />}
 
+      <AlreadyMade documents={record.notOnOrder.map(({ number, path }) => ({ number, href: `/b/${businessId}${path}` }))} rest={ALREADY_MADE.notOnOrder} className="mb-5 text-sm text-warning" />
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}
@@ -142,15 +143,15 @@ export default async function OrderViewPage({ params }: { params: Promise<{ busi
         extraTabs={attachmentsTab(businessId, user.id, access, "sales_order", orderId)}
       >
         <DocumentDetails flow={flowSteps}>
-          <DetailsSection title="Delivery" hidden={!stockLines.length}>
+          <DetailsSection title="Delivery" hidden={!goods.length}>
             <DetailsTable>
               <thead><tr><th>Item / description</th><th className="text-right!">Ordered</th><th className="text-right!">Delivered</th><th className="text-right!">To deliver</th></tr></thead>
               <tbody>
-                {stockLines.map((line) => (
+                {goods.map((line) => (
                   <tr key={line.id}>
-                    <td><span className="font-medium">{line.item?.sku ? `${line.item.sku} — ` : ""}{line.item?.name}</span>{line.description && <span className="mt-0.5 block whitespace-pre-line text-xs text-muted-foreground">{line.description}</span>}</td>
+                    <td>{line.item && <span className="font-medium">{line.item?.sku ? `${line.item.sku} — ` : ""}{line.item?.name}</span>}{line.description && <span className={line.item ? "mt-0.5 block whitespace-pre-line text-xs text-muted-foreground" : "whitespace-pre-line font-medium"}>{line.description}</span>}</td>
                     <td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td>
-                    <td className="money text-right">{quantityMicrosToInput(line.receivedMicros)}</td>
+                    <td className={line.overMicros > 0 ? "money text-right text-warning" : "money text-right"}>{quantityMicrosToInput(line.receivedMicros)}</td>
                     <td className="money text-right">{quantityMicrosToInput(line.remainingMicros)}</td>
                   </tr>
                 ))}

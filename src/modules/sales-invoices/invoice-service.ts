@@ -13,7 +13,7 @@ import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, 
 import { keptRecords, type KeptFrom } from "@/modules/documents/engine/kept-records";
 import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
@@ -62,6 +62,7 @@ import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, t
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
 import { coverWithSourceNotes } from "@/modules/settlement/note-credit";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
+import { paymentStatusOf, type PaymentStatus } from "@/modules/shared/payment-status";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
 import { recordEInvoiceAtPosting, recordSourceVoided } from "@/modules/einvoicing/outbox/document-service";
@@ -72,24 +73,8 @@ import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from 
 import { addDaysIso, daysBetweenIso, validIsoDate } from "@/core/dates";
 
 export type DocumentStatus = "draft" | "pending_approval" | "posted" | "void";
-export type PaymentStatus = "unpaid" | "partially_paid" | "paid" | "overdue";
+export type { PaymentStatus };
 export type InvoiceSaveIntent = "draft" | "submit_approval" | "post";
-
-export function derivePaymentStatus(
-  documentStatus: DocumentStatus,
-  totalMinor: number,
-  allocatedMinor: number,
-  dueDate: string,
-  /** Settled by receipts only; credit notes lower the balance but are not payments. */
-  paidMinor: number = allocatedMinor,
-): PaymentStatus | null {
-  if (documentStatus !== "posted") return null;
-  const balanceMinor = Math.max(0, totalMinor - allocatedMinor);
-  if (balanceMinor === 0) return "paid";
-  if (dueDate < getBusinessTodayIso()) return "overdue";
-  if (paidMinor > 0) return "partially_paid";
-  return "unpaid";
-}
 
 export function allocatedForInvoice(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string) {
   const row = sqlite
@@ -208,7 +193,7 @@ function buildSalesInvoiceWhere(
     );
     values.push(projectId, projectId);
   }
-  const { isVoidFilter } = pushInvoiceStatusConditions(filters?.status, {
+  const { unposted } = pushInvoiceStatusConditions(filters?.status, {
     tableAlias: "i",
     allocatedExpr: SALES_ALLOCATED_FOREIGN_EXPR,
     paymentsExpr: SALES_PAID_FOREIGN_EXPR,
@@ -235,7 +220,7 @@ function buildSalesInvoiceWhere(
     values.push(dateTo);
   }
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-  return { where, values, isVoidFilter };
+  return { where, values, unposted };
 }
 
 export function listInvoiceFilterOptions(businessId: string, userId: string) {
@@ -276,7 +261,7 @@ export function listInvoicesPaginated(
   const page = clampPositiveInt(filters.page, 1, Number.MAX_SAFE_INTEGER);
   const pageSize = clampPositiveInt(filters.pageSize, DEFAULT_LIST_PAGE_SIZE, MAX_LIST_PAGE_SIZE);
   const businessToday = getBusinessTodayIso();
-  const { where, values, isVoidFilter } = buildSalesInvoiceWhere(undefined, filters, businessToday);
+  const { where, values, unposted } = buildSalesInvoiceWhere(undefined, filters, businessToday);
 
   const unfilteredRow = sqlite.prepare("SELECT COUNT(*) AS total FROM sales_invoices").get() as { total: number };
   const summaryRows = sqlite
@@ -287,7 +272,7 @@ export function listInvoicesPaginated(
         cur.minor_unit AS currency_minor_unit,
         COUNT(*) AS row_count,
         SUM(CASE WHEN i.document_status = 'posted' THEN 1 ELSE 0 END) AS posted_count,
-        SUM(CASE WHEN ? = 1 OR i.document_status <> 'void' THEN i.total_minor ELSE 0 END) AS total_minor,
+        SUM(CASE WHEN ? = 1 OR i.document_status = 'posted' THEN i.total_minor ELSE 0 END) AS total_minor,
         SUM(CASE WHEN i.document_status = 'posted' THEN MAX(0, i.total_minor - (${SALES_ALLOCATED_FOREIGN_EXPR})) ELSE 0 END) AS balance_minor,
         SUM(CASE WHEN i.document_status = 'posted' AND i.total_minor > (${SALES_ALLOCATED_FOREIGN_EXPR}) AND i.due_date < ? THEN 1 ELSE 0 END) AS overdue_count
       FROM sales_invoices i
@@ -299,7 +284,7 @@ export function listInvoicesPaginated(
       GROUP BY i.currency_code, cur.minor_unit
       ORDER BY i.currency_code ASC
     `)
-    .all(isVoidFilter ? 1 : 0, businessToday, ...values) as Array<{
+    .all(unposted ? 1 : 0, businessToday, ...values) as Array<{
     currency_code: string;
     currency_minor_unit: number;
     row_count: number;
@@ -313,6 +298,7 @@ export function listInvoicesPaginated(
   const overdueCount = summaryRows.reduce((sum, row) => sum + Number(row.overdue_count || 0), 0);
   const summary: InvoiceListSummary = {
     unfilteredTotal: unfilteredRow.total,
+    unposted,
     filteredTotal,
     overdueCount,
     currencyTotals: summaryRows.map((row) => ({
@@ -447,13 +433,7 @@ function listInvoiceRows(
       balanceMinor: row.document_status === "posted" ? row.total_minor - row.allocated_minor : 0,
       baseBalanceMinor: row.document_status === "posted" ? row.base_total_minor - row.allocated_base_minor : 0,
       documentStatus: row.document_status,
-      paymentStatus: derivePaymentStatus(
-        row.document_status,
-        row.total_minor,
-        row.allocated_minor,
-        row.due_date,
-        row.paid_minor,
-      ),
+      paymentStatus: paymentStatusOf({ documentStatus: row.document_status, totalMinor: row.total_minor, settledMinor: row.allocated_minor, ownNotesMinor: row.allocated_minor - row.paid_minor, dueDate: row.due_date }),
       projectIds,
       projectNames: projectIds.map((id) => projectById.get(id)?.name ?? id),
       updatedAt: row.updated_at,
@@ -620,13 +600,7 @@ export function getOverviewInvoiceMetrics(
       currencyCode: row.currency_code,
       currencyMinorUnit: row.currency_minor_unit,
       documentStatus: row.document_status,
-      paymentStatus: derivePaymentStatus(
-        row.document_status,
-        row.total_minor,
-        row.allocated_minor,
-        row.due_date,
-        row.paid_minor,
-      ),
+      paymentStatus: paymentStatusOf({ documentStatus: row.document_status, totalMinor: row.total_minor, settledMinor: row.allocated_minor, ownNotesMinor: row.allocated_minor - row.paid_minor, dueDate: row.due_date }),
     })),
   };
 }
@@ -693,6 +667,8 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
     .prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'sales_invoice_void' AND source_id = ?")
     .get(invoiceId) as { id: string; entry_number: string } | undefined;
   const creditNotes = listInvoiceNotes(context.sqlite, SALES_NOTES, invoiceId);
+  const cancelledBy = header.invoice.documentStatus === "posted" ? notesCancelling(creditNotes, header.invoice.totalMinor) : [];
+  const ownNotes = notesOnInvoice(creditNotes);
   const lineCustomFieldsMap = getCustomFieldValuesForEntities(
     businessId,
     userId,
@@ -717,13 +693,15 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
       header.invoice.documentStatus === "posted"
         ? Math.max(0, header.invoice.totalMinor - allocatedMinor)
         : 0,
-    paymentStatus: derivePaymentStatus(
-      header.invoice.documentStatus,
-      header.invoice.totalMinor,
-      allocatedMinor,
-      header.invoice.dueDate,
-      receipts.reduce((sum, receipt) => sum + Number(receipt.allocated_minor), 0),
-    ),
+    paymentStatus: paymentStatusOf({
+      documentStatus: header.invoice.documentStatus,
+      totalMinor: header.invoice.totalMinor,
+      settledMinor: allocatedMinor,
+      ownNotesMinor: ownNotes.totalMinor,
+      dueDate: header.invoice.dueDate,
+    }),
+    /** The posted credit notes on the invoice itself and what they took off its balance; empty when they cancel it. */
+    lessNotes: cancelledBy.length ? null : ownNotes,
     receipts: receipts.map((receipt) => ({
       id: receipt.id,
       receiptNumber: receipt.receipt_number,
@@ -735,7 +713,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
     /** Credit notes issued against the invoice or applied to it, drafts and voided ones too. */
     creditNotes,
     /** The posted credit notes that cancel it in full, paid or not; empty when it still stands. */
-    cancelledBy: header.invoice.documentStatus === "posted" ? notesCancelling(creditNotes, header.invoice.totalMinor) : [],
+    cancelledBy,
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,
     /** Superseded versions and their reversals, oldest first (posted-invoice amendments). */

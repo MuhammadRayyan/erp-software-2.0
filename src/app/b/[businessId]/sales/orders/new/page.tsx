@@ -13,6 +13,7 @@ import { newRateInput } from "@/modules/documents/engine/document-input-helpers"
 import { orderLinesFromQuote } from "@/modules/documents/engine/document-prefill";
 import { getSalesQuote, listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { SalesOrderForm } from "@/modules/sales-orders/sales-order-form";
+import { quoteUses } from "@/modules/documents/engine/made-from-quote";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
@@ -37,6 +38,7 @@ export default async function NewOrderPage({
   const formDefaults = getFormDefaults(businessId, user.id, "sales-order");
 
   const sourceQuote = query.quoteId ? getSalesQuote(businessId, user.id, query.quoteId) : null;
+  const usesOf = quoteUses(businessId, user.id, "sales");
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
   const customers = listCustomers(businessId, user.id, true);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
@@ -101,7 +103,7 @@ export default async function NewOrderPage({
           name,
           salesPriceMinor,
         }))}
-        quotes={quotes.filter((q) => q.documentStatus === "sent" || q.documentStatus === "accepted" || q.id === query.quoteId).map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
+        quotes={quotes.filter((q) => q.documentStatus === "sent" || q.documentStatus === "accepted" || q.id === query.quoteId).map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date, ...usesOf(q.id) }))}
         currency={access.business.currency}
         lineCustomFields={lineCustomFields}
         currencies={currencySettings.currencies

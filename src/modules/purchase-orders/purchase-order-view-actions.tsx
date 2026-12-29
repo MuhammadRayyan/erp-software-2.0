@@ -20,16 +20,17 @@ import {
   previewPurchaseOrderBillAction,
 } from "./actions";
 import type { PurchaseOrderStatus } from "./purchase-order-service";
+import type { TradeDocumentState } from "@/modules/documents/engine/trade-document-engine";
 import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
 import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
 import { saveAnswer } from "@/lib/action-result";
 
 export function PurchaseOrderViewActions({
-  businessId, orderId, orderNumber, status, closedByHand, emailDefaults, invoicing,
+  businessId, orderId, orderNumber, status, state, emailDefaults, invoicing,
 }: {
   businessId: string; orderId: string; orderNumber: string; status: PurchaseOrderStatus;
-  /** Closed by hand, not by its bills covering it: it can be reopened, or cancelled while nothing is made from it. */
-  closedByHand: boolean;
+  /** Its revisions and the way back; closed by hand it can also be cancelled while nothing is made from it. */
+  state: Pick<TradeDocumentState, "draftRevision" | "revisable" | "reopen">;
   emailDefaults: DocumentEmailDefaults;
   /** Shown when the order has exactly one bill; with more, the flow strip lists them. */
   invoicing: {
@@ -38,8 +39,6 @@ export function PurchaseOrderViewActions({
     amountsIncludeTax: boolean;
     amounts: { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown };
     hasInvoices: boolean;
-    /** Nothing is made from it yet. */
-    revisable: boolean;
   };
 }) {
   const canApprove = useActionPermission("approve");
@@ -87,8 +86,8 @@ export function PurchaseOrderViewActions({
         run: () => closePurchaseOrderAction(businessId, orderId),
         success: "Purchase order completed",
       } : undefined}
-      reopen={status === "closed" && closedByHand && canEdit ? { run: () => reopenPurchaseOrderAction(businessId, orderId), success: "Purchase order reopened" } : undefined}
-      cancel={status === "draft" || status === "issued" || (status === "closed" && closedByHand && !invoicing.hasInvoices) ? {
+      reopen={state.reopen && canEdit ? { run: () => reopenPurchaseOrderAction(businessId, orderId), success: "Purchase order reopened", permission: status === "cancelled" && state.reopen === "issued" ? "approve" : "edit" } : undefined}
+      cancel={(status === "draft" && !state.draftRevision) || status === "issued" || (status === "closed" && state.reopen && !invoicing.hasInvoices) ? {
         label: "Cancel order",
         description: "The order will be retained as cancelled.",
         run: () => cancelPurchaseOrderAction(businessId, orderId),
@@ -104,7 +103,7 @@ export function PurchaseOrderViewActions({
         success: (result) => (result.status === "pending_approval" ? "Purchase order submitted for approval" : "Purchase order issued"),
       } : undefined}
       // Only the current, issued revision can be revised, and only while nothing is made from it yet; after that the order is edited.
-      revise={(status === "issued" || status === "closed") && invoicing.revisable && canCreate ? {
+      revise={(status === "issued" || status === "closed") && state.revisable && canCreate ? {
         run: async () => {
           const result = await saveAnswer(createPurchaseOrderRevisionAction(businessId, orderId));
           return { error: result.error, id: result.orderId };

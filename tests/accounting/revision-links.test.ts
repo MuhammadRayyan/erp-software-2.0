@@ -56,8 +56,7 @@ test("a pro forma follows its order to the new revision, and back", () => {
   const r0 = order();
   const pf = proforma({ salesOrderId: r0 });
   const r1 = so.createSalesOrderRevision(b, u, r0);
-  assert.equal(pfOrder(pf).o, r1, "moves to the new draft revision");
-  // Deleting the draft revision brings R0 back, and the pro forma with it.
+  assert.equal(pfOrder(pf).o, r0, "a draft revision takes nothing along");
   so.deleteSalesOrder(b, u, r1);
   assert.equal(pfOrder(pf).o, r0);
   assert.equal(O(r0)!.s, "active");
@@ -81,44 +80,49 @@ test("a pro forma made for a quote follows the quote's revision; supplier pro fo
   const q0 = quote();
   const pf = proforma({ salesQuoteId: q0 });
   const q1 = sq.createSalesQuoteRevision(b, u, q0);
+  assert.equal(pfOrder(pf).q, q0);
+  sq.issueSalesQuote(b, u, q1);
   assert.equal(pfOrder(pf).q, q1);
   const p0 = id(po.savePurchaseOrder(b, u, { supplierId, date: today, lines: [pLine("500")] } as never, "issue"));
   const ppfId = id(ppf.savePurchaseProforma(b, u, { supplierId, date: today, purchaseOrderId: p0, requestMode: "full", lines: [pLine("500")] } as never, "issue"));
   const p1 = po.createPurchaseOrderRevision(b, u, p0);
-  assert.equal((sqlite.prepare("SELECT purchase_order_id AS o FROM purchase_proformas WHERE id = ?").get(ppfId) as { o: string }).o, p1);
   // The new PO revision starts afresh: no issue time copied from R0.
   assert.equal((sqlite.prepare("SELECT issued_at FROM purchase_orders WHERE id = ?").get(p1) as { issued_at: string | null }).issued_at, null);
+  po.issuePurchaseOrder(b, u, p1);
+  assert.equal((sqlite.prepare("SELECT purchase_order_id AS o FROM purchase_proformas WHERE id = ?").get(ppfId) as { o: string }).o, p1);
 });
 
 test("only the current revision is saved, issued, closed or cancelled (a stale tab)", () => {
   const r0 = order();
   const r1 = so.createSalesOrderRevision(b, u, r0);
+  so.issueSalesOrder(b, u, r1);
   for (const intent of ["issue", "draft"] as const) {
     assert.throws(() => order({ lines: [sLine("1200")] }, intent, r0), /replaced by a newer revision/);
   }
   assert.throws(() => so.cancelSalesOrder(b, u, r0), /replaced by a newer revision/);
   assert.throws(() => so.closeSalesOrder(b, u, r0), /replaced by a newer revision/);
-  assert.deepEqual([O(r0)!.s, O(r0)!.l, O(r1)!.s], ["superseded", 0, "draft"]);
+  assert.deepEqual([O(r0)!.s, O(r0)!.l, O(r1)!.s], ["superseded", 0, "active"]);
   const p0 = id(po.savePurchaseOrder(b, u, { supplierId, date: today, lines: [pLine("100")] } as never, "issue"));
-  po.createPurchaseOrderRevision(b, u, p0);
+  po.issuePurchaseOrder(b, u, po.createPurchaseOrderRevision(b, u, p0));
   assert.throws(() => po.savePurchaseOrder(b, u, { supplierId, date: today, lines: [pLine("120")] } as never, "issue", p0), /replaced by a newer revision/);
   const q0 = quote();
-  sq.createSalesQuoteRevision(b, u, q0);
+  sq.issueSalesQuote(b, u, sq.createSalesQuoteRevision(b, u, q0));
   assert.throws(() => sq.cancelSalesQuote(b, u, q0), /replaced by a newer revision/);
 });
 
 test("links to quotes: the party's own, current revision, not cancelled or rejected", () => {
   const q0 = quote();
   const q1 = sq.createSalesQuoteRevision(b, u, q0);
+  assert.throws(() => order({ salesQuoteId: q1 }), /is a draft. Issue it first/, "the quote in force is ordered, not its draft revision");
+  sq.issueSalesQuote(b, u, q1);
   assert.throws(() => order({ salesQuoteId: q0 }), /replaced by a newer revision/);
   const theirs = id(sq.saveSalesQuote(b, u, { customerId: otherCustomer, date: today, lines: [sLine("100")] } as never, "issue"));
   assert.throws(() => order({ salesQuoteId: theirs }), /for another customer/);
   assert.equal(Q(theirs)!.s, "sent", "the other customer's quote is untouched");
   const invoiceInput = (quoteId: string) => ({ customerId, invoiceDate: today, dueDate: today, quoteId, lines: [{ ...sLine("100"), salesAccountId: income }] });
   assert.throws(() => si.createInvoice(b, u, invoiceInput(q0) as never, "draft"), /replaced by a newer revision/);
-  // A draft quote revision can still be ordered (the customer accepted it by phone).
-  const fromDraft = order({ salesQuoteId: q1 });
-  assert.equal(O(fromDraft)!.q, q1);
+  const fromRevision = order({ salesQuoteId: q1 });
+  assert.equal(O(fromRevision)!.q, q1);
 });
 
 test("deleting a draft order: its pro formas, live or cancelled, just let go of it", () => {
@@ -132,21 +136,22 @@ test("deleting a draft order: its pro formas, live or cancelled, just let go of 
   assert.equal(spf.getSalesProforma(b, u, live)!.proforma.documentStatus, "sent");
 });
 
-test("deleting a draft order revision takes its quote again, or refuses when the quote was replaced", () => {
+test("an order's draft revision without the quote: the order holds its quote until that is issued", () => {
   const q = quote();
   const r0 = order({ salesQuoteId: q });
   assert.equal(Q(q)!.s, "accepted");
   const r1 = so.createSalesOrderRevision(b, u, r0);
   order({ salesQuoteId: "" }, "draft", r1);
-  assert.equal(Q(q)!.s, "sent", "unlinked on the draft revision: the quote is open again");
+  assert.equal(Q(q)!.s, "accepted", "unlinked on the draft revision only");
   so.deleteSalesOrder(b, u, r1);
-  assert.deepEqual([O(r0)!.s, Q(q)!.s], ["active", "accepted"], "R0 is back, and so is its quote's acceptance");
-  // Same again, but the quote is revised meanwhile: the delete is refused.
+  assert.deepEqual([O(r0)!.s, Q(q)!.s], ["active", "accepted"]);
+  // Issued: the order in force has no quote any more, so the quote is open again and can be revised.
   const r2 = so.createSalesOrderRevision(b, u, r0);
-  order({ salesQuoteId: "" }, "draft", r2);
-  sq.createSalesQuoteRevision(b, u, q);
-  assert.throws(() => so.deleteSalesOrder(b, u, r2), /is superseded, so .* can't be made current/);
-  assert.equal(O(r2)!.s, "draft", "nothing changed");
+  order({ salesQuoteId: "" }, "issue", r2);
+  assert.equal(Q(q)!.s, "sent");
+  sq.issueSalesQuote(b, u, sq.createSalesQuoteRevision(b, u, q));
+  assert.throws(() => so.makeSalesOrderRevisionCurrent(b, u, r0), /has been replaced by a newer revision/);
+  assert.equal(O(r0)!.s, "superseded", "nothing changed");
 });
 
 test("a revision keeps the original number as its base, even when the prefix ends in R", () => {
@@ -161,14 +166,14 @@ test("reopen and cancel an order closed by hand; one closed by its invoices stay
   so.closeSalesOrder(b, u, r0);
   so.reopenSalesOrder(b, u, r0);
   assert.equal(O(r0)!.s, "active");
-  assert.throws(() => so.reopenSalesOrder(b, u, r0), /closed by hand/);
+  assert.throws(() => so.reopenSalesOrder(b, u, r0), /cancelled or closed by hand/);
   so.closeSalesOrder(b, u, r0);
   so.cancelSalesOrder(b, u, r0);
   assert.equal(O(r0)!.s, "cancelled");
   const billed = order();
   si.postInvoice(b, u, id(so.createInvoiceFromSalesOrder(b, u, billed, { mode: "remaining" })));
   assert.equal(O(billed)!.s, "completed");
-  assert.throws(() => so.reopenSalesOrder(b, u, billed), /closed by hand/);
+  assert.throws(() => so.reopenSalesOrder(b, u, billed), /cancelled or closed by hand/);
   assert.throws(() => so.cancelSalesOrder(b, u, billed), /cannot be cancelled/);
   const p = id(po.savePurchaseOrder(b, u, { supplierId, date: today, lines: [pLine("100")] } as never, "issue"));
   po.closePurchaseOrder(b, u, p);
@@ -212,7 +217,7 @@ test("deleting cancelled documents: only when nothing refers to them, with all t
   assert.equal(sqlite.prepare("SELECT 1 FROM purchase_quotes WHERE id = ?").get(pqId), undefined);
 });
 
-test("to receive: a revised purchase order is counted once, and not while it is a draft", () => {
+test("to receive: a revised purchase order is counted once: the one in force", () => {
   const assetAccount = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'asset' LIMIT 1").get() as { id: string }).id;
   const cogs = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1").get() as { id: string }).id;
   const itemId = id(items.saveInventoryItem(b, u, { name: "Valve", sku: "VLV-REV", unitId: "ea", salesAccountId: income, inventoryAssetAccountId: assetAccount, costOfSalesAccountId: cogs, purchasePrice: "10.00", salesPrice: "20.00" } as never));
@@ -221,7 +226,7 @@ test("to receive: a revised purchase order is counted once, and not while it is 
   const five = (sqlite.prepare("SELECT quantity_micros AS q FROM purchase_order_lines WHERE purchase_order_id = ?").get(p0) as { q: number }).q;
   assert.equal(toReceive(), five);
   const p1 = po.createPurchaseOrderRevision(b, u, p0);
-  assert.equal(toReceive(), 0, "R0 superseded, R1 still a draft");
+  assert.equal(toReceive(), five, "R0 is in force, R1 still a draft");
   po.issuePurchaseOrder(b, u, p1);
   assert.equal(toReceive(), five);
   assert.equal(items.getInventoryItem(b, u, itemId)!.toReceiveMicros, five);
@@ -351,8 +356,10 @@ test("purchases: quote links, a draft PO revision retakes its quote, a stale PO 
   assert.equal(PQ(), "accepted");
   const p1 = po.createPurchaseOrderRevision(b, u, p0);
   po.savePurchaseOrder(b, u, { supplierId, date: today, purchaseQuoteId: "", lines: [pLine("300")] } as never, "draft", p1);
+  assert.equal(PQ(), "accepted", "R0 is in force with its quote");
+  po.issuePurchaseOrder(b, u, p1);
   assert.equal(PQ(), "sent");
   assert.throws(() => po.savePurchaseOrder(b, u, { supplierId, date: today, lines: [pLine("350")] } as never, "draft", p0), /replaced by a newer revision/);
-  po.deletePurchaseOrder(b, u, p1);
+  po.makePurchaseOrderRevisionCurrent(b, u, p0);
   assert.equal(PQ(), "accepted", "R0 is back with its quote");
 });

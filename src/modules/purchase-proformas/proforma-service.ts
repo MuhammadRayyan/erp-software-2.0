@@ -4,12 +4,14 @@ import { purchaseProformaLines, purchaseProformas, suppliers } from "@/core/db/b
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { decoratePricedLine, loadLineLookups } from "@/modules/documents/engine/document-sql";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
-import { documentInvoiceLinesInput, liveOrderOfQuote, PURCHASE_ORDER_SIDE, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
+import { documentInvoiceLinesInput, getProformaInvoicing, liveOrderOfQuote, PURCHASE_ORDER_SIDE, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import {
   cancelTradeDocument,
   deleteTradeDocument,
   issueTradeDocument,
+  reopenTradeDocument,
   saveTradeDocument,
+  tradeDocumentState,
   type TradeDocumentConfig,
 } from "@/modules/documents/engine/trade-document-engine";
 import {
@@ -20,8 +22,8 @@ import {
   isLiveOrderStatus,
   listProformasFor,
   proformaLinks,
-  proformaOwnAmounts,
   proformaRequestHeader,
+  proformaStartChoice,
   PURCHASE_PROFORMA_SIDE,
   storeProformaRequest,
 } from "@/modules/proformas/proforma-engine";
@@ -98,6 +100,7 @@ export function getPurchaseProforma(businessId: string, userId: string, proforma
       orderId: proforma.purchaseOrderId, quoteId: proforma.purchaseQuoteId, invoiceId: proforma.purchaseInvoiceId,
     }),
     currencyMinorUnit: documentCurrencyMinorUnit(context.sqlite, proforma.currencyCode),
+    state: tradeDocumentState(purchaseProformaDocument, businessId, userId, proformaId),
   };
 }
 
@@ -116,6 +119,11 @@ export function issuePurchaseProforma(businessId: string, userId: string, profor
 
 export function cancelPurchaseProforma(businessId: string, userId: string, proformaId: string) {
   cancelTradeDocument(purchaseProformaDocument, businessId, userId, proformaId);
+}
+
+/** A cancelled pro forma is issued again (a draft when it never was). */
+export function reopenPurchaseProforma(businessId: string, userId: string, proformaId: string) {
+  reopenTradeDocument(purchaseProformaDocument, businessId, userId, proformaId);
 }
 
 export function deletePurchaseProforma(businessId: string, userId: string, proformaId: string) {
@@ -147,16 +155,23 @@ export function purchaseProformaBillInput(businessId: string, userId: string, pr
   const { order, notice } = liveOrder(businessId, userId, record.proforma);
   const part = order
     ? purchaseOrderBillLinesInput(sqlite, order, choice)
-    : documentInvoiceLinesInput(sqlite, PURCHASE_PROFORMA_SIDE, { order: { id: record.proforma.id, currencyCode: record.proforma.currencyCode }, lines: record.lines }, choice);
+    : documentInvoiceLinesInput(sqlite, PURCHASE_ORDER_SIDE, PURCHASE_PROFORMA_SIDE, { order: { id: record.proforma.id, currencyCode: record.proforma.currencyCode }, lines: record.lines }, choice, getProformaInvoicing(sqlite, PURCHASE_ORDER_SIDE, proformaId));
   // The order's lines come with the order's prices, with or without VAT.
   return { record, orderId: order ? order.order.id : null, part, notice, amountsIncludeTax: Boolean((order?.order ?? record.proforma).amountsIncludeTax) };
 }
 
-/** Where the bill dialog stands: the amounts of the purchase order the bill will count towards, or of the pro forma itself. */
+/** Where the bill dialog stands (see `salesProformaInvoicingBasis`). */
 export function purchaseProformaInvoicingBasis(businessId: string, userId: string, record: NonNullable<ReturnType<typeof getPurchaseProforma>>) {
   const { order, notice } = liveOrder(businessId, userId, record.proforma);
-  if (order) return { noun: "order", amounts: order.invoicing.amounts, amountsIncludeTax: order.order.amountsIncludeTax, notice };
-  return { noun: "pro forma", amounts: proformaOwnAmounts(record.proforma), amountsIncludeTax: record.proforma.amountsIncludeTax, notice };
+  const { proforma } = record;
+  const asked: OrderInvoiceChoice = proforma.requestMode === "full" ? { mode: "remaining" } : { mode: proforma.requestMode, value: proforma.requestValue, amountIncludesVat: proforma.requestMode === "amount" && proforma.requestIncludesVat };
+  const start = (copied: boolean, remainingMinor: number) => proformaStartChoice(asked, proforma.requestSubtotalMinor, { copied, remainingMinor });
+  if (order) {
+    const copied = order.relatedInvoices.some((invoice) => invoice.id === proforma.purchaseInvoiceId && invoice.payment_status !== "debited");
+    return { noun: "order", amounts: order.invoicing.amounts, amountsIncludeTax: order.order.amountsIncludeTax, notice, invoices: [], copied, start: start(copied, order.invoicing.remainingMinor) };
+  }
+  const { invoicing, invoices, copied } = getProformaInvoicing(getBusinessDb(businessId, userId).sqlite, PURCHASE_ORDER_SIDE, proforma.id);
+  return { noun: "pro forma", amounts: invoicing.amounts, amountsIncludeTax: proforma.amountsIncludeTax, notice, invoices, copied, start: start(copied, invoicing.remainingMinor) };
 }
 
 export function previewBillFromPurchaseProforma(businessId: string, userId: string, proformaId: string, choice: OrderInvoiceChoice) {

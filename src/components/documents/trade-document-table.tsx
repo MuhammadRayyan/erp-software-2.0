@@ -35,7 +35,6 @@ import { INVOICING_STATUSES, showsOrderInvoicing } from "@/modules/documents/eng
 export type TradeDocumentRow = {
   id: string;
   number: string;
-  revisionNumber?: number;
   partyName: string;
   date: string;
   expectedDate: string | null;
@@ -43,6 +42,9 @@ export type TradeDocumentRow = {
   currencyCode: string;
   currencyMinorUnit: number;
   status: string;
+  /** Quotes: the word on the badge ("expired" once its validity has passed), and whether it can still be ordered or invoiced. */
+  shownStatus?: string;
+  convertible?: number;
   /** Sales and purchase orders: not_invoiced / partly_invoiced / invoiced. */
   invoicingStatus?: string;
   /** Sales and purchase orders: posted invoices with VAT, in the order's currency. */
@@ -84,9 +86,9 @@ export type TradeDocumentTableConfig = {
   statusOptions: { value: string; label: string }[];
   /** Statuses in which the document can no longer be edited. */
   lockedStatuses: readonly string[];
-  /** Row menu links, shown while a row is in `rowLinksStatus`. */
+  /** Row menu links, shown while a row is in `rowLinksStatus`; a quote's, while it is `convertible`. */
   rowLinks: TradeDocumentRowLink[];
-  rowLinksStatus: string;
+  rowLinksStatus?: string;
   totalLabel: string;
   /** Hide the expected-date column until chosen under Columns. */
   expectedDateHidden?: boolean;
@@ -102,6 +104,9 @@ export type TradeDocumentTableConfig = {
   invoicingColumn?: boolean;
   extraColumns?: TradeDocumentExtraColumn[];
 };
+
+/** Left out of a list's total (document-list-sources), unless one of them is asked for: then it is just their total. */
+const NOT_IN_TOTAL = ["draft", "pending_approval", "cancelled", "superseded", "rejected"];
 
 const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 
@@ -155,7 +160,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
       ...(config.invoicingColumn
         ? [{ header: "Invoiced", accessorFn: (row: TradeDocumentRow) => (invoicingShown(row) ? minorToDecimalString(row.invoicedMinor ?? 0, row.currencyCode, row.currencyMinorUnit) : "") }]
         : []),
-      { header: "Status", accessorKey: "status" },
+      { header: "Status", accessorFn: (row: TradeDocumentRow) => row.shownStatus ?? row.status },
       ...(config.invoicingColumn ? [{ header: "Invoicing", accessorFn: (row: TradeDocumentRow) => (invoicingShown(row) ? statusLabel(row.invoicingStatus!) : "") }] : []),
       ...(config.extraColumns ?? []).map((column) => ({ header: column.header, accessorFn: column.csv })),
     ],
@@ -195,9 +200,6 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
             <Link href={`${listHref}/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
               {row.original.number}
             </Link>
-            {(row.original.revisionNumber ?? 0) > 0 && (
-              <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">Rev {row.original.revisionNumber}</span>
-            )}
           </div>
         ),
       },
@@ -234,7 +236,15 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
         meta: column.numeric ? { numeric: true } : undefined,
         cell: ({ row }: any) => column.cell(row.original, businessId),
       })),
-      { id: statusColumnId, accessorKey: "status", header: "Status", cell: ({ row }: any) => <StatusBadge status={row.original.status} label={config.statusOptions.find((option) => option.value === row.original.status)?.label} /> },
+      {
+        id: statusColumnId,
+        accessorKey: "status",
+        header: "Status",
+        cell: ({ row }: any) => {
+          const shown = row.original.shownStatus ?? row.original.status;
+          return <StatusBadge status={shown} label={config.statusOptions.find((option) => option.value === shown)?.label} />;
+        },
+      },
       ...(config.invoicingColumn
         ? [{
             id: "invoicing_status",
@@ -252,7 +262,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
         cell: ({ row }: any) => {
           const doc: TradeDocumentRow = row.original;
           const canEdit = !config.lockedStatuses.includes(doc.status) && mayEdit(doc.status);
-          const links = doc.status === config.rowLinksStatus
+          const links = (config.rowLinksStatus ? doc.status === config.rowLinksStatus : doc.convertible)
             ? config.rowLinks.filter((link) => (link.permissionModule === "delivery-notes" ? canCreateDelivery : link.permissionModule === "goods-receipts" ? canCreateReceipt : canCreatePerm))
             : [];
           const hasUpper = canEdit || canExportPerm;
@@ -395,7 +405,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
             count={total}
             itemLabel={`${config.noun}s`}
             metrics={[
-              { label: config.totalLabel, value: amountOf("total"), tone: "primary" },
+              { label: NOT_IN_TOTAL.includes(status) ? "Total" : config.totalLabel, value: amountOf("total"), tone: "primary" },
               ...(config.invoicingColumn ? [{ label: "Invoiced", value: amountOf("invoiced") }] : []),
               ...(config.countMetric && (countValue > 0 || !config.countMetric.tone)
                 ? [{ label: config.countMetric.label, value: countLabel(countValue, config.noun), tone: config.countMetric.tone }]

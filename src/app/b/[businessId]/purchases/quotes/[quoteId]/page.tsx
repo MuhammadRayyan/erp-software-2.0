@@ -11,7 +11,9 @@ import { DocumentRevisionSwitcher } from "@/components/documents/document-revisi
 import { toRevisionItems } from "@/components/documents/revision-items";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
+import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
+import { quoteStatus } from "@/modules/documents/quote-status";
+import { RevisionBanner } from "@/components/documents/revision-banner";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { DONE_INVOICE_STATUSES, DONE_ORDER_STATUSES, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
@@ -42,7 +44,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
     quoteId
   );
 
-  const revisions = listPurchaseQuoteRevisions(businessId, user.id, quoteId);
+  const revisions = toRevisionItems(listPurchaseQuoteRevisions(businessId, user.id, quoteId));
   const emailContext = buildDocumentEmailContext(
     access.business.name,
     "Purchase Quote",
@@ -58,8 +60,10 @@ export default async function PurchaseQuoteViewPage({ params }: {
   );
   const emailDefaults = buildDocumentEmailDefaults(emailContext, record.supplier.email ?? "", { businessId, userId: user.id });
 
-  // One order: a link to it; several: the flow strip lists them.
-  const linkedOrder = record.linkedOrders.length === 1 ? record.linkedOrders[0] : undefined;
+  // What carries on from here once it is more than a draft: changes are made there.
+  const carriedOn = ["accepted", "sent"].includes(quote.documentStatus)
+    ? record.linkedOrders.filter((order) => order.status !== "draft").map((order) => ({ number: order.order_number, href: `/b/${businessId}/purchases/orders/${order.id}` }))
+    : [];
   // Cancelled by its notes: shown as such on the strip, and left out of the total.
   const invoiceRows = listPurchaseQuoteInvoices(businessId, user.id, quoteId);
   const cancelled = new Set(invoiceRows.filter((invoice) => invoice.payment_status === "debited").map((invoice) => invoice.id));
@@ -99,15 +103,15 @@ export default async function PurchaseQuoteViewPage({ params }: {
         ]}
       />
 
-      <OlderRevisionBanner viewingId={quote.id} revisionNumber={quote.revisionNumber} status={quote.documentStatus} revisions={revisions} numberOf={(r) => r.quote_number} baseHref={`/b/${businessId}/purchases/quotes`} noun="quote" />
+      <RevisionBanner viewingId={quote.id} revisions={revisions} baseHref={`/b/${businessId}/purchases/quotes`} />
 
       <PageHeader
         stacked
         title={quote.quoteNumber}
         titleClassName="tabular"
         badges={<>
-          <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/purchases/quotes`} revisions={toRevisionItems(revisions)} />
-          <StatusBadge status={quote.documentStatus} />
+          <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/purchases/quotes`} revisions={revisions} />
+          <StatusBadge status={quoteStatus(quote.documentStatus, quote.expiryDate)} />
         </>}
         meta={<>
           <p className="mt-2 text-base font-medium">
@@ -122,6 +126,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
           </div>
+          <AlreadyMade documents={carriedOn} rest={ALREADY_MADE.changesThere} className="mt-2 text-sm text-muted-foreground" />
         </>}
       >
         <PurchaseQuoteViewActions
@@ -130,8 +135,8 @@ export default async function PurchaseQuoteViewPage({ params }: {
           quoteNumber={quote.quoteNumber}
           documentStatus={quote.documentStatus}
           emailDefaults={emailDefaults}
-          linkedOrder={linkedOrder ? { id: linkedOrder.id, order_number: linkedOrder.order_number } : undefined}
           hasOrders={record.linkedOrders.length > 0}
+          state={record.state}
         />
       </PageHeader>
 

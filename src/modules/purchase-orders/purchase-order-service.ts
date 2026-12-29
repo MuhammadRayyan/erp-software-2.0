@@ -7,7 +7,9 @@ import { purchaseOrderLines, purchaseOrders, suppliers } from "@/core/db/busines
 import { purchaseOrderInputSchema, type PurchaseOrderInput } from "./purchase-order-input";
 import { NOT_INVOICED, getPurchaseOrderBilling, listPurchaseOrderBilling, purchaseOrderBillLinesInput, resyncPurchaseOrderAfterEdit } from "./order-billing";
 import { firstLiveInvoice, PURCHASE_ORDER_SIDE, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
-import { getOrderFulfilment, PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { lineMatchKey } from "@/modules/documents/engine/order-invoicing-math";
+import { madeWithoutOrder } from "@/modules/documents/engine/made-from-quote";
+import { getOrderFulfilment, lineFulfilment, PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { buildDocumentListWhere, decoratePricedLine, firstReference, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
@@ -18,13 +20,17 @@ import {
   makeTradeDocumentRevisionCurrent,
   deleteTradeDocument,
   reopenTradeDocument,
+  replaceRevisionInForce,
   issueTradeDocument,
   listTradeDocumentRevisions,
   saveTradeDocument,
+  tradeDocumentState,
   type TradeDocumentConfig,
+  type TradeSaveOptions,
 } from "@/modules/documents/engine/trade-document-engine";
 
-type ReceivedLine = { id: string; item_id: string | null; position: number };
+type OrderedLine = { item_id: string | null; description: string; position: number };
+type ReceivedLine = OrderedLine & { id: string };
 
 export type PurchaseOrderStatus = "draft" | "pending_approval" | "issued" | "closed" | "cancelled" | "superseded";
 export type PurchaseOrderIntent = "draft" | "submit_approval" | "issue";
@@ -81,7 +87,6 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
   // A closed order can be edited (more items, a changed price); afterSave decides again whether its bills cover it.
   editClosed: true,
   afterSave: resyncPurchaseOrderAfterEdit,
-  reopenable: true,
   followers: [{ table: "purchase_proformas", column: "purchase_order_id", numberColumn: "proforma_number", label: "supplier pro forma" }],
   referencedBy: (sqlite, orderId) => firstReference(sqlite, orderId, [
     { table: "purchase_invoices", column: "purchase_order_id", numberColumn: "internal_number", label: "purchase invoice" },
@@ -89,10 +94,10 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
     { table: "inbound_einvoice_documents", column: "purchase_order_id", numberColumn: "document_number", label: "received e-invoice" },
   ]),
   // Goods receipt lines point at the order's lines (a hint only: what is received is counted by item).
-  // Kept on the same item when the order is edited; a line that goes is simply detached.
+  // Kept on the same goods when the order is edited; a line that goes is simply detached.
   lineLinks: {
     detach(sqlite, orderId) {
-      const received = sqlite.prepare(`SELECT grl.id, pol.item_id, pol.position
+      const received = sqlite.prepare(`SELECT grl.id, pol.item_id, pol.description, pol.position
         FROM goods_receipt_lines grl
         INNER JOIN purchase_order_lines pol ON pol.id = grl.purchase_order_line_id
         WHERE pol.purchase_order_id = ?`).all(orderId) as ReceivedLine[];
@@ -104,11 +109,14 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
     reattach(sqlite, orderId, detached) {
       const received = detached as ReceivedLine[];
       if (received.length === 0) return;
-      const lines = sqlite.prepare("SELECT id, item_id, position FROM purchase_order_lines WHERE purchase_order_id = ? ORDER BY position").all(orderId) as { id: string; item_id: string | null; position: number }[];
+      const lines = sqlite.prepare("SELECT id, item_id, description, position FROM purchase_order_lines WHERE purchase_order_id = ? ORDER BY position").all(orderId) as (OrderedLine & { id: string })[];
       const attach = sqlite.prepare("UPDATE goods_receipt_lines SET purchase_order_line_id = ? WHERE id = ?");
       for (const line of received) {
-        const sameItem = lines.filter((candidate) => candidate.item_id === line.item_id);
-        const target = sameItem.find((candidate) => candidate.position === line.position) ?? sameItem[0];
+        // The same goods: the item, or the same typed text; a typed line reworded where it stood is still that line.
+        const key = lineMatchKey(line.item_id, line.description);
+        const same = lines.filter((candidate) => lineMatchKey(candidate.item_id, candidate.description) === key);
+        const target = same.find((candidate) => candidate.position === line.position) ?? same[0]
+          ?? lines.find((candidate) => !line.item_id && !candidate.item_id && candidate.position === line.position);
         if (target) attach.run(target.id, line.id);
       }
     },
@@ -155,7 +163,7 @@ export function listPurchaseOrders(
       expected_date: string | null; reference: string | null; notes: string | null;
       status: PurchaseOrderStatus; subtotal_minor: number; tax_minor: number; total_minor: number; currency_code: string; currency_minor_unit: number;
       created_by: string; created_at: string; updated_at: string; issued_at: string | null;
-      closed_at: string | null; cancelled_at: string | null; invoice_count: number; project_id: string | null; project_ids: string | null;
+      closed_at: string | null; cancelled_at: string | null; invoice_count: number; is_latest_revision: number; project_id: string | null; project_ids: string | null;
   }[];
   const billing = filters?.withInvoicing === false ? new Map<string, typeof NOT_INVOICED>() : listPurchaseOrderBilling(sqlite, rows.filter((row) => row.invoice_count > 0).map((row) => row.id));
   return withProjectNames(sqlite, rows.map((row) => {
@@ -188,11 +196,10 @@ export function getPurchaseOrder(businessId: string, userId: string, orderId: st
     ...header,
     project: header.order.projectId ? lookups.projectById.get(header.order.projectId) ?? null : null,
     lines: lines.map((line) => {
-      const receivedMicros = fulfilment.doneByLine.get(line.id) ?? 0;
       return decoratePricedLine(line, lookups, {
         headerProjectId: header.order.projectId,
         customFields,
-        extra: { receivedMicros, remainingMicros: Math.max(0, line.quantityMicros - receivedMicros) },
+        extra: lineFulfilment(fulfilment, line),
       });
     }),
     relatedInvoices,
@@ -201,6 +208,9 @@ export function getPurchaseOrder(businessId: string, userId: string, orderId: st
     /** Received beyond the order's quantities, and the goods receipts that count on it. */
     fulfilment: { surplusMicros: fulfilment.surplusMicros, documents: fulfilment.documents },
     linkedQuote,
+    /** What was made straight from its quote and doesn't count on it. */
+    notOnOrder: header.order.purchaseQuoteId && header.order.status !== "cancelled" ? madeWithoutOrder(context.sqlite, "purchases", header.order.purchaseQuoteId) : [],
+    state: tradeDocumentState(purchaseOrderDocument, businessId, userId, orderId),
   };
 }
 
@@ -227,7 +237,7 @@ export function savePurchaseOrder(
   input: PurchaseOrderInput,
   intent: PurchaseOrderIntent,
   orderId?: string,
-  options?: { bypassApprovalPolicy?: boolean },
+  options?: TradeSaveOptions,
 ) {
   return saveTradeDocument(purchaseOrderDocument, businessId, userId, input, intent, orderId, options);
 }
@@ -252,6 +262,7 @@ export function issuePendingPurchaseOrder(businessId: string, userId: string, or
   }
   const now = new Date().toISOString();
   runImmediateTransaction(context.sqlite, () => {
+    replaceRevisionInForce(context.sqlite, purchaseOrderDocument, orderId);
     // An approved draft gets its purchase order number now.
     assignFiscalNumberAtPosting(context.sqlite, "purchaseOrder", orderId);
     context.db
@@ -281,7 +292,7 @@ export function closePurchaseOrder(businessId: string, userId: string, orderId: 
   closeTradeDocument(purchaseOrderDocument, businessId, userId, orderId);
 }
 
-/** An order closed by hand is issued again. */
+/** An order closed by hand, or cancelled, is issued again (a draft when it was never issued). */
 export function reopenPurchaseOrder(businessId: string, userId: string, orderId: string) {
   reopenTradeDocument(purchaseOrderDocument, businessId, userId, orderId);
 }
@@ -292,11 +303,6 @@ export function cancelPurchaseOrder(businessId: string, userId: string, orderId:
 
 export function deletePurchaseOrder(businessId: string, userId: string, orderId: string) {
   deleteTradeDocument(purchaseOrderDocument, businessId, userId, orderId);
-}
-
-/** Nothing is made from the order yet, so a revision can take its place. */
-export function isPurchaseOrderRevisable(businessId: string, userId: string, orderId: string) {
-  return !purchaseOrderDocument.liveDownstream?.(getBusinessDb(businessId, userId).sqlite, orderId);
 }
 
 export function createPurchaseOrderRevision(businessId: string, userId: string, sourceOrderId: string): string {

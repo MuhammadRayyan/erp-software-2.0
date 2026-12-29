@@ -22,6 +22,7 @@ import { DocumentApprovalBanner } from "@/components/approvals/document-approval
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { Callout } from "@/components/ui/callout";
 import { listCashPurchaseWarnings } from "@/modules/tax/cash-purchase-service";
+import { LessNotes } from "@/components/documents/less-notes";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
 import { InvoiceCorrectionNotice, VoidInvoiceTotal } from "@/components/documents/invoice-correction-notice";
@@ -92,8 +93,6 @@ export default async function PurchaseInvoiceViewPage({ params }: {
       label: "Payment & goods receipt",
       documentStatus: invoice.documentStatus,
       paymentStatus: record.paymentStatus,
-      totalMinor: invoice.totalMinor,
-      balanceMinor: record.balanceMinor,
       goods: access.modules.includes("inventory") && record.goodsReceived !== null ? { done: record.goodsReceived, doneLabel: "Received" } : null,
     }),
   ];
@@ -141,6 +140,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
                 {invoice.documentStatus === "posted" ? (
                   <span className="money text-sm text-muted-foreground">
                     Balance <strong className="font-semibold text-foreground">{formatMoney(record.balanceMinor, currency)}</strong>
+                    <LessNotes kind="debit" notes={record.lessNotes} currency={currency} />
                   </span>
                 ) : null}
               </>

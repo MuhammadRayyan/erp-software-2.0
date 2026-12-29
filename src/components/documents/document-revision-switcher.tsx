@@ -1,17 +1,15 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { Check, ChevronDown, History, Layers } from "lucide-react";
+import { Check, ChevronDown, History } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { StatusBadge } from "@/components/status-badge";
-import { formatMoney } from "@/core/format";
+import { formatDate, formatMoney } from "@/core/format";
 
 export type DocumentRevisionItem = {
   id: string;
@@ -33,42 +31,17 @@ export function DocumentRevisionSwitcher({
   baseHref: string;
   revisions: DocumentRevisionItem[];
 }) {
-  const current = revisions.find((r) => r.id === currentId);
-  const currentRevNum = current?.revisionNumber ?? 0;
-
-  if (revisions.length <= 1 && currentRevNum === 0) {
-    return null;
-  }
-
-  if (revisions.length <= 1) {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground">
-        <Layers className="size-3" />
-        Rev {currentRevNum}
-      </span>
-    );
-  }
+  // One version: its number says all there is.
+  if (revisions.length <= 1) return null;
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-raised px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted hover:border-border-strong focus:outline-none focus:ring-1 focus:ring-ring">
         <History className="size-3.5 text-primary" />
-        <span>Rev {currentRevNum}</span>
-        {current?.isLatestRevision ? (
-          <span className="rounded bg-primary/10 px-1 py-0.2 text-[10px] font-semibold text-primary">
-            Current
-          </span>
-        ) : null}
+        <span>{revisions.length} versions</span>
         <ChevronDown className="size-4 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-80 p-1.5">
-        <DropdownMenuLabel className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-          <span>Revision history</span>
-          <span className="text-[11px] font-normal text-muted-foreground">
-            {revisions.length} {revisions.length === 1 ? "version" : "versions"}
-          </span>
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
         <div className="max-h-72 space-y-1 overflow-y-auto">
           {revisions.map((rev) => {
             const isSelected = rev.id === currentId;
@@ -92,9 +65,10 @@ export function DocumentRevisionSwitcher({
                           Current
                         </span>
                       ) : null}
+                      {rev.revisionNumber === 0 ? <span className="text-[11px] font-normal text-muted-foreground">Original</span> : null}
                     </div>
                     <span className="text-[11px] text-muted-foreground">
-                      {rev.documentDate} · {formatMoney(rev.totalMinor, rev.currencyCode)}
+                      {formatDate(rev.documentDate)} · {formatMoney(rev.totalMinor, rev.currencyCode)}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">

@@ -154,12 +154,19 @@ export function assertQuoteLinkable(
     .get(quote.id) as { quote_number: string; document_status: string; party_id: string; is_latest_revision: number | null } | undefined;
   if (!row) throw new Error("Quote not found.");
   if (row.party_id !== quote.partyId) throw new Error(`Quote ${row.quote_number} is for another ${quote.partyColumn === "customer_id" ? "customer" : "supplier"}.`);
+  if (row.document_status === "draft" && row.is_latest_revision !== null && !Number(row.is_latest_revision)) throw new Error(`Quote ${row.quote_number} is a draft. Issue it first.`);
   if (row.document_status === "superseded" || (row.is_latest_revision !== null && Number(row.is_latest_revision) !== 1)) {
     throw new Error(`Quote ${row.quote_number} has been replaced by a newer revision.`);
   }
-  if (row.document_status === "cancelled" || row.document_status === "rejected") throw new Error(`Quote ${row.quote_number} is ${row.document_status}.`);
+  if (row.document_status === "cancelled" || row.document_status === "rejected") throw new Error(`Quote ${row.quote_number} is ${row.document_status === "rejected" ? "declined" : "cancelled"}.`);
   return row.document_status;
 }
+
+/**
+ * A quote or order that counts (SQL): not cancelled, not replaced, and not a
+ * draft revision that waits beside the one in force. `row`: its table or alias.
+ */
+export const inForceSql = (row: string, statusColumn: string) => `(COALESCE(${row}.is_latest_revision, 1) = 1 AND ${row}.${statusColumn} NOT IN ('cancelled', 'superseded'))`;
 
 /** Every revision of the quote bound to `parameter`. */
 export const quoteFamilySql = (table: string, parameter = "?") => `SELECT id FROM ${table} WHERE COALESCE(root_quote_id, id) = (SELECT COALESCE(root_quote_id, id) FROM ${table} WHERE id = ${parameter})`;

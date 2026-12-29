@@ -14,7 +14,8 @@ export interface DocumentWorkspaceLayoutProps {
   linesTitle?: string;
   linesSubtitle?: string;
   linesActions?: ReactNode;
-  lines: ReactNode;
+  /** Left out when only the wording is edited. */
+  lines?: ReactNode;
   /** Shown between the header card and the line items (e.g. custom sections). */
   beforeLines?: ReactNode;
   /** Shown right after the line items. */
@@ -71,7 +72,7 @@ export function DocumentWorkspaceLayout({
 
       {beforeLines}
 
-      <section className="form-section">
+      {lines && <section className="form-section">
         {/* Stays in view while the lines scroll: the buttons that format their descriptions are in it. */}
         <div className="sticky top-14 z-20 -mx-4 -mt-2 mb-3 flex flex-wrap items-center justify-between gap-3 bg-surface-raised px-4 py-2 sm:-mx-5 sm:px-5">
           <div>
@@ -84,7 +85,7 @@ export function DocumentWorkspaceLayout({
           {linesActions}
         </div>
         {lines}
-      </section>
+      </section>}
 
       {afterLines}
 

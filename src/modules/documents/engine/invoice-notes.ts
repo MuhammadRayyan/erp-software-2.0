@@ -103,6 +103,12 @@ export function notesCancelling(notes: InvoiceNote[], invoiceTotalMinor: number)
   return invoiceTotalMinor > 0 && sumOf(posted) >= invoiceTotalMinor ? posted : [];
 }
 
+/** The posted notes issued against this invoice that are applied to it, and what they take off its balance together. */
+export function notesOnInvoice(notes: readonly InvoiceNote[]): { numbers: string[]; totalMinor: number } {
+  const own = notes.filter((note) => note.issued && note.status === "posted" && (note.allocatedMinor ?? 0) > 0);
+  return { numbers: own.map((note) => note.number), totalMinor: own.reduce((sum, note) => sum + note.allocatedMinor!, 0) };
+}
+
 const sumOf = (notes: { totalMinor: number }[]) => notes.reduce((sum, note) => sum + note.totalMinor, 0);
 
 function postedNotesAgainst(sqlite: Sqlite, side: NoteSide, invoiceId: string) {

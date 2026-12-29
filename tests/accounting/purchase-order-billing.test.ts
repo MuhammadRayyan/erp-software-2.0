@@ -358,7 +358,7 @@ test("goods: a closed order still receives; editing it after a receipt keeps the
   assert.deepEqual(order(orderId).lines.map((l) => l.receivedMicros), [80_000, 0]);
   // More than ordered is accepted (as in Manager) and shown as over-received.
   saveGoodsReceipt(businessId, userId, { supplierId, purchaseOrderId: orderId, date: today, locationId: location.id, lines: [{ ...line, quantity: "3" }] } as never, "post");
-  assert.deepEqual([order(orderId).lines[0].receivedMicros, order(orderId).lines[0].remainingMicros, order(orderId).fulfilment.surplusMicros], [100_000, 0, 10_000]);
+  assert.deepEqual([order(orderId).lines[0].receivedMicros, order(orderId).lines[0].remainingMicros, order(orderId).fulfilment.surplusMicros], [110_000, 0, 10_000]);
   // Removing an item that was received is allowed now: its receipts stay, counted as over-received.
   editOrder(orderId, [{ itemId: otherItem, description: "Steel bar 16mm", quantity: "5", unitPrice: "15" }]);
   const without = order(orderId);

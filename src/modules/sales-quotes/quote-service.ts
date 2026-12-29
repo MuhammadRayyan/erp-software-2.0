@@ -5,18 +5,22 @@ import { salesQuoteInputSchema, type SalesQuoteInput } from "./quote-input";
 
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { NOT_INVOICED, listSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
-import { firstLiveInvoice, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
+import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
+import { firstLiveInvoice, getQuoteInvoicing, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { listRelatedSalesInvoices } from "@/modules/sales-invoices/related-invoices";
-import { buildDocumentListWhere, decoratePricedLine, firstReference, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
+import { buildDocumentListWhere, decoratePricedLine, firstReference, inForceSql, loadLineLookups, quoteFamilySql, withProjectNames } from "@/modules/documents/engine/document-sql";
 import {
   cancelTradeDocument,
   closeTradeDocument,
+  declineTradeDocument,
+  reopenTradeDocument,
   createTradeDocumentRevision,
   makeTradeDocumentRevisionCurrent,
   deleteTradeDocument,
   issueTradeDocument,
   listTradeDocumentRevisions,
   saveTradeDocument,
+  tradeDocumentState,
   type TradeDocumentConfig,
 } from "@/modules/documents/engine/trade-document-engine";
 
@@ -43,28 +47,35 @@ export const salesQuoteDocument: TradeDocumentConfig = {
     calculation: { accountTypeFilter: "income", taxDirection: "sales" },
     customFieldEntity: "sales_quote_line",
   },
-  statuses: { open: "sent", closed: "accepted" },
+  statuses: { open: "sent", closed: "accepted", declined: "rejected" },
   messages: {
-    lockedStatuses: ["accepted", "cancelled", "superseded"],
-    notEditable: "Closed, superseded, or cancelled sales quotes cannot be edited.",
+    lockedStatuses: ["rejected", "cancelled"],
+    notEditable: "This quote is declined or cancelled. Reopen it to change it.",
     issueOnlyDraft: "Only a draft sales quote can be issued.",
     closeOnlyOpen: "Only an issued sales quote can be accepted.",
-    cancelClosed: "An accepted sales quote cannot be cancelled.",
+    cancelClosed: "This quote is accepted. Reopen it first, then cancel it.",
   },
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Accepted", revisionSource: "quote", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "sales_quotes", lineTable: "sales_quote_lines", headerIdColumn: "id", lineHeaderIdColumn: "quote_id", documentNumberColumn: "quote_number" },
   newRevisionFamily: true,
-  followers: [{ table: "sales_proformas", column: "sales_quote_id", numberColumn: "proforma_number", label: "pro forma" }],
+  wordsWhenClosed: true,
+  followers: [
+    { table: "sales_proformas", column: "sales_quote_id", numberColumn: "proforma_number", label: "pro forma" },
+    { table: "sales_orders", column: "sales_quote_id", numberColumn: "order_number", label: "order", draftStatus: "document_status" },
+    { table: "sales_invoices", column: "quote_id", numberColumn: "invoice_number", label: "invoice", draftStatus: "document_status" },
+  ],
   referencedBy: (sqlite, quoteId) => firstReference(sqlite, quoteId, [
     { table: "sales_orders", column: "sales_quote_id", numberColumn: "order_number", label: "order" },
     { table: "sales_invoices", column: "quote_id", numberColumn: "invoice_number", label: "invoice" },
+    { table: "delivery_notes", column: "sales_quote_id", numberColumn: "delivery_number", label: "delivery note" },
   ]),
-  liveDownstream(sqlite, quoteId) {
-    const order = sqlite.prepare("SELECT order_number FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') LIMIT 1").get(quoteId) as { order_number: string } | undefined;
-    if (order) return `order ${order.order_number}`;
-    const invoice = firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId);
+  liveDownstream(sqlite, quoteId, beyondDraft) {
+    const order = sqlite.prepare(`SELECT o.order_number FROM sales_orders o WHERE o.sales_quote_id = ? AND ${inForceSql("o", "document_status")} ${beyondDraft ? "AND o.document_status <> 'draft'" : ""} LIMIT 1`).pluck().get(quoteId) as string | undefined;
+    if (order) return `order ${order}`;
+    const invoice = firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId, { beyondDraft });
     return invoice ? `invoice ${invoice}` : null;
   },
+  deliveredOn: (sqlite, quoteId) => sqlite.prepare(`SELECT id, delivery_number AS number FROM delivery_notes WHERE sales_quote_id IN (${quoteFamilySql("sales_quotes")}) AND document_status = 'posted' ORDER BY date, created_at`).all(quoteId) as { id: string; number: string }[],
 };
 
 export function listSalesQuotes(
@@ -110,7 +121,7 @@ export function getSalesQuote(businessId: string, userId: string, quoteId: strin
   const lines = context.db.select().from(salesQuoteLines).where(eq(salesQuoteLines.quoteId, quoteId)).orderBy(asc(salesQuoteLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
   const orders = context.sqlite
-    .prepare("SELECT id, order_number, order_date AS date, document_status, total_minor, currency_code FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') ORDER BY created_at")
+    .prepare(`SELECT id, order_number, order_date AS date, document_status, total_minor, currency_code FROM sales_orders WHERE sales_quote_id = ? AND ${inForceSql("sales_orders", "document_status")} ORDER BY created_at`)
     .all(quoteId) as { id: string; order_number: string; date: string; document_status: string; total_minor: number; currency_code: string }[];
   const invoicing = listSalesOrderInvoicing(context.sqlite, orders.map((order) => order.id));
   const linkedOrders = orders.map((order) => {
@@ -122,7 +133,7 @@ export function getSalesQuote(businessId: string, userId: string, quoteId: strin
     .prepare(
       `SELECT id, invoice_number, document_status, total_minor, currency_code FROM sales_invoices
        WHERE document_status <> 'void'
-         AND (quote_id = ? OR sales_order_id IN (SELECT id FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded')))
+         AND (quote_id = ? OR sales_order_id IN (SELECT id FROM sales_orders WHERE sales_quote_id = ? AND ${inForceSql("sales_orders", "document_status")}))
        ORDER BY invoice_date, created_at`
     )
     .all(quoteId, quoteId) as { id: string; invoice_number: string; document_status: string; total_minor: number; currency_code: string }[];
@@ -133,6 +144,10 @@ export function getSalesQuote(businessId: string, userId: string, quoteId: strin
     lines: lines.map((line) => decoratePricedLine(line, lookups, { headerProjectId: header.quote.projectId, customFields })),
     linkedOrders,
     linkedInvoices,
+    /** What its own invoices, those without an order, leave to invoice. */
+    invoicing: getQuoteInvoicing(context.sqlite, SALES_ORDER_SIDE, quoteId),
+    currencyMinorUnit: documentCurrencyMinorUnit(context.sqlite, header.quote.currencyCode),
+    state: tradeDocumentState(salesQuoteDocument, businessId, userId, quoteId),
     /** Invoices made straight from the quote, without an order. */
     directInvoices: listRelatedSalesInvoices(context.sqlite, { directFromQuoteId: quoteId }),
   };
@@ -148,6 +163,15 @@ export function issueSalesQuote(businessId: string, userId: string, quoteId: str
 
 export function closeSalesQuote(businessId: string, userId: string, quoteId: string) {
   closeTradeDocument(salesQuoteDocument, businessId, userId, quoteId);
+}
+
+export function declineSalesQuote(businessId: string, userId: string, quoteId: string) {
+  declineTradeDocument(salesQuoteDocument, businessId, userId, quoteId);
+}
+
+/** Accepted by mistake, declined or cancelled: issued again, or a draft when it never was. */
+export function reopenSalesQuote(businessId: string, userId: string, quoteId: string) {
+  reopenTradeDocument(salesQuoteDocument, businessId, userId, quoteId);
 }
 
 export function cancelSalesQuote(businessId: string, userId: string, quoteId: string) {

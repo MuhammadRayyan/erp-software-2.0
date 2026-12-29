@@ -7,7 +7,7 @@ import { normalizeDocumentDiscount } from "@/modules/accounting/calculations/doc
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { pricedLinesToInput, type PricedLineInput, type StoredPricedLine } from "@/modules/documents/engine/document-prefill";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
-import { quoteFamilySql } from "@/modules/documents/engine/document-sql";
+import { inForceSql, quoteFamilySql } from "@/modules/documents/engine/document-sql";
 import {
   computeOrderInvoicing,
   lineBaseMinor,
@@ -140,12 +140,13 @@ function assertNothingCountsOnDeadDocument(sqlite: Sqlite, side: OrderSide, docu
  * The first invoice (drafts too) still made from a document, by its number:
  * not void and not credited in full. It keeps the document from being
  * revised or cancelled. `column` is the invoice's link to the document;
- * `onlyDirect`: only invoices made straight from it (no order between).
+ * `onlyDirect`: only invoices made straight from it (no order between);
+ * `beyondDraft`: drafts left out.
  */
-export function firstLiveInvoice(sqlite: Sqlite, side: OrderSide, column: string, documentId: string, onlyDirect = false): string | null {
+export function firstLiveInvoice(sqlite: Sqlite, side: OrderSide, column: string, documentId: string, { onlyDirect = false, beyondDraft = false } = {}): string | null {
   const row = sqlite.prepare(`SELECT si.${side.invoiceNumber} AS number FROM ${side.invoices} si
     WHERE si.${column} = ? AND si.document_status <> 'void' AND ${notFullyCredited(side)}
-    ${onlyDirect ? `AND si.${side.invoiceOrder} IS NULL` : ""} LIMIT 1`).get(documentId) as { number: string } | undefined;
+    ${onlyDirect ? `AND si.${side.invoiceOrder} IS NULL` : ""} ${beyondDraft ? "AND si.document_status <> 'draft'" : ""} LIMIT 1`).get(documentId) as { number: string } | undefined;
   return row?.number ?? null;
 }
 
@@ -207,9 +208,9 @@ const discountKind = (type: string | null) => (type === "percentage" || type ===
  * order's; null when they cannot be matched (another currency or VAT basis,
  * renamed lines, extra work), and an invoice is then shared over all lines.
  */
-function linesLeftOnOrder(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow, orderLines: readonly (StoredPricedLine & { id: string })[], minorUnit: number) {
-  const invoices = sqlite.prepare(`SELECT si.id, si.currency_code, si.amounts_include_tax FROM ${side.invoices} si WHERE ${countedInvoiceWhere(side)}`)
-    .all(order.id) as { id: string; currency_code: string; amounts_include_tax: number }[];
+function linesLeftOnOrder(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow, orderLines: readonly (StoredPricedLine & { id: string })[], minorUnit: number, counted: readonly { id: string }[]) {
+  const invoices = sqlite.prepare(`SELECT si.id, si.currency_code, si.amounts_include_tax FROM ${side.invoices} si WHERE si.id IN (SELECT value FROM json_each(?))`)
+    .all(JSON.stringify(counted.map((invoice) => invoice.id))) as { id: string; currency_code: string; amounts_include_tax: number }[];
   if (invoices.some((invoice) => invoice.currency_code !== order.currency_code || Boolean(invoice.amounts_include_tax) !== Boolean(order.amounts_include_tax))) return null;
   const invoiceLines = invoices.length
     ? (sqlite.prepare(`SELECT item_id, description, quantity_micros, unit_price_minor, discount_type, discount_value FROM ${side.invoiceLines}
@@ -223,9 +224,12 @@ function linesLeftOnOrder(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow
   );
 }
 
+const amountsOf = (header: Pick<OrderHeaderRow, "subtotal_minor" | "total_minor" | "amounts_include_tax">) =>
+  ({ subtotalMinor: header.subtotal_minor, taxMinor: header.total_minor - header.subtotal_minor, amountsIncludeTax: Boolean(header.amounts_include_tax) });
+
 function invoicingOf(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow) {
   const invoices = orderInvoices(sqlite, side, order);
-  return { invoices, invoicing: computeOrderInvoicing({ subtotalMinor: order.subtotal_minor, taxMinor: order.total_minor - order.subtotal_minor }, invoices) };
+  return { invoices, invoicing: computeOrderInvoicing(amountsOf(order), invoices) };
 }
 
 /** How much of the order its invoices cover; null when the order does not exist. */
@@ -255,9 +259,10 @@ export function listOrderInvoicing(sqlite: Sqlite, side: OrderSide, orderIds: re
     sqlite.prepare(`SELECT ${invoiceColumns(side)} FROM ${side.invoices} si WHERE ${countedInvoiceWhere(side, listed)}`).all(ids) as CountedInvoiceRow[],
     (row) => row.order_id,
   );
-  const orders = sqlite.prepare(`SELECT id, currency_code, subtotal_minor, base_subtotal_minor FROM ${side.orders} WHERE id ${listed}`).all(ids) as Pick<OrderHeaderRow, "id" | "currency_code" | "subtotal_minor" | "base_subtotal_minor">[];
+  const orders = sqlite.prepare(`SELECT id, currency_code, subtotal_minor, total_minor, amounts_include_tax, base_subtotal_minor FROM ${side.orders} WHERE id ${listed}`)
+    .all(ids) as Pick<OrderHeaderRow, "id" | "currency_code" | "subtotal_minor" | "total_minor" | "amounts_include_tax" | "base_subtotal_minor">[];
   for (const order of orders) {
-    const invoicing = computeOrderInvoicing({ subtotalMinor: order.subtotal_minor }, invoicesForOrder(order, invoices.get(order.id) ?? []));
+    const invoicing = computeOrderInvoicing(amountsOf(order), invoicesForOrder(order, invoices.get(order.id) ?? []));
     summaries.set(order.id, { status: invoicing.status, invoicedTotalMinor: invoicing.amounts.invoiced.total });
   }
   return summaries;
@@ -315,8 +320,8 @@ export function syncOrderOfInvoice(sqlite: Sqlite, side: OrderSide, invoiceId: s
  */
 export function releaseSalesQuoteIfUnused(sqlite: Sqlite, quoteId: string | null | undefined) {
   if (!quoteId) return;
-  const liveOrder = sqlite.prepare("SELECT 1 FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') LIMIT 1").get(quoteId);
-  if (liveOrder || firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId, true)) return;
+  const liveOrder = sqlite.prepare(`SELECT 1 FROM sales_orders o WHERE o.sales_quote_id = ? AND ${inForceSql("o", "document_status")} LIMIT 1`).get(quoteId);
+  if (liveOrder || firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId, { onlyDirect: true })) return;
   sqlite.prepare("UPDATE sales_quotes SET document_status = 'sent' WHERE id = ? AND document_status = 'accepted'").run(quoteId);
 }
 
@@ -354,11 +359,11 @@ export function orderInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, source: 
   const order = loadOrder(sqlite, side, source.order.id);
   if (!order) throw new Error("Order not found.");
   const minorUnit = documentCurrencyMinorUnit(sqlite, order.currency_code);
-  const { invoicing } = invoicingOf(sqlite, side, order);
+  const { invoicing, invoices } = invoicingOf(sqlite, side, order);
   return plannedInvoiceLinesInput(sqlite, { lineTable: side.orderLines, lineParent: side.orderLineOrder, selfAssessable: side.selfAssessable }, order, source, choice, {
     invoicing,
     minorUnit,
-    leftPerLine: linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit),
+    leftPerLine: linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit, invoices),
   });
 }
 
@@ -366,30 +371,102 @@ export function orderInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, source: 
 type OtherDocument = { table: string; lineTable: string; lineParent: string; selfAssessable: boolean };
 type InvoicingContext = { invoicing: OrderInvoicing; minorUnit: number; leftPerLine: readonly number[] | null };
 
-/** Its header, read as an order nothing is invoiced of yet. */
-function loadUninvoicedDocument(sqlite: Sqlite, document: OtherDocument, id: string): { header: OrderHeaderRow; context: InvoicingContext } {
+/** Its header, read as an order. */
+function loadDocument(sqlite: Sqlite, document: Pick<OtherDocument, "table">, id: string): OrderHeaderRow {
   const header = sqlite.prepare(`SELECT id, document_status AS status, 0 AS done_by_invoicing, currency_code, subtotal_minor, tax_minor, total_minor,
       base_subtotal_minor, base_tax_minor, amounts_include_tax, document_discount_type, document_discount_value
     FROM ${document.table} WHERE id = ?`).get(id) as OrderHeaderRow | undefined;
   if (!header) throw new Error("Document not found.");
-  return {
-    header,
-    context: {
-      invoicing: computeOrderInvoicing({ subtotalMinor: header.subtotal_minor, taxMinor: header.total_minor - header.subtotal_minor }, []),
-      minorUnit: documentCurrencyMinorUnit(sqlite, header.currency_code),
-      leftPerLine: null,
-    },
-  };
+  return header;
+}
+
+/** An invoice that counts on a quote or pro forma, in that document's currency. */
+export type DocumentInvoice = InvoiceForOrder & { number: string; /** Only a part of it falls on this document. */ part?: boolean };
+
+/** How the pro formas of a side name their quote and the invoice they were copied to. */
+type ProformaColumns = { table: string; quoteColumn: string; invoiceColumn: string };
+const PROFORMA_COLUMNS = {
+  customer_id: { table: "sales_proformas", quoteColumn: "sales_quote_id", invoiceColumn: "sales_invoice_id" },
+  supplier_id: { table: "purchase_proformas", quoteColumn: "purchase_quote_id", invoiceColumn: "purchase_invoice_id" },
+} as const satisfies Record<OrderSide["party"], ProformaColumns>;
+
+/**
+ * What a quote without an order is invoiced: the invoices made straight from
+ * it, any revision, and those its pro formas were copied to (the only link a
+ * supplier's quote has), without an order. A pro forma (`proformaId`) also
+ * counts the invoice it was copied to itself, whatever became of its quote.
+ * Counted as on an order: not void, not replaced by a live corrected copy (the
+ * copy counts), not credited in full. Oldest first.
+ */
+function unorderedInvoices(sqlite: Sqlite, side: OrderSide, target: OrderHeaderRow, source: { quoteId?: string | null; proformaId?: string }): (DocumentInvoice & { own: boolean })[] {
+  const pf = PROFORMA_COLUMNS[side.party];
+  const family = quoteFamilySql(side.quote.table, "@quote");
+  const rows = sqlite.prepare(`WITH RECURSIVE
+      own(id) AS (SELECT ${pf.invoiceColumn} FROM ${pf.table} WHERE id = @proforma UNION SELECT r.id FROM ${side.invoices} r INNER JOIN own ON r.${side.replaces} = own.id),
+      copied(id) AS (SELECT ${pf.invoiceColumn} FROM ${pf.table} WHERE ${pf.quoteColumn} IN (${family}) UNION SELECT r.id FROM ${side.invoices} r INNER JOIN copied ON r.${side.replaces} = copied.id)
+    SELECT ${invoiceColumns(side)}, si.${side.invoiceNumber} AS number, si.id IN (SELECT id FROM own) AS own
+    FROM ${side.invoices} si
+    WHERE (si.id IN (SELECT id FROM own) OR (si.${side.invoiceOrder} IS NULL AND (si.id IN (SELECT id FROM copied) ${side.quoteColumn ? `OR si.${side.quoteColumn} IN (${family})` : ""})))
+      AND si.document_status <> 'void'
+      AND NOT EXISTS (SELECT 1 FROM ${side.invoices} r WHERE r.${side.replaces} = si.id AND r.document_status <> 'void')
+      AND ${notFullyCredited(side)}
+    ORDER BY si.created_at, si.rowid`).all({ quote: source.quoteId ?? null, proforma: source.proformaId ?? null }) as (CountedInvoiceRow & { number: string; own: number })[];
+  return invoicesForOrder(target, rows).map((invoice, index) => ({ ...invoice, number: rows[index].number, own: Boolean(rows[index].own) }));
+}
+
+/** SQL on a quote `q`: it is in force, has no order, and its own invoices (sales) leave something to invoice. */
+export function convertibleQuote(side: OrderSide, q: string) {
+  const direct = `FROM ${side.invoices} si WHERE si.${side.quoteColumn} = ${q}.id AND si.${side.invoiceOrder} IS NULL AND si.document_status <> 'void'
+      AND NOT EXISTS (SELECT 1 FROM ${side.invoices} r WHERE r.${side.replaces} = si.id AND r.document_status <> 'void') AND ${notFullyCredited(side)}`;
+  return `(${q}.document_status IN ('sent', 'accepted')
+    AND NOT EXISTS (SELECT 1 FROM ${side.orders} o WHERE o.${side.quote.column} = ${q}.id AND ${inForceSql("o", side.orderStatus)})
+    ${side.quoteColumn ? `AND (NOT EXISTS (SELECT 1 ${direct}) OR (SELECT SUM(si.subtotal_minor) ${direct}) < ${q}.subtotal_minor)` : ""})`;
+}
+
+export type DocumentInvoicing = { invoicing: OrderInvoicing; invoices: DocumentInvoice[]; /** A pro forma: the invoice it was itself copied to counts. */ copied: boolean };
+
+/** How much of a quote without an order is invoiced, and by which invoices. */
+export function getQuoteInvoicing(sqlite: Sqlite, side: OrderSide, quoteId: string): DocumentInvoicing {
+  const quote = loadDocument(sqlite, side.quote, quoteId);
+  const invoices = unorderedInvoices(sqlite, side, quote, { quoteId });
+  return { invoices, invoicing: computeOrderInvoicing(amountsOf(quote), invoices), copied: false };
 }
 
 /**
- * The same for a document that is not an order and has no invoices of its own
- * (a pro forma invoice without an order): its lines are planned as if nothing
- * were invoiced yet.
+ * The same for a pro forma without an order: its own invoice, and the other
+ * invoices of its quote. A pro forma for a part of its quote lets those fall on
+ * the rest of the quote first. It only shows what is invoiced: a pro forma can
+ * always be copied again (owner, 18 December 2026).
  */
-export function documentInvoiceLinesInput(sqlite: Sqlite, document: OtherDocument, source: OrderForInvoice, choice: OrderInvoiceChoice) {
-  const { header, context } = loadUninvoicedDocument(sqlite, document, source.order.id);
-  return plannedInvoiceLinesInput(sqlite, document, header, source, choice, context);
+export function getProformaInvoicing(sqlite: Sqlite, side: OrderSide, proformaId: string): DocumentInvoicing {
+  const { table, quoteColumn } = PROFORMA_COLUMNS[side.party];
+  const proforma = loadDocument(sqlite, { table }, proformaId);
+  const quoteId = sqlite.prepare(`SELECT ${quoteColumn} FROM ${table} WHERE id = ?`).pluck().get(proformaId) as string | null;
+  const quote = quoteId ? loadDocument(sqlite, side.quote, quoteId) : null;
+  let elsewhere = quote?.currency_code === proforma.currency_code ? Math.max(0, quote.subtotal_minor - proforma.subtotal_minor) : 0;
+  const all = unorderedInvoices(sqlite, side, proforma, { quoteId, proformaId });
+  const invoices = all.flatMap(({ own, ...invoice }): DocumentInvoice[] => {
+    const aside = own ? 0 : Math.min(elsewhere, Math.max(0, invoice.subtotalMinor));
+    if (!aside) return [invoice];
+    elsewhere -= aside;
+    const subtotalMinor = invoice.subtotalMinor - aside;
+    return subtotalMinor > 0 ? [{ ...invoice, part: true, subtotalMinor, taxMinor: Math.round((invoice.taxMinor * subtotalMinor) / invoice.subtotalMinor) }] : [];
+  });
+  return { invoices, invoicing: computeOrderInvoicing(amountsOf(proforma), invoices), copied: all.some((invoice) => invoice.own) };
+}
+
+/**
+ * The lines of the next invoice for a document that is not an order (a quote,
+ * or a pro forma without an order), after what `counted` says is invoiced.
+ */
+export function documentInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, document: OtherDocument, source: OrderForInvoice, choice: OrderInvoiceChoice, counted: DocumentInvoicing) {
+  const header = loadDocument(sqlite, document, source.order.id);
+  const minorUnit = documentCurrencyMinorUnit(sqlite, header.currency_code);
+  return plannedInvoiceLinesInput(sqlite, document, header, source, choice, {
+    invoicing: counted.invoicing,
+    minorUnit,
+    leftPerLine: counted.invoices.some((invoice) => invoice.part) ? null : linesLeftOnOrder(sqlite, side, header, source.lines, minorUnit, counted.invoices),
+  });
 }
 
 /**
@@ -401,17 +478,18 @@ export function receivedInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, sourc
   const order = loadOrder(sqlite, side, source.order.id);
   if (!order) throw new Error("Order not found.");
   const minorUnit = documentCurrencyMinorUnit(sqlite, order.currency_code);
+  const { invoicing, invoices } = invoicingOf(sqlite, side, order);
   return receivedLinesInput(sqlite, { lineTable: side.orderLines, lineParent: side.orderLineOrder, selfAssessable: side.selfAssessable }, order, source, parts, earlier, {
-    invoicing: invoicingOf(sqlite, side, order).invoicing,
+    invoicing,
     minorUnit,
-    leftPerLine: linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit),
+    leftPerLine: linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit, invoices),
   });
 }
 
-/** The same for goods received on a document without invoices of its own (a quote). */
+/** The same for goods received on a quote: its lines are priced as if nothing were invoiced yet (the form names the invoices there are). */
 export function documentReceivedLinesInput(sqlite: Sqlite, document: OtherDocument, source: OrderForInvoice, parts: readonly ReceivedPart[]) {
-  const { header, context } = loadUninvoicedDocument(sqlite, document, source.order.id);
-  return receivedLinesInput(sqlite, document, header, source, parts, [], context);
+  const header = loadDocument(sqlite, document, source.order.id);
+  return receivedLinesInput(sqlite, document, header, source, parts, [], { invoicing: computeOrderInvoicing(amountsOf(header), []), minorUnit: documentCurrencyMinorUnit(sqlite, header.currency_code), leftPerLine: null });
 }
 
 function receivedLinesInput(sqlite: Sqlite, document: { lineTable: string; lineParent: string; selfAssessable: boolean }, order: OrderHeaderRow, source: OrderForInvoice, parts: readonly ReceivedPart[], earlier: readonly EarlierGoods[], context: InvoicingContext) {

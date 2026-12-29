@@ -23,6 +23,8 @@ import { liveOrderOfQuote, SALES_ORDER_SIDE } from "@/modules/documents/engine/o
 import { getSalesQuote, listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { getSalesOrder, listSalesOrders } from "@/modules/sales-orders/sales-order-service";
 import { deliveryNoteInvoiceInput } from "@/modules/sales-invoices/invoice-from-delivery-note";
+import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
+import { quoteInvoicePart } from "@/modules/sales-quotes/quote-invoicing";
 import { InvoiceForm } from "@/modules/sales-invoices/invoice-form";
 import { eInvoiceHintsActive } from "@/modules/einvoicing/einvoice-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
@@ -151,12 +153,25 @@ export default async function NewInvoicePage({
         }
       })()
     : null;
+  // Straight from a quote: what its own invoices leave of it, and which they are.
+  const quoteMade = sourceQuote && !sourceOrder ? sourceQuote.invoicing.invoices.map(({ id, number }) => ({ number, href: `/b/${businessId}/sales/invoices/${id}` })) : [];
+  const quotePart = quoteMade.length
+    ? (() => {
+        try {
+          return quoteInvoicePart(businessId, user.id, sourceQuote!.quote.id, { mode: "remaining" }).part;
+        } catch {
+          return null;
+        }
+      })()
+    : null;
+  const nothingLeft = orderInvoiceable ? !orderPart : quoteMade.length > 0 && !quotePart;
+  const part = orderPart ?? quotePart;
   const blankLine = { itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none" as const, discountValue: "0", salesAccountId: defaultSalesAccount, taxCodeId: defaultTax, projectId: "" };
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
-  // Once nothing is left on the order, the invoice starts with an empty line for work above it, not the whole order again.
-  const lines = orderPart
-    ? withLineAccount(orderPart.lines, "salesAccountId", defaultSalesAccount)
-    : orderInvoiceable
+  // Once nothing is left on the order (quote), the invoice starts with an empty line for work above it, not the whole order again.
+  const lines = part
+    ? withLineAccount(part.lines, "salesAccountId", defaultSalesAccount)
+    : nothingLeft
     ? [blankLine]
     : sourceLines.length
     ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "salesAccountId", id: defaultSalesAccount }, defaultTax)
@@ -177,6 +192,7 @@ export default async function NewInvoicePage({
       <PageHeader title="New sales invoice" />
       <VatQuestion businessId={businessId} userId={user.id} />
       {orderInvoiceable && !orderPart && <p className="mb-4 text-sm text-warning">{sourceOrder.order.orderNumber}: fully invoiced, so this invoice is above the order.</p>}
+      {!fromDelivery && <AlreadyMade documents={quoteMade} rest={ALREADY_MADE.fromQuote} className="mb-4 text-sm text-warning" />}
       {ofQuote?.notice && <p className="mb-4 text-sm text-warning">{ofQuote.notice}</p>}
       {(deliveryError || fromDelivery?.notice) && <p className="mb-4 text-sm text-warning">{deliveryError || fromDelivery?.notice}</p>}
       {ready ? (
@@ -238,9 +254,9 @@ export default async function NewInvoicePage({
               : sourceQuote
               ? Boolean(sourceQuote.quote.amountsIncludeTax)
               : Boolean(formDefaults.amountsIncludeTax),
-            ...(orderPart
-              ? { documentDiscountType: orderPart.documentDiscountType, documentDiscountValue: orderPart.documentDiscountValue }
-              : documentDiscountInputOf(orderInvoiceable ? undefined : sourceOrder?.order ?? sourceQuote?.quote)),
+            ...(part
+              ? { documentDiscountType: part.documentDiscountType, documentDiscountValue: part.documentDiscountValue }
+              : documentDiscountInputOf(nothingLeft ? undefined : sourceOrder?.order ?? sourceQuote?.quote)),
             ...(sourceOrder || sourceQuote ? documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),
             lines,
             ...(fromDelivery

@@ -17,6 +17,7 @@ import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
+import { LessNotes } from "@/components/documents/less-notes";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
 import { InvoiceCorrectionNotice, VoidInvoiceTotal } from "@/components/documents/invoice-correction-notice";
@@ -88,8 +89,6 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
       label: "Payment & delivery",
       documentStatus: invoice.documentStatus,
       paymentStatus: record.paymentStatus,
-      totalMinor: invoice.totalMinor,
-      balanceMinor: record.balanceMinor,
       goods: access.modules.includes("inventory") && lines.some((l) => l.itemId)
         ? { done: lines.every((l) => !l.itemId || l.remainingToDeliverMicros === 0), doneLabel: "Delivered" }
         : null,
@@ -152,7 +151,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
               <>
                 <span className="money text-xl font-semibold">{formatMoney(invoice.totalMinor, currency)}</span>
                 {invoice.documentStatus === "posted" ? (
-                  <span className="money text-sm text-muted-foreground">Balance <strong className="font-semibold text-foreground">{formatMoney(record.balanceMinor, currency)}</strong></span>
+                  <span className="money text-sm text-muted-foreground">Balance <strong className="font-semibold text-foreground">{formatMoney(record.balanceMinor, currency)}</strong><LessNotes kind="credit" notes={record.lessNotes} currency={currency} /></span>
                 ) : null}
               </>
             )}

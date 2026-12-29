@@ -63,10 +63,11 @@ test("revisions: delete a draft revision, go back to an earlier one, and keep nu
   const draft = quotes.saveSalesQuote(businessId, userId, quoteInput(), "draft");
   assert.throws(() => quotes.createSalesQuoteRevision(businessId, userId, draft), /draft can be edited directly/);
 
-  // R1 drafted then deleted: the original is current and sent again, and R1 is free.
+  // R1 drafted then deleted: the original was in force all along, and R1 is free.
   const discardedR1 = quotes.createSalesQuoteRevision(businessId, userId, root);
   assert.equal(quote(discardedR1).quoteNumber, `${base}-R1`);
-  assert.equal(quote(root).documentStatus, "superseded");
+  assert.equal(quote(root).documentStatus, "sent");
+  assert.throws(() => quotes.createSalesQuoteRevision(businessId, userId, root), new RegExp(`${base}-R1 is already a draft`), "one draft at a time");
   quotes.deleteSalesQuote(businessId, userId, discardedR1);
   assert.equal(quote(root).documentStatus, "sent");
   assert.equal(quote(root).isLatestRevision, true);
@@ -93,9 +94,8 @@ test("revisions: delete a draft revision, go back to an earlier one, and keep nu
   // More changes after going back: R3, because the customer already holds R2.
   const r3 = quotes.createSalesQuoteRevision(businessId, userId, r1);
   assert.equal(quote(r3).quoteNumber, `${base}-R3`);
-  assert.throws(() => quotes.makeSalesQuoteRevisionCurrent(businessId, userId, r2), /Delete the draft revision/);
 
-  // Deleting R3 brings back R1 (the revision it replaced), not R2.
+  // Deleting R3 leaves R1, the revision in force.
   quotes.deleteSalesQuote(businessId, userId, r3);
   assert.equal(quote(r1).documentStatus, "sent");
   assert.equal(quote(r1).isLatestRevision, true);
@@ -113,15 +113,16 @@ test("a revision comes back with its real status, and a quote with a live order 
   quotes.deleteSalesQuote(businessId, userId, revision);
   assert.equal(quote(accepted).documentStatus, "accepted");
 
-  // Converted to an order: no new revision while the order is live.
+  // Converted to an order: a draft binds nobody, an issued order does.
   const sent = quotes.saveSalesQuote(businessId, userId, quoteInput(), "issue");
   const orderId = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", salesQuoteId: sent, lines: [line("100")] } as never, "draft");
   assert.equal(quote(sent).documentStatus, "accepted");
   assert.match(orders.getSalesOrder(businessId, userId, orderId)!.order.orderNumber, /^DRAFT-SO-/);
-  assert.throws(() => quotes.createSalesQuoteRevision(businessId, userId, sent), /linked to order DRAFT-SO-/);
+  quotes.deleteSalesQuote(businessId, userId, quotes.createSalesQuoteRevision(businessId, userId, sent));
 
   // Cancelling the order (not only deleting it) frees the quote again.
   orders.issueSalesOrder(businessId, userId, orderId);
+  assert.throws(() => quotes.createSalesQuoteRevision(businessId, userId, sent), /linked to order SO-.* Changes are made there/);
   assert.match(orders.getSalesOrder(businessId, userId, orderId)!.order.orderNumber, /^SO-/);
   orders.cancelSalesOrder(businessId, userId, orderId);
   assert.equal(quote(sent).documentStatus, "sent");
@@ -130,9 +131,9 @@ test("a revision comes back with its real status, and a quote with a live order 
 
   // Make current is refused while the current revision has a live order.
   quotes.issueSalesQuote(businessId, userId, r1);
-  const r1Order = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", salesQuoteId: r1, lines: [line("100")] } as never, "draft");
+  const r1Order = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", salesQuoteId: r1, lines: [line("100")] } as never, "issue");
   assert.throws(() => quotes.makeSalesQuoteRevisionCurrent(businessId, userId, sent), /linked to order/);
-  orders.deleteSalesOrder(businessId, userId, r1Order);
+  orders.cancelSalesOrder(businessId, userId, r1Order);
   assert.equal(quotes.makeSalesQuoteRevisionCurrent(businessId, userId, sent), "sent");
 });
 
@@ -150,13 +151,15 @@ approvalTest("purchase orders: draft reference until issued, including through a
 });
 
 test("audit fixes: completed orders supersede, Make current re-takes the quote, a typed quote reference links nothing", () => {
-  // A completed order that is revised becomes superseded (not left "completed").
+  // A completed order stays completed while its revision is a draft, and is replaced when that is issued.
   const completed = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", lines: [line("100")] } as never, "issue");
   orders.closeSalesOrder(businessId, userId, completed);
   const completedR1 = orders.createSalesOrderRevision(businessId, userId, completed);
+  assert.equal(orders.getSalesOrder(businessId, userId, completed)!.order.documentStatus, "completed");
+  orders.issueSalesOrder(businessId, userId, completedR1);
   assert.equal(orders.getSalesOrder(businessId, userId, completed)!.order.documentStatus, "superseded");
-  orders.deleteSalesOrder(businessId, userId, completedR1);
-  assert.equal(orders.getSalesOrder(businessId, userId, completed)!.order.documentStatus, "completed", "deleting the draft brings back the completed order");
+  orders.makeSalesOrderRevisionCurrent(businessId, userId, completed);
+  assert.equal(orders.getSalesOrder(businessId, userId, completed)!.order.documentStatus, "completed", "it comes back with the status it had");
 
   // Order R0 from a quote, revised to R1, R1 cancelled (quote freed), then R0 made current: the quote is taken again.
   const quoteId = quotes.saveSalesQuote(businessId, userId, quoteInput(), "issue");

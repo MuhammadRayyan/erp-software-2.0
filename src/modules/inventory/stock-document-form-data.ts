@@ -9,7 +9,7 @@ import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
-import { capToOrder, getOrderFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { capToOrder, getOrderFulfilment, quoteLinesFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { getDocumentFormExtras, getLineCustomFieldsForForm } from "@/modules/documents/document-form-extras";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
@@ -26,17 +26,17 @@ import type { StockDocumentKind, StockDocumentLinkOption } from "./stock-documen
 /** The document a new delivery note or goods receipt is made from. */
 export type StockDocumentSource = { quoteId?: string; orderId?: string; invoiceId?: string; itemId?: string };
 
-type SourceTable = { table: string; number: string; date: string; status: string; linkable: readonly string[] };
+type SourceTable = { table: string; number: string; date: string; status: string; linkable: readonly string[]; /** Has revisions: only the one in force is offered. */ revised?: boolean };
 const SOURCES: Record<StockDocumentKind, { party: string; quote: SourceTable; order: SourceTable; invoice: SourceTable }> = {
   "delivery-note": {
     party: "customer_id",
-    quote: { table: "sales_quotes", number: "quote_number", date: "quote_date", status: "document_status", linkable: ["draft", "sent", "accepted"] },
+    quote: { table: "sales_quotes", number: "quote_number", date: "quote_date", status: "document_status", linkable: ["draft", "sent", "accepted"], revised: true },
     order: { table: "sales_orders", number: "order_number", date: "order_date", status: "document_status", linkable: ["active", "completed"] },
     invoice: { table: "sales_invoices", number: "invoice_number", date: "invoice_date", status: "document_status", linkable: ["posted"] },
   },
   "goods-receipt": {
     party: "supplier_id",
-    quote: { table: "purchase_quotes", number: "quote_number", date: "quote_date", status: "document_status", linkable: ["draft", "sent", "accepted"] },
+    quote: { table: "purchase_quotes", number: "quote_number", date: "quote_date", status: "document_status", linkable: ["draft", "sent", "accepted"], revised: true },
     order: { table: "purchase_orders", number: "order_number", date: "date", status: "status", linkable: ["issued", "closed"] },
     invoice: { table: "purchase_invoices", number: "internal_number", date: "invoice_date", status: "document_status", linkable: ["posted"] },
   },
@@ -52,7 +52,7 @@ export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId:
   const links = (source: SourceTable, linkedId?: string) =>
     sqlite
       .prepare(`SELECT id, ${source.number} AS number, ${source.date} AS date, ${party} AS partyId FROM ${source.table}
-        WHERE ${source.status} IN (${source.linkable.map(() => "?").join(",")}) OR id = ? ORDER BY ${source.date} DESC, created_at DESC, rowid DESC`)
+        WHERE (${source.status} IN (${source.linkable.map(() => "?").join(",")}) ${source.revised ? "AND is_latest_revision = 1" : ""}) OR id = ? ORDER BY ${source.date} DESC, created_at DESC, rowid DESC`)
       .all(...source.linkable, linkedId ?? "") as StockDocumentLinkOption[];
   const parties = kind === "delivery-note" ? listCustomers(businessId, userId, true) : listAllSuppliers(businessId, userId);
   return {
@@ -152,8 +152,11 @@ export function deliverableLines(businessId: string, userId: string, source: Sto
   } else if (source.orderId) {
     rows = read("sales_order_lines", "order_id", source.orderId);
     done = getOrderFulfilment(sqlite, SALES_FULFILMENT, source.orderId).doneByLine;
-  } else rows = read("sales_quote_lines", "quote_id", source.quoteId!);
-  const left = rows.map((row) => ({ row, itemId: row.item_id, left: row.quantity_micros - (done.get(row.id) ?? 0) }));
+  } else {
+    rows = read("sales_quote_lines", "quote_id", source.quoteId!);
+    done = quoteLinesFulfilment(sqlite, SALES_FULFILMENT, source.quoteId!);
+  }
+  const left = rows.map((row) => ({ row, itemId: row.item_id, description: row.description, left: row.quantity_micros - (done.get(row.id) ?? 0) }));
   return (source.invoiceId ? capToOrder(sqlite, SALES_FULFILMENT, source.invoiceId, left) : left)
     .map(({ row, left: leftMicros }) => ({
       itemId: row.item_id,

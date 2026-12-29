@@ -8,7 +8,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
-import { getPurchaseOrder, isPurchaseOrderRevisable, listPurchaseOrderRevisions } from "@/modules/purchase-orders/purchase-order-service";
+import { getPurchaseOrder, listPurchaseOrderRevisions } from "@/modules/purchase-orders/purchase-order-service";
 import { PurchaseOrderViewActions } from "@/modules/purchase-orders/purchase-order-view-actions";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
@@ -16,9 +16,10 @@ import { DocumentRevisionSwitcher } from "@/components/documents/document-revisi
 import { toRevisionItems } from "@/components/documents/revision-items";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DetailsSection, DetailsTable, DocumentDetails } from "@/components/documents/document-details";
-import { DONE_INVOICE_STATUSES, fulfillmentFlowStep, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
+import { deliveredLines, DONE_INVOICE_STATUSES, fulfillmentFlowStep, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
+import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
+import { RevisionBanner } from "@/components/documents/revision-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
@@ -32,7 +33,7 @@ export default async function PurchaseOrderViewPage({ params }: {
   const { businessId, orderId } = await params;
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getPurchaseOrder(businessId, user.id, orderId);
-  const revisions = listPurchaseOrderRevisions(businessId, user.id, orderId);
+  const revisions = toRevisionItems(listPurchaseOrderRevisions(businessId, user.id, orderId));
   if (!record) notFound();
   const { order, supplier, lines, invoicing } = record;
   const currency = order.currencyCode;
@@ -45,8 +46,7 @@ export default async function PurchaseOrderViewPage({ params }: {
         dueMinor: postedInvoices.reduce((sum, invoice) => sum + (invoice.balance_minor ?? 0), 0),
       }
     : undefined;
-  // Receiving is tracked for stock lines only; a services order has nothing to receive.
-  const stockLines = lines.filter((line) => line.item);
+  const goods = deliveredLines(lines);
   const proformas = listPurchaseProformasFor(businessId, user.id, "order", orderId);
 
   const viewBundle = getDocumentViewData(
@@ -116,13 +116,13 @@ export default async function PurchaseOrderViewPage({ params }: {
           { label: order.orderNumber },
         ]}
       />
-      <OlderRevisionBanner viewingId={order.id} revisionNumber={order.revisionNumber} status={order.status} revisions={revisions} numberOf={(r) => r.order_number} baseHref={`/b/${businessId}/purchases/orders`} noun="order" />
+      <RevisionBanner viewingId={order.id} revisions={revisions} baseHref={`/b/${businessId}/purchases/orders`} />
       <PageHeader
         stacked
         title={order.orderNumber}
         titleClassName="tabular"
         badges={<>
-          <DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/purchases/orders`} revisions={toRevisionItems(revisions)} />
+          <DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/purchases/orders`} revisions={revisions} />
           <StatusBadge status={order.status} />
           {invoicing.status === "partly_invoiced" && (order.status === "issued" || order.status === "closed") && <StatusBadge status="partly_invoiced" />}
         </>}
@@ -146,9 +146,9 @@ export default async function PurchaseOrderViewPage({ params }: {
           orderId={order.id}
           orderNumber={order.orderNumber}
           status={order.status}
-          closedByHand={order.status === "closed" && !order.closedByInvoicing}
+          state={record.state}
           emailDefaults={emailDefaults}
-          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "debited"), revisable: isPurchaseOrderRevisable(businessId, user.id, orderId) }}
+          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "debited") }}
         />
       </PageHeader>
       {!["cancelled", "superseded"].includes(order.status) && <VatChargedNotice businessId={businessId} userId={user.id} document="purchase order" date={order.date} lines={lines} purchases />}
@@ -161,6 +161,7 @@ export default async function PurchaseOrderViewPage({ params }: {
         />
       </div>
 
+      <AlreadyMade documents={record.notOnOrder.map(({ number, path }) => ({ number, href: `/b/${businessId}${path}` }))} rest={ALREADY_MADE.notOnOrder} className="mb-5 text-sm text-warning" />
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}
@@ -171,18 +172,17 @@ export default async function PurchaseOrderViewPage({ params }: {
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_order", orderId)}
       >
         <DocumentDetails flow={flowSteps}>
-          <DetailsSection title="Receiving" hidden={!stockLines.length}>
+          <DetailsSection title="Receiving" hidden={!goods.length}>
             <DetailsTable>
               <thead><tr><th>Item / description</th><th className="text-right!">Ordered</th><th className="text-right!">Received</th><th className="text-right!">To receive</th></tr></thead>
               <tbody>
-                {stockLines.map((line) => (
+                {goods.map((line) => (
                   <tr key={line.id}>
                     <td>
-                      <span className="font-medium">{line.item?.sku ? `${line.item.sku} · ` : ""}{line.item?.name}</span>
-                      {line.description && <span className="mt-0.5 block whitespace-pre-line text-xs text-muted-foreground">{line.description}</span>}
+                      {line.item && <span className="font-medium">{line.item?.sku ? `${line.item.sku} · ` : ""}{line.item?.name}</span>}{line.description && <span className={line.item ? "mt-0.5 block whitespace-pre-line text-xs text-muted-foreground" : "whitespace-pre-line font-medium"}>{line.description}</span>}
                     </td>
                     <td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td>
-                    <td className="money text-right">{quantityMicrosToInput(line.receivedMicros)}</td>
+                    <td className={line.overMicros > 0 ? "money text-right text-warning" : "money text-right"}>{quantityMicrosToInput(line.receivedMicros)}</td>
                     <td className="money text-right">{quantityMicrosToInput(line.remainingMicros)}</td>
                   </tr>
                 ))}

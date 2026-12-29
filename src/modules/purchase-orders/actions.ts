@@ -22,15 +22,16 @@ import {
   exchangeRateToInput,
   pricedLinesToInput,
   revalidateDocumentPaths,
+  sourceAlreadyUsed,
 } from "@/modules/documents/engine/document-action-helpers";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
-export type PurchaseOrderActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
+export type PurchaseOrderActionResult = { error?: string; fieldErrors?: Record<string, string[]>; orders?: { id: string; number: string; href: string }[] };
 
 const ordersPath = (businessId: string) => `/b/${businessId}/purchases/orders`;
 
-export async function savePurchaseOrderAction(businessId: string, orderId: string | null, input: unknown, intent: PurchaseOrderIntent): Promise<PurchaseOrderActionResult> {
+export async function savePurchaseOrderAction(businessId: string, orderId: string | null, input: unknown, intent: PurchaseOrderIntent, ordersKnown?: string[]): Promise<PurchaseOrderActionResult> {
   let userId: string;
   let id: string;
   let before: string | undefined;
@@ -40,8 +41,8 @@ export async function savePurchaseOrderAction(businessId: string, orderId: strin
     const parsed = purchaseOrderInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the purchase order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
     before = orderId ? purchaseOrderStatus(businessId, user.id, orderId) : undefined;
-    id = savePurchaseOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined);
-  } catch (error) { return { error: actionErrorMessage(error, "The purchase order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
+    id = savePurchaseOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined, { ordersKnown });
+  } catch (error) { return sourceAlreadyUsed(businessId, error) ?? { error: actionErrorMessage(error, "The purchase order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   const status = purchaseOrderStatus(businessId, userId, id);
   const notice = documentNotice("Purchase order", before, status, "issued");
   revalidateDocumentPaths(ordersPath(businessId), orderId, id);

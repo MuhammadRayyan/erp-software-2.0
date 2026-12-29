@@ -21,23 +21,24 @@ import {
   makeSalesOrderRevisionCurrentAction,
 } from "./actions";
 import type { SalesOrderStatus } from "./sales-order-service";
+import type { TradeDocumentState } from "@/modules/documents/engine/trade-document-engine";
 import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
 import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
 import { saveAnswer } from "@/lib/action-result";
 
 export function SalesOrderViewActions({
-  businessId, orderId, orderNumber, documentStatus, closedByHand, emailDefaults, invoicing,
+  businessId, orderId, orderNumber, documentStatus, state, emailDefaults, invoicing,
 }: {
   businessId: string;
   orderId: string;
   orderNumber: string;
   documentStatus: SalesOrderStatus;
-  /** Completed by hand, not by its invoices covering it: it can be reopened, or cancelled while nothing is made from it. */
-  closedByHand: boolean;
+  /** Its revisions and the way back; closed by hand it can also be cancelled while nothing is made from it. */
+  state: Pick<TradeDocumentState, "draftRevision" | "revisable" | "reopen">;
   emailDefaults: DocumentEmailDefaults;
   /** Shown only when the order has exactly one invoice; with more, the page lists them. */
   /** Net of VAT, in the order's currency. */
-  invoicing: { currencyCode: string; minorUnit: number; amountsIncludeTax: boolean; amounts: { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown }; hasInvoices: boolean; /** Nothing is made from it yet. */ revisable: boolean };
+  invoicing: { currencyCode: string; minorUnit: number; amountsIncludeTax: boolean; amounts: { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown }; hasInvoices: boolean };
 }) {
   const canCreate = useActionPermission("create");
   const canEdit = useActionPermission("edit");
@@ -84,8 +85,8 @@ export function SalesOrderViewActions({
         run: () => closeSalesOrderAction(businessId, orderId),
         success: "Sales order completed",
       } : undefined}
-      reopen={status === "completed" && closedByHand && canEdit ? { run: () => reopenSalesOrderAction(businessId, orderId), success: "Sales order reopened" } : undefined}
-      cancel={status === "draft" || status === "active" || (status === "completed" && closedByHand && !invoicing.hasInvoices) ? {
+      reopen={state.reopen && canEdit ? { run: () => reopenSalesOrderAction(businessId, orderId), success: "Sales order reopened", permission: status === "cancelled" && state.reopen === "issued" ? "approve" : "edit" } : undefined}
+      cancel={(status === "draft" && !state.draftRevision) || status === "active" || (status === "completed" && state.reopen && !invoicing.hasInvoices) ? {
         label: "Cancel order",
         description: "The order will be retained as cancelled.",
         run: () => cancelSalesOrderAction(businessId, orderId),
@@ -100,7 +101,7 @@ export function SalesOrderViewActions({
         success: () => "Sales order issued",
       } : undefined}
       // Only the current, issued revision can be revised, and only while nothing is made from it yet; after that the order is edited.
-      revise={(status === "active" || status === "completed") && invoicing.revisable && canCreate ? {
+      revise={(status === "active" || status === "completed") && state.revisable && canCreate ? {
         run: async () => {
           const result = await saveAnswer(createSalesOrderRevisionAction(businessId, orderId));
           return { error: result.error, id: result.orderId };

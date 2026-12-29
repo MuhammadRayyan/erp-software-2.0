@@ -13,7 +13,7 @@ import { keptRecords } from "@/modules/documents/engine/kept-records";
 import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { notFullyCredited, PURCHASE_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
-import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, noteVoidBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { linkProformaToInvoice, PURCHASE_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
@@ -58,6 +58,7 @@ import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, t
 import { getSupplierUnallocatedCredit, supplierPaymentConfig, type SupplierUnallocatedPrepayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { coverWithSourceNotes } from "@/modules/settlement/note-credit";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
+import { paymentStatusOf, type PaymentStatus } from "@/modules/shared/payment-status";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getCustomFieldValuesForEntities, saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
@@ -65,18 +66,8 @@ import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from 
 import { addDaysIso, validIsoDate } from "@/core/dates";
 
 export type PurchaseInvoiceStatus = "draft" | "pending_approval" | "posted" | "void";
-export type PurchasePaymentStatus = "unpaid" | "partially_paid" | "paid" | "overdue";
+export type PurchasePaymentStatus = PaymentStatus;
 export type PurchaseInvoiceIntent = "draft" | "submit_approval" | "post";
-
-/** `settledMinor` includes debit notes; only `paymentsMinor` (supplier payments) makes a bill "partially paid". */
-/** A purchase invoice's payment status (null until posted); `settledMinor` is paid plus debited. */
-export function derivePurchasePaymentStatus(documentStatus: PurchaseInvoiceStatus, totalMinor: number, settledMinor: number, dueDate: string, paymentsMinor: number = settledMinor): PurchasePaymentStatus | null {
-  if (documentStatus !== "posted") return null;
-  const balance = Math.max(0, totalMinor - settledMinor);
-  if (balance === 0) return "paid";
-  if (dueDate < getBusinessTodayIso()) return "overdue";
-  return paymentsMinor > 0 ? "partially_paid" : "unpaid";
-}
 
 export function paidForPurchaseInvoice(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string) {
   return getPurchaseSettlement(sqlite, invoiceId)?.foreignMinor ?? 0;
@@ -174,7 +165,8 @@ const PURCHASE_SETTLEMENT_CTE = `
   ),
   debit_alloc AS (
     SELECT dna.purchase_invoice_id AS invoice_id,
-      SUM(dna.amount_minor) AS foreign_minor
+      SUM(dna.amount_minor) AS foreign_minor,
+      SUM(CASE WHEN dn.purchase_invoice_id = dna.purchase_invoice_id THEN dna.amount_minor ELSE 0 END) AS own_minor
     FROM debit_note_allocations dna
     INNER JOIN debit_notes dn ON dn.id = dna.debit_note_id AND dn.document_status = 'posted'
     GROUP BY dna.purchase_invoice_id
@@ -182,8 +174,8 @@ const PURCHASE_SETTLEMENT_CTE = `
 `;
 
 const PURCHASE_PAID_FOREIGN_EXPR = "COALESCE(pa.foreign_minor, 0) + COALESCE(da.foreign_minor, 0)";
-/** Supplier payments only (debit notes lower the balance but are not payments). */
-const PURCHASE_PAYMENTS_FOREIGN_EXPR = "COALESCE(pa.foreign_minor, 0)";
+/** Payments and credit from elsewhere; debit notes on the bill itself lower the balance but pay nothing (`paymentStatusOf`). */
+const PURCHASE_PAYMENTS_FOREIGN_EXPR = "COALESCE(pa.foreign_minor, 0) + COALESCE(da.foreign_minor, 0) - COALESCE(da.own_minor, 0)";
 
 export type PurchaseInvoiceListFilters = {
   status?: string;
@@ -237,7 +229,7 @@ function buildPurchaseInvoiceWhere(
     );
     values.push(projectId, projectId);
   }
-  const { isVoidFilter } = pushInvoiceStatusConditions(filters?.status, {
+  const { unposted } = pushInvoiceStatusConditions(filters?.status, {
     tableAlias: "pi",
     allocatedExpr: PURCHASE_PAID_FOREIGN_EXPR,
     paymentsExpr: PURCHASE_PAYMENTS_FOREIGN_EXPR,
@@ -264,7 +256,7 @@ function buildPurchaseInvoiceWhere(
     values.push(dateTo);
   }
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-  return { where, values, isVoidFilter };
+  return { where, values, unposted };
 }
 
 export function listPurchaseInvoiceFilterOptions(businessId: string, userId: string) {
@@ -305,7 +297,7 @@ export function listPurchaseInvoicesPaginated(
   const page = clampPositiveInt(filters.page, 1, Number.MAX_SAFE_INTEGER);
   const pageSize = clampPositiveInt(filters.pageSize, DEFAULT_LIST_PAGE_SIZE, MAX_LIST_PAGE_SIZE);
   const businessToday = getBusinessTodayIso();
-  const { where, values, isVoidFilter } = buildPurchaseInvoiceWhere(filters, businessToday);
+  const { where, values, unposted } = buildPurchaseInvoiceWhere(filters, businessToday);
 
   const unfilteredRow = sqlite.prepare("SELECT COUNT(*) AS total FROM purchase_invoices").get() as { total: number };
   const summaryRows = sqlite
@@ -316,7 +308,7 @@ export function listPurchaseInvoicesPaginated(
         cur.minor_unit AS currency_minor_unit,
         COUNT(*) AS row_count,
         SUM(CASE WHEN pi.document_status = 'posted' THEN 1 ELSE 0 END) AS posted_count,
-        SUM(CASE WHEN ? = 1 OR pi.document_status <> 'void' THEN pi.total_minor ELSE 0 END) AS total_minor,
+        SUM(CASE WHEN ? = 1 OR pi.document_status = 'posted' THEN pi.total_minor ELSE 0 END) AS total_minor,
         SUM(CASE WHEN pi.document_status = 'posted' THEN MAX(0, pi.total_minor - (${PURCHASE_PAID_FOREIGN_EXPR})) ELSE 0 END) AS balance_minor,
         SUM(CASE WHEN pi.document_status = 'posted' AND pi.total_minor > (${PURCHASE_PAID_FOREIGN_EXPR}) AND pi.due_date < ? THEN 1 ELSE 0 END) AS overdue_count
       FROM purchase_invoices pi
@@ -328,7 +320,7 @@ export function listPurchaseInvoicesPaginated(
       GROUP BY pi.currency_code, cur.minor_unit
       ORDER BY pi.currency_code ASC
     `)
-    .all(isVoidFilter ? 1 : 0, businessToday, ...values) as Array<{
+    .all(unposted ? 1 : 0, businessToday, ...values) as Array<{
     currency_code: string;
     currency_minor_unit: number;
     row_count: number;
@@ -342,6 +334,7 @@ export function listPurchaseInvoicesPaginated(
   const overdueCount = summaryRows.reduce((sum, row) => sum + Number(row.overdue_count || 0), 0);
   const summary: InvoiceListSummary = {
     unfilteredTotal: unfilteredRow.total,
+    unposted,
     filteredTotal,
     overdueCount,
     currencyTotals: summaryRows.map((row) => ({
@@ -440,7 +433,7 @@ export function listPurchaseInvoices(
       projectIds,
       projectNames: projectIds.map((id) => projectById.get(id) ?? id),
       balanceMinor: row.document_status === "posted" ? Math.max(0, row.total_minor - row.paid_minor) : 0,
-      paymentStatus: derivePurchasePaymentStatus(row.document_status, row.total_minor, row.paid_minor, row.due_date, row.payments_minor),
+      paymentStatus: paymentStatusOf({ documentStatus: row.document_status, totalMinor: row.total_minor, settledMinor: row.paid_minor, ownNotesMinor: row.paid_minor - row.payments_minor, dueDate: row.due_date }),
     };
   });
 }
@@ -475,6 +468,8 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
   const paidMinor = paidForPurchaseInvoice(context.sqlite, invoiceId);
   const payments = context.sqlite.prepare(`SELECT sp.id, sp.payment_number, sp.date, sp.reference, spa.amount_minor AS allocated_minor FROM supplier_payment_allocations spa INNER JOIN supplier_payments sp ON sp.id = spa.payment_id WHERE spa.purchase_invoice_id = ? AND sp.document_status = 'posted' ORDER BY sp.date DESC, sp.created_at DESC`).all(invoiceId) as { id: string; payment_number: string; date: string; reference: string | null; allocated_minor: number }[];
   const debitNotes = listInvoiceNotes(context.sqlite, PURCHASE_NOTES, invoiceId);
+  const cancelledBy = header.invoice.documentStatus === "posted" ? notesCancelling(debitNotes, header.invoice.totalMinor) : [];
+  const ownNotes = notesOnInvoice(debitNotes);
   const journal = context.sqlite.prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'purchase_invoice' AND source_id = ?").get(invoiceId) as { id: string; entry_number: string } | undefined;
   const reversalJournal = context.sqlite.prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'purchase_invoice_void' AND source_id = ?").get(invoiceId) as { id: string; entry_number: string } | undefined;
   const order = header.invoice.purchaseOrderId ? context.sqlite.prepare("SELECT id, order_number, status FROM purchase_orders WHERE id = ?").get(header.invoice.purchaseOrderId) as { id: string; order_number: string; status: string } | undefined : undefined;
@@ -505,7 +500,9 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     }),
     paidMinor,
     balanceMinor: header.invoice.documentStatus === "posted" ? Math.max(0, header.invoice.totalMinor - paidMinor) : 0,
-    paymentStatus: derivePurchasePaymentStatus(header.invoice.documentStatus, header.invoice.totalMinor, paidMinor, header.invoice.dueDate, payments.reduce((sum, row) => sum + Number(row.allocated_minor), 0)),
+    paymentStatus: paymentStatusOf({ documentStatus: header.invoice.documentStatus, totalMinor: header.invoice.totalMinor, settledMinor: paidMinor, ownNotesMinor: ownNotes.totalMinor, dueDate: header.invoice.dueDate }),
+    /** The posted debit notes on the bill itself and what they took off its balance; empty when they cancel it. */
+    lessNotes: cancelledBy.length ? null : ownNotes,
     payments: payments.map((row) => ({ id: row.id, paymentNumber: row.payment_number, date: row.date, reference: row.reference, allocatedMinor: row.allocated_minor })),
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,
@@ -523,7 +520,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     /** Debit notes issued against the bill or applied to it, drafts and voided ones too. */
     debitNotes,
     /** The posted debit notes that cancel it in full, paid or not; empty when it still stands. */
-    cancelledBy: header.invoice.documentStatus === "posted" ? notesCancelling(debitNotes, header.invoice.totalMinor) : [],
+    cancelledBy,
   };
 }
 

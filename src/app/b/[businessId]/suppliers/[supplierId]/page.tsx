@@ -21,6 +21,7 @@ import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/m
 import { listDebitNotes } from "@/modules/debit-notes/debit-note-service";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service";
+import { quoteStatus } from "@/modules/documents/quote-status";
 import { listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-service";
 import { getSupplierAccountingSummary } from "@/modules/reports/supplier-statement-service";
 import { PartyStatementPanel } from "@/modules/reports/party-statement-panel";
@@ -189,7 +190,7 @@ function SupplierTransactions({ businessId, userId, supplierId, supplierName, pa
         { header: "Date", cell: (row) => formatDate(row.date) },
         { header: "Valid until", cell: (row) => (row.expected_date ? formatDate(row.expected_date) : "—") },
         { header: "Total", align: "right", cell: (row) => formatMoney(row.total_minor, row.currency_code, row.currency_minor_unit) },
-        { header: "Status", cell: (row) => <StatusBadge status={row.documentStatus} /> },
+        { header: "Status", cell: (row) => <StatusBadge status={quoteStatus(row.documentStatus, row.expected_date)} /> },
       ]}
     />}
   </>;

@@ -455,13 +455,13 @@ export function InvoiceListTable({
   const totalStr = useMemo(
     () =>
       renderMultiCurrencyString(
-        summary.currencyTotals.map((c) => ({
+        summary.currencyTotals.filter((c) => c.hasPosted || summary.unposted).map((c) => ({
           amount: c.totalMinor,
           currency: c.currencyCode,
           minorUnit: c.currencyMinorUnit,
         })),
       ),
-    [summary.currencyTotals],
+    [summary.currencyTotals, summary.unposted],
   );
   const totalBalanceStr = useMemo(
     () =>
@@ -628,7 +628,7 @@ export function InvoiceListTable({
             count={summary.filteredTotal}
             itemLabel={many}
             metrics={[
-              { label: config.totals.totalLabel, value: totalStr, tone: "primary" },
+              { label: summary.unposted ? "Total" : config.totals.totalLabel, value: totalStr, tone: "primary" },
               {
                 label: config.totals.balanceLabel,
                 value: totalBalanceStr,

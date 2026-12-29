@@ -11,7 +11,7 @@ import {
   validateProjectReferences,
 } from "@/modules/projects/project-validation";
 import { customFieldValuesForEntitiesInDb } from "@/modules/custom-fields/custom-field-service";
-import { capToOrder, getOrderFulfilment, PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { capToOrder, getOrderFulfilment, PURCHASE_FULFILMENT, quoteLinesFulfilment } from "@/modules/documents/engine/order-fulfilment";
 import {
   deleteStockDocument,
   saveStockDocument,
@@ -476,18 +476,19 @@ export function getReceiptSourceLines(
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   if (source.quoteId) {
-    return sqlite.prepare(`
+    const received = quoteLinesFulfilment(sqlite, PURCHASE_FULFILMENT, source.quoteId);
+    return (sqlite.prepare(`
       SELECT pql.id AS source_line_id, pql.item_id, pql.description, pql.description_rich, pql.quantity_micros,
         pql.unit_price_minor, pql.net_amount_minor, pql.tax_amount_minor, pql.project_id, pq.supplier_id,
         pq.project_id AS header_project_id, pq.currency_code, pq.exchange_rate_to_base,
-        c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable, 0 AS completed_micros
+        c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable
       FROM purchase_quote_lines pql
       INNER JOIN purchase_quotes pq ON pq.id = pql.quote_id
       LEFT JOIN currencies c ON c.code = pq.currency_code
       LEFT JOIN tax_codes tc ON tc.id = pql.tax_code_id
       WHERE pq.id = ?
       ORDER BY pql.position
-    `).all(source.quoteId) as Record<string, unknown>[];
+    `).all(source.quoteId) as Record<string, unknown>[]).map((row): Record<string, unknown> => ({ ...row, completed_micros: received.get(String(row.source_line_id)) ?? 0 }));
   }
   if (source.orderId) {
     // Received on the order as its page shows it (receipts made from its bills count too).
@@ -555,7 +556,7 @@ export function receiptSourceUnitCostMinor(row: ReceiptSourceRow, baseMinorUnit:
 export function goodsReceiptLinesFromSource(businessId: string, userId: string, source: { quoteId?: string; orderId?: string; invoiceId?: string }) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const baseMinorUnit = getBaseCurrency(sqlite).minor_unit;
-  const left = getReceiptSourceLines(businessId, userId, source).map((row) => ({ row, itemId: row.item_id ? String(row.item_id) : null, left: Number(row.quantity_micros) - Number(row.completed_micros) }));
+  const left = getReceiptSourceLines(businessId, userId, source).map((row) => ({ row, itemId: row.item_id ? String(row.item_id) : null, description: String(row.description), left: Number(row.quantity_micros) - Number(row.completed_micros) }));
   return (source.invoiceId ? capToOrder(sqlite, PURCHASE_FULFILMENT, source.invoiceId, left) : left)
     .filter((line) => line.left > 0)
     .map(({ row, left: leftMicros }) => ({

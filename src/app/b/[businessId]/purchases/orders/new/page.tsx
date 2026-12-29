@@ -13,6 +13,7 @@ import { getPurchaseQuote, listPurchaseQuotes } from "@/modules/purchase-quotes/
 import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
+import { quoteUses } from "@/modules/documents/engine/made-from-quote";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
@@ -36,6 +37,7 @@ export default async function NewPurchaseOrderPage({
 
   const sourceQuote = query.quoteId ? getPurchaseQuote(businessId, user.id, query.quoteId) : null;
   // Quotes an order can be made from: sent or accepted ones (an accepted quote can take several orders).
+  const usesOf = quoteUses(businessId, user.id, "purchases");
   const quotes = listPurchaseQuotes(businessId, user.id, { onlyLatest: true }).filter((quote) => quote.documentStatus === "sent" || quote.documentStatus === "accepted" || quote.id === query.quoteId);
 
   const suppliers = listAllSuppliers(businessId, user.id);
@@ -111,7 +113,7 @@ export default async function NewPurchaseOrderPage({
           purchasePriceMinor,
           inventoryAssetAccountId,
         }))}
-        quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, supplierId: q.supplier_id, date: q.date }))}
+        quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, supplierId: q.supplier_id, date: q.date, ...usesOf(q.id) }))}
         currency={access.business.currency}
         currencies={currencySettings.currencies
           .filter((currency) => currency.is_active)

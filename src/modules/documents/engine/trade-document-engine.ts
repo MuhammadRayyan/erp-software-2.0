@@ -14,10 +14,13 @@ import { getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import { createDocumentRevision, deleteDraftRevision, type RevisionEngineConfig } from "@/core/versioning/revision-engine";
-import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
+import { allocateDocumentNumber, assignFiscalNumberAtPosting, hasDraftReference } from "@/modules/accounting/services/numbering-service";
 import { calculateLines, documentDiscountHeaderValues, documentDiscountLineColumns, documentDiscountOf, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
-import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
+import { andList } from "@/lib/and-list";
+import { parseQuantityToMicros } from "@/modules/accounting/calculations/money";
+import { convertDocumentLinesToBase, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
@@ -26,7 +29,8 @@ import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/mod
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import { keptRecords, type KeptFrom } from "./kept-records";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
-import { assertQuoteLinkable, type DocumentReference, findDocumentByReference, UNLINKABLE_QUOTE_STATUSES, insertLineRows, insertRow, updateRow, type ColumnValues } from "./document-sql";
+import { ordersOfQuotes, type MadeDocument } from "./made-from-quote";
+import { assertQuoteLinkable, type DocumentReference, findDocumentByReference, inForceSql, UNLINKABLE_QUOTE_STATUSES, insertLineRows, insertRow, updateRow, type ColumnValues } from "./document-sql";
 
 /**
  * Config-driven engine for priced, revisable trade documents: sales quotes,
@@ -39,10 +43,17 @@ import { assertQuoteLinkable, type DocumentReference, findDocumentByReference, U
  * and a few hooks for document-specific rules.
  *
  * Every exported command asserts its own permission against `config.module`
- * (create/edit on save, approve to issue, edit to close, delete to cancel or
- * delete, create to revise), plus the in-flight `approve` check when a save
+ * (create/edit on save, approve to issue, edit to close, decline or reopen
+ * (approve when that brings a cancelled document back in force), delete to
+ * cancel or delete, create to revise), plus the in-flight `approve` check when a save
  * leaves the document issued. Document services delegate to these commands;
  * `npm run check:permissions` verifies the delegation.
+ *
+ * Revisions: one document of a family is in force (`is_latest_revision`). New
+ * revision makes a draft beside it, and only issuing that draft puts it in its
+ * place (`replaceRevisionInForce`): until then the customer's document counts,
+ * can be ordered, invoiced, changed or cancelled as before. Older data can hold
+ * a draft that replaced its document at once; it is issued or deleted the same way.
  */
 
 type Sqlite = Database.Database;
@@ -67,7 +78,24 @@ type Data = Record<string, unknown> & {
 };
 
 export type TradeSaveIntent = "draft" | "issue" | "submit_approval";
-export type TradeSaveOptions = { bypassApprovalPolicy?: boolean };
+export type TradeSaveOptions = {
+  bypassApprovalPolicy?: boolean;
+  /**
+   * The orders its quote had when this new order was started. One made since
+   * (another tab, somebody else) is said before a second is made
+   * (`SourceAlreadyUsedError`).
+   */
+  ordersKnown?: readonly string[];
+};
+
+/** The quote got another order since this one was started; `orders`: all it has now. */
+export class SourceAlreadyUsedError extends Error {
+  readonly orders: (MadeDocument & { id: string })[];
+  constructor(message: string, orders: (MadeDocument & { id: string })[]) {
+    super(message);
+    this.orders = orders;
+  }
+}
 
 export type TradeDocumentConfig = {
   entityType: "sales_quote" | "sales_order" | "purchase_quote" | "purchase_order" | "sales_proforma" | "purchase_proforma";
@@ -97,7 +125,8 @@ export type TradeDocumentConfig = {
     calculation: { accountTypeFilter: "income" | "expense"; taxDirection: "sales" | "purchases" };
     customFieldEntity: CustomFieldEntityType;
   };
-  statuses: { open: string; closed: string };
+  /** `declined`: quotes can be turned down. */
+  statuses: { open: string; closed: string; declined?: string };
   messages: {
     notEditable: string;
     /** Statuses that block editing with `notEditable`. */
@@ -139,8 +168,10 @@ export type TradeDocumentConfig = {
     /** Something else that keeps the quote accepted when no order uses it (sales: a live invoice made straight from it). */
     keptBy?: (sqlite: Sqlite, sourceId: string) => unknown;
   };
-  /** A closed (completed) document can be edited; it keeps its status and `afterSave` decides it again. */
+  /** Orders: a closed (completed) document can be edited; it keeps its status and `afterSave` decides it again. */
   editClosed?: boolean;
+  /** Quotes: once accepted, only the reference, the validity and the wording can be edited. */
+  wordsWhenClosed?: boolean;
   /** Runs in the save transaction after the lines are written (sales orders: recheck the invoicing status). */
   afterSave?: (sqlite: Sqlite, documentId: string) => void;
   /**
@@ -155,26 +186,29 @@ export type TradeDocumentConfig = {
   assertRevisable?: (sqlite: Sqlite, documentId: string) => void;
   /**
    * The first live document made from this one ("order SO-0004"), or null.
-   * A linked revision can't be replaced (new revision / Make current) while it has one.
+   * A linked document can't be replaced (new revision / Make current) while it
+   * has one. `beyondDraft`: drafts left out; they bind nobody and follow a
+   * quote to its new revision (`followers`).
    */
-  liveDownstream?: (sqlite: Sqlite, documentId: string) => string | null;
+  liveDownstream?: (sqlite: Sqlite, documentId: string, beyondDraft?: boolean) => string | null;
   /** No revisions (pro formas): deleting a draft removes it and nothing is restored. */
   withoutRevisions?: boolean;
   /**
-   * Documents that point at this one only by reference (pro formas). They
-   * follow the family's current revision: a new revision, Make current and
-   * deleting a draft revision move them along. Deleting the document itself
-   * just clears their link.
+   * Documents that point at this one only by reference (pro formas, and what is
+   * still a draft: `draftStatus`). They follow the
+   * family's current revision: issuing a revision, Make current and deleting a
+   * draft revision move them along. Deleting the document itself just clears
+   * their link.
    */
-  followers?: readonly DocumentReference[];
+  followers?: readonly (DocumentReference & { /** Only its drafts follow: the name of its status column. */ draftStatus?: string })[];
   /**
-   * Cancelled documents can be deleted when nothing else refers to them: the
-   * first reference that keeps one ("invoice INV-0004"), or null. Runs for
-   * every revision in the family, inside the delete transaction.
+   * Cancelled documents and drafts can be deleted when nothing else refers to
+   * them: the first reference that keeps one ("invoice INV-0004"), or null.
+   * Runs for every revision in the family, inside the delete transaction.
    */
   referencedBy?: (sqlite: Sqlite, documentId: string) => string | null;
-  /** A document closed by hand can be reopened (orders). */
-  reopenable?: boolean;
+  /** Quotes: what was delivered (received) on this one, any revision, posted. A note keeps the version it was made from. */
+  deliveredOn?: (sqlite: Sqlite, documentId: string) => { id: string; number: string }[];
 };
 
 function label(config: TradeDocumentConfig) {
@@ -194,9 +228,12 @@ function requireHeader(sqlite: Sqlite, config: TradeDocumentConfig, documentId: 
 const rootColumn = (config: TradeDocumentConfig) => (config.revision.headerTable.includes("quote") ? "root_quote_id" : "root_order_id");
 const isCurrentRevision = (header: Row) => header.is_latest_revision === null || header.is_latest_revision === undefined || Number(header.is_latest_revision) === 1;
 
-/** Changes are made on the family's current revision only (a stale tab may still show an earlier one). */
+/** A revision that waits beside the document it is made to replace. */
+const isDraft = (config: TradeDocumentConfig, header: Row) => header[config.statusColumn] === "draft" || header[config.statusColumn] === config.approval?.pendingStatus;
+
+/** Changes are made on the family's current revision, or on its draft, only (a stale tab may still show an earlier one). */
 function assertCurrentRevision(config: TradeDocumentConfig, header: Row) {
-  if (header[config.statusColumn] === "superseded" || !isCurrentRevision(header)) {
+  if (header[config.statusColumn] === "superseded" || (!isCurrentRevision(header) && !isDraft(config, header))) {
     throw new Error(`${header[config.numberColumn]} has been replaced by a newer revision. Open the current revision instead.`);
   }
 }
@@ -231,11 +268,62 @@ function removeDocumentRow(sqlite: Sqlite, config: TradeDocumentConfig, document
   return files;
 }
 
-/** Pro formas made for one revision now point at another. */
+/** What follows a document to the revision that takes its place. It counts as a change: a form opened before would put the old link back. */
 function moveFollowers(sqlite: Sqlite, config: TradeDocumentConfig, fromId: string, toId: string) {
-  for (const follower of config.followers ?? []) {
-    sqlite.prepare(`UPDATE ${follower.table} SET ${follower.column} = ? WHERE ${follower.column} = ?`).run(toId, fromId);
+  for (const { table, column, draftStatus } of config.followers ?? []) {
+    sqlite.prepare(`UPDATE ${table} SET ${column} = ?, updated_at = ? WHERE ${column} = ? ${draftStatus ? `AND ${draftStatus} = 'draft'` : ""}`).run(toId, new Date().toISOString(), fromId);
   }
+}
+
+/** The revision in force of a family, other than `exceptId`. */
+function revisionInForce(sqlite: Sqlite, config: TradeDocumentConfig, header: Row) {
+  const rootCol = rootColumn(config);
+  const rootId = (header[rootCol] as string | null) || (header.id as string);
+  return sqlite.prepare(`SELECT * FROM ${config.table} WHERE (${rootCol} = ? OR id = ?) AND id <> ? AND COALESCE(is_latest_revision, 1) = 1`).get(rootId, rootId, header.id) as Row | undefined;
+}
+
+/** Why `current` can't make way for another revision: something is made from it. An order's drafts hold it too (it can be edited), a quote's follow. */
+function assertReplaceable(sqlite: Sqlite, config: TradeDocumentConfig, current: Row) {
+  const linked = config.liveDownstream?.(sqlite, current.id as string, !config.editClosed);
+  if (linked) throw new Error(`${label(config)} ${current[config.numberColumn]} is linked to ${linked}. ${config.editClosed ? "Edit the order instead." : "Changes are made there."}`);
+}
+
+/** Keeps `current` as an earlier version, with the status it had, and hands its followers to the revision that takes its place. */
+function putAside(sqlite: Sqlite, config: TradeDocumentConfig, current: Row, successorId: string) {
+  const status = current[config.statusColumn] as string;
+  // A cancelled one stays cancelled.
+  const live = [config.statuses.open, config.statuses.closed, config.statuses.declined].includes(status);
+  updateRow(sqlite, config.table, current.id as string, {
+    is_latest_revision: 0,
+    superseded_from_status: live ? status : current.superseded_from_status ?? null,
+    [config.statusColumn]: live ? "superseded" : status,
+    updated_at: new Date().toISOString(),
+  });
+  moveFollowers(sqlite, config, current.id as string, successorId);
+}
+
+/**
+ * A draft revision is issued: it takes the place of the one in force. Call
+ * inside the transaction that issues it. Returns the replaced number, or "" for
+ * a document that is no draft revision.
+ */
+export function replaceRevisionInForce(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string): string {
+  if (config.withoutRevisions) return "";
+  const header = requireHeader(sqlite, config, documentId);
+  if (isCurrentRevision(header)) return "";
+  const current = revisionInForce(sqlite, config, header);
+  if (current) {
+    assertReplaceable(sqlite, config, current);
+    putAside(sqlite, config, current, documentId);
+  }
+  updateRow(sqlite, config.table, documentId, { is_latest_revision: 1, previous_revision_id: current?.id ?? header.previous_revision_id ?? null });
+  const source = config.source;
+  if (source) {
+    // The revision may name another quote than the order it replaces.
+    if (header[source.column]) sqlite.prepare(`UPDATE ${source.table} SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'`).run(header[source.column]);
+    if (current) releaseSourceIfUnused(sqlite, config, current.id as string, current[source.column] as string | null);
+  }
+  return (current?.[config.numberColumn] as string | undefined) ?? "";
 }
 
 /** Before a document is deleted: its pro formas just let go of it (they are never tied to it). */
@@ -246,9 +334,9 @@ function releaseFollowers(sqlite: Sqlite, config: TradeDocumentConfig, documentI
 }
 
 /**
- * An order coming back as the current revision (Make current, or deleting
- * the draft that replaced it) takes its quote again: the quote must still be
- * live and, when only one order is allowed, free.
+ * An order coming back (Make current, Reopen, or deleting the draft that
+ * replaced it) takes its quote again: the quote must still be live and, when
+ * only one order is allowed, free.
  */
 function retakeSource(sqlite: Sqlite, config: TradeDocumentConfig, target: Row, restoredStatus: string) {
   const source = config.source;
@@ -257,11 +345,14 @@ function retakeSource(sqlite: Sqlite, config: TradeDocumentConfig, target: Row, 
   const rootCol = rootColumn(config);
   const rootId = (target[rootCol] as string | null) || (target.id as string);
   const parent = sqlite.prepare(`SELECT quote_number, document_status FROM ${source.table} WHERE id = ?`).get(sourceId) as { quote_number: string; document_status: string } | undefined;
-  if (parent && ["cancelled", "superseded", "rejected"].includes(parent.document_status)) {
-    throw new Error(`Its quote ${parent.quote_number} is ${parent.document_status}, so ${target[config.numberColumn]} can't be made current.`);
+  if (parent?.document_status === "superseded") {
+    throw new Error(`Its quote ${parent.quote_number} has been replaced by a newer revision, so ${target[config.numberColumn]} stays as it is. Make a new order from that revision.`);
+  }
+  if (parent && ["cancelled", "rejected"].includes(parent.document_status)) {
+    throw new Error(`Its quote ${parent.quote_number} is ${parent.document_status === "rejected" ? "declined" : "cancelled"}. Reopen the quote first.`);
   }
   const other = sqlite
-    .prepare(`SELECT ${config.numberColumn} AS number FROM ${config.table} WHERE ${source.column} = ? AND id <> ? AND (${rootCol} IS NULL OR ${rootCol} <> ?) AND id <> ? AND ${config.statusColumn} NOT IN ('cancelled', 'superseded') LIMIT 1`)
+    .prepare(`SELECT ${config.numberColumn} AS number FROM ${config.table} WHERE ${source.column} = ? AND id <> ? AND (${rootCol} IS NULL OR ${rootCol} <> ?) AND id <> ? AND ${inForceSql(config.table, config.statusColumn)} LIMIT 1`)
     .get(sourceId, target.id, rootId, rootId) as { number: string } | undefined;
   if (other && !source.allowSeveral) throw new Error(`Its quote ${parent?.quote_number ?? ""} is already linked to ${other.number}.`.replace("  ", " "));
   sqlite.prepare(`UPDATE ${source.table} SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'`).run(sourceId);
@@ -284,7 +375,7 @@ function releaseSourceIfUnused(sqlite: Sqlite, config: TradeDocumentConfig, docu
   const source = config.source;
   if (!source || !sourceId) return;
   const remaining = sqlite
-    .prepare(`SELECT COUNT(*) as c FROM ${config.table} WHERE ${source.column} = ? AND id != ? AND ${config.statusColumn} NOT IN ('cancelled', 'superseded')`)
+    .prepare(`SELECT COUNT(*) as c FROM ${config.table} WHERE ${source.column} = ? AND id != ? AND ${inForceSql(config.table, config.statusColumn)}`)
     .get(sourceId, documentId) as { c: number };
   // A live invoice made straight from the quote keeps it accepted too.
   if (remaining.c === 0 && !source.keptBy?.(sqlite, sourceId)) {
@@ -302,6 +393,14 @@ function assertSourceLinkable(sqlite: Sqlite, config: TradeDocumentConfig, sourc
   const status = (sqlite.prepare(`SELECT document_status FROM ${source.table} WHERE id = ?`).get(sourceId) as { document_status: string } | undefined)?.document_status;
   if (status === "cancelled" || (status === "accepted" && !source.allowSeveral)) throw new Error(source.invalidParentMessage);
   assertQuoteLinkable(sqlite, { table: source.table, id: sourceId, partyColumn: config.party.column, partyId });
+}
+
+/** Two tabs with one quote: the second is told that there is an order since. */
+function assertSourceStillUnused(sqlite: Sqlite, config: TradeDocumentConfig, sourceId: string, known: readonly string[] | undefined) {
+  if (!known) return;
+  const orders = ordersOfQuotes(sqlite, config.module, sourceId);
+  const since = orders.filter((order) => !known.includes(order.id)).map((order) => order.number);
+  if (since.length) throw new SourceAlreadyUsedError(`${andList(since)} ${since.length === 1 ? "was" : "were"} already made from this quote.`, orders);
 }
 
 /** Finds an upstream quote from the order's reference: the current revision, never a draft, rejected or dead quote. */
@@ -345,6 +444,36 @@ function insertTradeLines(sqlite: Sqlite, config: TradeDocumentConfig, documentI
   assignLineUnitsSql(sqlite as never, config.lines.table as LineTable, documentId);
 }
 
+const WORDS_ONLY = "This quote is accepted. Reopen it to change more than its reference, validity and wording.";
+
+/**
+ * An accepted quote: its reference, validity and wording. What was agreed
+ * stays; a form that changes it anyway is refused, not half saved.
+ */
+function saveWordsOfClosed(config: TradeDocumentConfig, businessId: string, userId: string, sqlite: Sqlite, documentId: string, data: Data) {
+  runImmediateTransaction(sqlite, () => {
+    const current = requireHeader(sqlite, config, documentId);
+    assertUnchanged(sqlite, config.table, documentId, data.version as string | undefined, config.label);
+    assertCurrentRevision(config, current);
+    if (current[config.statusColumn] !== config.statuses.closed) throw new Error(WORDS_ONLY);
+    const minorUnit = documentCurrencyMinorUnit(sqlite, current.currency_code as string);
+    const stored = sqlite.prepare(`SELECT item_id, tax_code_id, quantity_micros, unit_price_minor FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ? ORDER BY position`).raw().all(documentId);
+    const typed = (data.lines as unknown as { itemId?: string; taxCodeId: string; quantity: string; unitPrice: string }[])
+      .map((line) => [line.itemId || null, line.taxCodeId, parseQuantityToMicros(line.quantity), parseCurrencyAmountToMinor(line.unitPrice, minorUnit)]);
+    if (data[config.party.field] !== current[config.party.column] || data.date !== current[config.dateColumn] || JSON.stringify(stored) !== JSON.stringify(typed)) throw new Error(WORDS_ONLY);
+    const wording = documentSectionColumns(data);
+    updateRow(sqlite, config.table, documentId, {
+      [config.expected.column]: (data[config.expected.field] as string) || config.expected.empty,
+      reference: data.reference || null,
+      ...wording,
+      updated_at: new Date().toISOString(),
+    });
+    markDocumentImagesUsed(sqlite, wording.content_sections);
+    const number = current[config.numberColumn] as string;
+    recordActivity(businessId, { userId, action: "updated", entityType: config.entityType, entityId: documentId, entityNumber: number, summary: `Updated the wording of ${config.label} ${number}`, details: { [config.numberDetailKey]: number }, sqlite });
+  });
+}
+
 /**
  * Creates (no `documentId`) or updates a document with freshly calculated
  * lines. Requires create/edit (plus approve when saving with "issue"); a
@@ -369,6 +498,10 @@ export function saveTradeDocument(
   const data = config.schema.parse(input);
   const context = getBusinessDb(businessId, userId);
   const { sqlite } = context;
+  if (documentId && config.wordsWhenClosed && loadHeader(sqlite, config, documentId)?.[config.statusColumn] === config.statuses.closed) {
+    saveWordsOfClosed(config, businessId, userId, sqlite, documentId, data);
+    return documentId;
+  }
   const partyId = data[config.party.field] as string;
   const party = sqlite.prepare(`SELECT is_active, default_currency_code FROM ${config.party.table} WHERE id = ?`).get(partyId) as
     | { is_active: number; default_currency_code: string | null }
@@ -470,7 +603,10 @@ export function saveTradeDocument(
         values[config.timestamps.issued] = { sql: `CASE WHEN ? = '${config.statuses.open}' THEN COALESCE(${config.timestamps.issued}, ?) ELSE ${config.timestamps.issued} END`, params: [finalStatus, now] };
       }
       updateRow(sqlite, config.table, documentId, values);
-      if (finalStatus === config.statuses.open) number = assignIssuedNumber(sqlite, config, documentId);
+      if (finalStatus === config.statuses.open) {
+        replaceRevisionInForce(sqlite, config, documentId);
+        number = assignIssuedNumber(sqlite, config, documentId);
+      }
       detachedLinks = config.lineLinks?.detach(sqlite, documentId);
       sqlite.prepare(`DELETE FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).run(documentId);
     } else {
@@ -480,7 +616,10 @@ export function saveTradeDocument(
       assertDocumentCapacity(businessId, sqlite, config.table);
       number = allocateDocumentNumber(sqlite, config.numbering, issuedNow);
       if (config.approval && finalStatus === config.statuses.open) assertMutationPermission(businessId, userId, config.module, "approve");
-      if (resolvedSourceId) assertSourceLinkable(sqlite, config, resolvedSourceId, partyId);
+      if (resolvedSourceId) {
+        assertSourceLinkable(sqlite, config, resolvedSourceId, partyId);
+        assertSourceStillUnused(sqlite, config, resolvedSourceId, options?.ordersKnown);
+      }
       const values: ColumnValues = { id, [config.numberColumn]: number, draft_number: issuedNow ? null : number };
       if (config.newRevisionFamily) Object.assign(values, { base_quote_number: number, root_quote_id: id, revision_number: 0, is_latest_revision: 1 });
       Object.assign(values, header, { [config.statusColumn]: finalStatus, created_by: userId, created_at: now, updated_at: now });
@@ -625,6 +764,7 @@ export function issueTradeDocument(
   }
 
   runImmediateTransaction(sqlite, () => {
+    replaceRevisionInForce(sqlite, config, documentId);
     const number = assignIssuedNumber(sqlite, config, documentId);
     applyStatusChange(config, businessId, sqlite, userId, { ...header, [config.numberColumn]: number }, {
       status: config.statuses.open,
@@ -656,22 +796,90 @@ function closedByHand(config: TradeDocumentConfig, header: Row) {
   return header[config.statusColumn] === config.statuses.closed && !Number(header.completed_by_invoicing ?? header.closed_by_invoicing ?? 0);
 }
 
-/** closed → open, for an order closed by hand. Requires edit, like closing. */
-export function reopenTradeDocument(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string) {
+/** The customer (or we) said no: open → declined. Requires edit, like accepting. */
+export function declineTradeDocument(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string) {
   assertMutationPermission(businessId, userId, config.module, "edit");
-  if (!config.reopenable) throw new Error(`A ${config.label} can't be reopened.`);
+  const declined = config.statuses.declined;
+  if (!declined) throw new Error(`A ${config.label} can't be declined.`);
   const { sqlite } = getBusinessDb(businessId, userId);
   const header = requireHeader(sqlite, config, documentId);
   assertCurrentRevision(config, header);
-  if (!closedByHand(config, header)) throw new Error(`Only a ${config.label} closed by hand can be reopened.`);
+  if (header[config.statusColumn] !== config.statuses.open) throw new Error(`Only an issued ${config.label} can be declined.`);
+  const linked = config.liveDownstream?.(sqlite, documentId);
+  if (linked) throw new Error(`${label(config)} ${header[config.numberColumn]} is linked to ${linked}. Void or delete it before declining.`);
+  applyStatusChange(config, businessId, sqlite, userId, header, { status: declined, action: "updated", verb: "Declined" });
+}
+
+/** Whether a cancelled document was issued before: only a draft still has its draft reference (purchase orders keep the time they were issued). */
+function wasIssued(config: TradeDocumentConfig, header: Row) {
+  return config.timestamps ? header[config.timestamps.issued] != null : !hasDraftReference({ draftNumber: header.draft_number as string | null, number: header[config.numberColumn] as string });
+}
+
+/**
+ * Accepted by mistake, declined, closed by hand or cancelled → back to issued,
+ * or to a draft when it was never issued. An accepted quote only while nothing
+ * is made from it. Requires edit, like closing; approve for a cancelled one
+ * that comes back in force.
+ */
+export function reopenTradeDocument(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string) {
+  assertMutationPermission(businessId, userId, config.module, "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
   runImmediateTransaction(sqlite, () => {
-    applyStatusChange(config, businessId, sqlite, userId, header, { status: config.statuses.open, action: "updated", verb: "Reopened" });
-    if (config.timestamps) sqlite.prepare(`UPDATE ${config.table} SET ${config.timestamps.closed} = NULL WHERE id = ?`).run(documentId);
+    const header = requireHeader(sqlite, config, documentId);
+    const status = header[config.statusColumn] as string;
+    const number = header[config.numberColumn] as string;
+    assertCurrentRevision(config, header);
+    const cancelled = status === "cancelled";
+    if (!cancelled && status !== config.statuses.declined && !closedByHand(config, header)) {
+      throw new Error(config.editClosed ? `Only a ${config.label} that was cancelled or closed by hand can be reopened.` : `${label(config)} ${number} is open already.`);
+    }
+    const made = status === config.statuses.closed && !config.editClosed ? config.liveDownstream?.(sqlite, documentId) ?? config.deliveredOn?.(sqlite, documentId)[0]?.number : null;
+    if (made) throw new Error(`${label(config)} ${number} is linked to ${made}. Changes are made there.`);
+    if (cancelled) {
+      // Coming back in force is like issuing it.
+      if (wasIssued(config, header)) assertMutationPermission(businessId, userId, config.module, "approve");
+      retakeSource(sqlite, config, header, config.statuses.open);
+    }
+    const reopened = cancelled && !wasIssued(config, header) ? "draft" : config.statuses.open;
+    applyStatusChange(config, businessId, sqlite, userId, header, { status: reopened, action: "updated", verb: "Reopened" });
+    if (config.timestamps) updateRow(sqlite, config.table, documentId, { [config.timestamps.closed]: null, [config.timestamps.cancelled]: null });
+    if (reopened !== config.statuses.open) return;
     // Its invoices may already cover it: then it stays closed (now marked as closed by its invoices).
     config.afterSave?.(sqlite, documentId);
-    const status = (sqlite.prepare(`SELECT ${config.statusColumn} AS status FROM ${config.table} WHERE id = ?`).get(documentId) as { status: string }).status;
-    if (status !== config.statuses.open) throw new Error(`${header[config.numberColumn]} is ${config.module === "purchases" ? "billed" : "invoiced"} in full, so it stays ${config.activity.closeVerb.toLowerCase()}.`);
+    if (requireHeader(sqlite, config, documentId)[config.statusColumn] !== config.statuses.open) {
+      throw new Error(`${number} is ${config.module === "purchases" ? "billed" : "invoiced"} in full, so it stays ${config.activity.closeVerb.toLowerCase()}.`);
+    }
   });
+}
+
+/** What a document's page needs to know beyond its row: its revisions, what was made from it and the way back. */
+export type TradeDocumentState = {
+  /** It is a draft revision: the document it was made from is still in force. */
+  draftRevision: boolean;
+  /** Nothing beyond a draft is made from it, and no draft revision waits beside it. */
+  revisable: boolean;
+  /** Reopen makes it "issued" again, or the draft it was; null when there is nothing to undo. */
+  reopen: "issued" | "draft" | null;
+  /** Posted delivery notes (goods receipts) on a quote. */
+  delivered: { id: string; number: string }[];
+};
+
+export function tradeDocumentState(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string): TradeDocumentState {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const header = requireHeader(sqlite, config, documentId);
+  const status = header[config.statusColumn];
+  const current = config.withoutRevisions || isCurrentRevision(header);
+  const delivered = config.deliveredOn?.(sqlite, documentId) ?? [];
+  const made = () => config.liveDownstream?.(sqlite, documentId) ?? delivered[0] ?? null;
+  const draftBeside = () => sqlite.prepare(`SELECT 1 FROM ${config.table} WHERE id IN (SELECT value FROM json_each(?)) AND id <> ? AND ${config.statusColumn} IN ('draft', 'pending_approval')`).get(JSON.stringify(familyIds(sqlite, config, header)), documentId);
+  return {
+    draftRevision: !current && isDraft(config, header),
+    revisable: !config.withoutRevisions && current && !config.liveDownstream?.(sqlite, documentId, !config.editClosed) && !draftBeside(),
+    reopen: !current ? null
+      : status === "cancelled" ? (wasIssued(config, header) ? "issued" : "draft")
+      : status === config.statuses.declined || (closedByHand(config, header) && (config.editClosed || !made())) ? "issued" : null,
+    delivered,
+  };
 }
 
 /** Any status but closed → cancelled; an order closed by hand too, when nothing was made from it. Requires delete. */
@@ -682,8 +890,11 @@ export function cancelTradeDocument(config: TradeDocumentConfig, businessId: str
   const status = header[config.statusColumn];
   if (status === "cancelled") throw new Error(`${label(config)} has already been cancelled.`);
   assertCurrentRevision(config, header);
-  if (status === config.statuses.closed && !(config.reopenable && closedByHand(config, header))) throw new Error(config.messages.cancelClosed);
+  if (Number(header.revision_number) && isDraft(config, header)) throw new Error(`${header[config.numberColumn]} is a draft revision: delete it instead. The ${config.label} it was made from stays in force.`);
   const linked = config.liveDownstream?.(sqlite, documentId);
+  // An order its invoices completed says so; a quote names what was made from it.
+  const closed = status === config.statuses.closed && !(config.editClosed && closedByHand(config, header));
+  if (closed && (config.editClosed || !linked)) throw new Error(config.messages.cancelClosed);
   if (linked) throw new Error(`${label(config)} ${header[config.numberColumn]} is linked to ${linked}. Void or delete it before cancelling.`);
   runImmediateTransaction(sqlite, () => {
     applyStatusChange(config, businessId, sqlite, userId, header, {
@@ -699,8 +910,8 @@ export function cancelTradeDocument(config: TradeDocumentConfig, businessId: str
 
 /**
  * Deletes a draft, or a cancelled document nothing refers to (with all its
- * revisions). Deleting a draft revision brings back the revision it replaced,
- * and moves its pro formas back there. For orders the source quote returns to
+ * revisions). A draft revision goes alone: the document it was made from is in
+ * force all along (older data: the revision it replaced is brought back). For orders the source quote returns to
  * "sent" when no other live order still references it. Requires delete.
  */
 export function deleteTradeDocument(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string) {
@@ -716,9 +927,19 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
     number = header[config.numberColumn] as string;
     status = header[config.statusColumn] as string;
     const sourceId = source ? ((header[source.column] as string | null) ?? null) : null;
-    if (status === "cancelled") {
+    if (!config.withoutRevisions && !isCurrentRevision(header) && isDraft(config, header)) {
+      // A draft beside the one in force, which was never touched. What was made from the draft goes there.
+      if (status !== "draft") throw new Error(`${number} is waiting for approval. Withdraw it first.`);
+      const reference = config.referencedBy?.(sqlite, documentId);
+      if (reference) throw new Error(`${label(config)} ${number} is referred to by ${reference}, so it can't be deleted.`);
+      const current = revisionInForce(sqlite, config, header);
+      if (current) moveFollowers(sqlite, config, documentId, current.id as string);
+      filesToRemove.push(...removeDocumentRow(sqlite, config, documentId));
+    } else if (status === "cancelled") {
       assertCurrentRevision(config, header);
       const ids = familyIds(sqlite, config, header);
+      const draft = sqlite.prepare(`SELECT ${config.numberColumn} FROM ${config.table} WHERE id IN (SELECT value FROM json_each(?)) AND ${config.statusColumn} IN ('draft', 'pending_approval')`).pluck().get(JSON.stringify(ids)) as string | undefined;
+      if (draft) throw new Error(`${draft} is a draft revision of it. Delete that first.`);
       for (const id of ids) {
         const reference = config.referencedBy?.(sqlite, id);
         if (reference) throw new Error(`${label(config)} ${number} is referred to by ${reference}, so it can't be deleted.`);
@@ -734,6 +955,8 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
       filesToRemove.push(...removeDocumentRow(sqlite, config, documentId));
     } else {
       const restoredId = deleteDraftRevision(sqlite, config.revision, documentId, (restoredId) => {
+        const reference = restoredId ? null : config.referencedBy?.(sqlite, documentId);
+        if (reference) throw new Error(`${label(config)} ${number} is referred to by ${reference}, so it can't be deleted.`);
         if (restoredId) moveFollowers(sqlite, config, documentId, restoredId);
         else releaseFollowers(sqlite, config, documentId);
         filesToRemove.push(...removeDocumentExtras(sqlite, config, documentId));
@@ -760,7 +983,7 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
   });
 }
 
-/** Copies a document into a new draft revision. Requires create. */
+/** Copies a document into a draft revision beside it; the document stays in force until that is issued. Requires create. */
 export function createTradeDocumentRevision(config: TradeDocumentConfig, businessId: string, userId: string, sourceDocumentId: string): string {
   assertMutationPermission(businessId, userId, config.module, "create");
   if (config.withoutRevisions) throw new Error(`A ${config.label} has no revisions: edit it instead.`);
@@ -769,12 +992,10 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
   const status = source[config.statusColumn] as string;
   const number = source[config.numberColumn] as string;
   if (status === "draft") throw new Error(`Issue the ${config.label} before creating a revision; a draft can be edited directly.`);
-  if (status === "cancelled") throw new Error(`A cancelled ${config.label} cannot be revised.`);
+  if (status === "cancelled") throw new Error(`${number} is cancelled. Reopen it first.`);
   if (status === "superseded" || !isCurrentRevision(source)) throw new Error(`Only the current revision can be revised. Make ${number} current first.`);
   config.assertRevisable?.(sqlite, sourceDocumentId);
-  const linked = config.liveDownstream?.(sqlite, sourceDocumentId);
-  // An order can always be edited; a quote with an order can't.
-  if (linked) throw new Error(`${label(config)} ${number} is linked to ${linked}. ${config.editClosed ? "Edit the order instead." : "Cancel or delete it before creating a revision."}`);
+  assertReplaceable(sqlite, config, source);
   // A revision is a new row of the same type: it counts toward the plan's cap.
   assertDocumentCapacity(businessId, sqlite, config.table);
   const newId = runImmediateTransaction(sqlite, () => {
@@ -790,7 +1011,6 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
     for (const flag of ["completed_by_invoicing", "closed_by_invoicing"]) {
       if (flag in source) sqlite.prepare(`UPDATE ${config.table} SET ${flag} = 0 WHERE id = ?`).run(newId);
     }
-    moveFollowers(sqlite, config, sourceDocumentId, newId);
     return newId;
   });
   const revision = sqlite
@@ -872,8 +1092,6 @@ export function makeTradeDocumentRevisionCurrent(config: TradeDocumentConfig, bu
   assertMutationPermission(businessId, userId, config.module, "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
   const statusCol = config.statusColumn;
-  const rootCol = rootColumn(config);
-  const revisable = [config.statuses.open, config.statuses.closed, "rejected"];
   let replaced = "";
   let restoredStatus = "";
   const target = runImmediateTransaction(sqlite, () => {
@@ -881,36 +1099,23 @@ export function makeTradeDocumentRevisionCurrent(config: TradeDocumentConfig, bu
     if (target[statusCol] !== "superseded" || isCurrentRevision(target)) {
       throw new Error(`Only an earlier, superseded revision can be made current.`);
     }
-    const rootId = (target[rootCol] as string | null) || (target.id as string);
-    const current = sqlite
-      .prepare(`SELECT * FROM ${config.table} WHERE (${rootCol} = ? OR id = ?) AND id != ? AND COALESCE(is_latest_revision, 1) = 1`)
-      .get(rootId, rootId, revisionId) as Row | undefined;
+    const current = revisionInForce(sqlite, config, target);
     if (current) {
       const currentNumber = current[config.numberColumn] as string;
       const currentStatus = current[statusCol] as string;
+      // Older data: a draft that took the document's place at once.
       if (currentStatus === "draft") throw new Error(`Delete the draft revision ${currentNumber} first.`);
       if (config.approval && currentStatus === config.approval.pendingStatus) {
         throw new Error(`${currentNumber} is pending approval. Withdraw or reject it first.`);
       }
-      const linked = config.liveDownstream?.(sqlite, current.id as string);
-      if (linked) throw new Error(`${currentNumber} is linked to ${linked}. Void, cancel or delete it first.`);
-      const now = new Date().toISOString();
-      const live = revisable.includes(currentStatus);
-      sqlite.prepare(`
-        UPDATE ${config.table}
-        SET is_latest_revision = 0,
-            superseded_from_status = ?,
-            ${statusCol} = ?,
-            updated_at = ?
-        WHERE id = ?
-      `).run(live ? currentStatus : current.superseded_from_status ?? null, live ? "superseded" : currentStatus, now, current.id);
+      assertReplaceable(sqlite, config, current);
+      putAside(sqlite, config, current, revisionId);
       replaced = currentNumber;
     }
     restoredStatus = (target.superseded_from_status as string | null) || config.statuses.open;
     // Bringing back an issued document is like issuing it.
     if (restoredStatus === config.statuses.open) assertMutationPermission(businessId, userId, config.module, "approve");
     retakeSource(sqlite, config, target, restoredStatus);
-    if (current) moveFollowers(sqlite, config, current.id as string, revisionId);
     sqlite.prepare(`
       UPDATE ${config.table}
       SET is_latest_revision = 1, superseded_from_status = NULL, ${statusCol} = ?, updated_at = ?

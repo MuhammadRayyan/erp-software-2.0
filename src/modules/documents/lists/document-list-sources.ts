@@ -7,7 +7,8 @@ import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import type { JournalEntryRow } from "@/modules/accounting/components/journal-table";
 import type { PermissionScope } from "@/core/permissions/module-access";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
-import { listOrderInvoicing, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide } from "@/modules/documents/engine/order-invoicing";
+import { quoteStatusSql } from "@/modules/documents/quote-status";
+import { convertibleQuote, listOrderInvoicing, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide } from "@/modules/documents/engine/order-invoicing";
 import { INVOICING_STATUSES } from "@/modules/documents/engine/order-invoicing-math";
 import { canBeInvoiced } from "@/modules/documents/engine/invoice-deliveries";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
@@ -53,6 +54,8 @@ type TradeList = {
   /** Counted beside the total ("Accepted", "Active orders"). */
   counted?: readonly string[];
   orders?: OrderSide;
+  /** Quotes: "expired" is worked out from the date, and what can still be ordered or invoiced. */
+  quotes?: OrderSide;
   proforma?: { order: "sales_order" | "purchase_order"; invoice: "sales_invoice" | "purchase_invoice"; invoiceNumber: string };
   entity: CustomFieldEntityType;
 };
@@ -60,8 +63,10 @@ type TradeList = {
 const inList = (column: string, values: readonly string[]) => `${column} IN (${values.map((value) => `'${value}'`).join(", ")})`;
 
 /** Quotes, orders and pro formas. */
-function tradeList({ scope, table, lines, parent, noun, party, date, expected, status, statusColumn, notTotalled, counted, orders, proforma, entity }: TradeList): DocumentListSource<TradeDocumentRow> {
+function tradeList({ scope, table, lines, parent, noun, party, date, expected, status, statusColumn, notTotalled, counted, orders, quotes, proforma, entity }: TradeList): DocumentListSource<TradeDocumentRow> {
   const statusSql = `d.${status}`;
+  /** The word on the badge, which the filter and the sorting go by. */
+  const shownStatus = quotes ? quoteStatusSql(statusSql, `d.${expected}`) : statusSql;
   const invoicing = orders && {
     shown: inList(statusSql, [orders.open, orders.done]),
     status: "COALESCE(inv.status, 'not_invoiced')",
@@ -70,7 +75,6 @@ function tradeList({ scope, table, lines, parent, noun, party, date, expected, s
   const columns: Record<string, string> = {
     id: "d.id",
     number: `d.${noun}_number`,
-    ...(proforma ? {} : { revisionNumber: "d.revision_number" }),
     partyName: "p.name",
     date: `d.${date}`,
     expectedDate: `d.${expected}`,
@@ -78,6 +82,7 @@ function tradeList({ scope, table, lines, parent, noun, party, date, expected, s
     currencyCode: "d.currency_code",
     currencyMinorUnit: "cur.minor_unit",
     status: statusSql,
+    ...(quotes ? { shownStatus, convertible: convertibleQuote(quotes, "d") } : {}),
     ...(invoicing ? { invoicingStatus: invoicing.status, invoicedMinor: invoicing.minor } : {}),
     ...(proforma
       ? { asked: "d.request_total_minor", orderId: `d.${proforma.order}_id`, orderNumber: "o.order_number", invoiceId: `d.${proforma.invoice}_id`, invoiceNumber: `i.${proforma.invoiceNumber}` }
@@ -104,7 +109,7 @@ function tradeList({ scope, table, lines, parent, noun, party, date, expected, s
       : undefined,
     search: [columns.number, "p.name"],
     filters: {
-      status: `${statusSql} = ?`,
+      status: `${shownStatus} = ?`,
       [party.filter]: `d.${party.column} = ?`,
       projectId: projectFilter(lines, parent),
       from: `d.${date} >= ?`,
@@ -119,7 +124,7 @@ function tradeList({ scope, table, lines, parent, noun, party, date, expected, s
       date: columns.date,
       expected_date: columns.expectedDate,
       total_minor: columns.totalMinor,
-      [statusColumn]: statusSql,
+      [statusColumn]: shownStatus,
       ...(invoicing ? { invoiced_minor: invoicing.minor, invoicing_status: invoicing.status } : {}),
       ...(proforma ? { asked: columns.asked, order: text(columns.orderNumber), invoice: text(columns.invoiceNumber) } : {}),
     },
@@ -351,13 +356,13 @@ function moneyList({ customer, supplier, other, entity, ids }: {
   };
 }
 
-const quote = { noun: "quote", date: "quote_date", expected: "expiry_date", status: "document_status", statusColumn: "documentStatus", notTotalled: ["cancelled", "superseded", "rejected"], counted: ["accepted"], parent: "quote_id" } as const;
-const order = { noun: "order", notTotalled: ["cancelled", "superseded"] } as const;
+const quote = { noun: "quote", date: "quote_date", expected: "expiry_date", status: "document_status", statusColumn: "documentStatus", notTotalled: ["draft", "cancelled", "superseded", "rejected"], counted: ["accepted"], parent: "quote_id" } as const;
+const order = { noun: "order", notTotalled: ["draft", "pending_approval", "cancelled", "superseded"] } as const;
 const proforma = { noun: "proforma", date: "proforma_date", expected: "expiry_date", status: "document_status", statusColumn: "documentStatus", notTotalled: ["cancelled"], parent: "proforma_id" } as const;
 
 export const DOCUMENT_LISTS = {
-  "sales-quote": tradeList({ ...quote, scope: "sales", table: "sales_quotes", lines: "sales_quote_lines", party: CUSTOMER, entity: "sales_quote" }),
-  "purchase-quote": tradeList({ ...quote, scope: "purchases", table: "purchase_quotes", lines: "purchase_quote_lines", party: SUPPLIER, entity: "purchase_quote" }),
+  "sales-quote": tradeList({ ...quote, scope: "sales", table: "sales_quotes", lines: "sales_quote_lines", quotes: SALES_ORDER_SIDE, party: CUSTOMER, entity: "sales_quote" }),
+  "purchase-quote": tradeList({ ...quote, scope: "purchases", table: "purchase_quotes", lines: "purchase_quote_lines", quotes: PURCHASE_ORDER_SIDE, party: SUPPLIER, entity: "purchase_quote" }),
   "sales-order": tradeList({
     ...order, scope: "sales", table: "sales_orders", lines: "sales_order_lines", parent: "order_id", party: CUSTOMER, entity: "sales_order",
     date: "order_date", expected: "delivery_date", status: "document_status", statusColumn: "documentStatus", counted: ["active", "draft"], orders: SALES_ORDER_SIDE,

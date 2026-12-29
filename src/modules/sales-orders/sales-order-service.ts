@@ -11,7 +11,8 @@ import { createInvoice } from "@/modules/sales-invoices/invoice-service";
 import { listRelatedSalesInvoices } from "@/modules/sales-invoices/related-invoices";
 import { NOT_INVOICED, getOrderInvoicing, listSalesOrderInvoicing, orderInvoiceLinesInput, resyncSalesOrderAfterEdit, type OrderInvoiceChoice } from "./order-invoicing";
 import { firstLiveInvoice, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
-import { getOrderFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { madeWithoutOrder } from "@/modules/documents/engine/made-from-quote";
+import { getOrderFulfilment, lineFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
@@ -27,7 +28,9 @@ import {
   issueTradeDocument,
   listTradeDocumentRevisions,
   saveTradeDocument,
+  tradeDocumentState,
   type TradeDocumentConfig,
+  type TradeSaveOptions,
 } from "@/modules/documents/engine/trade-document-engine";
 
 export type SalesOrderStatus = "draft" | "active" | "completed" | "cancelled" | "superseded";
@@ -71,12 +74,11 @@ export const salesOrderDocument: TradeDocumentConfig = {
     linkFromReference: false,
     // A customer can order a quote in parts (separate LPOs per phase or site).
     allowSeveral: true,
-    keptBy: (sqlite, quoteId) => firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId, true),
+    keptBy: (sqlite, quoteId) => firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId, { onlyDirect: true }),
   },
   // A completed order can still be edited (extra work); its status follows its invoices again after the save.
   editClosed: true,
   afterSave: (sqlite, orderId) => resyncSalesOrderAfterEdit(sqlite, orderId),
-  reopenable: true,
   followers: [{ table: "sales_proformas", column: "sales_order_id", numberColumn: "proforma_number", label: "pro forma" }],
   referencedBy: (sqlite, orderId) => firstReference(sqlite, orderId, [
     { table: "sales_invoices", column: "sales_order_id", numberColumn: "invoice_number", label: "invoice" },
@@ -141,11 +143,10 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
     project: header.order.projectId ? lookups.projectById.get(header.order.projectId) ?? null : null,
     // "received" is the delivered quantity: the fields keep the order-line shape shared with purchase orders.
     lines: lines.map((line) => {
-      const receivedMicros = fulfilment.doneByLine.get(line.id) ?? 0;
       return decoratePricedLine(line, lookups, {
         headerProjectId: header.order.projectId,
         customFields,
-        extra: { receivedMicros, remainingMicros: Math.max(0, line.quantityMicros - receivedMicros) },
+        extra: lineFulfilment(fulfilment, line),
       });
     }),
     relatedInvoices,
@@ -154,11 +155,14 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
     /** Delivered beyond the order's quantities, and the delivery notes that count on it. */
     fulfilment: { surplusMicros: fulfilment.surplusMicros, documents: fulfilment.documents },
     linkedQuote,
+    /** What was made straight from its quote and doesn't count on it. */
+    notOnOrder: header.order.salesQuoteId && header.order.documentStatus !== "cancelled" ? madeWithoutOrder(context.sqlite, "sales", header.order.salesQuoteId) : [],
+    state: tradeDocumentState(salesOrderDocument, businessId, userId, orderId),
   };
 }
 
-export function saveSalesOrder(businessId: string, userId: string, input: SalesOrderInput, intent: SalesOrderIntent, orderId?: string) {
-  return saveTradeDocument(salesOrderDocument, businessId, userId, input, intent, orderId);
+export function saveSalesOrder(businessId: string, userId: string, input: SalesOrderInput, intent: SalesOrderIntent, orderId?: string, options?: Pick<TradeSaveOptions, "ordersKnown">) {
+  return saveTradeDocument(salesOrderDocument, businessId, userId, input, intent, orderId, options);
 }
 
 export function issueSalesOrder(businessId: string, userId: string, orderId: string) {
@@ -169,7 +173,7 @@ export function closeSalesOrder(businessId: string, userId: string, orderId: str
   closeTradeDocument(salesOrderDocument, businessId, userId, orderId);
 }
 
-/** An order completed by hand is active again. */
+/** An order completed by hand, or cancelled, is active again (a draft when it was never issued). */
 export function reopenSalesOrder(businessId: string, userId: string, orderId: string) {
   reopenTradeDocument(salesOrderDocument, businessId, userId, orderId);
 }
@@ -180,11 +184,6 @@ export function cancelSalesOrder(businessId: string, userId: string, orderId: st
 
 export function deleteSalesOrder(businessId: string, userId: string, orderId: string) {
   deleteTradeDocument(salesOrderDocument, businessId, userId, orderId);
-}
-
-/** Nothing is made from the order yet, so a revision can take its place. */
-export function isSalesOrderRevisable(businessId: string, userId: string, orderId: string) {
-  return !salesOrderDocument.liveDownstream?.(getBusinessDb(businessId, userId).sqlite, orderId);
 }
 
 export function createSalesOrderRevision(businessId: string, userId: string, sourceOrderId: string): string {
