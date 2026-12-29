@@ -196,12 +196,12 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
 
     // Switch to Cash Basis and submit form
     await selectComboboxOption(page, basisSelect, 'cash');
-    await page.getByRole('button', { name: 'Update', exact: true }).click();
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
     await expect(page).toHaveURL(/basis=cash/);
 
     // Switch back to Accrual Basis
     await selectComboboxOption(page, basisSelect, 'accrual');
-    await page.getByRole('button', { name: 'Update', exact: true }).click();
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
     await expect(page).not.toHaveURL(/basis=cash/);
 
     // Verify export CSV button is present
@@ -221,7 +221,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
       await rowCheckboxes.first().click();
 
       // Verify BatchActionBar floating bar appears at bottom
-      const batchBar = page.getByText(/of \d+ selected/i);
+      const batchBar = page.getByText(/^\d+ selected$/i);
       await expect(batchBar).toBeVisible();
       await expect(page.getByRole('button', { name: /Export CSV/i }).first()).toBeVisible();
       await expect(page.getByRole('button', { name: /^Print$/i })).toHaveCount(0);

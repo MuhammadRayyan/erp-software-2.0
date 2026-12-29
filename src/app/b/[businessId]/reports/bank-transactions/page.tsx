@@ -159,7 +159,7 @@ export default async function BankTransactionsReportPage({
                           {row.bank_account_name}
                         </Link>
                       </td>
-                      <td>{formatDate(row.date)}</td>
+                      <td className="whitespace-nowrap">{formatDate(row.date)}</td>
                       <td>
                         {href ? (
                           <Link href={href} className="text-primary hover:underline">{journalSourceLabel(row.source_type)}</Link>

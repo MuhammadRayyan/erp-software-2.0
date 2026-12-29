@@ -106,8 +106,8 @@ export default async function GeneralLedgerPage({
                 return (
                   <tr key={`${row.journal_entry_id}-${row.position}`}>
                     <td><span className="font-medium">{row.account_name}</span></td>
-                    <td>{formatDate(row.date)}</td>
-                    <td>
+                    <td className="whitespace-nowrap">{formatDate(row.date)}</td>
+                    <td className="whitespace-nowrap">
                       <Link
                         href={`/b/${businessId}/accounting/journal/${row.journal_entry_id}`}
                         className="tabular font-medium text-primary hover:underline"

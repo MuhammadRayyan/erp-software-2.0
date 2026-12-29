@@ -87,7 +87,7 @@ test("customers: every problem is listed by row in plain words, and one bad row 
     "Good Co,,,,,,",
     ",x@y.ae,,,,,",
     "Bad Co,not-an-email,9.7150E+11,1.00235E+14,Atlantis,,soon",
-    `${"N".repeat(101)},,,12345,,Dubay,400`,
+    `${"N".repeat(161)},,,12345,,Dubay,400`,
   ].join("\n"));
   assert.deepEqual([result.added, result.problems, result.imported], [1, 3, false]);
   assert.equal(count("customers"), before);
@@ -96,7 +96,7 @@ test("customers: every problem is listed by row in plain words, and one bad row 
   assert.match(bad.join("\n"), /Phone “9.7150E\+11”: Excel shortened this number[\s\S]*TRN “1.00235E\+14”: Excel shortened[\s\S]*Country “Atlantis”: No country has this name or code[\s\S]*Payment terms \(days\) “soon”: Enter a number of days[\s\S]*Email “not-an-email”: Enter a valid email/);
   assert.equal(bad.length, 5);
   assert.deepEqual(long.map((note) => note.replace(/“.*”/, "“”")), [
-    "Customer name “”: Use at most 100 characters", "Payment terms (days) “”: Use 365 or less",
+    "Customer name “”: Use at most 160 characters", "Payment terms (days) “”: Use 365 or less",
     "TRN “”: UAE TRN must be exactly 15 numeric digits starting with 1", "Emirate or region “”: Choose an emirate",
   ]);
 });
