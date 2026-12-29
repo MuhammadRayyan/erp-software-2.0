@@ -6,6 +6,7 @@ import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronDown } from "lucide-react";
 import { Controller, useWatch } from "react-hook-form";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { useSaveForm } from "@/hooks/use-save-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,7 +42,7 @@ const EMIRATE_OPTIONS = [{ value: "", label: "Choose…" }, ...emirates.map((emi
 export function BusinessForm() {
   const [serverError, setServerError] = useState("");
   const [showDetails, setShowDetails] = useState(false);
-  const { register, handleSubmit, setError, setValue, control, formState: { errors, isSubmitting } } = useSaveForm<Values>({
+  const { register, handleSubmit, setError, setValue, control, unfinished, formState: { errors, isSubmitting } } = useSaveForm<Values>({
     resolver: zodResolver(newBusinessInputSchema),
     // Validate on submit, then live as the user corrects fields. Blur validation
     // inserted error text that shifted the Save button mid-click.
@@ -72,7 +73,7 @@ export function BusinessForm() {
 
   return (
     <form onSubmit={handleSubmit(submit, focusFirstInvalidField)} className="space-y-7" noValidate>
-      {serverError && <FormError message={serverError} />}
+      <UnfinishedBanner unfinished={unfinished} />{serverError && <FormError message={serverError} />}
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Business details</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">

@@ -511,7 +511,7 @@ test("a refund's page links its party, what it pays back, the bank account, its 
   const made = refund("customer", [from("payment", receipt.id, "100.00"), from("note", note, "50.00")]);
   const html = await page("customer", made.id);
   const hrefs = (markup: string) => new Set([...markup.matchAll(/href="([^"]+)"/g)].map((match) => match[1].replace(`/b/${b}/`, "")));
-  for (const href of [`customers/${who}`, `sales/receipts/${receipt.id}`, `sales/credit-notes/${note}`, "purchases/payments", `sales/refunds/${made.id}/edit`, `/api/businesses/${b}/documents/customer-refund/${made.id}/pdf`]) assert.ok(hrefs(html).has(href), href);
+  for (const href of [`customers/${who}?returnTo=${encodeURIComponent(`/sales/refunds/${made.id}`)}`, `sales/receipts/${receipt.id}`, `sales/credit-notes/${note}`, "purchases/payments", `sales/refunds/${made.id}/edit`, `/api/businesses/${b}/documents/customer-refund/${made.id}/pdf`]) assert.ok(hrefs(html).has(href), href);
   assert.match(html, new RegExp(`${made.refundNumber}[\\s\\S]*AED.150\\.00[\\s\\S]*PAID TO`));
   assert.match(html, />\s*Email</);
 
@@ -530,6 +530,6 @@ test("a refund's page links its party, what it pays back, the bank account, its 
   const them = supplier("Page");
   const back = refund("supplier", [from("payment", paysSupplier(them, "70.00").id, "70.00")]);
   const supplierPage = await page("supplier", back.id);
-  assert.ok(hrefs(supplierPage).has(`suppliers/${them}`) && hrefs(supplierPage).has("sales/receipts") && supplierPage.includes("RECEIVED FROM"));
+  assert.ok(hrefs(supplierPage).has(`suppliers/${them}?returnTo=${encodeURIComponent(`/purchases/refunds/${back.id}`)}`) && hrefs(supplierPage).has("sales/receipts") && supplierPage.includes("RECEIVED FROM"));
   await assert.rejects(() => page("customer", back.id), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/, "a supplier refund has no page under Sales");
 });

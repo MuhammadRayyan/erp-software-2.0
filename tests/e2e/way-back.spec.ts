@@ -9,11 +9,14 @@ test.beforeAll(async () => {
   const { createBusiness } = await import("../../src/core/businesses/business-service");
   const { getBusinessDb } = await import("../../src/core/db/business");
   const { getSystemSqlite } = await import("../../src/core/db/system");
+  const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
   const { createCustomer } = await import("../../src/modules/customers/customer-service");
   const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
   const { saveSalesQuote } = await import("../../src/modules/sales-quotes/quote-service");
   const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
   const { id } = createBusiness({ name: `Way back ${Date.now()}`, country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, admin);
+  // A new business has no account to be paid into.
+  saveBankAccount(id, admin, { name: "Way back bank", currencyCode: "AED" } as never);
   const { sqlite, paths } = getBusinessDb(id, admin);
   const today = new Date().toISOString().slice(0, 10);
   const customerName = "Way back customer";
@@ -164,12 +167,6 @@ test("Back after a save leads to the page before the form, without the message a
 });
 
 test("a window with typed text asks before it closes; what was typed goes along to the full form", async ({ page }) => {
-  await page.goto(`${own.base}/banking/accounts/new?type=bank`);
-  await page.getByLabel(/^(Account )?name/i).first().fill("Way back bank");
-  await page.getByLabel("IBAN").fill("AE070331234567890123456");
-  await page.getByRole("button", { name: /^(Save|Create) account$|^Save$/ }).click();
-  await at(page, /\/banking\/accounts\/[0-9a-f-]{36}$/);
-
   await page.goto(`${own.base}/sales/invoices/${own.invoiceId}`);
   await page.getByRole("button", { name: "Record receipt", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "Record receipt" });
