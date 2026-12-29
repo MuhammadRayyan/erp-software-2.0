@@ -66,6 +66,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
       businessId={businessId}
       orderId={orderId}
       status={record.order.documentStatus}
+      state={record.state}
       customers={customers.map(({ id, name, isActive, defaultCurrencyCode, creditLimitMinor }) => ({ id, name, isActive, defaultCurrencyCode, creditLimitMinor }))}
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects}

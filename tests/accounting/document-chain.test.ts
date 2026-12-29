@@ -540,14 +540,20 @@ test("New revision is not offered on an order with a delivery note or goods rece
   for (const side of SIDES) {
     const s = books[side];
     const orderId = s.order(s.party(), "");
-    const revisable = async () => passed<{ revisable: boolean }>(await open(s.orderPage(), { orderId }), "state").revisable;
+    const state = async () => passed<{ revisable: boolean; revisionWaiting: boolean }>(await open(s.orderPage(), { orderId }), "state");
+    const revisable = async () => (await state()).revisable;
     assert.equal(await revisable(), true, side);
     const note = s.deliverOrder(orderId);
     assert.equal(await revisable(), false);
+    assert.equal((await state()).revisionWaiting, false, "Edit doesn't send you to a revision for another currency");
     assert.throws(() => s.reviseOrder(orderId), /is linked to (delivery note|goods receipt) \S+\. Edit the order instead\.$/);
     s.voidNote(note);
     assert.equal(await revisable(), true);
     s.reviseOrder(orderId);
+    // Another currency goes into the draft that waits, until something is made from the order: then that draft can't replace it.
+    assert.deepEqual([await revisable(), (await state()).revisionWaiting], [false, true]);
+    s.deliverOrder(orderId);
+    assert.equal((await state()).revisionWaiting, false);
   }
 });
 

@@ -75,6 +75,7 @@ export default async function EditPurchaseQuotePage({
         quoteId={quoteId}
         wordsOnly={wordsOnly}
         status={record.quote.documentStatus}
+        state={record.state}
         suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}

@@ -144,6 +144,7 @@ export function DocumentViewActions({
 
   return (
     <>
+      <div className={hint ? "grid min-w-64 gap-2" : "contents"}>
       <div className="flex flex-wrap gap-2 lg:justify-end">
         {editHref && (
           <Button press permission="edit" variant="secondary" asChild>
@@ -288,7 +289,9 @@ export function DocumentViewActions({
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        {hint && <p className="basis-full text-[13px] text-muted-foreground lg:text-right">{hint}</p>}
+      </div>
+      {/* As wide as the buttons: its own length would take the room of the document's name. */}
+      {hint && <p className="w-0 min-w-full text-[13px] text-muted-foreground lg:text-right">{hint}</p>}
       </div>
 
       <ConfirmDialog

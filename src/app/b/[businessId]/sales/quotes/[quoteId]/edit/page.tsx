@@ -65,6 +65,7 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
       quoteId={quoteId}
       wordsOnly={wordsOnly}
       status={record.quote.documentStatus as any}
+      state={record.state}
       customers={customers.map(({ id, name, isActive, defaultCurrencyCode, creditLimitMinor }) => ({ id, name, isActive, defaultCurrencyCode, creditLimitMinor }))}
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects}

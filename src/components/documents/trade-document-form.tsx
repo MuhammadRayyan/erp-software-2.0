@@ -42,6 +42,7 @@ import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
+import type { TradeDocumentState } from "@/modules/documents/engine/trade-document-engine";
 
 /**
  * What differs between the sales/purchase quote and order forms. Everything
@@ -106,6 +107,15 @@ export type TradeDocumentFormSlot = {
   minorUnit: number;
 };
 
+export type RevisionState = Pick<TradeDocumentState, "revisable" | "revisionWaiting">;
+
+/** Why the currency of an issued one is greyed, and what does help: a revision only while one can be made. */
+function otherCurrency(kind: TradeDocumentFormConfig["kind"], state?: RevisionState) {
+  if (state?.revisable) return "Another currency needs a new revision.";
+  if (state?.revisionWaiting) return "Another currency is chosen in the draft revision.";
+  return `An issued ${kind.endsWith("proforma") ? "pro forma" : kind.endsWith("quote") ? "quote" : "order"} keeps its currency. Duplicate it for another.`;
+}
+
 export function TradeDocumentForm({
   config,
   schema,
@@ -126,6 +136,7 @@ export function TradeDocumentForm({
   termsOptions = [],
   formExtras,
   wordsOnly = false,
+  state,
   onSave,
   slots,
 }: {
@@ -151,6 +162,8 @@ export function TradeDocumentForm({
   formExtras?: DocumentFormExtras;
   /** An accepted quote: only its reference, validity and wording. */
   wordsOnly?: boolean;
+  /** Of an issued quote or order: where another currency can be chosen. */
+  state?: RevisionState;
   /** Saves and, on success, redirects (the server action does). `ordersKnown`: the orders its quote had when this one was started; one made since is said first (`orders`). */
   onSave: (values: any, intent: TradeDocumentSaveIntent, ordersKnown?: string[]) => Promise<ActionResult | { error?: string; fieldErrors?: Record<string, string[]>; orders?: (NamedDocument & { id: string })[] }>;
   /**
@@ -508,7 +521,7 @@ export function TradeDocumentForm({
               disabled={issued}
               onChange={(field, value, byHand) => setValue(field, value, { shouldDirty: byHand })}
             />
-            {issued && <p className="text-xs text-muted-foreground">{config.kind.endsWith("proforma") ? "An issued pro forma keeps its currency. Duplicate it for another." : "Another currency needs a new revision."}</p>}
+            {issued && <p className="text-xs text-muted-foreground">{otherCurrency(config.kind, state)}</p>}
           </>}
         />
       }

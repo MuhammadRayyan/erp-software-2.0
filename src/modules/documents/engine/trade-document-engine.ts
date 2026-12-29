@@ -919,6 +919,8 @@ export type TradeDocumentState = {
   draftRevision: boolean;
   /** Nothing beyond a draft is made from it, and no draft revision waits beside it. */
   revisable: boolean;
+  /** Only a draft revision that already waits beside it keeps it from being revised. */
+  revisionWaiting: boolean;
   /** Reopen makes it "issued" again, or the draft it was; null when there is nothing to undo. */
   reopen: "issued" | "draft" | null;
   /** Posted delivery notes (goods receipts) on a quote. */
@@ -937,9 +939,12 @@ export function tradeDocumentState(config: TradeDocumentConfig, businessId: stri
   const delivered = (config.deliveredOn?.(sqlite, documentId) ?? []).map(({ id, number }) => ({ id, number }));
   const linked = config.liveDownstream?.(sqlite, documentId) ?? null;
   const draftBeside = () => sqlite.prepare(`SELECT 1 FROM ${config.table} WHERE id IN (SELECT value FROM json_each(?)) AND id <> ? AND ${config.statusColumn} IN ('draft', 'pending_approval')`).get(JSON.stringify(familyIds(sqlite, config, header)), documentId);
+  const replaceable = !config.withoutRevisions && current && !config.liveDownstream?.(sqlite, documentId, !config.editClosed);
+  const waiting = replaceable && Boolean(draftBeside());
   return {
     draftRevision: !current && isDraft(config, header),
-    revisable: !config.withoutRevisions && current && !config.liveDownstream?.(sqlite, documentId, !config.editClosed) && !draftBeside(),
+    revisable: replaceable && !waiting,
+    revisionWaiting: waiting,
     reopen: !current ? null
       : status === "cancelled" ? (wasIssued(config, header) ? "issued" : "draft")
       : status === config.statuses.declined || (closedByHand(config, header) && (config.editClosed || !(linked || delivered.length))) ? "issued" : null,

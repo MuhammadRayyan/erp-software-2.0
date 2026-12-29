@@ -74,6 +74,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
         businessId={businessId}
         orderId={orderId}
         status={record.order.status}
+        state={record.state}
         suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode }) => ({ id, name, isActive, defaultCurrencyCode }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}

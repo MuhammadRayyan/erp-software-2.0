@@ -2,6 +2,7 @@
 
 import {
   TradeDocumentForm,
+  type RevisionState,
   type TradeDocumentFormConfig,
   type TradeDocumentItem,
   type TradeDocumentParty,
@@ -52,6 +53,7 @@ export function PurchaseQuoteForm({
   lineCustomFields?: CustomFieldInputDefinition[];
   termsOptions?: TermsSectionOption[];
   formExtras?: DocumentFormExtras;
+  state?: RevisionState;
   /** Accepted: only its reference, validity and wording. */
   wordsOnly?: boolean;
 }) {
