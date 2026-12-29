@@ -241,6 +241,9 @@ export function OpeningBalancesForm({
                                     : "Enter what you owed each supplier as a purchase invoice dated on or before the opening date."}
                                 </InfoTip>
                               )}
+                              {acct.accountId === "acct-payroll-payable-2200" && (
+                                <InfoTip label={`About ${acct.name}`}>Salaries you still owe can only be paid from payslips. Leave this empty, and make their payslips for that month, dated on the opening date.</InfoTip>
+                              )}
                             </span>
                           </td>
                           <td className="text-xs text-muted-foreground">{acct.groupName}</td>

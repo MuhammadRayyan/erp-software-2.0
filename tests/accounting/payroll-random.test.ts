@@ -73,7 +73,7 @@ for (const seed of SEEDS) test(`payroll in random order, seed ${seed}`, () => {
   const changeSalary = (payDifference: boolean) => {
     const employeeId = pick(staff), fromPeriod = pick(MONTHS);
     const input = { id: listEmployeeSalaries(b, u, employeeId).find((salary) => salary.fromPeriod === fromPeriod)?.id, employeeId, fromPeriod, payDifference, items: [{ itemId: BASIC, amountMinor: int(100_000, 900_000) }, { itemId: "item-housing-allowance", amountMinor: random() < 0.5 ? int(1, 200_000) : 0 }] };
-    const difference = previewSalaryDifference(b, u, input);
+    const { difference } = previewSalaryDifference(b, u, input);
     saveSalary(b, u, input);
     const last = sqlite.prepare("SELECT MAX(period) FROM payslips WHERE employee_id = ? AND document_status = 'posted'").pluck().get(employeeId) as string | null;
     const next = last && getPayrollMonth(b, u, shiftPeriod(last, 1)).rows.find((row) => row.employeeId === employeeId);
@@ -102,7 +102,8 @@ for (const seed of SEEDS) test(`payroll in random order, seed ${seed}`, () => {
     bonus() { const period = pick(MONTHS); payslips.savePayslip(b, u, { employeeId: pick(staff), period, date: day(period), autoPost: random() < 0.8, lines: [{ itemId: "item-bonus-commission", type: "earnings", description: "Bonus", accountId: salaries, amountMinor: int(1, 90_000) }] } as never); },
     final() {
       const period = pick(MONTHS);
-      const { initial, initialDefaults } = newPayslipFormData(b, u, { employeeId: pick(staff), period, date: day(period), final: true, gratuityMinor: int(0, 3_000_000), leaveMinor: int(0, 100_000) }).form;
+      const { isBlocked, form: { initial, initialDefaults } } = newPayslipFormData(b, u, { employeeId: pick(staff), period, date: day(period), final: true, gratuityMinor: int(0, 3_000_000), leaveMinor: int(0, 100_000) });
+      if (isBlocked) return;
       payslips.savePayslip(b, u, { ...initial, payslipNumber: null, leavingDate: initialDefaults!.leavingDate, autoPost: random() < 0.7, lines: initial.lines.map((line) => ({ itemId: line.itemId || null, type: line.type, description: line.description, accountId: line.accountId, advanceId: line.advanceId, amountMinor: Math.round(Number(line.amount) * 100) })) } as never);
     },
     backAgain() { sqlite.prepare("UPDATE employees SET leaving_date = NULL WHERE id = ?").run(pick(staff)); },
@@ -138,7 +139,7 @@ for (const seed of SEEDS) test(`payroll in random order, seed ${seed}`, () => {
     // A refusal is fine (paid, taken back, over the pay…), a failed check in a step is not; what must hold is that it changed nothing by halves.
     try { steps[name](); done[name] = (done[name] ?? 0) + 1; } catch (error) { assert.ok(error instanceof Error && !(error instanceof assert.AssertionError) && !/SQLITE|undefined|not a function/i.test(`${(error as { code?: string }).code} ${error.message}`.replace(/^undefined /, "")), `${at}: ${error}`); }
     const due = payments.listUnpaidPayslips(b, u).reduce((sum, payslip) => sum + payslip.balanceMinor, 0);
-    const { summary } = listEmployeesPaginated(b, u, { pageSize: 50 });
+    const { summary } = listEmployeesPaginated(b, u, { pageSize: 50, status: "all" });
     assert.equal(balance(PAYABLE) + due, 0, `${at}: Payroll Payable`);
     assert.equal(summary.salaryDueMinor, due, `${at}: the employees list`);
     const unassigned = balance(ADVANCES) - summary.advanceBalanceMinor;

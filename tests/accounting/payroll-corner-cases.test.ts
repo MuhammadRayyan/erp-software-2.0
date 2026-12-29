@@ -449,7 +449,7 @@ test("a salary corrected without an allowance owes no difference for months that
   post("2026-01", id);
   // 7,000 was paid for January; 5,500 all in is less.
   const input = { id: listEmployeeSalaries(b, u, id)[0].id, employeeId: id, fromPeriod: "2024-01", items: [{ itemId: BASIC, amountMinor: 550_000 }], payDifference: true };
-  assert.equal(previewSalaryDifference(b, u, input), null);
+  assert.deepEqual(previewSalaryDifference(b, u, input), { difference: null, paidAbove: { amountMinor: 150_000, label: "January 2026" } });
   saveSalary(b, u, input);
   assert.equal(row("2026-02", id).netMinor, 550_000);
 });
@@ -459,7 +459,7 @@ test("the first salary of someone already paid by hand adds no difference that w
   const id = saveEmployee(b, u, { name: "Sam", joiningDate: "2026-01-01" } as never);
   savePayslip(b, u, { employeeId: id, period: "2026-01", date: "2026-01-31", lines: [line(BASIC, 500_000)], autoPost: true } as never);
   const input = { employeeId: id, fromPeriod: "2026-01", items: [{ itemId: BASIC, amountMinor: 600_000 }], payDifference: true };
-  const shown = previewSalaryDifference(b, u, input)?.amountMinor ?? 0;
+  const shown = previewSalaryDifference(b, u, input).difference?.amountMinor ?? 0;
   saveSalary(b, u, input);
   assert.deepEqual([row("2026-02", id).salaryMinor, row("2026-02", id).additionsMinor], [600_000, shown]);
 });

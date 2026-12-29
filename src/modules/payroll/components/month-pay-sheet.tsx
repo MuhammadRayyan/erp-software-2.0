@@ -21,6 +21,7 @@ import { unpaidLeaveMinor } from "../payroll-rules";
 import { periodLabel } from "../payroll-periods";
 import type { MonthItem, MonthPayBox, MonthPayDetail } from "../services/payroll-month-service";
 import { amountOf, amountText, daysOf, readAmount } from "./money-text";
+import { PaidTooMuchNotice } from "./paid-too-much";
 
 type Typed = { amount: string; note: string };
 
@@ -189,7 +190,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
         <SheetBody>
           {!pay && !error && <div className="grid place-items-center py-16"><LoaderCircle className="size-5 animate-spin text-muted-foreground" aria-label="Loading" /></div>}
           <FormError message={error} />
-          {pay?.row.note && <Callout tone="warning">{pay.row.note}</Callout>}
+          {pay?.row.tooMuch ? <PaidTooMuchNotice businessId={businessId} currency={currency} entries={[pay.row.tooMuch]} onVoided={onClose} /> : pay?.row.note && <Callout tone="warning">{pay.row.note}</Callout>}
           {pay && side("earnings")}
           {pay && side("deduction")}
           {editable && pay!.more.length > added.length && (

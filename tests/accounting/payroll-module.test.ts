@@ -6,11 +6,12 @@ import { getSystemDb } from "../../src/core/db/system";
 import { users } from "../../src/core/db/system-schema";
 import { createBusiness } from "../../src/core/businesses/business-service";
 import { createDepartment } from "../../src/modules/payroll/services/department-service";
-import { getEmployee, listEmployeesPaginated, saveEmployee, setEmployeesActive } from "../../src/modules/payroll/services/employee-service";
+import { activateEmployees, getEmployee, listEmployeesPaginated, saveEmployee } from "../../src/modules/payroll/services/employee-service";
 import { listPayslipItems, savePayslipItem } from "../../src/modules/payroll/services/payslip-item-service";
 import { getPayslipWithLines, postPayslipToLedger, savePayslip, voidPayslip } from "../../src/modules/payroll/services/payslip-service";
 import { getAdvance, saveAdvance } from "../../src/modules/payroll/services/advance-service";
 import { getPayrollMonth } from "../../src/modules/payroll/services/payroll-month-service";
+import { switchOff } from "../support/deactivate";
 import { saveMonth } from "../support/payroll-month";
 import { calculateUaeEosb } from "../../src/modules/payroll/services/eosb-calculator";
 import { allocateNumber } from "../../src/modules/accounting/services/numbering-service";
@@ -169,13 +170,13 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     assert.deepEqual([list.summary.unfilteredTotal, list.summary.activeCount, list.summary.monthlySalaryMinor], [2, 2, 3800000]);
 
     // Toggle active status
-    setEmployeesActive(testBusinessId, testUserId, [emp2Id], false);
+    switchOff(getBusinessDb(testBusinessId, testUserId).sqlite, [emp2Id]);
     const updatedEmp2 = getEmployee(testBusinessId, testUserId, emp2Id);
     assert.equal(updatedEmp2?.isActive, false);
     assert.equal(updatedEmp2?.monthlySalaryMinor, 2000000, "deactivating keeps the salary");
     assert.ok(!getPayrollMonth(testBusinessId, testUserId, "2026-10").rows.some((row) => row.employeeId === emp2Id), "an inactive employee is not paid");
 
-    setEmployeesActive(testBusinessId, testUserId, [emp2Id], true);
+    activateEmployees(testBusinessId, testUserId, [emp2Id]);
     assert.equal(getEmployee(testBusinessId, testUserId, emp2Id)?.isActive, true);
   });
 

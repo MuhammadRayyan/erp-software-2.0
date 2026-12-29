@@ -57,8 +57,8 @@ function books(name: string) {
   /** What "Make final payslip" on the settlement opens. */
   const finalForm = (employeeId: string, lastDay: string) => {
     const settlement = getSettlement(b, u, employeeId, lastDay)!;
-    const { form, correctInstead } = newPayslipFormData(b, u, { employeeId, period: lastDay.slice(0, 7), date: lastDay, final: true, unpaidDays: settlement.leave.unpaidDays ?? 0, unusedDays: 0 });
-    return { settlement, correctInstead, lines: form.initialDefaults!.lines as Line[] };
+    const { form, isBlocked } = newPayslipFormData(b, u, { employeeId, period: lastDay.slice(0, 7), date: lastDay, final: true, unpaidDays: settlement.leave.unpaidDays ?? 0, unusedDays: 0 });
+    return { settlement, isBlocked, lines: (form.initialDefaults?.lines ?? []) as Line[] };
   };
   const final = (employeeId: string, lastDay: string, autoPost = true) => savePayslip(b, u, { employeeId, period: lastDay.slice(0, 7), date: lastDay, leavingDate: lastDay, lines: finalForm(employeeId, lastDay).lines, autoPost } as never);
   const paid = () => sqlite.prepare("SELECT COALESCE(SUM(net_amount_minor), 0) FROM payslips WHERE document_status = 'posted'").pluck().get() as number;
@@ -200,7 +200,7 @@ test("a month corrected by hand is not corrected again", () => {
   // Edited down to the days worked, as the settlement page asks for.
   const ann = employee(1_000_000, { joiningDate: "2025-06-01" });
   const [march] = post(ann, MAR);
-  assert.ok(finalForm(ann, "2026-03-15").correctInstead);
+  assert.ok(finalForm(ann, "2026-03-15").isBlocked);
   byHand(ann, MAR, [line(BASIC, 483_871)], { id: march, date: "2026-03-31" });
   assert.deepEqual(finalForm(ann, "2026-03-15").lines, []);
   // The late days entered on the payslip itself.
@@ -212,7 +212,7 @@ test("a month corrected by hand is not corrected again", () => {
   // The raise paid by hand before it was entered.
   const cid = employee(1_000_000);
   byHand(cid, JAN, [line(BASIC, 1_100_000)], { id: post(cid, JAN)[0] });
-  assert.equal(previewSalaryDifference(b, u, { employeeId: cid, fromPeriod: JAN, items: [{ itemId: BASIC, amountMinor: 1_100_000 }], id: undefined } as never) ?? null, null);
+  assert.equal(previewSalaryDifference(b, u, { employeeId: cid, fromPeriod: JAN, items: [{ itemId: BASIC, amountMinor: 1_100_000 }], id: undefined } as never).difference, null);
   raise(cid, JAN, 1_100_000);
   assert.equal(row(FEB, cid).netMinor, 1_100_000);
   // An extra allowance paid once is no raise.
@@ -283,7 +283,7 @@ test("gratuity of someone who left goes by their last salary on every screen", (
   const { b, employee, raise } = books("Last salary LLC");
   const ann = employee(1_000_000, { leavingDate: "2026-10-31" });
   raise(ann, "2026-12", 1_200_000, false);
-  const figures = [getEmployeeBalances(b, u, getEmployee(b, u, ann)!).gratuityMinor, listEmployeesPaginated(b, u).rows[0].gratuityMinor, listEndOfService(b, u)[0].gratuityMinor, previewGratuityAccrual(b, u, "2026-12").lines[0].liabilityMinor];
+  const figures = [getEmployeeBalances(b, u, getEmployee(b, u, ann)!).gratuityMinor, listEmployeesPaginated(b, u, { status: "all" }).rows[0].gratuityMinor, listEndOfService(b, u)[0].gratuityMinor, previewGratuityAccrual(b, u, "2026-12").lines[0].liabilityMinor];
   assert.deepEqual(new Set(figures).size, 1, figures.join());
   assert.equal(getSettlement(b, u, ann)!.basicSalaryMinor, 1_000_000);
 });

@@ -14,14 +14,14 @@ import {
 import { isPeriod } from "../payroll-periods";
 import { deleteDraftAdvance, postDraftAdvance, recordAdvanceRepayment, recordAdvanceRepayments, saveAdvance, voidAdvance, voidAdvanceRepayment } from "../services/advance-service";
 import { createDepartment, deleteDepartment, renameDepartment, setDepartmentsActive } from "../services/department-service";
-import { listEmployeesPaginated, saveEmployee, setEmployeesActive, type EmployeeListRow } from "../services/employee-service";
+import { activateEmployees, listEmployeesPaginated, recordLastWorkingDay, saveEmployee, type EmployeeListRow } from "../services/employee-service";
 import { postGratuityAccrual, reverseGratuityAccrual } from "../services/gratuity-accrual-service";
 import { deleteLeave, saveLeave } from "../services/leave-service";
 import { getMonthPay, previewMonthGratuity, saveEntries, savePayrollMonth, type GratuityToSetAside, type MonthPayDetail, type MonthResult } from "../services/payroll-month-service";
 import { deletePayslipItem, movePayslipItem, savePayslipItem, setPayslipItemsActive } from "../services/payslip-item-service";
 import { deleteDraftPayslip, getPayslipDefaults, postPayslipToLedger, savePayslip, voidPayslip } from "../services/payslip-service";
 import { deleteDraftSalaryPayment, paySalaries, postDraftSalaryPayment, saveSalaryPayment, voidSalaryPayment } from "../services/salary-payment-service";
-import type { SalaryDifference } from "../services/corrections";
+import type { PostedDifference } from "../services/corrections";
 import { deleteSalary, getRaiseBasis, previewSalaryDifference, raiseSalaries, saveSalary, type RaiseBasis } from "../services/salary-service";
 
 /** Payroll screens show each other's figures (paid, owed, balances), so a change refreshes them all. */
@@ -60,11 +60,21 @@ export async function exportEmployeesAction(businessId: string, query: unknown):
   } catch (error) { return failed(error, "The list couldn't be exported. Try again."); }
 }
 
-export async function setEmployeesActiveAction(businessId: string, ids: string[], active: boolean): Promise<BatchActionResult> {
+export async function activateEmployeesAction(businessId: string, ids: string[]): Promise<BatchActionResult> {
   const { user } = await requirePermission(businessId, "payroll", "edit");
-  const result = setEmployeesActive(businessId, user.id, ids, active);
+  const result = activateEmployees(businessId, user.id, z.array(z.string()).parse(ids));
   refresh(businessId);
   return result;
+}
+
+/** Deactivating somebody: from the day after this one they have left. */
+export async function recordLastWorkingDayAction(businessId: string, ids: string[], lastDay: string): Promise<ActionResult<{ result: BatchActionResult }>> {
+  try {
+    const { user } = await requirePermission(businessId, "payroll", "edit");
+    const result = recordLastWorkingDay(businessId, user.id, z.array(z.string()).parse(ids), z.string().parse(lastDay));
+    refresh(businessId);
+    return { result };
+  } catch (error) { return failed(error, "The last working day could not be saved."); }
 }
 
 export async function createDepartmentAction(businessId: string, name: unknown): Promise<ActionResult<{ id: string }>> {
@@ -139,12 +149,13 @@ export async function raiseSalariesAction(businessId: string, input: unknown): P
   } catch (error) { return failed(error, "The salaries could not be saved."); }
 }
 
-/** What a salary starting in a month already posted leaves to pay; null for nothing, or while the form is not complete. */
-export async function previewSalaryDifferenceAction(businessId: string, input: unknown): Promise<{ difference: SalaryDifference | null }> {
+/** What a salary starting in a month already posted leaves to pay, or what was paid above it; neither while the form is not complete. */
+export async function previewSalaryDifferenceAction(businessId: string, input: unknown): Promise<PostedDifference> {
   const { user } = await requirePermission(businessId, "payroll", "view");
   const parsed = salaryInputSchema.safeParse(input);
-  if (!parsed.success) return { difference: null };
-  try { return { difference: previewSalaryDifference(businessId, user.id, parsed.data) }; } catch { return { difference: null }; }
+  const none = { difference: null, paidAbove: null };
+  if (!parsed.success) return none;
+  try { return previewSalaryDifference(businessId, user.id, parsed.data); } catch { return none; }
 }
 
 export async function deleteSalaryAction(businessId: string, id: string): Promise<ActionResult> {

@@ -20,6 +20,7 @@ const payslips = await import("../../src/modules/payroll/services/payslip-servic
 const advances = await import("../../src/modules/payroll/services/advance-service");
 const payments = await import("../../src/modules/payroll/services/salary-payment-service");
 const months = await import("../../src/modules/payroll/services/payroll-month-service");
+const { switchOff } = await import("../support/deactivate");
 const { saveMonth } = await import("../support/payroll-month");
 const { saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
@@ -309,8 +310,9 @@ test("joining or leaving in the month pays the days worked; before and after it,
   assert.deepEqual([row("2031-08")!.salaryMinor, row("2031-08")!.days], [100_000, "10 of 31 days"]);
   assert.equal(row("2031-09"), undefined);
   assert.throws(() => employees.saveEmployee(businessId, userId, { name: "Backwards", joiningDate: "2031-06-16", leavingDate: "2031-06-01" }), /before the joining date/);
-  employees.setEmployeesActive(businessId, userId, [joiner], false);
-  assert.equal(row("2031-07"), undefined);
+  // Nobody drops out of a month they worked in: the leaving date decides, not the switch.
+  switchOff(sqlite, [joiner]);
+  assert.deepEqual([row("2031-07")!.salaryMinor, row("2031-09")], [310_000, undefined]);
 });
 
 test("other allowances are an expense, never a deduction's income account", () => {

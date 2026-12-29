@@ -24,8 +24,11 @@ import { leaveDays } from "@/modules/payroll/components/money-text";
 import { AdvanceList, EmployeePaymentList } from "@/modules/payroll/components/payroll-money-lists";
 import { PayslipTable } from "@/modules/payroll/components/payslip-table";
 import { salaryDialogData } from "@/modules/payroll/components/salary-dialog-data";
+import { PaidTooMuchNotice } from "@/modules/payroll/components/paid-too-much";
+import { EMPLOYEE_STATUS, employeeStatus } from "@/modules/payroll/employee-status";
 import { EMPLOYEE_DOCUMENT_LABELS, PAY_METHOD_LABELS } from "@/modules/payroll/payroll-input";
 import { periodLabel } from "@/modules/payroll/payroll-periods";
+import { readPaidTooMuch } from "@/modules/payroll/services/corrections";
 import { EXPIRY_NOTICE_DAYS, getEmployee, getEmployeeBalances, listEmployeeDocuments, type EmployeeRecord } from "@/modules/payroll/services/employee-service";
 import { getEmployeeLeave } from "@/modules/payroll/services/leave-service";
 import { listEmployeeAdjustments, listEmployeeSalaries } from "@/modules/payroll/services/salary-service";
@@ -45,6 +48,7 @@ export default async function EmployeePage({ params, searchParams }: {
   const { user, access } = await requireModule(businessId, "payroll");
   const employee = getEmployee(businessId, user.id, employeeId);
   if (!employee) notFound();
+  const status = employeeStatus(employee, getBusinessTodayIso());
   const currency = access.business.currency;
   const base = `/b/${businessId}/payroll`;
   const pageHref = `${base}/employees/${employeeId}`;
@@ -62,7 +66,7 @@ export default async function EmployeePage({ params, searchParams }: {
       <Breadcrumbs businessId={businessId} items={[{ label: "Employees", href: `${base}/employees` }, { label: employee.name }]} />
       <PageHeader
         title={employee.name}
-        badges={!employee.isActive && <Badge tone="neutral">Inactive</Badge>}
+        badges={status !== "active" && <Badge tone={EMPLOYEE_STATUS[status].tone}>{EMPLOYEE_STATUS[status].label}</Badge>}
       >
         <Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`${base}/advances/new?employeeId=${employeeId}`}><HandCoins className="size-4" /> Give advance</DetourLink></Button>
         <Button press permission="edit" asChild variant="secondary"><DetourLink back="pass" href={`${pageHref}/edit`}><Pencil className="size-4" /> Edit</DetourLink></Button>
@@ -74,6 +78,7 @@ export default async function EmployeePage({ params, searchParams }: {
           </DropdownMenuContent>
         </DropdownMenu>
       </PageHeader>
+      {employee.leavingDate && <PaidTooMuchNotice businessId={businessId} currency={currency} entries={readPaidTooMuch(getBusinessDb(businessId, user.id).sqlite, { employeeId }).get(employeeId) ?? []} className="mb-5" />}
       <TabNav className="mb-5" ariaLabel="Employee sections" active={tab} items={tabs.map((key) => ({ key, label: key === "files" ? files.label : TABS[key], href: tabHref(key) }))} />
 
       {tab === "overview" && <Overview businessId={businessId} userId={user.id} employee={employee} pageHref={pageHref} />}
@@ -83,7 +88,7 @@ export default async function EmployeePage({ params, searchParams }: {
       {tab === "payslips" && <PayslipTable {...listProps} list={listDocuments("payslip", businessId, user.id, own)} serverSnapshot={snapshots["employee-payslips"]} />}
       {tab === "payments" && <EmployeePaymentList {...listProps} list={listDocuments("employee-payment", businessId, user.id, own)} serverSnapshot={snapshots["employee-payments"]} />}
       {tab === "advances" && <AdvanceList {...listProps} list={listDocuments("employee-advance", businessId, user.id, own)} serverSnapshot={snapshots["employee-advances"]} />}
-      {tab === "leave" && <EmployeeLeave businessId={businessId} employeeId={employeeId} {...getEmployeeLeave(businessId, user.id, employee)} today={getBusinessTodayIso()} serverSnapshot={snapshots["employee-leave"]} />}
+      {tab === "leave" && <EmployeeLeave businessId={businessId} {...getEmployeeLeave(businessId, user.id, employee)} today={getBusinessTodayIso()} serverSnapshot={snapshots["employee-leave"]} />}
       {tab === "files" && files?.content}
     </div>
   );

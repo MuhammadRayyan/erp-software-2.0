@@ -16,7 +16,8 @@ const { reconcileBusinessDatabase } = await import("../../src/core/db/reconcilia
 const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
-const { saveEmployee, setEmployeesActive } = await import("../../src/modules/payroll/services/employee-service");
+const { switchOff } = await import("../support/deactivate");
+const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { getPayslipWithLines, savePayslip, voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { setPayslipItemsActive } = await import("../../src/modules/payroll/services/payslip-item-service");
 const { recordAdvanceRepayment, saveAdvance, voidAdvance } = await import("../../src/modules/payroll/services/advance-service");
@@ -213,12 +214,12 @@ test("a month worked in part is paid by its days, and half a day away is rounded
   assert.throws(() => type(FEB, left, { unpaidDaysMicros: DAY }), /not paid in this month/);
 });
 
-test("someone inactive is not in the month, unless it already holds their salary", () => {
+test("someone switched off without a leaving date is not in the month, unless it already holds their salary", () => {
   const { b, employee, row, post } = books("Inactive LLC");
   const [paid, unpaid] = [employee("Paid"), employee("Unpaid")];
   post(JAN, [paid]);
   const { netMinor } = row(JAN, unpaid);
-  setEmployeesActive(b, u, [paid, unpaid], false);
+  switchOff(getBusinessDb(b, u).sqlite, [paid, unpaid]);
   assert.deepEqual(getPayrollMonth(b, u, JAN).rows.map((entry) => [entry.employeeId, entry.status]), [[paid, "unpaid"]]);
   assert.deepEqual(getPayrollMonth(b, u, FEB).rows, []);
   assert.throws(() => savePayrollMonth(b, u, { period: JAN, date: "2026-01-31", rows: [{ employeeId: unpaid, netMinor }] }), /not paid in this month any more/);
@@ -451,9 +452,9 @@ test("setting gratuity aside with the payslips books the month once and brings i
   type(JAN, ben, { unpaidDaysMicros: 31 * DAY });
   post(JAN, [ben], { post: false, setGratuityAside: true });
   assert.equal(booked(), 0, "drafts book nothing");
-  // 21 of 30 days' pay a year: 762 days each, and 731 once Ben's month away is on his payslip.
+  // 21 of 30 days' pay a year: 762 days, and 731 for Ben, whose month away counts once, before and after it is on his payslip.
   post(JAN, [ann], { setGratuityAside: true });
-  assert.deepEqual([booked(), account(PROVISION)], [1, 2 * 1_461_370]);
+  assert.deepEqual([booked(), account(PROVISION)], [1, 1_461_370 + 1_401_918]);
   post(JAN, [ben], { setGratuityAside: true });
   assert.deepEqual([booked(), account(PROVISION)], [1, 1_461_370 + 1_401_918]);
   postGratuityAccrual(b, u, MAR);

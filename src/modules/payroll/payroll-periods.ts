@@ -44,7 +44,7 @@ export function daysInPeriod(period: string) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-/** The last day of the month: the date payslips and gratuity accruals take. */
+/** The last day of the month: gratuity set aside takes it as its date. */
 export const periodEnd = (period: string) => `${period}-${String(daysInPeriod(period)).padStart(2, "0")}`;
 
 export function shiftPeriod(period: string, months: number) {
@@ -65,4 +65,18 @@ export function daysEmployed(period: string, joiningDate: string | null, leaving
   if (from === first && to === last) return null;
   if (from > to) return 0;
   return Number(to.slice(8, 10)) - Number(from.slice(8, 10)) + 1;
+}
+
+/** The same as a number: every day of the month for the whole of it. */
+export const employedDays = (period: string, joiningDate: string | null, leavingDate: string | null) => daysEmployed(period, joiningDate, leavingDate) ?? daysInPeriod(period);
+
+/**
+ * The date offered for the payslips of a month: today while the month is
+ * running, so that salaries paid before its end are a cost the same day, else
+ * its last day. `notBefore`: an advance they take back was given then.
+ */
+export function payslipDate(period: string, today: string, notBefore = "") {
+  const last = periodEnd(period);
+  if (!today.startsWith(period)) return last;
+  return notBefore > today ? (notBefore < last ? notBefore : last) : today;
 }

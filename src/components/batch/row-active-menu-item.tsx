@@ -14,23 +14,26 @@ export function RowActiveMenuItem({
   active,
   noun,
   setActive,
+  onDeactivate,
 }: {
   id: string;
   active: boolean;
   noun: BatchNoun;
   setActive: (ids: string[], active: boolean) => Promise<BatchActionResult>;
+  /** Asks something first instead of deactivating at once. */
+  onDeactivate?: () => void;
 }) {
   const { pending, run } = useBatchRunner();
   return (
     <DropdownMenuItem
       permission="edit"
       disabled={pending}
-      onSelect={() => run(
+      onSelect={() => (active && onDeactivate ? onDeactivate() : run(
         () => setActive([id], !active),
         active
           ? { noun, done: "Deactivated", verb: "deactivate" }
           : { noun, done: "Activated", verb: "activate" },
-      )}
+      ))}
     >
       {active
         ? <><CircleSlash className="size-4 text-muted-foreground" /> Deactivate</>

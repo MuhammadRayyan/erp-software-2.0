@@ -1,23 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
-import { formatDate, formatMoney } from "@/core/format";
+import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { payrollEntriesInputSchema, payrollMonthInputSchema, type PayMethod, type PayrollEntriesInput, type PayrollMonthInput } from "../payroll-input";
 import { deductionNote, wageOf, type LeavePay } from "../payroll-rules";
-import { daysEmployed, daysInPeriod, isPeriod, periodEnd, periodLabel, periodStart, shiftPeriod } from "../payroll-periods";
+import { paidTooMuchText } from "../paid-too-much-text";
+import { daysEmployed, daysInPeriod, isPeriod, payslipDate, periodEnd, periodLabel, periodStart, shiftPeriod } from "../payroll-periods";
 import { openAdvances, type OpenAdvance } from "./advance-service";
-import { readCorrections } from "./corrections";
+import { readCorrections, readPaidTooMuch, type PaidTooMuch } from "./corrections";
 import { readEmployees, type EmployeeRecord } from "./employee-service";
-import { postGratuityAccrual, previewGratuityAccrual } from "./gratuity-accrual-service";
+import { postGratuityAccrual, previewGratuityAccrual, type GratuityAccrualPreview } from "./gratuity-accrual-service";
 import { recordedUnpaidLeave } from "./leave-service";
 import { holdsSalary, itemOfKind, leavePayOf, monthLines, netOf, paidApartBy, payLines, recordedDays, type PayslipDraftLine } from "./pay-lines";
 import { readPayslipItems, type PayslipItemRecord } from "./payslip-item-service";
 import { groupByEmployee, readEntries } from "./payroll-entries";
 import { payslipPaidSql } from "./payroll-sql";
 import { payStatusOf, postPayslipToLedger, savePayslip, type PayslipPayStatus, type PayslipStatus } from "./payslip-service";
+import { holdsUnpaidDays } from "./unpaid-days";
 
 /**
  * A month of payslips for everyone. Until someone's payslip is made, their
@@ -62,11 +64,12 @@ export type MonthRow = {
   unpaidDaysMicros: number;
   /** "17 of 31 days" for someone who joined or left in the month. */
   days: string | null;
-  /** Something to look at before posting. */
+  /** Something to look at: before posting, or on a posted payslip that pays days after the last working day (`tooMuch`). */
   note: string | null;
+  tooMuch: PaidTooMuch | null;
 };
 export type MonthItem = { id: string; name: string; type: "earnings" | "deduction"; unit: "amount" | "days" };
-export type PayrollMonth = { period: string; date: string; items: MonthItem[]; rows: MonthRow[] };
+export type PayrollMonth = { period: string; /** Offered for its payslips. */ date: string; items: MonthItem[]; rows: MonthRow[] };
 
 type StoredPayslip = { id: string; employeeId: string; number: string; date: string; status: PayslipStatus; netMinor: number; paidMinor: number; /** On a final payslip. */ lastDay: string | null; lines: PayslipDraftLine[] };
 
@@ -84,8 +87,9 @@ function readPayslips(sqlite: Sqlite, period: string, employeeId?: string) {
   `).all(params) as (PayslipDraftLine & { payslipId: string })[]) byId.get(payslipId)?.lines.push(line);
   return groupByEmployee(payslips);
 }
+/** By the dates alone once there is a leaving date, so nobody drops out of a month still to be paid. */
 const isEmployed = (employee: EmployeeRecord, period: string) =>
-  employee.isActive && (!employee.joiningDate || employee.joiningDate <= periodEnd(period)) && (!employee.leavingDate || employee.leavingDate >= periodStart(period));
+  (employee.isActive || employee.leavingDate !== null) && (!employee.joiningDate || employee.joiningDate <= periodEnd(period)) && (!employee.leavingDate || employee.leavingDate >= periodStart(period));
 
 /** Everything a month is worked out from, read once for all its employees. */
 function readMonth(sqlite: Sqlite, period: string, employeeId?: string) {
@@ -116,7 +120,8 @@ function readMonth(sqlite: Sqlite, period: string, employeeId?: string) {
         }]
       : [];
   });
-  return { items, variable, people, extras, last };
+  const tooMuch = new Map([...readPaidTooMuch(sqlite, { employeeId }).values()].flat().map((entry) => [entry.payslipId, entry]));
+  return { items, variable, people, extras, last, tooMuch };
 }
 type Month = ReturnType<typeof readMonth>;
 type Person = Month["people"][number];
@@ -143,13 +148,17 @@ function figuresOf(employee: EmployeeRecord, lines: readonly PayslipDraftLine[],
   for (const line of lines) if (line.itemId && !line.advanceId && !line.correctsPeriod && month.variable.has(line.itemId)) items[line.itemId] = (items[line.itemId] ?? 0) + line.amountMinor;
   return {
     salaryMinor: sum(isSalary), additionsMinor: sum((line) => line.type === "earnings" && !isSalary(line)), deductionsMinor: sum((line) => line.type === "deduction"), advancesMinor: sum((line) => Boolean(line.advanceId)),
-    items, unpaidDaysMicros: lines.reduce((days, line) => days + (line.type === "deduction" ? line.quantityMicros ?? 0 : -(line.quantityMicros ?? 0)), 0),
+    items, unpaidDaysMicros: lines.filter(holdsUnpaidDays).reduce((days, line) => days + (line.type === "deduction" ? line.quantityMicros ?? 0 : -(line.quantityMicros ?? 0)), 0),
   };
 }
 const whoOf = (employee: EmployeeRecord) => ({
   employeeId: employee.id, name: employee.name, code: employee.code, designation: employee.designation, departmentId: employee.departmentId, department: employee.departmentName, payMethod: employee.payMethod,
   hasNoSalary: employee.payItems.length === 0, lacksWpsDetails: employee.payMethod === "wps" && !(employee.iban && employee.bankRoutingCode && employee.molPersonId),
 });
+const tooMuchOf = (payslip: StoredPayslip | undefined, month: Month, money: (minor: number) => string) => {
+  const tooMuch = (payslip && month.tooMuch.get(payslip.id)) ?? null;
+  return { tooMuch, note: tooMuch && paidTooMuchText(tooMuch, money) };
+};
 const payslipOf = (payslip: StoredPayslip) => ({
   payslip: { id: payslip.id, number: payslip.number, date: payslip.date }, status: payStatusOf(payslip.status, payslip.netMinor, payslip.paidMinor) as MonthRowStatus,
   netMinor: payslip.netMinor, toPayMinor: payslip.status === "posted" ? payslip.netMinor - payslip.paidMinor : 0,
@@ -174,16 +183,16 @@ function rowOf(person: Person, month: Month, period: string, money: (minor: numb
   const worked = payslip ? null : daysEmployed(period, employee.joiningDate, employee.leavingDate);
   return {
     ...whoOf(employee), id: employee.id, isExtra: false,
-    ...(payslip ? payslipOf(payslip) : { payslip: null, status: lines.some((line) => line.type === "earnings") ? "not_made" as const : "no_salary" as const, netMinor, toPayMinor: 0 }),
+    ...tooMuchOf(payslip, month, money), ...(payslip ? payslipOf(payslip) : { payslip: null, status: lines.some((line) => line.type === "earnings") ? "not_made" as const : "no_salary" as const, netMinor, toPayMinor: 0 }),
     ...figuresOf(employee, lines, month),
     lastNetMinor: month.last.get(employee.id) ?? null, days: worked === null ? null : `${worked} of ${daysInPeriod(period)} days`,
-    note: payslip && payslip.status !== "draft" ? null : noteOf(person, lines, netMinor, period, money),
+    ...(payslip && payslip.status !== "draft" ? {} : { note: noteOf(person, lines, netMinor, period, money) }),
   };
 }
 
 /** A further payslip of the month, beside the one with the salary. */
-const extraRowOf = ({ employee, payslip }: Month["extras"][number], month: Month): MonthRow => ({
-  ...whoOf(employee), id: payslip.id, isExtra: true, ...payslipOf(payslip), ...figuresOf(employee, payslip.lines, month), lastNetMinor: null, days: null, note: null,
+const extraRowOf = ({ employee, payslip }: Month["extras"][number], month: Month, money: (minor: number) => string): MonthRow => ({
+  ...whoOf(employee), id: payslip.id, isExtra: true, ...payslipOf(payslip), ...tooMuchOf(payslip, month, money), ...figuresOf(employee, payslip.lines, month), lastNetMinor: null, days: null,
 });
 
 const moneyOf = (sqlite: Sqlite) => { const currency = getBaseCurrency(sqlite); return (minor: number) => formatMoney(minor, currency.code, currency.minor_unit); };
@@ -199,12 +208,14 @@ export function getPayrollMonth(businessId: string, userId: string, period: stri
   const money = moneyOf(sqlite);
   const extras = groupByEmployee(month.extras.map((extra) => ({ ...extra, employeeId: extra.employee.id })));
   const rows = month.people.flatMap((person) => {
-    const own = (extras.get(person.employee.id) ?? []).map((extra) => extraRowOf(extra, month));
+    const own = (extras.get(person.employee.id) ?? []).map((extra) => extraRowOf(extra, month, money));
     extras.delete(person.employee.id);
     return [rowOf(person, month, period, money), ...own];
   });
   // Someone who left may still have a payslip in the month.
-  return { period, date: periodEnd(period), items: monthItems(month.items), rows: [...rows, ...[...extras.values()].flat().map((extra) => extraRowOf(extra, month))] };
+  // An advance can only be taken back by a payslip of its day or later.
+  const lastAdvance = month.people.flatMap(({ payslip, pay, advances }) => (payslip ? [] : advances.filter((advance) => (pay.entries?.advances.get(advance.id) ?? advance.proposedMinor) > 0).map((advance) => advance.date))).sort().at(-1);
+  return { period, date: payslipDate(period, getBusinessTodayIso(), lastAdvance), items: monthItems(month.items), rows: [...rows, ...[...extras.values()].flat().map((extra) => extraRowOf(extra, month, money))] };
 }
 
 /**
@@ -376,14 +387,14 @@ export type GratuityToSetAside = {
   amountMinor: number;
   /** Nothing was set aside before: the amount covers all their years so far. */
   isFirst: boolean;
+  /** Counted towards it: what the old books had set aside. */
+  heldBefore: GratuityAccrualPreview["heldBefore"];
   /** Why it can't be done with this month. */
   blocked: string | null;
 };
 
 /** What setting gratuity aside with the posting of a month would book, days of unpaid leave on its payslips included. */
 export function previewMonthGratuity(businessId: string, userId: string, period: string): GratuityToSetAside {
-  const days = new Map<string, number>();
-  for (const row of getPayrollMonth(businessId, userId, period).rows) if (row.status === "not_made" || row.status === "draft") days.set(row.employeeId, (days.get(row.employeeId) ?? 0) + row.unpaidDaysMicros / 1_000_000);
-  const preview = previewGratuityAccrual(businessId, userId, period, days);
-  return { amountMinor: preview.totalAmountMinor, isFirst: preview.lines.every((line) => line.openingProvisionMinor === 0), blocked: preview.laterPeriod ? `Gratuity for ${periodLabel(preview.laterPeriod)} is set aside already.` : preview.lockedReason };
+  const preview = previewGratuityAccrual(businessId, userId, period);
+  return { amountMinor: preview.totalAmountMinor, isFirst: preview.lines.every((line) => line.openingProvisionMinor === 0), heldBefore: preview.heldBefore, blocked: preview.laterPeriod ? `Gratuity for ${periodLabel(preview.laterPeriod)} is set aside already.` : preview.lockedReason };
 }

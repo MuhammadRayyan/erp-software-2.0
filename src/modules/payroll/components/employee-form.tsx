@@ -53,6 +53,7 @@ export type EmployeeFormValues = {
   /** Days, as typed. */
   annualLeaveDays: string;
   notes: string;
+  /** Not a field: the leaving date says who left. Kept as it is. */
   isActive: boolean;
   /** Amounts as typed. */
   payItems: { itemId: string; amount: string }[];
@@ -317,7 +318,6 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
             <Controller control={control} name="gratuityEligible" render={({ field }) => <CheckboxField checked={field.value} onCheckedChange={(value) => field.onChange(value === true)} label="Gets end-of-service gratuity" />} />
             <InfoTip label="About end-of-service gratuity">Untick it for UAE and GCC nationals, who come under pension law, and for staff in a savings scheme.</InfoTip>
           </div>
-          <Controller control={control} name="isActive" render={({ field }) => <CheckboxField checked={field.value} onCheckedChange={(value) => field.onChange(value === true)} label="Active employee" />} />
         </div>
       </section>
 

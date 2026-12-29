@@ -86,9 +86,11 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
   }, [all, departmentId, query, status]);
   // Back from completing somebody's bank details: the Pay window is open again.
   const resuming = useSearchParams().has(RESUME);
-  const [dialog, setDialog] = useState<{ kind: "enter" | "post" | "pay"; rows: Row[] } | null>(() => {
-    const unpaid = resuming && canAct ? rows.filter((row) => row.toPayMinor > 0) : [];
-    return unpaid.length ? { kind: "pay", rows: unpaid } : null;
+  /** What was made for days after somebody left is put right first; ticked by hand it can still be paid. */
+  const isLeftOut = (row: Row) => row.toPayMinor > 0 && row.tooMuch !== null;
+  const [dialog, setDialog] = useState<{ kind: "enter" | "post" | "pay"; rows: Row[]; leftOut?: Row[] } | null>(() => {
+    const unpaid = resuming && canAct ? rows.filter((row) => row.toPayMinor > 0 && !row.tooMuch) : [];
+    return unpaid.length ? { kind: "pay", rows: unpaid, leftOut: rows.filter(isLeftOut) } : null;
   });
 
   // A further payslip has no panel: it is an ordinary payslip of its own.
@@ -170,7 +172,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
   // Whoever may post but not create posts the drafts.
   const canPost = (row: Row) => isOpen(row) && (canCreate || row.status === "draft");
   const openRows = rows.filter(canPost);
-  const unpaid = rows.filter((row) => row.toPayMinor > 0);
+  const unpaid = rows.filter((row) => row.toPayMinor > 0 && !isLeftOut(row));
   const selected = rows.filter((row) => rowSelection[row.id]);
   const [selectedOpen, selectedUnpaid] = [selected.filter(canPost), selected.filter((row) => row.toPayMinor > 0)];
   const canType = (list: Row[]) => list.filter((row) => !row.payslip);
@@ -193,7 +195,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
     <>
       <PayslipsHeader businessId={businessId} month={month.period}>
         {canType(rows).length > 0 && (openRows.length > 0 || !rows.some((row) => row.payslip)) && <Button permission="create" variant="secondary" onClick={() => setDialog({ kind: "enter", rows: canType(rows) })}><PencilLine className="size-4" /> Enter amounts</Button>}
-        {unpaid.length > 0 && <Button permission={["create", "post"]} variant={openRows.length ? "secondary" : "primary"} onClick={() => setDialog({ kind: "pay", rows: unpaid })}><Banknote className="size-4" /> Pay ({unpaid.length})</Button>}
+        {unpaid.length > 0 && <Button permission={["create", "post"]} variant={openRows.length ? "secondary" : "primary"} onClick={() => setDialog({ kind: "pay", rows: unpaid, leftOut: rows.filter(isLeftOut) })}><Banknote className="size-4" /> Pay ({unpaid.length})</Button>}
         {openRows.length > 0 && <Button permission="post" onClick={() => setDialog({ kind: "post", rows: openRows })}><CheckCircle2 className="size-4" /> Post payslips ({openRows.length})</Button>}
       </PayslipsHeader>
       <ListToolbar>
@@ -240,7 +242,7 @@ export function PayslipMonth({ businessId, month, currency, minorUnit, today, ba
       {openId && <MonthPaySheet key={openId} businessId={businessId} employeeId={openId} period={month.period} currency={currency} minorUnit={minorUnit} order={order} onOpen={setOpenId} onClose={closePanel} />}
       {dialog?.kind === "enter" && <EnterAmountsDialog businessId={businessId} period={month.period} items={month.items} rows={dialog.rows} minorUnit={minorUnit} currency={currency} onClose={close} onDone={done} />}
       {dialog?.kind === "post" && <PostMonthDialog businessId={businessId} period={month.period} date={month.date} rows={dialog.rows} withoutSalary={rows.filter((row) => row.status === "no_salary").map((row) => row.name)} currency={currency} minorUnit={minorUnit} setsGratuityAside={setsGratuityAside} onClose={close} onDone={done} />}
-      {dialog?.kind === "pay" && <PaySalariesDialog businessId={businessId} period={month.period} rows={dialog.rows} currency={currency} minorUnit={minorUnit} today={today} bankAccounts={bankAccounts} lastPaidFrom={lastPaidFrom} approvalLimit={approvalLimit} unpaidInMonth={all.filter((row) => row.toPayMinor > 0)} onClose={close} onDone={done} />}
+      {dialog?.kind === "pay" && <PaySalariesDialog businessId={businessId} period={month.period} rows={dialog.rows} currency={currency} minorUnit={minorUnit} today={today} bankAccounts={bankAccounts} lastPaidFrom={lastPaidFrom} approvalLimit={approvalLimit} unpaidInMonth={all.filter((row) => row.toPayMinor > 0)} leftOut={dialog.leftOut ?? []} onClose={close} onDone={done} />}
     </>
   );
 }

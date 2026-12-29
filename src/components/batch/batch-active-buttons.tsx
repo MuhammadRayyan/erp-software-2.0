@@ -11,12 +11,15 @@ export function BatchActiveButtons<T extends { id: string }>({
   isActive,
   noun,
   setActive,
+  onDeactivate,
   onDone,
 }: {
   selected: T[];
   isActive: (row: T) => boolean;
   noun: BatchNoun;
   setActive: (ids: string[], active: boolean) => Promise<BatchActionResult>;
+  /** Asks something first instead of deactivating at once. */
+  onDeactivate?: (rows: T[]) => void;
   onDone: () => void;
 }) {
   const { pending, run } = useBatchRunner();
@@ -32,7 +35,7 @@ export function BatchActiveButtons<T extends { id: string }>({
       ) : null}
       {active.length > 0 ? (
         <Button press permission="edit" type="button" variant="secondary" size="sm" disabled={pending} className="h-8 gap-1.5 text-xs"
-          onClick={() => run(() => setActive(active.map((row) => row.id), false), { noun, done: "Deactivated", verb: "deactivate", onSuccess: onDone })}>
+          onClick={() => (onDeactivate ? onDeactivate(active) : run(() => setActive(active.map((row) => row.id), false), { noun, done: "Deactivated", verb: "deactivate", onSuccess: onDone }))}>
           <CircleSlash className="size-3.5" /> Deactivate ({active.length})
         </Button>
       ) : null}

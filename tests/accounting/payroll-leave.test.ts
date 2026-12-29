@@ -75,7 +75,7 @@ test("a balance counts from its day, whatever was before; a later one takes its 
   leave(ann, "annual", "2026-08-01", "2026-08-10", 10);
   const second = leave(ann, "balance", "2026-09-30", "2026-09-30", 5);
   // 92 days.
-  assert.deepEqual(balance(ann, "2026-12-31"), { since: "2026-09-30", openingMicros: 5 * DAY, earnedMicros: 7_561_644, takenMicros: 0, bookedMicros: 0, leftMicros: 12_561_644 });
+  assert.deepEqual(balance(ann, "2026-12-31"), { since: "2026-09-30", openingMicros: 5 * DAY, earnedMicros: 7_561_644, takenMicros: 0, bookedMicros: 0, paidOutMicros: 0, leftMicros: 12_561_644 });
   leave(ann, "balance", "2026-09-30", "2026-09-30", -2, second);
   assert.equal(balance(ann, "2026-10-01")!.leftMicros, -2 * DAY + 82_192);
   deleteLeave(b, u, second);
@@ -108,7 +108,7 @@ test("taken until today, booked after it; leave from the day of the balance on c
   leave(ann, "annual", "2026-06-30", "2026-07-02", 3);
   leave(ann, "annual", "2026-07-10", "2026-07-11", 2);
   // 91 days earn 7.479452.
-  assert.deepEqual(balance(ann, "2026-06-30"), { since: "2026-03-31", openingMicros: 20 * DAY, earnedMicros: 7_479_452, takenMicros: 8.5 * DAY, bookedMicros: 2 * DAY, leftMicros: 16_979_452 });
+  assert.deepEqual(balance(ann, "2026-06-30"), { since: "2026-03-31", openingMicros: 20 * DAY, earnedMicros: 7_479_452, takenMicros: 8.5 * DAY, bookedMicros: 2 * DAY, paidOutMicros: 0, leftMicros: 16_979_452 });
 });
 
 test("nothing is earned after the last working day", () => {

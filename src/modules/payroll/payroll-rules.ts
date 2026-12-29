@@ -8,6 +8,7 @@
  *    is due on the 1st of the next one, and WPS counts a worker as paid from
  *    85% of the wage.
  */
+import { roundMinorRatio } from "@/modules/accounting/calculations/money";
 import { shiftPeriod } from "./payroll-periods";
 
 export const MAX_DEDUCTION_SHARE = 50;
@@ -44,6 +45,9 @@ export function unpaidLeaveMinor({ monthlyMinor, payMinor, days }: LeavePay, unp
   // Days have two decimals at most, so this stays a whole number.
   return Math.min(payMinor, Math.round((monthlyMinor * Math.round(unpaidDays * 100)) / 3_000));
 }
+
+/** Unused leave paid out: a thirtieth of the basic salary a day (Labour Law, Article 29). */
+export const leaveSalaryMinor = (basicMinor: number, days: number) => roundMinorRatio(BigInt(Math.round(days * 100)) * BigInt(basicMinor), 3_000n);
 
 /** What to point out about a payslip's deductions, or null. */
 export function deductionNote({ wageMinor, gratuityMinor = 0, deductionsMinor }: { wageMinor: number; gratuityMinor?: number; deductionsMinor: number }, payMethod: string | null | undefined): string | null {

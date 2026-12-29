@@ -20,8 +20,8 @@ import { useOpenSaved } from "@/hooks/use-way-back";
 import { documentNotice } from "@/lib/saved-notice";
 import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { getPayslipDefaultsAction, savePayslipAction } from "../actions/payroll-actions";
-import { deductionNote, unpaidLeaveMinor, wageOf } from "../payroll-rules";
-import { periodEnd, periodLabel } from "../payroll-periods";
+import { deductionNote, leaveSalaryMinor, unpaidLeaveMinor, wageOf } from "../payroll-rules";
+import { payslipDate, periodLabel } from "../payroll-periods";
 import type { getPayslipDefaults } from "../services/payslip-service";
 import { focusFirstInvalidField } from "@/lib/form-errors";
 import { amountOf, amountText, readAmount } from "./money-text";
@@ -40,18 +40,19 @@ let lastKey = 0;
 /** Gives each row a key of its own, so removing one never mixes up what is typed in the others. */
 const keyed = (rows: PayslipFormLine[]): Line[] => rows.map((row) => ({ ...row, key: ++lastKey }));
 
-export function PayslipForm({ businessId, payslipId, posted = false, initial, initialDefaults, employees, items: activeItems, accounts, currency, minorUnit }: {
+export function PayslipForm({ businessId, payslipId, posted = false, initial, initialDefaults, employees, items: activeItems, accounts, currency, minorUnit, today }: {
   businessId: string;
   payslipId?: string;
   posted?: boolean;
   initial: PayslipFormValues;
   /** The employee's advances and other payslips of the month, when the page opens with an employee. */
-  initialDefaults: Pick<Defaults, "advances" | "existing" | "payMethod" | "leave" | "leavingDate" | "inactiveItems"> | null;
+  initialDefaults: Pick<Defaults, "advances" | "existing" | "payMethod" | "leave" | "basicMinor" | "leavingDate" | "inactiveItems"> | null;
   employees: { value: string; label: string; description?: string }[];
   items: Item[];
   accounts: { id: string; name: string }[];
   currency: string;
   minorUnit: number;
+  today: string;
 }) {
   const openSaved = useOpenSaved();
   const [employeeId, setEmployeeId] = useState(initial.employeeId);
@@ -106,7 +107,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
     if (!keep) { setOwnLines(false); setLeavingDate(null); }
     if (nextPeriod !== period) {
       setPeriod(nextPeriod);
-      if (!date || date === periodEnd(period)) setDate(periodEnd(nextPeriod));
+      if (!date || date === payslipDate(period, today)) setDate(payslipDate(nextPeriod, today));
     }
     if (!nextEmployee) return;
     setLoading(true);
@@ -130,13 +131,15 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   const deductions = sum("deduction");
   const net = gross - deductions;
   const kindOf = (itemId: string) => items.find((item) => item.id === itemId)?.kind ?? null;
+  /** Unpaid leave, and unused leave paid out: the days count, not only the amount. */
+  const hasDays = (itemId: string) => ["unpaid_leave", "leave_salary"].includes(kindOf(itemId) ?? "");
   const note = deductionNote(wageOf(lines.map((line) => ({ type: line.type, itemKind: kindOf(line.itemId), amountMinor: amountOf(line.amount, minorUnit) }))), defaults?.payMethod);
-  /** Days of unpaid leave fill in the amount and the wording; both can still be changed. */
+  /** Days of leave fill in the amount and the wording; both can still be changed. */
   const typeDays = (line: Line, days: string) => {
     const count = Number(days);
-    const known = /^\d{1,2}(\.\d{1,2})?$/.test(days.trim()) && defaults;
+    const known = /^\d{1,3}(\.\d{1,2})?$/.test(days.trim()) && defaults;
     const name = items.find((item) => item.id === line.itemId)?.name ?? "";
-    change(line.key, { days, ...(known ? { amount: amountText(unpaidLeaveMinor(defaults.leave, count), minorUnit), description: count ? `${name} (${count} ${count === 1 ? "day" : "days"})` : name } : {}) });
+    change(line.key, { days, ...(known ? { amount: amountText(kindOf(line.itemId) === "leave_salary" ? leaveSalaryMinor(defaults.basicMinor, count) : unpaidLeaveMinor(defaults.leave, count), minorUnit), description: count ? `${name} (${count} ${count === 1 ? "day" : "days"})` : name } : {}) });
   };
   const advances = defaults?.advances ?? [];
   const advanceOf = (id: string | null) => advances.find((advance) => advance.id === id);
@@ -159,7 +162,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
           itemId: line.itemId || null, type: line.type, accountId: line.accountId, advanceId: line.advanceId, correctsPeriod: line.correctsPeriod,
           description: line.description.trim() || items.find((item) => item.id === line.itemId)?.name || "",
           amountMinor: readAmount(line.amount, minorUnit, line.description || "Amount"),
-          quantityMicros: (line.correctsPeriod || kindOf(line.itemId) === "unpaid_leave") && Number(line.days) > 0 ? Math.round(Number(line.days) * 1_000_000) : null,
+          quantityMicros: (line.correctsPeriod || hasDays(line.itemId)) && Number(line.days) > 0 ? Math.round(Number(line.days) * 1_000_000) : null,
         })),
       };
     } catch (problem) {
@@ -224,9 +227,9 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
                           }}
                           options={[...choices.map((item) => ({ value: item.id, label: item.name })), { value: OTHER, label: "Other" }]}
                         />
-                        {kindOf(line.itemId) === "unpaid_leave" && !line.correctsPeriod && (
+                        {hasDays(line.itemId) && !line.correctsPeriod && (
                           <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <Input aria-label="Days of unpaid leave" inputMode="decimal" className="tabular h-8 w-16 text-right" value={line.days} onChange={(event) => typeDays(line, event.target.value)} /> days
+                            <Input aria-label={kindOf(line.itemId) === "leave_salary" ? "Days of unused leave" : "Days of unpaid leave"} inputMode="decimal" className="tabular h-8 w-16 text-right" value={line.days} onChange={(event) => typeDays(line, event.target.value)} /> days
                           </label>
                         )}
                         {!line.itemId && (

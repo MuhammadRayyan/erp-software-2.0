@@ -114,7 +114,7 @@ test("one gratuity figure on the employee, in the list and under End of service,
   const ann = employee(1_000_000, { joiningDate: "2022-01-01" });
   unpaid(ann, "2026-01-01", "2026-01-31");
   post(ann, JAN);
-  const figures = () => [getEmployeeBalances(b, u, getEmployee(b, u, ann)!).gratuityMinor, listEmployeesPaginated(b, u).rows[0].gratuityMinor, listEndOfService(b, u)[0].gratuityMinor];
+  const figures = () => [getEmployeeBalances(b, u, getEmployee(b, u, ann)!).gratuityMinor, listEmployeesPaginated(b, u, { status: "all" }).rows[0].gratuityMinor, listEndOfService(b, u)[0].gratuityMinor];
   const [figure] = figures();
   assert.ok(figure! > 0);
   assert.deepEqual(figures(), [figure, figure, figure]);

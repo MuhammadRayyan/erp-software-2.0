@@ -4,9 +4,11 @@ import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import type { EmployeeRecord } from "../services/employee-service";
+import { gratuityPaidByEmployee } from "../services/gratuity-accrual-service";
 import { listPayslipItems } from "../services/payslip-item-service";
 import { readSalaries } from "../services/salary-records";
 import { nextOpenPeriod } from "../services/salary-service";
+import { unpaidDaysUntil } from "../services/unpaid-days";
 
 /** The payslip items a monthly salary can be made of: gratuity, leave salary and advances never are. */
 export function salaryItemOptions(businessId: string, userId: string, used: ReadonlySet<string> = new Set()) {
@@ -21,9 +23,12 @@ export function salaryDialogData(businessId: string, userId: string, employee: E
   const currency = getBaseCurrency(sqlite);
   const today = getBusinessTodayIso();
   const usedItems = sqlite.prepare("SELECT DISTINCT x.item_id FROM employee_salaries s INNER JOIN employee_salary_items x ON x.salary_id = s.id WHERE s.employee_id = ?").pluck().all(employee.id) as string[];
+  const until = employee.leavingDate && employee.leavingDate < today ? employee.leavingDate : today;
+  const paid = gratuityPaidByEmployee(sqlite, "9999-12-31").get(employee.id);
+  const gratuity = { until, unpaidDays: unpaidDaysUntil(sqlite, today, { employeeId: employee.id }).get(employee.id) ?? 0, paidMinor: paid?.amount ?? 0, isSettled: paid?.settled ?? false };
   return {
-    businessId, today, currency: currency.code, minorUnit: currency.minor_unit,
-    employee: { id: employee.id, name: employee.name, joiningDate: employee.joiningDate, gratuityEligible: employee.gratuityEligible },
+    businessId, currency: currency.code, minorUnit: currency.minor_unit,
+    employee: { id: employee.id, name: employee.name, joiningDate: employee.joiningDate, gratuityEligible: employee.gratuityEligible, gratuity },
     items: salaryItemOptions(businessId, userId, new Set(usedItems)),
     salaries: (readSalaries(sqlite, employee.id).get(employee.id) ?? []).map(({ id, fromPeriod, reason, payDifference, items }) => ({ id, fromPeriod, reason, payDifference, items })),
     fromPeriod: !employee.payItems.length && !employee.firstSalary && employee.joiningDate ? employee.joiningDate.slice(0, 7) : nextOpenPeriod(sqlite, employee.id),

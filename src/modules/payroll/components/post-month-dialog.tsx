@@ -12,12 +12,13 @@ import { Input } from "@/components/ui/input";
 import { countLabel, formatMoney } from "@/core/format";
 import { toast } from "@/lib/toast";
 import { previewMonthGratuityAction, savePayrollMonthAction } from "../actions/payroll-actions";
+import { heldBeforeText } from "./end-of-service-text";
 import { periodLabel } from "../payroll-periods";
 import type { GratuityToSetAside, MonthRow } from "../services/payroll-month-service";
 import { saveAnswer } from "@/lib/action-result";
 
 /** The last look before payslips are posted: how many, how much, and what to check. */
-export function PostMonthDialog({ businessId, period, date: monthEnd, rows, withoutSalary, currency, minorUnit, setsGratuityAside, onClose, onDone }: {
+export function PostMonthDialog({ businessId, period, date: offered, rows, withoutSalary, currency, minorUnit, setsGratuityAside, onClose, onDone }: {
   businessId: string;
   period: string;
   date: string;
@@ -30,7 +31,7 @@ export function PostMonthDialog({ businessId, period, date: monthEnd, rows, with
   onClose: () => void;
   onDone: () => void;
 }) {
-  const [date, setDate] = useState(monthEnd);
+  const [date, setDate] = useState(offered);
   const [aside, setAside] = useState(setsGratuityAside);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -68,7 +69,7 @@ export function PostMonthDialog({ businessId, period, date: monthEnd, rows, with
                 <CheckboxField checked={aside} onCheckedChange={(value) => setAside(value === true)} label={`Set aside gratuity: ${money(gratuity.amountMinor)}`} />
                 <InfoTip label="About setting gratuity aside">Books the end-of-service gratuity your staff earned since the last time as a cost, and as something you owe them. Nothing is paid. See End of service for each person.</InfoTip>
               </div>
-              {gratuity.isFirst && <p className="mt-1 ps-6 text-sm text-muted-foreground">Nothing is set aside yet, so this covers all their years until now.</p>}
+              {gratuity.isFirst && <p className="mt-1 ps-6 text-sm text-muted-foreground">Nothing is set aside yet, so this covers all their years until now.{gratuity.heldBefore && ` ${heldBeforeText(gratuity.heldBefore, money)}`}</p>}
             </div>
           )}
           {withoutSalary.length > 0 && <p className="text-sm text-muted-foreground">Left out, no salary set: {withoutSalary.slice(0, 5).join(", ")}{withoutSalary.length > 5 && ` and ${withoutSalary.length - 5} more`}.</p>}

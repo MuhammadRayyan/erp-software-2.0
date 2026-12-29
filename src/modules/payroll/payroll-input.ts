@@ -134,8 +134,8 @@ export const payslipInputSchema = z.object({
     /** Ignored on a line that takes back an advance: it clears the advance's own account. */
     accountId: z.string().min(1, "Choose an account on every line"),
     amountMinor: z.number().int().safe().min(0, "Line amounts must be non-negative."),
-    /** Days, on an unpaid leave line. */
-    quantityMicros: z.number().int().min(0).max(31_000_000, "A month has at most 31 days").nullish(),
+    /** Days: of unpaid leave (31 at most), or of unused leave paid out. */
+    quantityMicros: z.number().int().min(0).max(9_999_000_000, "Enter fewer days").nullish(),
     advanceId: z.string().nullish(),
     /** The posted month the line corrects. */
     correctsPeriod: period.nullish(),

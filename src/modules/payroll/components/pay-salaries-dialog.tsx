@@ -26,7 +26,7 @@ import { saveAnswer } from "@/lib/action-result";
  * each, because they leave from different accounts and only one of them goes
  * into the bank's salary file.
  */
-export function PaySalariesDialog({ businessId, period, rows, currency, minorUnit, today, bankAccounts, lastPaidFrom, unpaidInMonth, approvalLimit, onClose, onDone }: {
+export function PaySalariesDialog({ businessId, period, rows, currency, minorUnit, today, bankAccounts, lastPaidFrom, unpaidInMonth, leftOut, approvalLimit, onClose, onDone }: {
   businessId: string;
   period: string;
   rows: MonthRow[];
@@ -37,6 +37,8 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
   lastPaidFrom: Partial<Record<PayMethod, string>>;
   /** All of the month still to be paid, also what the list does not show. */
   unpaidInMonth: MonthRow[];
+  /** Not paid along: they pay days after the last working day. */
+  leftOut: MonthRow[];
   /** From this total on the person can only save drafts; null: never. */
   approvalLimit: number | null;
   onClose: () => void;
@@ -65,7 +67,8 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
     if (group.rows.length > 100 && !isAll) return null;
     return `${base}/new?${new URLSearchParams({ ...(group.rows.length > 100 ? { month: period, method: group.method } : { payslips: group.rows.map((row) => row.payslip!.id).join(",") }), date, account: accounts[group.method] ?? "" })}`;
   };
-  const lacking = chosen.flatMap((group) => group.rows.filter((row) => row.lacksWpsDetails));
+  // Somebody with two payslips (a final one) is one person.
+  const lacking = [...new Map(chosen.flatMap((group) => group.rows.filter((row) => row.lacksWpsDetails)).map((row) => [row.employeeId, row])).values()];
 
   async function save() {
     setError("");
@@ -114,9 +117,10 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
           </div>
           {lacking.length > 0 && (
             <Callout tone="warning">
-              The WPS file can&apos;t be made until the bank details of {lacking.slice(0, 4).map((row, index) => <Fragment key={row.id}>{index > 0 && ", "}<DetourLink back="resume" href={`/b/${businessId}/payroll/employees/${row.employeeId}/edit`} className="font-medium underline">{row.name}</DetourLink></Fragment>)}{lacking.length > 4 && ` and ${lacking.length - 4} more`} are complete.
+              The WPS file can&apos;t be made until the bank details of {lacking.slice(0, 4).map((row, index) => <Fragment key={row.employeeId}>{index > 0 && ", "}<DetourLink back="resume" href={`/b/${businessId}/payroll/employees/${row.employeeId}/edit`} className="font-medium underline">{row.name}</DetourLink></Fragment>)}{lacking.length > 4 && ` and ${lacking.length - 4} more`} are complete.
             </Callout>
           )}
+          {leftOut.length > 0 && <Callout tone="warning"><ul className="space-y-1">{leftOut.slice(0, 5).map((row) => <li key={row.id}><span className="font-medium">{row.name}, left out:</span> {row.note}</li>)}</ul>{leftOut.length > 5 && <p className="mt-1">And {leftOut.length - 5} more.</p>}</Callout>}
           <FormError message={error} />
         </div>
         <div className="mt-5 flex justify-end gap-2">

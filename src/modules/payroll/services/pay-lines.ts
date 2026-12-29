@@ -20,7 +20,7 @@ export type PayslipDraftLine = {
   description: string;
   accountId: string;
   amountMinor: number;
-  /** Days, on an unpaid leave line. */
+  /** Days: of unpaid leave, or of unused leave paid out. */
   quantityMicros: number | null;
   advanceId: string | null;
   /** The posted month this line corrects (corrections.ts); null for the payslip's own month. */

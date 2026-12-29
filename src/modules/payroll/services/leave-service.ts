@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { addDaysIso } from "@/core/dates";
+import { daysBetweenIso } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { earnedLeaveMicros, leaveBalanceOf, type LeaveBalance, type LeaveEmployee, type LeavePaidOut } from "../leave-balance";
 import { LEAVE_TYPE_LABELS, leaveInputSchema, type LeaveInput, type LeaveType } from "../payroll-input";
-import { periodEnd, periodStart } from "../payroll-periods";
+import { periodEnd, periodStart, shiftPeriod } from "../payroll-periods";
 import { groupByEmployee } from "./payroll-entries";
 
 /**
@@ -22,64 +23,32 @@ type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 export type LeaveRow = { id: string; employeeId: string; type: LeaveType | "balance"; fromDate: string; toDate: string; daysMicros: number; notes: string | null };
 const COLUMNS = "l.id, l.employee_id AS employeeId, l.type, l.from_date AS fromDate, l.to_date AS toDate, l.days_micros AS daysMicros, l.notes";
 
-const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
-const addMonths = (date: string, months: number) => {
-  const [year, month, day] = date.split("-").map(Number);
-  const last = new Date(Date.UTC(year, month - 1 + months + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(year, month - 1 + months, Math.min(day, last))).toISOString().slice(0, 10);
-};
+export { earnedLeaveMicros };
+export type { LeaveBalance };
 
-/** Annual leave earned from joining up to and including a day, in millionths of a day. */
-export function earnedLeaveMicros(joined: string, until: string, daysAYear: number) {
-  const yearDone = addMonths(joined, 12);
-  // Two days a month from the sixth month on (of 30 a year), then the whole first year at its end.
-  if (until < addDaysIso(yearDone, -1)) {
-    let months = 0;
-    while (addDaysIso(addMonths(joined, months + 1), -1) <= until) months += 1;
-    return months < 6 ? 0 : Math.round((months * 2 * daysAYear * 1_000_000) / 30);
-  }
-  return daysAYear * 1_000_000 + perDay(daysBetween(yearDone, until) + 1, daysAYear);
+/** Days of annual leave paid out on posted payslips, per employee: since they joined, of someone employed again. */
+function leavePaidOut(sqlite: Sqlite, employeeIds: readonly string[]) {
+  return groupByEmployee(sqlite.prepare(`
+    SELECT p.employee_id AS employeeId, COALESCE(p.last_day, p.date) AS date, l.quantity_micros AS micros FROM payslips p
+    INNER JOIN employees e ON e.id = p.employee_id INNER JOIN payslip_lines l ON l.payslip_id = p.id AND l.quantity_micros > 0 INNER JOIN payslip_items i ON i.id = l.item_id AND i.kind = 'leave_salary'
+    WHERE p.document_status = 'posted' AND p.employee_id IN (SELECT value FROM json_each(?)) AND COALESCE(p.last_day, p.date) >= COALESCE(e.joining_date, '')
+  `).all(JSON.stringify(employeeIds)) as (LeavePaidOut & { employeeId: string })[]);
 }
-const perDay = (days: number, daysAYear: number) => Math.round((days * daysAYear * 1_000_000) / 365);
-
-export type LeaveBalance = {
-  /** The day the balance counts from: joining, or the day a balance was entered for. */
-  since: string;
-  openingMicros: number;
-  earnedMicros: number;
-  takenMicros: number;
-  /** Entered for days still to come. */
-  bookedMicros: number;
-  leftMicros: number;
-};
-type LeaveEmployee = { id: string; joiningDate: string | null; leavingDate: string | null; annualLeaveDays: number; createdAt: string };
 
 /**
- * The annual leave left of each employee, in one query. Someone who had worked
+ * The annual leave left of each employee, in two queries. Someone who had worked
  * for over a year when they were entered here has no known balance until one
  * is entered: what they took before is not in the app.
  */
 export function leaveBalances(sqlite: Sqlite, employees: readonly LeaveEmployee[], asOf = getBusinessTodayIso()): Map<string, LeaveBalance> {
-  const rows = employees.length === 0 ? [] : sqlite.prepare(`SELECT ${COLUMNS} FROM employee_leave l WHERE l.type IN ('annual', 'balance') AND l.employee_id IN (SELECT value FROM json_each(?)) ORDER BY l.from_date, l.rowid`)
-    .all(JSON.stringify(employees.map((employee) => employee.id))) as LeaveRow[];
-  const byEmployee = groupByEmployee(rows);
+  if (!employees.length) return new Map();
+  const ids = employees.map((employee) => employee.id);
+  const entries = groupByEmployee(sqlite.prepare(`SELECT ${COLUMNS} FROM employee_leave l WHERE l.type IN ('annual', 'balance') AND l.employee_id IN (SELECT value FROM json_each(?)) ORDER BY l.from_date, l.rowid`)
+    .all(JSON.stringify(ids)) as LeaveRow[]);
+  const paidOut = leavePaidOut(sqlite, ids);
   return new Map(employees.flatMap((employee): [string, LeaveBalance][] => {
-    const own = byEmployee.get(employee.id) ?? [];
-    const until = employee.leavingDate && employee.leavingDate < asOf ? employee.leavingDate : asOf;
-    const opening = own.findLast((row) => row.type === "balance" && row.fromDate <= until);
-    const joined = employee.joiningDate;
-    const known = [until, own.find((row) => row.type === "annual")?.fromDate, employee.createdAt.slice(0, 10)].some((date) => date && joined && date < addMonths(joined, 12));
-    if (!opening && (!joined || joined > until || !known)) return [];
-    const since = opening?.fromDate ?? joined!;
-    // A balance holds what was earned up to its day, and none of the leave from that day on.
-    const earnedMicros = !joined || joined > since ? perDay(daysBetween(since, until), employee.annualLeaveDays)
-      : earnedLeaveMicros(joined, until, employee.annualLeaveDays) - (opening ? earnedLeaveMicros(joined, since, employee.annualLeaveDays) : 0);
-    // Leave entered for days after they left is not taken any more.
-    const taken = own.filter((row) => row.type === "annual" && row.fromDate >= since && !(employee.leavingDate && row.fromDate > employee.leavingDate));
-    const sum = (matches: (row: LeaveRow) => boolean) => taken.reduce((total, row) => (matches(row) ? total + row.daysMicros : total), 0);
-    const [takenMicros, bookedMicros] = [sum((row) => row.fromDate <= asOf), sum((row) => row.fromDate > asOf)];
-    const openingMicros = opening?.daysMicros ?? 0;
-    return [[employee.id, { since, openingMicros, earnedMicros, takenMicros, bookedMicros, leftMicros: openingMicros + earnedMicros - takenMicros - bookedMicros }]];
+    const balance = leaveBalanceOf(employee, entries.get(employee.id) ?? [], paidOut.get(employee.id) ?? [], asOf);
+    return balance ? [[employee.id, balance]] : [];
   }));
 }
 
@@ -92,26 +61,35 @@ function daysInside(row: UnpaidRow, period: string, lastDay: string | null) {
   const from = day(start, periodStart(period)).at(-1)!;
   const until = day(row.toDate, periodEnd(period), lastDay)[0];
   if (from > until) return 0;
-  const left = row.daysMicros - daysBetween(row.fromDate, from) * 1_000_000;
-  return Math.max(0, Math.min(left, (daysBetween(from, until) + 1) * 1_000_000));
+  const left = row.daysMicros - daysBetweenIso(row.fromDate, from) * 1_000_000;
+  return Math.max(0, Math.min(left, (daysBetweenIso(from, until) + 1) * 1_000_000));
 }
 
-/** Unpaid leave recorded for a range of months, read once: days of one employee in one of them, up to their last day. */
+/** Unpaid leave recorded for a range of months, read once: days of one employee in one of them, up to their last day; and `periodsOf`, the months that have any. */
 export function recordedUnpaidLeave(sqlite: Sqlite, { since, until, employeeId }: { since: string; until: string; employeeId?: string }) {
   const rows = groupByEmployee(sqlite.prepare(`
     SELECT ${COLUMNS}, e.joining_date AS joiningDate FROM employee_leave l INNER JOIN employees e ON e.id = l.employee_id
     WHERE l.type = 'unpaid' AND l.from_date <= @last AND l.to_date >= @first ${employeeId ? "AND l.employee_id = @employee" : ""}
   `).all({ last: periodEnd(until), first: periodStart(since), ...(employeeId ? { employee: employeeId } : {}) }) as UnpaidRow[]);
-  return (id: string, period: string, lastDay: string | null) => (rows.get(id) ?? []).reduce((days, row) => days + daysInside(row, period, lastDay), 0);
+  const daysIn = (id: string, period: string, lastDay: string | null) => (rows.get(id) ?? []).reduce((days, row) => days + daysInside(row, period, lastDay), 0);
+  const periodsOf = (id: string) => (rows.get(id) ?? []).flatMap((row) => {
+    const periods: string[] = [];
+    for (let period = row.fromDate.slice(0, 7); period <= until && period <= row.toDate.slice(0, 7); period = shiftPeriod(period, 1)) periods.push(period);
+    return periods;
+  });
+  return Object.assign(daysIn, { periodsOf, employeeIds: [...rows.keys()] });
 }
 
 /** An employee's leave, newest first, with what is left of the annual leave. */
 export function getEmployeeLeave(businessId: string, userId: string, employee: LeaveEmployee) {
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
+  const { id, joiningDate, leavingDate, annualLeaveDays, createdAt } = employee;
   return {
-    rows: sqlite.prepare(`SELECT ${COLUMNS} FROM employee_leave l WHERE l.employee_id = ? ORDER BY l.from_date DESC, l.rowid DESC`).all(employee.id) as LeaveRow[],
-    balance: leaveBalances(sqlite, [employee]).get(employee.id) ?? null,
+    rows: sqlite.prepare(`SELECT ${COLUMNS} FROM employee_leave l WHERE l.employee_id = ? ORDER BY l.from_date DESC, l.rowid DESC`).all(id) as LeaveRow[],
+    balance: leaveBalances(sqlite, [employee]).get(id) ?? null,
+    /** What the window that sets a balance works it out from. */
+    employee: { id, joiningDate, leavingDate, annualLeaveDays, createdAt }, paidOut: leavePaidOut(sqlite, [id]).get(id) ?? [],
   };
 }
 
@@ -126,7 +104,7 @@ export function saveLeave(businessId: string, userId: string, input: LeaveInput)
   assertSavePermission(businessId, userId, "payroll", input.id, "draft");
   const data = leaveInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
-  const id = data.id ?? randomUUID();
+  let id = data.id ?? randomUUID();
   const toDate = data.type === "balance" ? data.fromDate : data.toDate;
   sqlite.transaction(() => {
     if (!sqlite.prepare("SELECT 1 FROM employees WHERE id = ?").get(data.employeeId)) throw new Error("Employee not found.");
@@ -135,9 +113,15 @@ export function saveLeave(businessId: string, userId: string, input: LeaveInput)
       .get(data.employeeId, id, toDate, data.fromDate) as { fromDate: string; toDate: string } | undefined;
     if (other) throw new Error(`There is already leave from ${formatDate(other.fromDate)} to ${formatDate(other.toDate)}. Change that one, or choose other days.`);
     const now = new Date().toISOString();
-    if (data.id) sqlite.prepare("UPDATE employee_leave SET type = ?, from_date = ?, to_date = ?, days_micros = ?, notes = ?, updated_at = ? WHERE id = ?").run(data.type, data.fromDate, toDate, data.daysMicros, data.notes, now, id);
+    // One balance a day: another one for the same day takes the place of the first.
+    const [same, ...more] = data.type === "balance" ? sqlite.prepare("SELECT id FROM employee_leave WHERE employee_id = ? AND type = 'balance' AND from_date = ? AND id <> ? ORDER BY rowid DESC").pluck().all(data.employeeId, data.fromDate, id) as string[] : [];
+    if (same) assertMutationPermission(businessId, userId, "payroll", "edit");
+    if (same && !data.id) id = same;
+    for (const old of data.id && same ? [same, ...more] : more) sqlite.prepare("DELETE FROM employee_leave WHERE id = ?").run(old);
+    const change = Boolean(data.id ?? same);
+    if (change) sqlite.prepare("UPDATE employee_leave SET type = ?, from_date = ?, to_date = ?, days_micros = ?, notes = ?, updated_at = ? WHERE id = ?").run(data.type, data.fromDate, toDate, data.daysMicros, data.notes, now, id);
     else sqlite.prepare("INSERT INTO employee_leave (id, employee_id, type, from_date, to_date, days_micros, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, data.employeeId, data.type, data.fromDate, toDate, data.daysMicros, data.notes, userId, now, now);
-    log(businessId, userId, sqlite, data.employeeId, data.id ? "Changed" : "Recorded", data);
+    log(businessId, userId, sqlite, data.employeeId, change ? "Changed" : "Recorded", data);
   }).immediate();
   return id;
 }
