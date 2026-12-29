@@ -85,7 +85,7 @@ order("250", "draft");
 so.cancelSalesOrder(b, u, order("9999"));
 idOf(spf.saveSalesProforma(b, u, { customerId: plain, date: day(7), lines: [line("800")], requestMode: "percentage", requestValue: "50", salesOrderId: open } as never, "issue"));
 const credited = invoice("600", { lines: [{ ...line("600", { projectId: project }), salesAccountId: income }] });
-const creditNote = (intent: "draft" | "post") => idOf(cn.saveCreditNote(b, u, { customerId: plain, sourceInvoiceId: credited, date: day(8), reason: "Returned", lines: [{ ...line("50", { projectId: project }), salesAccountId: income }] } as never, intent));
+const creditNote = (intent: "draft" | "post") => idOf(cn.saveCreditNote(b, u, { customerId: plain, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: credited, date: day(8), reason: "Returned", lines: [{ ...line("50", { projectId: project }), salesAccountId: income }] } as never, intent));
 const voided = creditNote("post");
 cn.voidCreditNote(b, u, voided);
 creditNote("draft");

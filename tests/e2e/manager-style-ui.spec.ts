@@ -232,7 +232,7 @@ test.describe("Manager-style UI", () => {
       ["/inventory/items/new", ["Opening stock"]],
       ["/inventory/adjustments/new", ["Account", "Project"]],
       ["/inventory/locations/new", ["Address"]],
-      ["/sales/credit-notes/new", ["Reference", "Reason"]],
+      ["/sales/credit-notes/new", ["Reference"]],
       ["/purchases/debit-notes/new", ["Reference"]],
       ["/banking/transfers/new", ["Reference", "Description"]],
       ["/banking/transactions/new", ["Name", "Reference"]],

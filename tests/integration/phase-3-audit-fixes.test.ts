@@ -23,7 +23,7 @@ const { logger, getRecentLogs } = await import("../../src/core/logger");
 const { updateMembership, removeBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { saveApprovalRules, listApprovalRules } = await import("../../src/modules/approvals/approval-policy");
-const { saveDebitNote, duplicateDebitNote, getDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
+const { saveDebitNote, getDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const { savePurchaseOrder, getPurchaseOrder } = await import("../../src/modules/purchase-orders/purchase-order-service");
 const { saveStockAdjustment, listStockAdjustments, getStockAdjustment } = await import("../../src/modules/inventory/stock-adjustment-service");
 const { saveBankAccount, getBankAccount, bankAccountToInput } = await import("../../src/modules/banking/bank-account-service");
@@ -166,12 +166,6 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
     const createdDn = getDebitNote(businessId, adminId, dnId);
     assert.ok(createdDn);
     assert.equal(createdDn.note.purchaseInvoiceId, null);
-
-    const dupDnId = duplicateDebitNote(businessId, adminId, dnId);
-    const dupDn = getDebitNote(businessId, adminId, dupDnId);
-    assert.ok(dupDn);
-    assert.equal(dupDn.note.currencyCode, "USD");
-    assert.equal(dupDn.note.exchangeRateDate, "2026-03-10", "Foreign FX duplicate must preserve exchangeRateDate");
 
     const poId = savePurchaseOrder(
       businessId,

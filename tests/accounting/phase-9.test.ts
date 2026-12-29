@@ -142,7 +142,7 @@ test("Phase 9 VAT policy and exact partial carrying residual", async (suite) => 
     }, "post");
     const noteId = saveCreditNote(businessId, adminId, {
       currencyCode: "USD", exchangeRateToBase: "9.999999", exchangeRateDate: "2031-04-02", exchangeRateSource: "Manual",
-      customerId: foreignCustomer.id, sourceInvoiceId: invoiceId, date: "2031-04-02", taxDate: "2031-04-01", reference: "PHASE9-CREDIT-CORRECTION",
+      customerId: foreignCustomer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2031-04-02", taxDate: "2031-04-01", reference: "PHASE9-CREDIT-CORRECTION",
       lines: [{ description: "Correct 40 percent", quantity: "1", unitPrice: "40.00", salesAccountId: accounting.default_sales_account_id, taxCodeId: taxCodes.salesVat }],
     }, "post");
     const invoice = sqlite.prepare("SELECT exchange_rate_to_base, base_total_minor FROM sales_invoices WHERE id = ?").get(invoiceId) as { exchange_rate_to_base: string; base_total_minor: number };

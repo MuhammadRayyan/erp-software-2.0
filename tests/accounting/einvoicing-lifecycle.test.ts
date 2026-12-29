@@ -107,7 +107,7 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
   await t.test("An amended credit note supersedes its journal instead of rewriting it", () => {
     const id = invoice([{ unitPrice: "300.00" }]);
     const input = (unitPrice: string) => ({
-      customerId, sourceInvoiceId: id, date: "2026-11-05", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
+      customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: id, date: "2026-11-05", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
       lines: [{ description: "Refund", quantity: "1", unitPrice, salesAccountId: salesAccount, taxCodeId: vat5 }],
     }) as never;
     const noteId = saveCreditNote(businessId, adminId, input("100.00"), "post");
@@ -178,7 +178,7 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
   await t.test("D1: credit notes follow the same draft series rule", () => {
     const id = invoice([{ unitPrice: "50.00" }]);
     const input = {
-      customerId, sourceInvoiceId: id, date: "2026-11-11", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
+      customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: id, date: "2026-11-11", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
       lines: [{ description: "Partial", quantity: "1", unitPrice: "10.00", salesAccountId: salesAccount, taxCodeId: vat5 }],
     } as never;
     const noteId = saveCreditNote(businessId, adminId, input, "draft");

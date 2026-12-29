@@ -113,7 +113,7 @@ const invoice = idOf(invoices.createInvoice(b, admin, invoiceInput("500.00"), "p
 const bill = idOf(bills.savePurchaseInvoice(b, admin, billInput("500.00"), "post"));
 const overpaid = receipts.createReceipt(b, admin, moneyInput({ customerId }, "9000.00")).id;
 const refundInput = (amount: string) => ({ date: DAY, bankAccountId: bank, lines: [{ sourceKind: "payment", sourceId: overpaid, amount }] }) as never;
-const creditInput = (amount: string) => ({ customerId, sourceInvoiceId: invoice, date: DAY, reason: "Returned", lines: [line(amount)] }) as never;
+const creditInput = (amount: string) => ({ customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoice, date: DAY, reason: "Returned", lines: [line(amount)] }) as never;
 const debitInput = (amount: string) => ({ supplierId, purchaseInvoiceId: bill, date: DAY, lines: [line(amount)] }) as never;
 const bankInput = (type: "money_in" | "money_out", amount: string, extra: object = {}) => ({ bankAccountId: bankId, date: DAY, type, contactName: "Owner", reference: "R-1", description: "Other money", lines: [{ accountId: type === "money_in" ? income : expense, taxCodeId: "tax-out-of-scope", description: "Other", amount }], ...extra }) as never;
 

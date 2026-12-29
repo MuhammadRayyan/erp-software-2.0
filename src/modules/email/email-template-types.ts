@@ -227,7 +227,7 @@ const OLD_INVOICE_TEXTS = new Set([
 ]);
 export const isOldInvoiceText = (type: string, body: string) => type === "sales-invoice" && OLD_INVOICE_TEXTS.has(body.replace(/\r\n/g, "\n").trim());
 
-const ASKS_FOR_MONEY = /\{\{\s*(due_?date|balance(_due)?)\s*\}\}|\b(pay|payable|payment|due|overdue|settle|settlement|remit|remittance|outstanding|transfer)\b|دفع|سداد|مستحق|استحقاق/i;
+const ASKS_FOR_MONEY = /\{\{\s*due_?date\s*\}\}|\b(pay|payable|payment|due|overdue|settle|settlement|remit|remittance|outstanding|transfer)\b|دفع|سداد|مستحق|استحقاق/i;
 
 /**
  * The template for a document in this state. One that asks for money and
@@ -237,7 +237,7 @@ const ASKS_FOR_MONEY = /\{\{\s*(due_?date|balance(_due)?)\s*\}\}|\b(pay|payable|
 export function templateForState<T extends { subject: string; body: string }>(type: string, template: T, state: PaymentState | undefined): { subject: string; body: string } {
   if (!state || state === "open" || !DEFAULT_TEMPLATES[type]) return template;
   const text = `${template.subject}\n${template.body}`;
-  return ASKS_FOR_MONEY.test(text.replace(/\{\{\s*payment_?status\s*\}\}/gi, "")) ? DEFAULT_TEMPLATES[type] : template;
+  return ASKS_FOR_MONEY.test(text.replace(/\{\{\s*(payment_?status|balance(_?due)?)\s*\}\}/gi, "")) ? DEFAULT_TEMPLATES[type] : template;
 }
 
 const FIELD = /\{\{\s*([^{}]*?)\s*\}\}/g;

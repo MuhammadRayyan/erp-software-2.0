@@ -48,7 +48,7 @@ const billInput = (price: string, extra: Record<string, unknown> = {}) => ({ sup
 const invoice = (price = "100") => sales.createInvoice(b, u, invoiceInput(price), "post");
 const idOf = (result: unknown) => (typeof result === "string" ? result : (result as { id: string }).id);
 const bill = (price = "100") => idOf(purchases.savePurchaseInvoice(b, u, billInput(price), "post"));
-const credit = (invoiceId: string, price: string, intent: "draft" | "post" = "post") => creditNotes.saveCreditNote(b, u, { customerId: customer, sourceInvoiceId: invoiceId, date: today, taxDate: today, currencyCode: "AED", lines: [line(price, { salesAccountId: INCOME })] } as never, intent);
+const credit = (invoiceId: string, price: string, intent: "draft" | "post" = "post") => creditNotes.saveCreditNote(b, u, { customerId: customer, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, taxDate: today, currencyCode: "AED", lines: [line(price, { salesAccountId: INCOME })] } as never, intent);
 const debit = (billId: string, price: string, intent: "draft" | "post" = "post") => idOf(debitNotes.saveDebitNote(b, u, { supplierId: supplier, purchaseInvoiceId: billId, date: today, currencyCode: "AED", lines: [line(price, { expenseAccountId: EXPENSE })] } as never, intent));
 const receipt = (invoiceId: string, amount: string) => createReceipt(b, u, { customerId: customer, date: today, bankAccountId: BANK, amount, allocations: [{ invoiceId, amount }] } as never).id;
 const payment = (billId: string, amount: string) => createSupplierPayment(b, u, { supplierId: supplier, date: today, bankAccountId: BANK, amount, allocations: [{ invoiceId: billId, amount }] } as never).id;

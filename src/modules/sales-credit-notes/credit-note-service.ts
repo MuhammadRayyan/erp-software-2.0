@@ -21,6 +21,8 @@ import { effectiveProjectId, validateProjectReferences } from "@/modules/project
 import { keepSupplyEmirate, moveTaxEntriesToProjects, postedSupplyEmirate, renameTaxEntryParty, replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
+import { CHOOSE_A_REASON } from "./credit-reasons";
+import { FieldInputError } from "@/lib/action-result";
 import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input";
 import { convertDocumentLinesToBase, convertToBase, minorToCurrencyInput,  proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { receiptConfig } from "@/modules/receipts/receipt-service";
@@ -319,6 +321,8 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
 
   context.sqlite.transaction(() => {
+    // A posted note from before this was asked keeps its silence; whatever is posted from now on says why.
+    if (intent === "post" && !data.einvoiceReasonCode && (existingNote?.documentStatus !== "posted" || existingNote.eInvoiceReasonCode)) throw new FieldInputError("einvoiceReasonCode", CHOOSE_A_REASON);
     const oldLineIds = noteId ? (context.sqlite.prepare("SELECT id FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { id: string }[]).map((row) => row.id) : [];
     if (intent === "post" && existingNote?.documentStatus !== "posted") assertMayPostAlone(businessId, userId, SALES_NOTES.approval, base.baseTotalMinor, context.sqlite);
     let number: string; let shouldPost = intent === "post"; let replace = false; let previousTaxDate: string | null = null;
@@ -512,14 +516,6 @@ function creditNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], r
     })),
   };
   return input as CreditNoteInput;
-}
-
-export function duplicateCreditNote(businessId: string, userId: string, noteId: string) {
-  assertMutationPermission(businessId, userId, "sales", "create");
-  const record = getCreditNote(businessId, userId, noteId);
-  if (!record) throw new Error("Credit note not found.");
-  const today = getBusinessTodayIso();
-  return saveCreditNote(businessId, userId, creditNoteInputOf(getBusinessDb(businessId, userId).sqlite, record, { date: today, taxDate: today }), "draft");
 }
 
 /** Posts a draft credit note as it was saved (from its page). */

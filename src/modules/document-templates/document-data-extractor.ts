@@ -16,6 +16,7 @@ import { multiplyMoneyByQuantity, quantityMicrosToInput, rateBasisPointsToPercen
 import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
+import { creditReasonText } from "@/modules/sales-credit-notes/credit-reasons";
 import { getCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { getSalesQuote, salesQuoteDocument } from "@/modules/sales-quotes/quote-service";
@@ -465,7 +466,8 @@ export function buildDocumentTemplateData(
     dueLabel = "Invoice";
     dueValue = `${record.invoice.invoiceNumber} (${formatDate(record.invoice.invoiceDate)})`;
     addReference("Reference", (record.note as any).reference);
-    if ((record.note as any).reason) { docSubject = String((record.note as any).reason); subjectLabel = "Reason"; }
+    docSubject = creditReasonText({ reason: record.note.reason, code: record.note.eInvoiceReasonCode }) ?? docSubject;
+    if (docSubject) subjectLabel = "Reason";
     foreignDetail = foreignCurrencyDetail({ currency, baseCurrency, rate: record.note.exchangeRateToBase, rateSource: { source: record.note.exchangeRateSource, date: record.note.exchangeRateDate }, baseTotalMinor: record.note.baseTotalMinor, baseTaxMinor: record.note.baseTaxMinor, rateLabel: "Original Rate", totalLabel: "Base Carrying Reduction" });
     subtotalMinor = record.note.subtotalMinor;
     documentDiscount = documentDiscountSummary(record.note, record.lines);

@@ -125,7 +125,7 @@ for (const side of ["sales", "purchases"] as const) {
     if (side === "sales") {
       const note = creditNotes.getCreditNote(b, u, noteId!)!;
       creditNotes.saveCreditNote(b, u, {
-        customerId, sourceInvoiceId: credited, projectId: "", currencyCode: "AED", date: note.note.date, reference: "R-2", reason: "Reworded", supplyEmirate: note.note.supplyEmirate ?? "",
+        customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: credited, projectId: "", currencyCode: "AED", date: note.note.date, reference: "R-2", reason: "Reworded", supplyEmirate: note.note.supplyEmirate ?? "",
         lines: salesLines([{ ...work, description: "Work, reworded" }]),
       } as never, "post", noteId!);
       assert.deepEqual(books(), before);
@@ -199,7 +199,7 @@ test("an item moved to another income account doesn't move a posted line that is
 
 test("part of an invoice can be credited at the VAT rate it was sold with, but not with an inactive code it doesn't have", () => {
   const invoiceId = posted("sales");
-  const note = (line: Line) => creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: invoiceId, currencyCode: "AED", date: today, reason: "Part", lines: salesLines([line]) } as never, "post");
+  const note = (line: Line) => creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, currencyCode: "AED", date: today, reason: "Part", lines: salesLines([line]) } as never, "post");
   const before = pluck<number>("SELECT SUM(output_vat_minor) FROM tax_entries");
   note({ description: "Part", quantity: "1", unitPrice: "40" });
   assert.equal(pluck<number>("SELECT SUM(output_vat_minor) FROM tax_entries") - before, -2_00);

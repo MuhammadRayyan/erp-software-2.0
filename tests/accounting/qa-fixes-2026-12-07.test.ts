@@ -67,7 +67,7 @@ test("a credit note prints its invoice and reason; a note alone does not make an
   const customerId = newCustomer("QA Credit Customer");
   const invoiceId = sale(customerId, "1000.00");
   const note = id(saveCreditNote(businessId, adminId, {
-    customerId, sourceInvoiceId: invoiceId, date, reason: "One carpet returned",
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date, reason: "One carpet returned",
     lines: [{ description: "Return", quantity: "1", unitPrice: "200.00", salesAccountId: settings.sales, taxCodeId: "tax-out-of-scope" }],
   } as never, "post"));
   const data = pdf("sales-credit-note", note);
@@ -145,7 +145,7 @@ test("same-day customer statement lists the invoice before its credit note", () 
   const customerId = newCustomer("QA Statement Order");
   const invoiceId = sale(customerId, "500.00");
   saveCreditNote(businessId, adminId, {
-    customerId, sourceInvoiceId: invoiceId, date, reason: "Discount",
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date, reason: "Discount",
     lines: [{ description: "Discount", quantity: "1", unitPrice: "50.00", salesAccountId: settings.sales, taxCodeId: "tax-out-of-scope" }],
   } as never, "post");
   const rows = getCustomerStatement(businessId, adminId, customerId) as unknown as { source_type: string; balanceMinor: number }[];

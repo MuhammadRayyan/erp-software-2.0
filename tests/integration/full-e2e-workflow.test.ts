@@ -373,7 +373,7 @@ test("Comprehensive ERP Full In-Depth Functional & Financial Verification", asyn
       adminId,
       {
         customerId,
-        sourceInvoiceId: salesInvoiceId,
+        einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: salesInvoiceId,
         date: "2026-08-20",
         taxDate: "2026-08-20",
         supplyEmirate: "dubai",

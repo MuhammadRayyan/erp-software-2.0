@@ -255,7 +255,7 @@ test("FX revaluation sees the open documents of the ageing: notes count, and wha
 
   const invoiceId = books.invoice("500", ago(59), { currencyCode: "USD" });
   books.receipt("500", ago(58), { currencyCode: "USD", invoiceId });
-  saveCreditNote(books.b, user, { customerId: books.customer, sourceInvoiceId: invoiceId, date: ago(20), taxDate: ago(20), reason: "Return", lines: books.line("200", { salesAccountId: SALES, taxCodeId: "tax-zero-rated-sales" }) } as never, "post");
+  saveCreditNote(books.b, user, { customerId: books.customer, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: ago(20), taxDate: ago(20), reason: "Return", lines: books.line("200", { salesAccountId: SALES, taxCodeId: "tax-zero-rated-sales" }) } as never, "post");
   const partly = books.bill("300", ago(50), { currencyCode: "USD" });
   saveDebitNote(books.b, user, { supplierId: books.supplier, purchaseInvoiceId: partly, date: ago(20), taxDate: ago(20), currencyCode: "USD", lines: books.line("100", { expenseAccountId: PURCHASES, taxCodeId: "tax-out-of-scope" }) } as never, "post");
   books.payment("50", ago(45), { currencyCode: "USD" });
@@ -282,7 +282,7 @@ test("Overview: Posted sales is less credit notes, and a cancelled invoice is no
   assert.deepEqual(posted(today, today), [0, 1]);
   // A credit note for a part leaves the invoice in the count; a void one takes nothing off.
   const partly = books.invoice("200", ago(10));
-  const note = saveCreditNote(books.b, user, { customerId: books.customer, sourceInvoiceId: partly, date: ago(9), taxDate: ago(9), reason: "Discount", lines: books.line("50", { salesAccountId: SALES, taxCodeId: "tax-uae-vat-5" }) } as never, "post") as unknown;
+  const note = saveCreditNote(books.b, user, { customerId: books.customer, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: partly, date: ago(9), taxDate: ago(9), reason: "Discount", lines: books.line("50", { salesAccountId: SALES, taxCodeId: "tax-uae-vat-5" }) } as never, "post") as unknown;
   assert.deepEqual(posted(), [120_750, 2]);
   voidCreditNote(books.b, user, typeof note === "string" ? note : (note as { id: string }).id);
   assert.deepEqual(posted(), [126_000, 2]);
@@ -326,7 +326,7 @@ test("the name on other money, and the supplier's TRN on a debit note, reach the
   const abroadId = typeof abroad === "string" ? abroad : (abroad as { id: string }).id;
   books.sqlite.prepare("UPDATE customers SET country_code = 'SA' WHERE id = ?").run(abroadId);
   const invoiceId = createInvoice(books.b, user, { customerId: abroadId, invoiceDate: ago(15), taxDate: ago(15), dueDate: ago(15), currencyCode: "AED", lines: books.line("100", { salesAccountId: SALES, taxCodeId: "tax-zero-rated-sales" }) } as never, "post");
-  saveCreditNote(books.b, user, { customerId: abroadId, sourceInvoiceId: invoiceId, date: ago(14), taxDate: ago(14), reason: "Return", lines: books.line("100", { salesAccountId: SALES, taxCodeId: "tax-zero-rated-sales" }) } as never, "post");
+  saveCreditNote(books.b, user, { customerId: abroadId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: ago(14), taxDate: ago(14), reason: "Return", lines: books.line("100", { salesAccountId: SALES, taxCodeId: "tax-zero-rated-sales" }) } as never, "post");
   const section = (name: string) => {
     const rows = generateFtaAuditFile(books.b, user, { dateFrom: ago(30), dateTo: today }).csvContent.split("\r\n").map((row) => row.split(",").map((cell) => cell.replaceAll('"', "")));
     return rows.slice(rows.findIndex(([first]) => first === `${name}Start`) + 2, rows.findIndex(([first]) => first === `${name}End`));

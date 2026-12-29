@@ -30,7 +30,7 @@ export type NoteDocumentViewConfig = {
 
 /**
  * Header actions of a credit or debit note: post a draft, edit, PDF, email,
- * duplicate, void a posted note, delete a draft and the journal link.
+ * void a posted note, delete a draft and the journal link.
  */
 export function NoteDocumentViewActions({
   config,
@@ -44,7 +44,6 @@ export function NoteDocumentViewActions({
   voidLock,
   needsApproval,
   post,
-  duplicate,
   voidNote,
   deleteDraft,
 }: {
@@ -63,7 +62,6 @@ export function NoteDocumentViewActions({
   /** A draft this person can't post alone (`draftNoteNeedsApprover`). */
   needsApproval: boolean;
   post: () => Promise<Result>;
-  duplicate: () => Promise<Result | undefined>;
   voidNote: () => Promise<Result>;
   deleteDraft: () => Promise<Result>;
 }) {
@@ -78,15 +76,11 @@ export function NoteDocumentViewActions({
     <>
       {needsApproval && <AskApprover />}
       <DocumentViewActions
-        extraPrimaryActions={documentStatus === "draft" && !needsApproval ? <PostDocumentButton label={`Post ${config.documentType.charAt(0).toLowerCase()}${config.documentType.slice(1)}`} success={`${config.noun} posted`} action={post} /> : undefined}
+        extraPrimaryActions={documentStatus === "draft" && !needsApproval ? <PostDocumentButton label={`Post ${config.documentType.charAt(0).toLowerCase()}${config.documentType.slice(1)}`} success={`${config.noun} posted`} action={post} editHref={`${listHref}/${noteId}/edit`} /> : undefined}
         documentNumber={noteNumber}
         editHref={documentStatus !== "void" && !locked && mayEdit(documentStatus) ? `${listHref}/${noteId}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/${config.kind}/${noteId}/pdf`}
         onEmail={emailDefaults && documentStatus !== "void" ? () => { setEmailOpen(true); } : undefined}
-        onDuplicate={async () => {
-          const result = await duplicate();
-          if (result?.error) throw new Error(result.error);
-        }}
         onVoid={documentStatus === "posted" && !locked ? {
           label: VOID,
           description: voidLock?.text ?? NO_LONGER_COUNTS,

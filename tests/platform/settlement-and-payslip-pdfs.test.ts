@@ -144,7 +144,7 @@ test("a refund to a customer prints as a payment, one line per credit it pays ba
   const advance = receipt({ amount: "80.00" });
   const cancelled = sale("200.00");
   receipt({ amount: "200.00", allocations: [{ invoiceId: cancelled, amount: "200.00" }] });
-  const noteId = id(saveCreditNote(businessId, userId, { customerId, sourceInvoiceId: cancelled, date: DATE, reason: "Cancelled", lines: [{ description: "Work", quantity: "1", unitPrice: "200.00", salesAccountId: "acct-sales-4000", taxCodeId: "tax-out-of-scope" }] } as never, "post"));
+  const noteId = id(saveCreditNote(businessId, userId, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: cancelled, date: DATE, reason: "Cancelled", lines: [{ description: "Work", quantity: "1", unitPrice: "200.00", salesAccountId: "acct-sales-4000", taxCodeId: "tax-out-of-scope" }] } as never, "post"));
   const refundId = refunds.createRefund(businessId, userId, "customer", {
     date: DATE, bankAccountId: BANK, reference: "TT-R1", description: "Order cancelled",
     lines: [{ sourceKind: "payment", sourceId: advance, amount: "80.00" }, { sourceKind: "note", sourceId: noteId, amount: "20.50" }],

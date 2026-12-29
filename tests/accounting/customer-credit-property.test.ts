@@ -485,7 +485,7 @@ function createNote(run: Run) {
   let id: string;
   if (doc.side === "customer") {
     id = saveCreditNote(businessId, adminId, {
-      customerId: doc.partyId, sourceInvoiceId: doc.id, date, reason: "Property test",
+      customerId: doc.partyId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: doc.id, date, reason: "Property test",
       lines: [{ description: "Credit", quantity: "1", unitPrice: amount, salesAccountId: settings.sales, taxCodeId: "tax-out-of-scope" }],
     } as never, "post") as unknown as string;
   } else {
@@ -550,7 +550,7 @@ function editNote(run: Run) {
   run.log.push(`editNote(src#${run.sources.indexOf(source)}, ${amount}) [was ${state.totalMinor}]`);
   const lines = [{ description: "Changed", quantity: "1", unitPrice: amount, salesAccountId: settings.sales, expenseAccountId: settings.expense, taxCodeId: "tax-out-of-scope" }];
   const { date } = state;
-  if (source.side === "customer") saveCreditNote(businessId, adminId, { customerId: source.partyId, sourceInvoiceId: source.sourceDocId!, date, reason: "Property test", lines } as never, "post", source.id);
+  if (source.side === "customer") saveCreditNote(businessId, adminId, { customerId: source.partyId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: source.sourceDocId!, date, reason: "Property test", lines } as never, "post", source.id);
   else saveDebitNote(businessId, adminId, { supplierId: source.partyId, purchaseInvoiceId: source.sourceDocId!, date, currencyCode: source.currency, lines } as never, "post", source.id);
   return true;
 }

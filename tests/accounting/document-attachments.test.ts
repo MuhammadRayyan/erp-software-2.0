@@ -125,7 +125,7 @@ const make = {
   sales_order: (intent: "draft" | "issue" = "draft", extra: Record<string, unknown> = {}) => id(so.saveSalesOrder(b, owner, { customerId, date: today, lines: [sLine()], ...extra } as never, intent)),
   sales_proforma: (intent: "draft" | "issue" = "draft") => id(spf.saveSalesProforma(b, owner, { customerId, date: today, lines: [sLine()] } as never, intent)),
   sales_invoice: (intent: "draft" | "post" = "post") => id(si.createInvoice(b, owner, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [{ description: "Work", quantity: "1", unitPrice: "100", salesAccountId: income, taxCodeId: vat5 }] } as never, intent)),
-  sales_credit_note: () => id(cn.saveCreditNote(b, owner, { customerId, sourceInvoiceId: make.sales_invoice(), date: today, reason: "Returned", lines: [{ description: "Work", quantity: "1", unitPrice: "40", salesAccountId: income, taxCodeId: vat5 }] } as never, "draft")),
+  sales_credit_note: () => id(cn.saveCreditNote(b, owner, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: make.sales_invoice(), date: today, reason: "Returned", lines: [{ description: "Work", quantity: "1", unitPrice: "40", salesAccountId: income, taxCodeId: vat5 }] } as never, "draft")),
   receipt: (userId = owner) => rc.createReceipt(b, userId, { customerId, bankAccountId: bank, date: today, amount: "50.00", currencyCode: "AED" } as never).id,
   customer_refund: () => createCustomerRefund(b, owner, { sourceKind: "payment", sourceId: make.receipt(), bankAccountId: bank, date: today, amount: "20.00" }).id,
   supplier_refund: () => createSupplierRefund(b, owner, { sourceKind: "payment", sourceId: make.supplier_payment(), bankAccountId: bank, date: today, amount: "20.00" }).id,
@@ -646,12 +646,6 @@ test("convert, copy and duplicate start without files; void keeps them", async (
   await attach("sales_proforma", proformaId);
   const fromProforma = spf.createInvoiceFromSalesProforma(b, owner, proformaId, { mode: "remaining" });
   assert.equal(rows("sales_invoice", fromProforma).length, 0, "pro forma → invoice");
-
-  const debitId = make.debit_note();
-  await attach("debit_note", debitId);
-  const copy = id(dn.duplicateDebitNote(b, owner, debitId));
-  assert.notEqual(copy, debitId);
-  assert.equal(rows("debit_note", copy).length, 0, "duplicate");
 
   const billId = make.purchase_invoice();
   await attach("purchase_invoice", billId);

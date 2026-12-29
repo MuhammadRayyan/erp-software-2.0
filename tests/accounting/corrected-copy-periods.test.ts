@@ -59,7 +59,7 @@ const bill = (extra: object = {}, price = "1000", taxCodeId = VAT_IN) => idOf(bi
 } as never, "post"));
 const invoice = (price = "1000") => invoices.createInvoice(b, u, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: lines(price, { salesAccountId: INCOME, taxCodeId: VAT_OUT }) } as never, "post");
 const debit = (billId: string, price: string, extra: object = {}, noteId?: string) => idOf(debitNotes.saveDebitNote(b, u, { supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED", lines: lines(price, { expenseAccountId: EXPENSE, taxCodeId: VAT_IN }), ...extra } as never, "post", noteId));
-const credit = (invoiceId: string, price: string, noteId?: string) => creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: invoiceId, date: today, taxDate: today, currencyCode: "AED", lines: lines(price, { salesAccountId: INCOME, taxCodeId: VAT_OUT }) } as never, "post", noteId);
+const credit = (invoiceId: string, price: string, noteId?: string) => creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, taxDate: today, currencyCode: "AED", lines: lines(price, { salesAccountId: INCOME, taxCodeId: VAT_OUT }) } as never, "post", noteId);
 const payment = (billId: string, amount: string, date = old, extra: object = {}) => createSupplierPayment(b, u, { supplierId, date, bankAccountId: BANK, amount, allocations: [{ invoiceId: billId, amount }], ...extra } as never).id;
 const run = (side: Side, id: string, choice: Choice, way: Way, reason = "Wrong price") => cancelOrCorrectInvoice(b, u, side, id, { choice, way, reason });
 const blocked = (side: Side, id: string) => getCancelPlan(b, u, side, id).outcomes.map((entry) => entry.blocked);

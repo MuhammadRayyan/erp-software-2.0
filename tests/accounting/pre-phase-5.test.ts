@@ -131,7 +131,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
       {
         customerId: customer.id,
         projectId: "",
-        sourceInvoiceId: invoiceId,
+        einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId,
         date: "2026-01-10",
         reference: "REG-CREDIT",
         reason: "Regression allowance",

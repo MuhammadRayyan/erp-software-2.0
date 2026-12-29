@@ -385,7 +385,7 @@ test("3. Complete Sales Cycle Audit: Revision Lifecycle & Downstream Transformat
     adminId,
     {
       customerId,
-      sourceInvoiceId: invoiceId,
+      einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId,
       date: "2026-10-25",
       taxDate: "2026-10-25",
       supplyEmirate: "dubai",

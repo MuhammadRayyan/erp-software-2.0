@@ -687,7 +687,7 @@ test("credit from another invoice pays, a note on the invoice itself doesn't: ba
     }
     return paymentStatus;
   };
-  const creditNote = (invoiceId: string, price: string) => id(cn.saveCreditNote(b, u, { customerId, sourceInvoiceId: invoiceId, date: today, reason: "Returned", currencyCode: "AED", lines: [{ ...line(VAT)({ unitPrice: price }), salesAccountId: INCOME }] } as never, "post"));
+  const creditNote = (invoiceId: string, price: string) => id(cn.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, reason: "Returned", currencyCode: "AED", lines: [{ ...line(VAT)({ unitPrice: price }), salesAccountId: INCOME }] } as never, "post"));
   const orderId = order([{ unitPrice: "2000" }]);
   const target = invoice("1000", { dueDate: due, salesOrderId: orderId });
   assert.equal(statusOf(target), "unpaid");

@@ -193,7 +193,7 @@ test("a posted invoice stays in its emirate after the business moves; a new one 
   const lineId = pluck<string>("SELECT id FROM sales_invoice_lines WHERE invoice_id = ?", recoded);
   recodeSelectedLines(b, u, { lines: [{ sourceType: "sales_invoice", sourceId: recoded, lineId }], action: { type: "project", targetProjectId: null } } as never);
   assert.deepEqual(vatRows(recoded), ["dubai"], "find & recode");
-  const note = idOf(creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: recoded, date: today, currencyCode: "AED", lines: [priced({ salesAccountId: INCOME, unitPrice: "10" })] } as never, "post"));
+  const note = idOf(creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: recoded, date: today, currencyCode: "AED", lines: [priced({ salesAccountId: INCOME, unitPrice: "10" })] } as never, "post"));
   assert.deepEqual([vatRows(note, "sales_credit_note"), pluck("SELECT supply_emirate FROM sales_credit_notes WHERE id = ?", note)], [["dubai"], "dubai"]);
   const { copyId } = cancelOrCorrectInvoice(b, u, "sales", corrected, { choice: "copy", way: "void", reason: "x" } as never);
   assert.equal(pluck("SELECT supply_emirate FROM sales_invoices WHERE id = ?", copyId), "dubai", "the corrected copy is the same supply");
@@ -212,7 +212,7 @@ test("posted in the wrong emirate: the form shows it once Settings are right, an
   const old = invoiceOf(customerId);
   sqlite.prepare("UPDATE sales_invoices SET supply_emirate = NULL WHERE id = ?").run(old);
   const noVat = invoiceOf(customerId, {}, "post", [priced({ salesAccountId: INCOME, taxCodeId: "tax-out-of-scope" })]);
-  const note = idOf(creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: id, date: today, currencyCode: "AED", lines: [priced({ salesAccountId: INCOME, unitPrice: "10" })] } as never, "post"));
+  const note = idOf(creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: id, date: today, currencyCode: "AED", lines: [priced({ salesAccountId: INCOME, unitPrice: "10" })] } as never, "post"));
   const shown = (documentId: string, type: "sales_invoice" | "sales_credit_note" = "sales_invoice", vatCategory = "standard") =>
     differingSupplyEmirate(sqlite, type, { id: documentId, supplyEmirate: pluck(`SELECT supply_emirate FROM ${type}s WHERE id = ?`, documentId) }, [{ vatCategory }]);
   assert.equal(shown(id), null, "the same as in Settings: nothing to show");
@@ -226,7 +226,7 @@ test("posted in the wrong emirate: the form shows it once Settings are right, an
   assert.deepEqual([entries(old), vatRows(old)], [before, ["ajman"]]);
   save(id, { supplyEmirate: "dubai" });
   assert.deepEqual([vatRows(id), pluck("SELECT supply_emirate FROM sales_invoices WHERE id = ?", id), shown(id)], [["dubai"], "dubai", null]);
-  creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: id, date: today, supplyEmirate: "dubai", currencyCode: "AED", lines: [priced({ salesAccountId: INCOME, unitPrice: "10" })] } as never, "post", note);
+  creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: id, date: today, supplyEmirate: "dubai", currencyCode: "AED", lines: [priced({ salesAccountId: INCOME, unitPrice: "10" })] } as never, "post", note);
   assert.deepEqual(vatRows(note, "sales_credit_note"), ["dubai"]);
   assert.equal(pluck("SELECT SUM(l.debit_minor - l.credit_minor) FROM journal_lines l INNER JOIN journal_entries e ON e.id = l.journal_entry_id WHERE e.source_id LIKE ? || '%'", id), 0);
   move(settings.defaultSupplyEmirate ?? "dubai");

@@ -229,7 +229,7 @@ for (const side of ["sales", "purchases"] as const) {
 
 test("the customer of an invoice in a closed period stays; its credit note and statement stay right", () => {
   const id = post("sales");
-  saveCreditNote(b, u, { customerId, sourceInvoiceId: id, currencyCode: "AED", date: today, reason: "Part", lines: priced([{ description: "Part", quantity: "1", unitPrice: "100" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
+  saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: id, currencyCode: "AED", date: today, reason: "Part", lines: priced([{ description: "Part", quantity: "1", unitPrice: "100" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
   setFinancialLockDate(b, u, lockedTo);
   const statement = () => JSON.stringify(getCustomerStatement(b, u, customerId, {} as never)).replaceAll(day(-10), "due").replaceAll(day(12), "due");
   const before = [ledger(), statement()];

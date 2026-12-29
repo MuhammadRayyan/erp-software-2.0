@@ -25,8 +25,7 @@ const { savePurchaseQuote, getPurchaseQuote, cancelPurchaseQuote } = await impor
 const { savePurchaseOrder, getPurchaseOrder, deletePurchaseOrder } = await import("../../src/modules/purchase-orders/purchase-order-service");
 const { createInvoice, getInvoice, deleteInvoice, voidInvoice, updateInvoice, duplicateInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { savePurchaseInvoice, getPurchaseInvoice, deletePurchaseInvoice, voidPurchaseInvoice, duplicatePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
-const { saveCreditNote, getCreditNote, duplicateCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
-const { saveDebitNote, getDebitNote, duplicateDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
+const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const { updateAccount, createAccount, deleteAccount } = await import("../../src/modules/accounting/services/account-service");
 const { insertAccountRow } = await import("../../src/modules/accounting/services/account-group-service");
 const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
@@ -482,96 +481,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     assert.ok(copyBill);
     assert.equal(copyBill.invoice.invoiceDate, today);
     assert.equal(copyBill.invoice.dueDate, today, "0-day supplier payment terms must calculate due date as document date (not 30 days default)");
-  });
-
-  await suite.test("11. Credit & Debit Note Duplication Date Reset & Invariants", () => {
-    const custId = createCustomer(businessId, adminId, {
-      name: "Note Duplication Customer",
-      email: "notedup@client.ae",
-      isActive: true,
-    });
-
-    const origInvId = createInvoice(businessId, adminId, {
-      customerId: custId,
-      invoiceDate: "2026-01-01",
-      dueDate: "2026-01-30",
-      currencyCode: "AED",
-      exchangeRateToBase: "1",
-      amountsIncludeTax: true,
-      lines: [{ description: "Historical Widget", quantity: "2", unitPrice: "100.00", salesAccountId: incomeAccount, taxCodeId: vatCode }],
-    }, "post");
-
-    const origCnId = saveCreditNote(businessId, adminId, {
-      customerId: custId,
-      sourceInvoiceId: origInvId,
-      date: "2026-01-05",
-      taxDate: "2026-01-05",
-      currencyCode: "AED",
-      exchangeRateToBase: "1",
-      exchangeRateDate: "2026-01-05",
-      exchangeRateSource: "Base",
-      amountsIncludeTax: true,
-      lines: [{
-        description: "Damaged Widget",
-        quantity: "1",
-        unitPrice: "100.00",
-        discountType: "percentage",
-        discountValue: "15",
-        salesAccountId: incomeAccount,
-        taxCodeId: vatCode,
-      }],
-    }, "draft");
-
-    const copyCnId = duplicateCreditNote(businessId, adminId, origCnId);
-    const copyCn = getCreditNote(businessId, adminId, copyCnId);
-    assert.ok(copyCn);
-    const today = getBusinessTodayIso();
-    assert.equal(copyCn.note.date, today, "Duplicated credit note date must be reset to today");
-    assert.equal(copyCn.note.taxDate, today, "Duplicated credit note tax date must be reset to today");
-    assert.equal(Boolean(copyCn.note.amountsIncludeTax), true, "Tax-inclusive flag must be preserved");
-    assert.equal(copyCn.lines[0].discountType, "percentage");
-    assert.equal(copyCn.lines[0].discountValue, "15");
-
-    const suppId = createSupplier(businessId, adminId, {
-      name: "DN Supplier LLC",
-      email: "dn@supplier.ae",
-    });
-
-    const origBillId = savePurchaseInvoice(businessId, adminId, {
-      supplierId: suppId,
-      supplierInvoiceNumber: "SUPP-HIST-01",
-      invoiceDate: "2026-01-01",
-      dueDate: "2026-01-30",
-      amountsIncludeTax: false,
-      lines: [{ description: "Materials", quantity: "1", unitPrice: "500.00", expenseAccountId: expenseAccount, taxCodeId: vatCode }],
-    }, "post");
-
-    const origDnId = saveDebitNote(businessId, adminId, {
-      supplierId: suppId,
-      purchaseInvoiceId: origBillId,
-      date: "2026-01-10",
-      taxDate: "2026-01-10",
-      currencyCode: "AED",
-      exchangeRateToBase: "1",
-      exchangeRateDate: "2026-01-10",
-      exchangeRateSource: "Base",
-      amountsIncludeTax: false,
-      lines: [{
-        description: "Returned Materials",
-        quantity: "1",
-        unitPrice: "500.00",
-        discountType: "none",
-        discountValue: "0",
-        expenseAccountId: expenseAccount,
-        taxCodeId: vatCode,
-      }],
-    }, "draft");
-
-    const copyDnId = duplicateDebitNote(businessId, adminId, origDnId);
-    const copyDn = getDebitNote(businessId, adminId, copyDnId);
-    assert.ok(copyDn);
-    assert.equal(copyDn.note.debitNoteDate, today, "Duplicated debit note date must be reset to today");
-    assert.equal(copyDn.note.taxDate, today, "Duplicated debit note tax date must be reset to today");
   });
 
   await suite.test("12. Synchronized Form Conversions & Duplicate Prevention", () => {

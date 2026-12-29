@@ -74,7 +74,7 @@ const priced = (lines: Line[], extra: object) => lines.map((line) => ({ discount
 let supplierNo = 0;
 const invoice = (lines: Line[], extra: object = {}) => invoices.createInvoice(b, u, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: priced(lines, { salesAccountId: INCOME, taxCodeId: VAT }), ...extra } as never, "post");
 const bill = (lines: Line[], extra: object = {}) => idOf(bills.savePurchaseInvoice(b, u, { supplierId, supplierInvoiceNumber: `PR-${++supplierNo}`, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: priced(lines, { expenseAccountId: EXPENSE, taxCodeId: VAT_IN }), ...extra } as never, "post"));
-const credit = (sourceInvoiceId: string, lines: Line[], extra: object = {}, id?: string) => creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId, date: today, lines: priced(lines, { salesAccountId: INCOME, taxCodeId: VAT }), ...extra } as never, "post", id);
+const credit = (sourceInvoiceId: string, lines: Line[], extra: object = {}, id?: string) => creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId, date: today, lines: priced(lines, { salesAccountId: INCOME, taxCodeId: VAT }), ...extra } as never, "post", id);
 const debit = (purchaseInvoiceId: string, lines: Line[], extra: object = {}, id?: string) => idOf(debitNotes.saveDebitNote(b, u, { supplierId, purchaseInvoiceId, date: today, lines: priced(lines, { expenseAccountId: EXPENSE, taxCodeId: VAT_IN }), ...extra } as never, "post", id));
 const receipt = (invoiceId: string, amount: string) => createReceipt(b, u, { customerId, date: today, bankAccountId: BANK, amount, allocations: [{ invoiceId, amount }] } as never).id;
 const nr = (id: string) => pluck<string>("SELECT invoice_number FROM sales_invoices WHERE id = @id UNION ALL SELECT internal_number FROM purchase_invoices WHERE id = @id UNION ALL SELECT credit_note_number FROM sales_credit_notes WHERE id = @id UNION ALL SELECT debit_note_number FROM debit_notes WHERE id = @id UNION ALL SELECT receipt_number FROM receipts WHERE id = @id", { id });
@@ -320,7 +320,7 @@ test("an invoice moved to another project takes its credit note along, also when
   const lines = [{ description: "Design", unitPrice: "800" }, { description: "Travel", unitPrice: "200", projectId: two }];
   const id = invoice(lines, { projectId: one, invoiceDate: day(-20), dueDate: today });
   const note = credit(id, [{ description: "Design", unitPrice: "400" }, { description: "Travel", unitPrice: "50", projectId: two }], { projectId: one, date: day(-15) });
-  const draft = creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: id, date: today, projectId: one, lines: priced([{ description: "Design", unitPrice: "10" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "draft");
+  const draft = creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: id, date: today, projectId: one, lines: priced([{ description: "Design", unitPrice: "10" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "draft");
   const apart = credit(id, [{ description: "Goodwill", unitPrice: "10" }], { date: day(-15) });
   const three = idOf(createProject(b, u, { name: "Three", code: "THREE", customerId: "", status: "active" } as never));
   taxLock(day(-10));
@@ -383,7 +383,7 @@ test("the customer's corrected details reach the paper on Edit and Save or when 
   const buyer = createCustomer(b, u, { name: "Sara Tailoring", countryCode: "AE", trn: "100222222200003", isActive: true } as never);
   const make = (date = today) => invoice([{ description: "Work", unitPrice: "100" }], { customerId: buyer, invoiceDate: date, dueDate: today });
   const [asked, saved, filed] = [make(), make(), make(day(-20))];
-  const note = creditNotes.saveCreditNote(b, u, { customerId: buyer, sourceInvoiceId: saved, date: today, lines: priced([{ description: "Work", unitPrice: "10" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
+  const note = creditNotes.saveCreditNote(b, u, { customerId: buyer, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: saved, date: today, lines: priced([{ description: "Work", unitPrice: "10" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
   updateCustomer(b, u, buyer, { name: "Sara Tailoring LLC", countryCode: "AE", trn: "100333333300003", addressLine1: "Villa 8", city: "Al Ain", countrySubdivision: "abu_dhabi", isActive: true } as never);
   const paper = (id: string, table = "sales_invoices") => rows(`SELECT customer_legal_name AS name, customer_trn AS trn, customer_address AS address FROM ${table} WHERE id = ?`, id)[0];
   const old = { name: "Sara Tailoring", trn: "100222222200003", address: "United Arab Emirates" };
@@ -400,7 +400,7 @@ test("the customer's corrected details reach the paper on Edit and Save or when 
   assert.deepEqual([asked, saved, filed].map((id) => paper(id)), [fresh, fresh, old], "in the finalized return nothing changes, not even the address that was missing");
   assert.equal(customerDetailsChanged(b, u, "sales_invoice", asked), false);
   assert.throws(() => takeCustomerDetails(b, u, "sales_invoice", asked), /nothing to change/);
-  creditNotes.saveCreditNote(b, u, { customerId: buyer, sourceInvoiceId: saved, date: today, reason: "Too much", lines: priced([{ description: "Work", unitPrice: "10" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post", note);
+  creditNotes.saveCreditNote(b, u, { customerId: buyer, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: saved, date: today, reason: "Too much", lines: priced([{ description: "Work", unitPrice: "10" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post", note);
   assert.deepEqual(paper(note, "sales_credit_notes"), fresh);
   assert.deepEqual(rows("SELECT action, substr(summary, 1, 7) AS said FROM activity_logs WHERE entity_id = ? ORDER BY rowid", note).map((row) => [row.action, row.said]), [["posted", "Issued "], ["updated", "Took th"], ["updated", "Updated"]]);
   const names = (all: Row[][]) => all.map((table) => table.map((row) => ({ ...row, party_name: null })));

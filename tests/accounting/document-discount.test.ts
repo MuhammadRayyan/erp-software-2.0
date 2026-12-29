@@ -165,7 +165,7 @@ test("credit and debit notes carry their own document discount", () => {
     customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [salesLine("200")],
   } as never, "post");
   const noteId = creditNotes.saveCreditNote(businessId, userId, {
-    customerId, sourceInvoiceId: invoiceId, date: today, documentDiscountType: "percentage", documentDiscountValue: "50", lines: [salesLine("200")],
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, documentDiscountType: "percentage", documentDiscountValue: "50", lines: [salesLine("200")],
   } as never, "post");
   const note = header("sales_credit_notes", noteId);
   assert.deepEqual([note.document_discount_minor, note.subtotal_minor, note.tax_minor, note.total_minor], [10_000, 10_000, 500, 10_500]);

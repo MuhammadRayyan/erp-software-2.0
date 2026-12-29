@@ -354,7 +354,7 @@ test("Cybersecurity Audit & Chaos Edge-Case Verification Suite", async (suite) =
           userId,
           {
             customerId: customer.id,
-            sourceInvoiceId: invId,
+            einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invId,
             currencyCode: "AED",
             date: "2026-05-22",
             lines: [

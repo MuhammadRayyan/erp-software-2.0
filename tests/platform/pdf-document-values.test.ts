@@ -76,7 +76,7 @@ const docs: Record<string, string> = {
   "purchase-proforma": id(savePurchaseProforma(businessId, userId, { ...usd, supplierId, date: DATE, reference: "SP-PF", lines: [purchaseTradeLine] } as never, "issue" as never)),
 };
 docs["sales-invoice"] = id(createInvoice(businessId, userId, { ...usd, customerId, invoiceDate: DATE, taxDate: TAX_DATE, dueDate: "2036-06-10", reference: "PO-SI", supplyEmirate: "sharjah", lines: [saleLine] } as never, "post"));
-docs["sales-credit-note"] = id(saveCreditNote(businessId, userId, { ...usd, customerId, sourceInvoiceId: docs["sales-invoice"], date: DATE, taxDate: TAX_DATE, reference: "RMA-CN", reason: "Returned", lines: [{ ...saleLine, quantity: "1" }] } as never, "post"));
+docs["sales-credit-note"] = id(saveCreditNote(businessId, userId, { ...usd, customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: docs["sales-invoice"], date: DATE, taxDate: TAX_DATE, reference: "RMA-CN", reason: "Returned", lines: [{ ...saleLine, quantity: "1" }] } as never, "post"));
 docs["purchase-invoice"] = id(savePurchaseInvoice(businessId, userId, { ...usd, supplierId, supplierInvoiceNumber: "SUP-PI-1", invoiceDate: DATE, taxDate: TAX_DATE, dueDate: "2036-06-10", reference: "REF-PI", lines: [billLine] } as never, "post"));
 docs["debit-note"] = id(saveDebitNote(businessId, userId, { ...usd, supplierId, purchaseInvoiceId: docs["purchase-invoice"], date: DATE, taxDate: TAX_DATE, reference: "REF-DN", reason: "Short delivery", lines: [{ ...billLine, quantity: "1" }] } as never, "post"));
 const receiptId = id(createReceipt(businessId, userId, { ...usd, customerId, invoiceId: docs["sales-invoice"], date: DATE, bankAccountId: BANK, amount: "50", reference: "TT-REC-1" } as never));
@@ -250,9 +250,9 @@ test("place of supply: a posted invoice keeps the emirate it reported after the 
 
   // Credit notes take the invoice's emirate when saved; drafts and posted ones print it.
   const sharjah = invoice({ supplyEmirate: "sharjah" }, "post");
-  const draftNote = id(saveCreditNote(businessId, userId, { customerId, currencyCode: "AED", exchangeRateToBase: "1", sourceInvoiceId: sharjah, date: DATE, reason: "Returned", lines: [{ ...saleLine, quantity: "1" }] } as never, "draft"));
+  const draftNote = id(saveCreditNote(businessId, userId, { customerId, currencyCode: "AED", exchangeRateToBase: "1", einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: sharjah, date: DATE, reason: "Returned", lines: [{ ...saleLine, quantity: "1" }] } as never, "draft"));
   assert.equal(emirateOf("sales-credit-note", draftNote), "Sharjah");
-  const postedNote = id(saveCreditNote(businessId, userId, { customerId, currencyCode: "AED", exchangeRateToBase: "1", sourceInvoiceId: sharjah, date: DATE, reason: "Returned", lines: [{ ...saleLine, quantity: "1" }] } as never, "post"));
+  const postedNote = id(saveCreditNote(businessId, userId, { customerId, currencyCode: "AED", exchangeRateToBase: "1", einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: sharjah, date: DATE, reason: "Returned", lines: [{ ...saleLine, quantity: "1" }] } as never, "post"));
   setDefaultEmirate("ras_al_khaimah");
   assert.equal(emirateOf("sales-credit-note", postedNote), "Sharjah");
   // Only sales invoices and credit notes print it.

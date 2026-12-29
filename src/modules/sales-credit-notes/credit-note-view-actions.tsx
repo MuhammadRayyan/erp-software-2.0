@@ -3,7 +3,7 @@
 import type { NoteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { NoteDocumentViewActions, type NoteDocumentViewConfig } from "@/components/documents/note-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { deleteCreditNoteAction, duplicateCreditNoteAction, voidCreditNoteAction, postDraftCreditNoteAction } from "./actions";
+import { deleteCreditNoteAction, voidCreditNoteAction, postDraftCreditNoteAction } from "./actions";
 import type { CreditNoteStatus } from "./credit-note-service";
 
 const CONFIG: NoteDocumentViewConfig = {
@@ -48,7 +48,6 @@ export function CreditNoteViewActions({
       needsApproval={needsApproval}
       voidLock={voidLock}
       post={() => postDraftCreditNoteAction(businessId, noteId)}
-      duplicate={() => duplicateCreditNoteAction(businessId, noteId)}
       voidNote={() => voidCreditNoteAction(businessId, noteId)}
       deleteDraft={() => deleteCreditNoteAction(businessId, noteId)}
     />

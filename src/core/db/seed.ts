@@ -354,10 +354,10 @@ export async function seedDemoData() {
   if (!paymentExists("DEMO-SUPPLIER-PAID")) createSupplierPayment(business.id, admin.id, { supplierId: gulfId, purchaseInvoiceId: paidPurchaseId, date: isoOffset(0), bankAccountId: settings.defaultBankAccountId, amount: "2000.00", reference: "DEMO-SUPPLIER-PAID", description: "Payment in full" });
 
   if (!listCreditNotes(business.id, admin.id).some((note) => note.reference === "DEMO-CREDIT")) {
-    saveCreditNote(business.id, admin.id, { customerId: emberlineId, sourceInvoiceId: partialInvoiceId, date: isoOffset(0), reference: "DEMO-CREDIT", reason: "Service allowance", lines: [{ description: "Service allowance", quantity: "1", unitPrice: "100.00", salesAccountId: settings.defaultSalesAccountId, taxCodeId: vatSales.id }] }, "post");
+    saveCreditNote(business.id, admin.id, { customerId: emberlineId, sourceInvoiceId: partialInvoiceId, date: isoOffset(0), reference: "DEMO-CREDIT", einvoiceReasonCode: "DL8.61.1.C", reason: "Service allowance", lines: [{ description: "Service allowance", quantity: "1", unitPrice: "100.00", salesAccountId: settings.defaultSalesAccountId, taxCodeId: vatSales.id }] }, "post");
   }
   if (!listCreditNotes(business.id, admin.id).some((note) => note.reference === "DEMO-PROJECT-CREDIT")) {
-    saveCreditNote(business.id, admin.id, { customerId: abcId, projectId: dubaiProjectId, sourceInvoiceId: projectInvoiceId, date: isoOffset(0), reference: "DEMO-PROJECT-CREDIT", reason: "Project milestone allowance", lines: [{ description: "Project milestone allowance", quantity: "1", unitPrice: "500.00", salesAccountId: settings.defaultSalesAccountId, taxCodeId: vatSales.id }] }, "post");
+    saveCreditNote(business.id, admin.id, { customerId: abcId, projectId: dubaiProjectId, sourceInvoiceId: projectInvoiceId, date: isoOffset(0), reference: "DEMO-PROJECT-CREDIT", einvoiceReasonCode: "DL8.61.1.C", reason: "Project milestone allowance", lines: [{ description: "Project milestone allowance", quantity: "1", unitPrice: "500.00", salesAccountId: settings.defaultSalesAccountId, taxCodeId: vatSales.id }] }, "post");
   }
   if (!listCreditNotes(business.id, admin.id).some((note) => note.reference === "DEMO-EINVOICE-CREDIT")) {
     saveCreditNote(business.id, admin.id, {
@@ -365,6 +365,7 @@ export async function seedDemoData() {
       sourceInvoiceId: eInvoiceDemoInvoiceId,
       date: isoOffset(0),
       reference: "DEMO-EINVOICE-CREDIT",
+      einvoiceReasonCode: "DL8.61.1.D",
       reason: "Returned service component",
       lines: [{ description: "Returned service component", quantity: "1", unitPrice: "100.00", salesAccountId: settings.defaultSalesAccountId, taxCodeId: vatSales.id }],
     }, "post");

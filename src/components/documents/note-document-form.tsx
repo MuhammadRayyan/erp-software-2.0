@@ -11,7 +11,7 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { startNoteFromInvoiceAction } from "@/modules/documents/note-start-actions";
 import type { NoteFormStart } from "@/modules/documents/note-start-service";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useFieldArray, useWatch, type Control, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
+import { Controller, useFieldArray, useWatch, type Control, type FieldErrors, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import type { z } from "zod";
@@ -162,6 +162,7 @@ export function NoteDocumentForm({
   approvalLimit,
   initial,
   termsOptions = [],
+  extraHeaderFields,
   extraBottomFields,
   formExtras,
   lineCustomFields = [],
@@ -187,7 +188,9 @@ export function NoteDocumentForm({
   approvalLimit: number | null;
   initial: any;
   termsOptions?: TermsSectionOption[];
-  /** Extra fields after Reference in the bottom section (credit notes: reason and e-invoice reason code). */
+  /** Fields of its own under the date (credit notes: the reason). */
+  extraHeaderFields?: (form: { register: UseFormRegister<any>; control: Control<any>; errors: FieldErrors<any> }) => ReactNode;
+  /** Extra fields after Reference in the bottom section (credit notes: the emirate). */
   extraBottomFields?: (form: { register: UseFormRegister<any>; control: Control<any>; setValue: UseFormSetValue<any> }) => ReactNode;
   /** PDF template choices and header custom fields (getDocumentFormExtras). */
   formExtras?: DocumentFormExtras;
@@ -514,6 +517,8 @@ export function NoteDocumentForm({
               <FieldError name="date" message={errors.date?.message as string | undefined} />
             </div>
           </Held>
+
+          {extraHeaderFields?.({ register, control, errors })}
 
           {config.reference.placement === "header" && referenceField}
 

@@ -12,6 +12,7 @@ import {
   type CanonicalAddress,
 } from "@/modules/einvoicing/domain/canonical";
 import { lineTitle } from "@/modules/documents/line-description";
+import { creditReasonText } from "@/modules/sales-credit-notes/credit-reasons";
 import { cleanIdentifier, cleanMultilineText, cleanText, truncateText } from "@/modules/einvoicing/domain/text";
 import type { EInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { printedBankDetails } from "@/modules/document-templates/bank-details";
@@ -376,7 +377,7 @@ export function buildCanonicalDocument(
     const reasonCode = cleanIdentifier(header.einvoice_reason_code);
     creditNote = {
       reasonCode,
-      reasonText: cleanText(header.reason),
+      reasonText: cleanText(creditReasonText({ reason: header.reason, code: reasonCode })),
       // A volume discount (VD) spans invoices: the preceding invoice MUST NOT be given (ibr-055-ae).
       precedingInvoice: preceding && reasonCode !== "VD" ? { id: preceding.id, number: preceding.invoice_number, issueDate: preceding.invoice_date } : null,
     };

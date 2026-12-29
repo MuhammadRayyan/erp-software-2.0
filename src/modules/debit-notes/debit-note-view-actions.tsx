@@ -3,7 +3,7 @@
 import type { NoteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { NoteDocumentViewActions, type NoteDocumentViewConfig } from "@/components/documents/note-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { deleteDebitNoteAction, duplicateDebitNoteAction, voidDebitNoteAction, postDraftDebitNoteAction } from "./actions";
+import { deleteDebitNoteAction, voidDebitNoteAction, postDraftDebitNoteAction } from "./actions";
 import type { DebitNoteStatus } from "./debit-note-service";
 
 const CONFIG: NoteDocumentViewConfig = {
@@ -44,7 +44,6 @@ export function DebitNoteViewActions({
       needsApproval={needsApproval}
       voidLock={voidLock}
       post={() => postDraftDebitNoteAction(businessId, noteId)}
-      duplicate={() => duplicateDebitNoteAction(businessId, noteId)}
       voidNote={() => voidDebitNoteAction(businessId, noteId)}
       deleteDraft={() => deleteDebitNoteAction(businessId, noteId)}
     />

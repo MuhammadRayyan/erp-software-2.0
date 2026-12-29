@@ -6,15 +6,15 @@ import { SupplyEmirateField } from "@/components/documents/supply-emirate-field"
 import { FormSelect } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { FIELD_WIDTH } from "@/components/ui/form-field";
-import { FormRevealField } from "@/components/ui/reveal-field";
+import { FieldError } from "@/components/ui/field-error";
+import { fieldErrorProps } from "@/lib/form-errors";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
-import { CREDIT_NOTE_REASON_CODES } from "@/modules/einvoicing/domain/codelists";
 import { saveCreditNoteAction } from "./actions";
+import { CREDIT_REASON_OPTIONS } from "./credit-reasons";
 import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input";
 import type { CreditNoteStatus } from "./credit-note-service";
 
@@ -38,11 +38,6 @@ type ProjectOption = {
   name: string;
   customerId: string | null;
 };
-
-const EINVOICE_REASON_OPTIONS = [
-  { value: "", label: "Not specified" },
-  ...CREDIT_NOTE_REASON_CODES.map((reason) => ({ value: reason.code, label: `${reason.code} — ${reason.name}` })),
-];
 
 const CONFIG: NoteDocumentFormConfig = {
   basePath: "/sales/credit-notes",
@@ -136,20 +131,20 @@ export function CreditNoteForm({
       termsOptions={termsOptions}
       formExtras={formExtras}
       lineCustomFields={lineCustomFields}
-      extraBottomFields={({ register, control, setValue }) => (
+      extraHeaderFields={({ register, control, errors }) => (
         <>
-          {showSupplyEmirate && <Held when={holds(held, "lines")}><SupplyEmirateField control={control} /></Held>}
-          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reason"]} label="Reason" contentClassName={FIELD_WIDTH.lg}>
-            <Input id="reason" aria-label="Reason" {...register("reason")} />
-          </FormRevealField>
           <div className="space-y-1.5">
-            <Label htmlFor="einvoiceReasonCode">
-              Credit reason code <span className="font-normal text-muted-foreground">(for e-invoices)</span>
-            </Label>
-            <FormSelect control={control} name="einvoiceReasonCode" id="einvoiceReasonCode" ariaLabel="Credit reason code (for e-invoices)" options={EINVOICE_REASON_OPTIONS} />
+            <Label htmlFor="einvoiceReasonCode" required>Reason</Label>
+            <FormSelect control={control} name="einvoiceReasonCode" id="einvoiceReasonCode" ariaLabel="Reason" options={CREDIT_REASON_OPTIONS} {...fieldErrorProps("einvoiceReasonCode", errors.einvoiceReasonCode)} />
+            <FieldError name="einvoiceReasonCode" message={errors.einvoiceReasonCode?.message as string | undefined} />
+          </div>
+          <div className="space-y-1.5 md:col-span-2">
+            <Label htmlFor="reason">Reason in detail</Label>
+            <Input id="reason" {...register("reason")} />
           </div>
         </>
       )}
+      extraBottomFields={({ control }) => showSupplyEmirate && <Held when={holds(held, "lines")}><SupplyEmirateField control={control} /></Held>}
       onSave={(values, intent) => saveCreditNoteAction(businessId, noteId ?? null, values, intent)}
     />
   );

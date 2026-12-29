@@ -102,7 +102,7 @@ const books = {
     postDraft: (id: string) => receipts.submitOrPostDraftReceipt(b, u, id),
     voidPayment: (id: string) => receipts.voidReceipt(b, u, id),
     note: (party: string, source: string, amount: string, id?: string, extra: object = {}) =>
-      idOf(saveCreditNote(b, u, { customerId: party, sourceInvoiceId: source, date: LATER, reason: "Returned", lines: [line(amount)], ...extra } as never, "post", id)),
+      idOf(saveCreditNote(b, u, { customerId: party, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: source, date: LATER, reason: "Returned", lines: [line(amount)], ...extra } as never, "post", id)),
     voidNote: (id: string) => voidCreditNote(b, u, id),
     aging: (asOf: string) => getReceivablesAging(b, u, asOf).tieOut.differenceMinor,
     fxType: "sales_credit_note_allocation",

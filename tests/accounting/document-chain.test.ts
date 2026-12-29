@@ -120,7 +120,7 @@ const books = {
     row: (id: string) => sqlite.prepare("SELECT currency_code AS currency, exchange_rate_to_base AS rate, exchange_rate_date AS rateDate, invoice_date AS date, due_date AS due FROM sales_invoices WHERE id = ?").get(id) as { currency: string; rate: string; rateDate: string; date: string; due: string },
     pay: (partyId: string, id: string, amount: string) => { createReceipt(b, u, { customerId: partyId, date: today, bankAccountId: BANK, amount, allocations: [{ invoiceId: id, amount }] } as never); },
     credit: (noteId: string, documentId: string, amount: string) => { applyPartyCredit(b, u, "customer", { sourceKind: "note", sourceId: noteId, documentId, amount }); },
-    partNote: (partyId: string, invoiceId: string, unitPrice: string) => { creditNotes.saveCreditNote(b, u, { customerId: partyId, sourceInvoiceId: invoiceId, date: today, reason: "Returned", lines: [sell({ unitPrice })] } as never, "post"); },
+    partNote: (partyId: string, invoiceId: string, unitPrice: string) => { creditNotes.saveCreditNote(b, u, { customerId: partyId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, reason: "Returned", lines: [sell({ unitPrice })] } as never, "post"); },
     related: (orderId: string) => orders.getSalesOrder(b, u, orderId)!.relatedInvoices.map((row) => row.payment_status),
     orderPage: () => PAGES.order, quotePage: () => PAGES.quote, cancelled: "credited",
     reviseOrder: (orderId: string) => orders.createSalesOrderRevision(b, u, orderId),
@@ -355,7 +355,7 @@ test("\"Convert to invoice\" in the quote list goes through the quote's order to
 });
 
 test("the corrected copy of a paid invoice: page, PDF, email, statement and order agree on what was paid and what is due", async () => {
-  saveEmailTemplate(b, u, "sales-invoice", { subject: "Invoice {{document_number}}", body: "Balance due: {{balance_due}}" });
+  saveEmailTemplate(b, u, "sales-invoice", { subject: "Invoice {{document_number}}", body: "Left: {{balance_due}}" });
   for (const [paid, due] of [["1050.00", "0.00"], ["400.00", "650.00"]]) {
     const partyId = customer({ email: "paid@chain.test" });
     const orderId = books.sales.order(partyId, "");
@@ -369,7 +369,7 @@ test("the corrected copy of a paid invoice: page, PDF, email, statement and orde
 
     assert.deepEqual(totals(), [["Less: amount received", `-${paid}`], ["Balance due", due]]);
     const page = await open(PAGES.invoice, { invoiceId: copyId });
-    assert.match(plain(passed<{ messageHtml: string }>(page, "emailDefaults").messageHtml), new RegExp(`Balance due: AED ${due.replace(".", "\\.")}`));
+    assert.match(plain(passed<{ messageHtml: string }>(page, "emailDefaults").messageHtml), new RegExp(`Left: AED ${due.replace(".", "\\.")}`));
     const statement = getCustomerStatement(b, u, partyId);
     assert.equal(statement.at(-1)!.balanceMinor, Math.round(Number(due) * 100));
 

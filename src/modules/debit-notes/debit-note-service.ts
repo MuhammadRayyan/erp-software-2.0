@@ -513,14 +513,6 @@ function debitNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], re
   return input as DebitNoteInput;
 }
 
-export function duplicateDebitNote(businessId: string, userId: string, noteId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "create");
-  const record = getDebitNote(businessId, userId, noteId);
-  if (!record) throw new Error("Debit note not found.");
-  const today = getBusinessTodayIso();
-  return saveDebitNote(businessId, userId, debitNoteInputOf(getBusinessDb(businessId, userId).sqlite, record, { date: today, taxDate: today }), "draft");
-}
-
 /** Posts a draft debit note as it was saved (from its page). */
 export function postDraftDebitNote(businessId: string, userId: string, noteId: string) {
   assertMutationPermission(businessId, userId, "purchases", "post");

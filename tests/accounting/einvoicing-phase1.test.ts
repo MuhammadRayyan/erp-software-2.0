@@ -261,9 +261,12 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     sqlite.prepare("UPDATE tax_codes SET exemption_reason_code = 'DL8.46.1' WHERE id = ?").run(exempt);
 
     const noReason = saveCreditNote(businessId, adminId, {
-      customerId, sourceInvoiceId: post([{ unitPrice: "50.00" }]), date: "2026-11-25", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
+      customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: post([{ unitPrice: "50.00" }]), date: "2026-11-25", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
       lines: [{ description: "Refund", quantity: "1", unitPrice: "10.00", salesAccountId: salesAccount, taxCodeId: vat5 }],
     } as never, "post");
+    // One posted before a reason was asked for.
+    sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = NULL WHERE id = ?").run(noReason);
+    recheckEInvoice(businessId, adminId, "sales_credit_note", noReason);
     assert.ok(parseValidation(doc(noReason, "sales_credit_note").validation_json).readiness.some((i) => i.ruleId === "CREDIT_REASON"));
 
     const noCodeUnit = (sqlite.prepare("SELECT id FROM units_of_measure WHERE is_default = 1").get() as { id: string }).id;

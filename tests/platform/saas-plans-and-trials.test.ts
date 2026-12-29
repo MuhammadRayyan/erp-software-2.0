@@ -224,7 +224,7 @@ test("an expired trial refuses every write path for owner and team; reads, PDFs 
   // Fixtures made while writable.
   const draftInvoice = newInvoice();
   const postedInvoice = invoices.createInvoice(businessId, owner, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [salesLine] } as never, "post");
-  const draftNote = creditNotes.saveCreditNote(businessId, owner, { customerId, sourceInvoiceId: postedInvoice, date: today, reason: "Damaged", lines: [salesLine] } as never, "draft");
+  const draftNote = creditNotes.saveCreditNote(businessId, owner, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: postedInvoice, date: today, reason: "Damaged", lines: [salesLine] } as never, "draft");
   const job = Queue.enqueueJob(sqlite, { kind: "test.saas-read-only" });
 
   putOnTrial(dubaiDayOffset(-1));
@@ -236,7 +236,7 @@ test("an expired trial refuses every write path for owner and team; reads, PDFs 
     ["sales invoice", () => newInvoice()],
     ["sales quote", () => newQuote()],
     ["sales order", () => salesOrders.saveSalesOrder(businessId, owner, { customerId, date: today, lines: [tradeLine] } as never, "draft")],
-    ["credit note", () => creditNotes.saveCreditNote(businessId, owner, { customerId, sourceInvoiceId: postedInvoice, date: today, lines: [salesLine] } as never, "draft")],
+    ["credit note", () => creditNotes.saveCreditNote(businessId, owner, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: postedInvoice, date: today, lines: [salesLine] } as never, "draft")],
     ["post a draft credit note", () => creditNotes.postDraftCreditNote(businessId, owner, draftNote)],
     ["purchase quote", () => purchaseQuotes.savePurchaseQuote(businessId, owner, { supplierId, date: today, lines: [tradeLine] } as never, "draft")],
     ["purchase order", () => purchaseOrders.savePurchaseOrder(businessId, owner, { supplierId, date: today, lines: [tradeLine] } as never, "draft")],

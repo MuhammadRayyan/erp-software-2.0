@@ -71,11 +71,11 @@ test("credit notes reduce Outstanding on both the overview and the Clients tab",
   // Partial credit, like Northstar PRJ-00001: 1,050 incl. VAT − receipt 100 − credit 525 = 425.
   const partialId = createInvoice(b, u, { customerId, projectId, invoiceDate: "2034-02-01", dueDate: "2034-03-01", lines: [saleLine("1000.00")] }, "post");
   createReceipt(b, u, { customerId, invoiceId: partialId, date: "2034-02-05", bankAccountId: settings.bank, amount: "100.00" });
-  saveCreditNote(b, u, { customerId, projectId, sourceInvoiceId: partialId, date: "2034-02-06", taxDate: "2034-02-06", reason: "Partly returned", lines: [saleLine("500.00")] }, "post");
+  saveCreditNote(b, u, { customerId, projectId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: partialId, date: "2034-02-06", taxDate: "2034-02-06", reason: "Partly returned", lines: [saleLine("500.00")] }, "post");
 
   // Full credit: nothing left to collect.
   const fullId = createInvoice(b, u, { customerId, projectId, invoiceDate: "2034-02-10", dueDate: "2034-03-10", lines: [saleLine("1000.00")] }, "post");
-  saveCreditNote(b, u, { customerId, projectId, sourceInvoiceId: fullId, date: "2034-02-11", taxDate: "2034-02-11", reason: "Cancelled", lines: [saleLine("1000.00")] }, "post");
+  saveCreditNote(b, u, { customerId, projectId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: fullId, date: "2034-02-11", taxDate: "2034-02-11", reason: "Cancelled", lines: [saleLine("1000.00")] }, "post");
 
   // A draft invoice changes nothing.
   createInvoice(b, u, { customerId, projectId, invoiceDate: "2034-02-12", dueDate: "2034-03-12", lines: [saleLine("9999.00")] }, "draft");

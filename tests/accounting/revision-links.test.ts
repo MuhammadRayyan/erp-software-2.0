@@ -267,7 +267,7 @@ test("voiding the credit note is refused once the order was revised or cancelled
   assert.throws(() => creditNotes.voidCreditNote(b, u, noteId), /would count again on SO-\d+, which has been replaced by a revision/);
   // Reducing the credit note, or raising the invoice, would bring it back the same way.
   const noteLines = (price: string) => [{ ...sLine(price), salesAccountId: income }];
-  assert.throws(() => creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: invoiceId, date: today, reason: "Less", currencyCode: "AED", lines: noteLines("100") } as never, "post", noteId), /would count again/);
+  assert.throws(() => creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, reason: "Less", currencyCode: "AED", lines: noteLines("100") } as never, "post", noteId), /would count again/);
   // While the order is still live the note can be voided: the invoice counts again on it.
   const live = order();
   const liveInvoice = id(so.createInvoiceFromSalesOrder(b, u, live, { mode: "remaining" }));
@@ -341,7 +341,7 @@ test("Void is offered only when the server would accept it", async () => {
   const { canVoidInvoice } = await import("../support/reissue");
   const plain = id(si.createInvoice(b, u, { customerId, invoiceDate: today, dueDate: today, lines: [{ ...sLine("100"), salesAccountId: income }] } as never, "post"));
   assert.equal(canVoidInvoice(b, u, plain), true);
-  creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: plain, date: today, reason: "Discount", currencyCode: "AED", lines: [{ ...sLine("10"), salesAccountId: income }] } as never, "post");
+  creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: plain, date: today, reason: "Discount", currencyCode: "AED", lines: [{ ...sLine("10"), salesAccountId: income }] } as never, "post");
   assert.equal(canVoidInvoice(b, u, plain), false, "credited against it");
 });
 

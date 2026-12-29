@@ -143,9 +143,8 @@ test("sales: quote, revision, order, pro forma, invoice, credit note and deliver
   }
 
   // A credit note starts without the invoice's sections: it may credit only a part of them.
-  const noteId = id(creditNotes.saveCreditNote(businessId, userId, { ...head, customerId, sourceInvoiceId: invoiceId, date: today, reason: "Returned", lines: noteFormStart(businessId, userId, "sales", invoiceId)!.lines } as never, "draft"));
+  const noteId = id(creditNotes.saveCreditNote(businessId, userId, { ...head, customerId, sourceInvoiceId: invoiceId, date: today, einvoiceReasonCode: "DL8.61.1.D", reason: "Returned", lines: noteFormStart(businessId, userId, "sales", invoiceId)!.lines } as never, "draft"));
   check.credit("credit note from an invoice", noteId);
-  check.credit("copy of a credit note", id(creditNotes.duplicateCreditNote(businessId, userId, noteId)));
   creditNotes.postDraftCreditNote(businessId, userId, noteId);
   check.credit("the same, posted from its page", noteId);
   prints("sales-credit-note", noteId);
@@ -199,7 +198,6 @@ test("purchases: quote, order, supplier pro forma, bill, debit note and goods re
 
   const noteId = id(debitNotes.saveDebitNote(businessId, userId, { ...head, supplierId, purchaseInvoiceId: billId, date: today, lines: noteFormStart(businessId, userId, "purchases", billId)!.lines } as never, "draft"));
   check.debit("debit note from a bill", noteId);
-  check.debit("copy of a debit note", id(debitNotes.duplicateDebitNote(businessId, userId, noteId)));
   debitNotes.postDraftDebitNote(businessId, userId, noteId);
   check.debit("the same, posted from its page", noteId);
   prints("debit-note", noteId);
