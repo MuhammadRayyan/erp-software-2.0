@@ -276,17 +276,17 @@ test("Sprint 2 hardening verification suite", async (t) => {
     assert.ok(page1.totalPages >= 3);
     assert.notStrictEqual(page1.rows[0].id, page2.rows[0].id);
 
-    // DB-wide multi-currency summary spans all pages (both AED and USD present, excludes void by default)
+    // DB-wide multi-currency summary spans all pages (both AED and USD present; it adds up the posted ones)
     const usdSummary = page1.summary.currencyTotals.find((c) => c.currencyCode === "USD");
     const aedSummary = page1.summary.currencyTotals.find((c) => c.currencyCode === "AED");
     const expectedAllUsdMinor = (
       sqlite
-        .prepare("SELECT COALESCE(SUM(total_minor), 0) AS s FROM sales_invoices WHERE currency_code = 'USD' AND document_status <> 'void'")
+        .prepare("SELECT COALESCE(SUM(total_minor), 0) AS s FROM sales_invoices WHERE currency_code = 'USD' AND document_status = 'posted'")
         .get() as { s: number }
     ).s;
-    assert.strictEqual(usdSummary?.totalMinor, expectedAllUsdMinor, "USD DB-wide total should sum all non-void USD invoices across pages");
+    assert.strictEqual(usdSummary?.totalMinor, expectedAllUsdMinor, "USD DB-wide total should sum all posted USD invoices across pages");
     const smallPageUsd = listInvoicesPaginated(businessId, userId, { customerId: usdCustomerId, pageSize: 25 });
-    assert.strictEqual(smallPageUsd.summary.currencyTotals[0]?.totalMinor, 20 * 20_000, "Customer-filtered USD total spans all invoices");
+    assert.strictEqual(smallPageUsd.summary.currencyTotals[0]?.totalMinor, 10 * 20_000, "Customer-filtered USD total spans the posted half of his 20 invoices");
     assert.ok(aedSummary && page1.summary.filteredTotal === page1.total);
 
     // Literal LIKE escaping: "100%_MATCH" matches only the exact literal pattern invoice, not regular ones

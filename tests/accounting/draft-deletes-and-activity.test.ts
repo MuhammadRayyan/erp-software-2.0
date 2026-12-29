@@ -141,7 +141,7 @@ test("a copied bill has no supplier number, and can't be posted without one", ()
   assert.throws(() => bills.postPurchaseInvoiceDoc(businessId, userId, copies[0]), /Enter the supplier invoice number first/);
   assert.throws(() => bills.postPurchaseInvoiceDoc(businessId, userId, copies[0], "submit_approval"), /Enter the supplier invoice number first/);
   assert.throws(() => bills.savePurchaseInvoice(businessId, userId, { ...(input as object), supplierInvoiceNumber: " " } as never, "draft"), /supplier invoice number/, "a bill typed by hand still needs it");
-  assert.throws(() => bills.savePurchaseInvoice(businessId, userId, input, "post", copies[0]), /already exists/);
+  assert.throws(() => bills.savePurchaseInvoice(businessId, userId, input, "post", copies[0]), /is already on PI-/);
   bills.savePurchaseInvoice(businessId, userId, { ...(input as object), supplierInvoiceNumber: "SUP-2" } as never, "post", copies[0]);
   assert.equal(pluck("SELECT document_status FROM purchase_invoices WHERE id = ?", copies[0]), "posted");
 });
