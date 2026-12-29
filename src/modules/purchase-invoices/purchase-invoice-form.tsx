@@ -23,6 +23,7 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { getBusinessTodayIso } from "@/core/format";
 import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-currency";
 import { itemPriceInput } from "@/modules/currency/conversion";
+import { useFilesToAttach } from "@/modules/attachments/files-to-attach";
 import { savePurchaseInvoiceAction } from "./actions";
 import {
   purchaseInvoiceInputSchema,
@@ -93,6 +94,7 @@ export function PurchaseInvoiceForm({
   termsOptions = [],
   held,
   formExtras,
+  attachAccept,
 }: {
   /** What can't be changed on it (`invoiceEditLock`): those fields are grey. */
   held?: EditLock["held"];
@@ -117,6 +119,8 @@ export function PurchaseInvoiceForm({
   rates: DocumentRateOption[];
   initial: PurchaseInvoiceInput;
   lineCustomFields?: CustomFieldInputDefinition[];
+  /** The kinds of files that can be attached while typing a new one; undefined: none. */
+  attachAccept?: string;
 }) {
   const [serverError, setServerError] = useState("");
   const [errorLinks, setErrorLinks] = useState<readonly DocumentLink[]>();
@@ -247,7 +251,9 @@ export function PurchaseInvoiceForm({
     );
   }
 
-  async function save(values: PurchaseInvoiceInput, intent: PurchaseInvoiceIntent, afterSave: "view" | "new" = "view") {
+  const attach = useFilesToAttach({ businessId, documentType: "purchase_invoice", accept: invoiceId ? undefined : attachAccept, busy: isSubmitting, putBackCount: form.unfinished.putBackCount });
+
+  async function save(values: PurchaseInvoiceInput, intent: PurchaseInvoiceIntent) {
     setServerError("");
     if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
     const missing = extras.missingRequired();
@@ -262,8 +268,9 @@ export function PurchaseInvoiceForm({
       invoiceId ?? null,
       { ...values, ...extras.payload() },
       intent,
-      afterSave,
+      attach.waiting ? "answer" : "view",
     ));
+    if (result.saved) return attach.finish(result.saved);
     applyServerFieldErrors(setError, result.fieldErrors);
     const sectionError = sectionServerError(result.fieldErrors);
     if (sectionError) setServerError(sectionError);
@@ -511,7 +518,7 @@ export function PurchaseInvoiceForm({
             />
             }
           /></Held>
-
+          {attach.field}
         </>
       }
       bottomRight={

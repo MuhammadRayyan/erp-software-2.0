@@ -1,3 +1,4 @@
+import { ATTACHMENT_ACCEPT } from "@/modules/attachments/document-attachment-service";
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
@@ -303,6 +304,7 @@ export default async function NewPurchaseInvoicePage({
             : {}),
         }}
         lineCustomFields={lineCustomFields}
+        attachAccept={access.features["purchases.attachments"] ? ATTACHMENT_ACCEPT : undefined}
       />
         );
         return bill && scan ? (

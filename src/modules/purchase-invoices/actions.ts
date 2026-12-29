@@ -2,7 +2,7 @@
 
 import { errorLinks, type DocumentLink } from "@/lib/document-links";
 import { laterDateRefusal } from "@/modules/documents/engine/later-date";
-import { openSaved } from "@/lib/open-saved";
+import { openSaved, savedAnswer, type SavedAnswer } from "@/lib/open-saved";
 import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
 
@@ -34,7 +34,7 @@ import {
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 
-export type PurchaseInvoiceActionResult = { error?: string; links?: DocumentLink[]; fieldErrors?: Record<string, string[]> };
+export type PurchaseInvoiceActionResult = { error?: string; saved?: SavedAnswer; links?: DocumentLink[]; fieldErrors?: Record<string, string[]> };
 
 const SECTION = "purchases/invoices";
 
@@ -43,7 +43,8 @@ export async function savePurchaseInvoiceAction(
   invoiceId: string | null,
   input: unknown,
   intent: PurchaseInvoiceIntent,
-  afterSave: "view" | "new" = "view",
+  /** "answer": the form stores its files with the new invoice before it opens the next page. */
+  afterSave: "view" | "new" | "answer" = "view",
 ): Promise<PurchaseInvoiceActionResult> {
   let userId: string;
   let id: string;
@@ -67,7 +68,8 @@ export async function savePurchaseInvoiceAction(
   if (!invoiceId && afterSave === "new") {
     redirect(documentUrl(`${basePath}/new`, { notice, fresh: Date.now() }));
   }
-  return openSaved(businessId, { path: `${basePath}/${id}`, notice, created: !invoiceId });
+  const target = { path: `${basePath}/${id}`, notice, created: !invoiceId };
+  return afterSave === "answer" ? { saved: await savedAnswer(businessId, id, target) } : openSaved(businessId, target);
 }
 
 export async function duplicatePurchaseInvoiceAction(businessId: string, invoiceId: string) {
