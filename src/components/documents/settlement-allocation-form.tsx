@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Controller, useWatch, type Resolver } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
-import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
-import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
+import { saveAnswer } from "@/lib/action-result";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { AlertTriangle, CheckCheck, Coins, FileText, RotateCcw, Sparkles } from "lucide-react";
 import Link from "@/components/ui/link";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +20,6 @@ import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 import { useActionPermission, useSubmitsForApproval } from "@/components/permissions-provider";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import type { DocumentExtras, DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -231,8 +229,6 @@ export interface SettlementAllocationFormProps {
   editing?: { posted: boolean; /** Paid back already: no credit any more. */ refundedMinor?: number };
   formExtras?: DocumentFormExtras;
   cancelHref: string;
-  /** Session draft key for a new, empty form; null/undefined turns draft recovery off. */
-  draftStorageKey?: string | null;
   onSubmitAction: (payload: SettlementSubmitPayload) => Promise<SettlementSubmitResult>;
 }
 
@@ -316,10 +312,8 @@ export function SettlementAllocationForm({
   editing,
   formExtras,
   cancelHref,
-  draftStorageKey,
   onSubmitAction,
 }: SettlementAllocationFormProps) {
-  const router = useRouter();
   const copy = COPY[kind];
   // A refund takes the whole amount from the credits (a repayment from the advances): the amount and the lines always say the same.
   const { refund } = copy;
@@ -333,6 +327,7 @@ export function SettlementAllocationForm({
   }, [counterparties]);
   const [serverError, setServerError] = useState("");
 
+  const extras = useDocumentFormExtras(formExtras);
   const form = useSaveForm<SettlementFormValues>({
     resolver: settlementResolver(kind, currencies),
     // Validate on submit, then live as the user corrects fields. Blur validation
@@ -340,7 +335,7 @@ export function SettlementAllocationForm({
     mode: "onSubmit",
     reValidateMode: "onChange",
     defaultValues: initial,
-  });
+  }, { beside: extras.beside });
 
   const {
     register,
@@ -348,18 +343,8 @@ export function SettlementAllocationForm({
     handleSubmit,
     setError,
     setValue,
-    formState: { errors, isSubmitted, isSubmitting, isDirty, isSubmitSuccessful },
+    formState: { errors, isSubmitted, isSubmitting },
   } = form;
-  const extras = useDocumentFormExtras(formExtras);
-  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: Boolean(draftStorageKey) });
-  const draftRecovery = useFormDraftRecovery({
-    storageKey: draftStorageKey ?? "erp-draft:disabled",
-    enabled: Boolean(draftStorageKey),
-    watch: form.watch,
-    reset: form.reset,
-    isDirty,
-    isSubmitSuccessful,
-  });
 
   const counterpartyId = useWatch({ control, name: "counterpartyId" }) || "";
   const watchedAmount = useWatch({ control, name: "amount" }) || "";
@@ -526,8 +511,7 @@ export function SettlementAllocationForm({
       return;
     }
 
-    draftRecovery.clearDraft();
-    const result = await onSubmitAction({
+    const result = await saveAnswer(onSubmitAction({
       counterpartyId: values.counterpartyId,
       bankAccountId: values.bankAccountId,
       date: values.date,
@@ -540,7 +524,7 @@ export function SettlementAllocationForm({
       exchangeRateSource: values.exchangeRateSource,
       allocations: finalAllocations,
       ...extras.payload(),
-    });
+    }));
 
     if (result.fieldErrors) {
       for (const [field, messages] of Object.entries(result.fieldErrors)) {
@@ -553,7 +537,6 @@ export function SettlementAllocationForm({
       }
     }
     if (result.error) setServerError(result.error);
-    if (result.error || result.fieldErrors) draftRecovery.preserveDraft(values);
     // Saved, for a form that opens the next page itself; the others were redirected (see `useSaveForm`).
     return !result.error && !result.fieldErrors;
   }
@@ -563,12 +546,7 @@ export function SettlementAllocationForm({
   return (
     <>
     <form onSubmit={handleSubmit(submit, focusFirstInvalidField)} className="space-y-6 pb-8" noValidate>
-      <DraftRecoveryBanner
-        hasDraft={draftRecovery.hasDraft}
-        savedAt={draftRecovery.savedAt}
-        onRestore={draftRecovery.restoreDraft}
-        onDiscard={draftRecovery.discardDraft}
-      />
+      <UnfinishedBanner unfinished={form.unfinished} />
       {serverError && <FormError message={serverError} />}
       {choice && (
         <MoneyKindSwitch
@@ -578,7 +556,7 @@ export function SettlementAllocationForm({
             // An employee's receipt has no description: one typed before waits in the address.
             return { ...values, currency: currencyCode, description: isPayroll ? undefined : description };
           }}
-          onSwitch={draftRecovery.clearDraft}
+          onSwitch={form.unfinished.forget}
         />
       )}
 
@@ -926,7 +904,7 @@ export function SettlementAllocationForm({
         )}
       </section>
 
-      <DocumentFormFooter onCancel={() => router.push(cancelHref)}>
+      <DocumentFormFooter cancelHref={cancelHref}>
         {editing ? (
           <Button permission={editing.posted ? ["edit", "post"] : "edit"} permissionModule={copy.module} type="submit" disabled={cannotSave} loading={isSubmitting}>
             Save changes

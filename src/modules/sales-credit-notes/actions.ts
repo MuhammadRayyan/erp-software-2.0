@@ -1,5 +1,7 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
 
 import { redirect } from "next/navigation";
@@ -10,6 +12,7 @@ import {
   actionErrorMessage,
   businessPath,
   documentUrl,
+  recordStatus,
   revalidateBusinessDocument,
 } from "@/modules/documents/engine/document-action-helpers";
 import { creditNoteInputSchema } from "./credit-note-input";
@@ -28,18 +31,20 @@ export async function saveCreditNoteAction(
   intent: CreditNoteIntent
 ): Promise<CreditNoteActionResult> {
   let id: string;
+  let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "sales", noteId, intent);
     const parsed = creditNoteInputSchema.safeParse(input);
     if (!parsed.success) {
       return { error: "Check the credit note fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
     }
+    before = recordStatus(businessId, user.id, "sales_credit_notes", noteId);
     id = saveCreditNote(businessId, user.id, parsed.data, intent, noteId ?? undefined);
   } catch (error) {
     return { error: actionErrorMessage(error, "The credit note could not be saved."), fieldErrors: actionFieldErrors(error) };
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId, id]);
-  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: intent === "post" ? "Credit note posted" : "Draft saved" }));
+  return openSaved(businessId, { path: `${businessPath(businessId, SECTION)}/${id}`, notice: documentNotice("Credit note", before, intent === "post" ? "posted" : "draft"), created: !noteId });
 }
 
 export async function duplicateCreditNoteAction(businessId: string, noteId: string) {
@@ -55,7 +60,7 @@ export async function duplicateCreditNoteAction(businessId: string, noteId: stri
   revalidateBusinessDocument(businessId, SECTION, [id]);
   copyDocumentTemplate(businessId, userId, "sales-credit-note", noteId, id);
   copyHeaderCustomFields(businessId, userId, "sales-credit-note", noteId, id);
-  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Credit note duplicated as draft" }));
+  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}/edit`, { notice: COPIED_NOTICE }));
 }
 
 export async function deleteCreditNoteAction(businessId: string, noteId: string) {

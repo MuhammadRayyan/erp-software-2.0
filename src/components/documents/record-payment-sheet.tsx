@@ -23,6 +23,7 @@ import {
   type RecordPaymentContext,
   type RecordPaymentKind,
 } from "@/modules/settlement/record-payment-actions";
+import { saveAnswer } from "@/lib/action-result";
 
 type Values = {
   date: string;
@@ -167,8 +168,8 @@ export function RecordPaymentSheet({
     };
     try {
       const result = kind === "receipt"
-        ? await createReceiptAction(businessId, { ...shared, customerId: context.partyId, invoiceId: context.documentId }, "stay")
-        : await createSupplierPaymentAction(businessId, { ...shared, supplierId: context.partyId, purchaseInvoiceId: context.documentId }, "stay");
+        ? await saveAnswer(createReceiptAction(businessId, { ...shared, customerId: context.partyId, invoiceId: context.documentId }, "stay"))
+        : await saveAnswer(createSupplierPaymentAction(businessId, { ...shared, supplierId: context.partyId, purchaseInvoiceId: context.documentId }, "stay"));
       if (result.error || !result.saved) {
         setServerError(result.error ?? "Could not record this payment.");
         if (result.fieldErrors) {

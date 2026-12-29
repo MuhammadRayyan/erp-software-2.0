@@ -25,6 +25,7 @@ import { updateMembershipAction } from "./actions";
 import { MemberActionsMenu } from "./member-actions-menu";
 import { PermissionEditor, SelectAllClear, StartFromSelect, type CopySource } from "./permission-editor";
 import { APPROVAL_OPTIONS, ROLE_OPTIONS } from "./users-list";
+import { saveAnswer } from "@/lib/action-result";
 
 type Member = {
   membershipId: string;
@@ -101,14 +102,14 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
       return toast.error("Turn on at least one module.");
     }
     setSaving(true);
-    const result = await updateMembershipAction(
+    const result = await saveAnswer(updateMembershipAction(
       businessId,
       member.membershipId,
       role,
       modules.filter((m) => (capabilities[m]?.length ?? 0) > 0),
       role === "standard" ? (capabilities as Record<string, string[]>) : undefined,
       role === "standard" ? alwaysApproval : undefined,
-    );
+    ));
     setSaving(false);
     if (result.error) return toast.error(result.error);
     toast.success(`Saved ${member.name}'s access`);

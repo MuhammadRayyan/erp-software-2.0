@@ -1,7 +1,7 @@
 "use client";
 import { FormError } from "@/components/form-error";
 
-import Link from "@/components/ui/link";
+import { DocumentFormFooter } from "@/components/document-form-footer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useWatch } from "react-hook-form";
@@ -16,7 +16,8 @@ import { FormSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { buildInitialCustomFieldValues, firstMissingRequiredCustomField, haveCustomFieldValuesChanged } from "@/modules/custom-fields/custom-field-display";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { saveAnswer } from "@/lib/action-result";
 import { createCustomerAction, updateCustomerAction } from "./actions";
 import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicingError } from "@/modules/shared/party-identity-fields";
 import { CustomerReadinessHints } from "@/modules/einvoicing/ui/readiness-hints";
@@ -52,6 +53,11 @@ export function CustomerForm({
   customFieldValues?: Record<string, string>;
 }) {
   const [serverError, setServerError] = useState("");
+  const initialCustomValues = useMemo(
+    () => buildInitialCustomFieldValues(customFields, customFieldValues),
+    [customFields, customFieldValues],
+  );
+  const [customValues, setCustomValues] = useState<Record<string, string>>(initialCustomValues);
   const form = useSaveForm<Values>({
     resolver: zodResolver(customerInputSchema),
     // Validate on submit, then live as the user corrects fields. Blur validation
@@ -84,6 +90,8 @@ export function CustomerForm({
       deliveryAddress: "",
       isActive: true,
     },
+  }, {
+    beside: { dirty: haveCustomFieldValuesChanged(initialCustomValues, customValues), values: customValues, restore: (values) => setCustomValues(values as Record<string, string>) },
   });
   const {
     register,
@@ -92,7 +100,7 @@ export function CustomerForm({
     control,
     setValue,
     getValues,
-    formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
+    formState: { errors, isSubmitting },
   } = form;
 
   // A new customer's e-invoice delivery follows the country and TRN until another one is chosen by hand.
@@ -110,23 +118,17 @@ export function CustomerForm({
   // fields fails validation so the error is never hidden behind the fold.
   const [eInvoicingOpen, setEInvoicingOpen] = useState(openEInvoicing);
 
-  const [separateDelivery, setSeparateDelivery] = useState(() => Boolean(initial?.deliveryAddress));
+  const [ownDelivery, setOwnDelivery] = useState(false);
+  const separateDelivery = Boolean(useWatch({ control, name: "deliveryAddress" })) || ownDelivery;
 
-  const initialCustomValues = useMemo(
-    () => buildInitialCustomFieldValues(customFields, customFieldValues),
-    [customFields, customFieldValues],
-  );
-  const [customValues, setCustomValues] = useState<Record<string, string>>(initialCustomValues);
-  const customDirty = haveCustomFieldValuesChanged(initialCustomValues, customValues);
-  useUnsavedChanges((isDirty || customDirty) && !isSubmitSuccessful);
 
   async function submit(values: Values) {
     setServerError("");
     const missingCustomField = firstMissingRequiredCustomField(customFields, customValues);
     if (missingCustomField) return refuseSave(setError, setServerError, `"${missingCustomField}" is required.`);
-    const result = customerId
-      ? await updateCustomerAction(businessId, customerId, values, customValues)
-      : await createCustomerAction(businessId, values, customValues);
+    const result = await saveAnswer(customerId
+      ? updateCustomerAction(businessId, customerId, values, customValues)
+      : createCustomerAction(businessId, values, customValues));
     if (result.fieldErrors) {
       if (hasEInvoicingError(Object.keys(result.fieldErrors))) setEInvoicingOpen(true);
       applyServerFieldErrors(setError, result.fieldErrors);
@@ -142,6 +144,7 @@ export function CustomerForm({
         if (hasEInvoicingError(Object.keys(invalid))) setEInvoicingOpen(true);
         focusFirstInvalidField(invalid, event);
       })} className="space-y-7 max-w-4xl" noValidate>
+      <UnfinishedBanner unfinished={form.unfinished} />
       {serverError && <FormError message={serverError} />}
 
       {/* Primary Section: Contact & Billing Information */}
@@ -177,7 +180,7 @@ export function CustomerForm({
           <CheckboxField
             checked={!separateDelivery}
             onCheckedChange={(checked) => {
-              setSeparateDelivery(!checked);
+              setOwnDelivery(!checked);
               if (checked) form.setValue("deliveryAddress", "", { shouldDirty: true });
             }}
             label="Deliver to the address above"
@@ -310,12 +313,11 @@ export function CustomerForm({
         </section>
       )}
 
-      <div className="flex justify-end gap-2">
-        <Button press asChild variant="ghost"><Link href={cancelHref}>Cancel</Link></Button>
+      <DocumentFormFooter cancelHref={cancelHref}>
         <Button permission={"save"} type="submit" loading={isSubmitting}>
           {customerId ? "Save changes" : "Save customer"}
         </Button>
-      </div>
+      </DocumentFormFooter>
     </form>
   );
 }

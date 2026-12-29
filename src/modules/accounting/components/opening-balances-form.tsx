@@ -13,6 +13,7 @@ import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { saveOpeningBalancesAction } from "../actions";
 import type { OpeningBalancesData } from "../services/opening-balances-service";
 import { InfoTip } from "@/components/ui/info-tip";
+import { saveAnswer } from "@/lib/action-result";
 
 export function OpeningBalancesForm({
   businessId,
@@ -107,7 +108,7 @@ export function OpeningBalancesForm({
     setPending(true);
     setError("");
 
-    const res = await saveOpeningBalancesAction(businessId, openingDate, payload);
+    const res = await saveAnswer(saveOpeningBalancesAction(businessId, openingDate, payload));
     setPending(false);
     if (res.error) {
       setError(res.error);

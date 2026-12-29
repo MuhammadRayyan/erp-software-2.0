@@ -26,6 +26,7 @@ import type { ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
 import { saveEInvoiceSettingsAction } from "@/modules/einvoicing/actions";
 import { Callout } from "@/components/ui/callout";
 import { InfoTip } from "@/components/ui/info-tip";
+import { saveAnswer } from "@/lib/action-result";
 
 type Values = {
   enabled: boolean;
@@ -103,7 +104,7 @@ export function EInvoiceSettingsForm({
 
   async function save() {
     setPending(true); setError(""); setFieldErrors({});
-    const result = await saveEInvoiceSettingsAction(businessId, { ...values, aspEnvironment: values.enabled ? values.aspEnvironment : "disabled" });
+    const result = await saveAnswer(saveEInvoiceSettingsAction(businessId, { ...values, aspEnvironment: values.enabled ? values.aspEnvironment : "disabled" }));
     setPending(false);
     if (result.error) { setError(result.error); setFieldErrors(result.fieldErrors ?? {}); return; }
     toast.success(result.message ?? "E-invoicing settings saved");

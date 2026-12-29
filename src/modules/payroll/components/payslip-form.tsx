@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
@@ -15,8 +14,11 @@ import { RevealField } from "@/components/ui/reveal-field";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDate, formatMoney } from "@/core/format";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { actionErrorMessage } from "@/lib/action-result";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useUnfinished } from "@/hooks/use-unfinished";
+import { useOpenSaved } from "@/hooks/use-way-back";
+import { documentNotice } from "@/lib/saved-notice";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { getPayslipDefaultsAction, savePayslipAction } from "../actions/payroll-actions";
 import { deductionNote, unpaidLeaveMinor, wageOf } from "../payroll-rules";
 import { periodEnd, periodLabel } from "../payroll-periods";
@@ -50,7 +52,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   currency: string;
   minorUnit: number;
 }) {
-  const router = useRouter();
+  const openSaved = useOpenSaved();
   const [employeeId, setEmployeeId] = useState(initial.employeeId);
   const [period, setPeriod] = useState(initial.period);
   const [date, setDate] = useState(initial.date);
@@ -69,7 +71,27 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   const [leavingDate, setLeavingDate] = useState(initialDefaults?.leavingDate ?? null);
   const [refusal, setRefusal] = useState<{ message: string } | null>(null);
   const setError = (message: string) => setRefusal(message ? { message } : null);
-  useUnsavedChanges(dirty);
+  const unfinished = useUnfinished({
+    dirty,
+    values: { employeeId, period, date, payslipNumber, notes, lines: lines.map((line) => ({ ...line, key: 0 })), ownLines, leavingDate },
+    restore: (typed) => {
+      setEmployeeId(typed.employeeId);
+      setPeriod(typed.period);
+      setDate(typed.date);
+      setPayslipNumber(typed.payslipNumber);
+      setNotes(typed.notes);
+      setShowNumber(Boolean(typed.payslipNumber));
+      setShowNotes(Boolean(typed.notes));
+      setLines(keyed(typed.lines));
+      setOwnLines(typed.ownLines);
+      setLeavingDate(typed.leavingDate);
+      setDirty(true);
+      // The advances and leave of whoever was chosen; the lines stay as typed.
+      if (typed.employeeId && (typed.employeeId !== employeeId || typed.period !== period)) {
+        void saveAnswer(getPayslipDefaultsAction(businessId, typed.employeeId, typed.period, payslipId)).then((result) => (result.defaults ? setDefaults(result.defaults) : setError(result.error ?? "")));
+      }
+    },
+  });
   const money = (minor: number) => formatMoney(minor, currency, minorUnit);
   const base = `/b/${businessId}/payroll/payslips`;
 
@@ -86,7 +108,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
     }
     if (!nextEmployee) return;
     setLoading(true);
-    const result = await getPayslipDefaultsAction(businessId, nextEmployee, nextPeriod, payslipId);
+    const result = await saveAnswer(getPayslipDefaultsAction(businessId, nextEmployee, nextPeriod, payslipId));
     setLoading(false);
     if (result.error || !result.defaults) return setError(result.error ?? "The employee's salary could not be read.");
     setDefaults(result.defaults);
@@ -139,13 +161,14 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
       return setError(actionErrorMessage(problem, "Check the amounts."));
     }
     setSaving(true);
-    const result = await savePayslipAction(businessId, input);
+    const result = await saveAnswer(savePayslipAction(businessId, input));
     if (result.error) {
       setSaving(false);
       return setError(result.error);
     }
+    unfinished.forget();
     setDirty(false);
-    router.push(`${base}/${result.id}?notice=${posted ? "Payslip updated" : "Payslip saved"}`);
+    openSaved({ path: `${base}/${result.id}`, notice: documentNotice("Payslip", payslipId && (posted ? "posted" : "draft"), posted ? "posted" : "draft"), created: !payslipId });
   }
 
   const table = (type: Side) => {

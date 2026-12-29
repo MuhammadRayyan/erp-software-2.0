@@ -1,7 +1,9 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { documentNotice } from "@/lib/saved-notice";
+import { recordStatus } from "@/modules/documents/engine/document-action-helpers";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { stockAdjustmentInputSchema } from "./stock-adjustment-input";
@@ -15,12 +17,14 @@ export async function saveStockAdjustmentAction(
   intent: InventoryDocumentIntent
 ) {
   let id: string;
+  let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "inventory", adjustmentId, intent);
     const parsed = stockAdjustmentInputSchema.safeParse(input);
     if (!parsed.success) {
       return { error: "Check the stock adjustment fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     }
+    before = recordStatus(businessId, user.id, "stock_adjustments", adjustmentId);
     id = saveStockAdjustment(businessId, user.id, parsed.data, intent, adjustmentId ?? undefined);
   } catch (error) {
     return { error: inventoryErrorMessage(error, "The stock adjustment could not be saved.") };
@@ -28,7 +32,7 @@ export async function saveStockAdjustmentAction(
   revalidatePath(`/b/${businessId}/inventory/adjustments`);
   if (adjustmentId) revalidatePath(`/b/${businessId}/inventory/adjustments/${adjustmentId}`);
   revalidatePath(`/b/${businessId}/inventory/adjustments/${id}`);
-  redirect(`/b/${businessId}/inventory/adjustments/${id}?notice=${intent === "post" ? "Stock adjustment posted" : "Draft saved"}`);
+  return openSaved(businessId, { path: `/b/${businessId}/inventory/adjustments/${id}`, notice: documentNotice("Stock adjustment", before, intent === "post" ? "posted" : "draft"), created: !adjustmentId });
 }
 
 export async function voidStockAdjustmentAction(businessId: string, adjustmentId: string) {

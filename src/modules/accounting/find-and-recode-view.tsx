@@ -37,6 +37,7 @@ import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { saveAnswer } from "@/lib/action-result";
 
 type OptionItem = { id: string; name: string };
 type AccountOption = OptionItem & { type: string; subtype: string };
@@ -203,7 +204,7 @@ export function FindAndRecodeView({
         action,
       };
 
-      const res = await recodeLinesAction(businessId, payload);
+      const res = await saveAnswer(recodeLinesAction(businessId, payload));
       if (res.error) {
         setModalError(res.error);
       } else {

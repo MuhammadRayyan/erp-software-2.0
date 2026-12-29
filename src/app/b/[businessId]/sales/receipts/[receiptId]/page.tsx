@@ -20,20 +20,14 @@ import { getDocumentViewData } from "@/modules/document-templates/document-data-
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
-import { NoticeToast } from "@/components/notice-toast";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
 import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
 import { getSettlementEmailDefaults } from "@/modules/settlement/settlement-email";
 
-export default async function ReceiptViewPage({
-  params,
-  searchParams,
-}: {
+export default async function ReceiptViewPage({ params }: {
   params: Promise<{ businessId: string; receiptId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, receiptId } = await params;
-  const query = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
   const record = getReceipt(businessId, user.id, receiptId);
   if (!record) notFound();
@@ -97,7 +91,6 @@ export default async function ReceiptViewPage({
 
   return (
     <div className="page-container">
-      <NoticeToast message={query.notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[

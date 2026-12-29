@@ -24,7 +24,6 @@ import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-ser
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessDb } from "@/core/db/business";
 import { defaultInvoiceLineAccountId, withLineAccount } from "@/modules/documents/engine/document-action-helpers";
@@ -42,7 +41,7 @@ export default async function NewInvoicePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ customerId?: string; projectId?: string; quoteId?: string; orderId?: string; deliveryId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ customerId?: string; projectId?: string; quoteId?: string; orderId?: string; deliveryId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
   const query = await searchParams;
@@ -172,7 +171,6 @@ export default async function NewInvoicePage({
           { label: "New invoice" },
         ]}
       />
-      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New sales invoice" />
       {orderInvoiceable && !orderPart && <p className="mb-4 text-sm text-warning">{sourceOrder.order.orderNumber}: fully invoiced, so this invoice is above the order.</p>}
       {ofQuote?.notice && <p className="mb-4 text-sm text-warning">{ofQuote.notice}</p>}
@@ -182,7 +180,6 @@ export default async function NewInvoicePage({
           eInvoicingActive={eInvoiceHintsActive(businessId, user.id)}
           key={query.fresh ?? "new"}
           businessId={businessId}
-          isPrefilled={Boolean(query.quoteId || query.orderId || query.deliveryId || query.customerId || query.projectId)}
           customers={customers as any}
           salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
           taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}

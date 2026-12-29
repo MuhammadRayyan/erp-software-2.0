@@ -11,6 +11,7 @@ import { changeDocumentTemplateAction } from "../actions";
 import type { FieldOverrides } from "../field-overrides";
 import type { PrintOptionChoices } from "../print-fields";
 import type { GapChoices } from "../layout/spacing";
+import { saveAnswer } from "@/lib/action-result";
 
 type TemplateOption = { id: string; name: string; isDefault: boolean };
 
@@ -56,7 +57,7 @@ export function DocumentTemplatePicker({ picker, className }: { picker: Document
     const previous = value;
     setValue(next);
     startTransition(async () => {
-      const result = await changeDocumentTemplateAction(picker.businessId, picker.documentType, picker.documentId, next);
+      const result = await saveAnswer(changeDocumentTemplateAction(picker.businessId, picker.documentType, picker.documentId, next));
       if (result.error) {
         setValue(previous);
         toast.error(result.error);

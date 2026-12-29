@@ -18,7 +18,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatMoney, getCurrencyMinorUnit } from "@/core/format";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { saveAnswer } from "@/lib/action-result";
 import { cn } from "@/lib/cn";
 import { applyServerFieldErrors, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
 import { currencyDecimalsError, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -171,8 +172,7 @@ export function ManualJournalForm({ businessId, journalId, status = "draft", cur
 }) {
   const [serverError, setServerError] = useState("");
   const form = useSaveForm<ManualJournalInput>({ resolver: zodResolver(manualJournalInputSchema), defaultValues: initial });
-  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
+  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove } = useFieldArray({ control, name: "lines" });
   const lines = useWatch({ control, name: "lines" });
   const columns = useMemo(
@@ -186,13 +186,14 @@ export function ManualJournalForm({ businessId, journalId, status = "draft", cur
 
   const save = (intent: ManualJournalIntent) => handleSubmit(async (values) => {
     setServerError("");
-    const result = await saveManualJournalAction(businessId, journalId ?? null, values, intent);
+    const result = await saveAnswer(saveManualJournalAction(businessId, journalId ?? null, values, intent));
     if (result?.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result?.error) setServerError(result.error);
   }, focusFirstInvalidField);
 
   return (
     <form className="space-y-7" noValidate onSubmit={(event) => event.preventDefault()}>
+      <UnfinishedBanner unfinished={form.unfinished} />
       {serverError && <FormError message={serverError} />}
       <section className="grid gap-5 border-b border-border pb-7 md:grid-cols-3">
         <div className="space-y-1.5">

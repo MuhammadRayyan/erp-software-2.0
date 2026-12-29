@@ -15,6 +15,7 @@ import type {
   SavedReportRecord,
   SavedReportType,
 } from "@/modules/reports/saved-report-service";
+import { saveAnswer } from "@/lib/action-result";
 
 export function SavedReportToolbar({
   businessId,
@@ -68,13 +69,13 @@ export function SavedReportToolbar({
       return;
     }
     setSaving(true);
-    const res = await saveCustomReportViewAction(businessId, {
+    const res = await saveAnswer(saveCustomReportViewAction(businessId, {
       name: name.trim(),
       reportType,
       description: description.trim(),
       config: currentConfig,
       isShared,
-    });
+    }));
     setSaving(false);
     if (res.error || !res.data) {
       toast.error(res.error || "The view could not be saved.");
@@ -90,7 +91,7 @@ export function SavedReportToolbar({
   async function handleDeleteActive() {
     if (!activeView) return;
     setDeleting(true);
-    const res = await deleteCustomReportViewAction(businessId, activeView.id);
+    const res = await saveAnswer(deleteCustomReportViewAction(businessId, activeView.id));
     setDeleting(false);
     if (res.error) {
       toast.error(res.error);

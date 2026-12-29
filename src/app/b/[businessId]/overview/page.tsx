@@ -5,7 +5,6 @@ import { Callout } from "@/components/ui/callout";
 import { PermissionDenied } from "@/components/permission-denied";
 import { notFound } from "next/navigation";
 import { ArrowRight, Landmark, Mail, ShieldCheck } from "lucide-react";
-import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
 import { getPdcMaturitySummary } from "@/modules/banking/pdc-service";
 import { listApprovalRequests } from "@/modules/approvals/approval-service";
@@ -63,10 +62,10 @@ export default async function OverviewPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ notice?: string; from?: string; to?: string; view?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; view?: string }>;
 }) {
   const { businessId } = await params;
-  const { notice, from: rawFrom, to: rawTo, view: rawView } = await searchParams;
+  const { from: rawFrom, to: rawTo, view: rawView } = await searchParams;
   const user = await requireUser();
   const access = getBusinessForUser(businessId, user.id);
   if (!access) notFound();
@@ -250,7 +249,6 @@ export default async function OverviewPage({
 
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <PageHeader title="Overview" />
 
       <OverviewTabsLayout

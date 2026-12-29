@@ -1,5 +1,7 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
 
 import { redirect } from "next/navigation";
@@ -26,6 +28,7 @@ import {
   documentCurrencyMinorUnit,
   exchangeRateToInput,
   pricedLinesToInput,
+  recordStatus,
   revalidateDocumentPaths,
 } from "@/modules/documents/engine/document-action-helpers";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
@@ -43,22 +46,24 @@ export async function savePurchaseQuoteAction(
   afterSave: "view" | "new" = "view",
 ): Promise<PurchaseQuoteActionResult> {
   let id: string;
+  let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "purchases", quoteId, intent);
     const parsed = purchaseQuoteInputSchema.safeParse(input);
     if (!parsed.success) {
       return { error: "Check the purchase quote fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
     }
+    before = recordStatus(businessId, user.id, "purchase_quotes", quoteId);
     id = savePurchaseQuote(businessId, user.id, parsed.data, intent, quoteId ?? undefined);
   } catch (error) {
     return { error: actionErrorMessage(error, "The purchase quote could not be saved."), fieldErrors: actionFieldErrors(error) };
   }
-  const notice = intent === "issue" ? "Purchase quote issued" : "Draft saved";
+  const notice = documentNotice("Purchase quote", before, intent === "issue" ? "issued" : "draft", "issued");
   revalidateDocumentPaths(quotesPath(businessId), quoteId, id);
   if (!quoteId && afterSave === "new") {
     redirect(`${quotesPath(businessId)}/new?notice=${encodeURIComponent(notice)}&fresh=${Date.now()}`);
   }
-  redirect(`${quotesPath(businessId)}/${id}?notice=${encodeURIComponent(notice)}`);
+  return openSaved(businessId, { path: `${quotesPath(businessId)}/${id}`, notice, created: !quoteId });
 }
 
 async function runStatusAction(businessId: string, quoteId: string, action: "close" | "cancel" | "delete") {
@@ -165,7 +170,8 @@ export async function duplicatePurchaseQuoteAction(businessId: string, quoteId: 
       ...documentSectionsInputOf(quote),
       date: getBusinessTodayIso(),
       expiryDate: "",
-      reference: quote.reference || "",
+      // The supplier's number belongs to one paper of his, not to its copy.
+      reference: "",
       notes: quote.notes || "",
       terms: quote.terms || "",
       ...exchangeRateToInput(quote, "Base"),
@@ -177,7 +183,7 @@ export async function duplicatePurchaseQuoteAction(businessId: string, quoteId: 
   revalidateDocumentPaths(quotesPath(businessId), newQuoteId);
   copyDocumentTemplate(businessId, userId, "purchase-quote", quoteId, newQuoteId);
   copyHeaderCustomFields(businessId, userId, "purchase-quote", quoteId, newQuoteId);
-  redirect(`${quotesPath(businessId)}/${newQuoteId}?notice=Purchase quote duplicated as draft`);
+  redirect(`${quotesPath(businessId)}/${newQuoteId}/edit?notice=${COPIED_NOTICE}`);
 }
 
 export async function makePurchaseQuoteRevisionCurrentAction(businessId: string, revisionId: string) {

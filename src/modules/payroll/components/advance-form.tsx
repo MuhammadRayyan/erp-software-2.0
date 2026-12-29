@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { Controller, useWatch } from "react-hook-form";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 import { AskApprover } from "@/components/documents/ask-approver";
@@ -15,8 +14,11 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { FormSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/core/format";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { actionErrorMessage } from "@/lib/action-result";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useSaveForm } from "@/hooks/use-save-form";
+import { useOpenSaved } from "@/hooks/use-way-back";
+import { documentNotice } from "@/lib/saved-notice";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { applyServerFieldErrors, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
 import { saveAdvanceAction } from "../actions/payroll-actions";
 import { deductionPlan, latestPeriod } from "../advance-plan";
@@ -49,18 +51,17 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
   /** From this amount on the person can only save a draft; null: never. */
   approvalLimit: number | null;
 }) {
-  const router = useRouter();
+  const openSaved = useOpenSaved();
   const [serverError, setServerError] = useState("");
-  const [saved, setSaved] = useState(false);
   const [intent, setIntent] = useState<"draft" | "post">("post");
-  const { register, control, handleSubmit, setValue, setError, formState: { errors, isDirty, isSubmitting } } = useForm<AdvanceFormValues>({ defaultValues: { ...initial, bankAccountId: initial.bankAccountId || (advanceId ? OPENING : "") } });
-  useUnsavedChanges(isDirty && !saved);
+  const form = useSaveForm<AdvanceFormValues>({ defaultValues: { ...initial, bankAccountId: initial.bankAccountId || (advanceId ? OPENING : "") } });
+  const { register, control, handleSubmit, setValue, setError, formState: { errors, isSubmitting } } = form;
   const [employeeId, date, amount, monthly, chosenMonth, account] = useWatch({ control, name: ["employeeId", "date", "amount", "monthly", "deductFrom", "bankAccountId"] });
   const posted = status === "posted";
   // One given before the books started moves no money now.
   const needsApproval = !posted && account !== OPENING && reachesApprovalLimit(approvalLimit, amountOf(amount, minorUnit));
   // Busy until the next page is there: a second click would record it twice.
-  const busy = isSubmitting || saved;
+  const busy = isSubmitting;
   const base = `/b/${businessId}/payroll/advances`;
 
   const usualMonth = latestPeriod(deductFrom, date.slice(0, 7), advanceId ? undefined : nextSalary[employeeId]);
@@ -71,7 +72,6 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
   });
 
   async function submit(values: AdvanceFormValues, next: "draft" | "post") {
-    if (saved) return;
     setServerError("");
     setIntent(next);
     let input;
@@ -88,18 +88,19 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
       return setServerError(actionErrorMessage(error, "Check the amounts."));
     }
     if (!values.bankAccountId) return setError("bankAccountId", { message: "Choose the account it is paid from" }, { shouldFocus: true });
-    const result = await saveAdvanceAction(businessId, input, next);
+    const result = await saveAnswer(saveAdvanceAction(businessId, input, next));
     if (result.error) {
       const { amountMinor, monthlyDeductionMinor, ...fields } = result.fieldErrors ?? {};
       applyServerFieldErrors(setError, { ...fields, ...(amountMinor ? { amount: amountMinor } : {}), ...(monthlyDeductionMinor ? { monthly: monthlyDeductionMinor } : {}) });
       return setServerError(result.error);
     }
-    setSaved(true);
-    router.push(`${base}/${result.id}?notice=${next === "draft" ? "Draft saved" : advanceId ? "Advance updated" : "Advance given"}`);
+    openSaved({ path: `${base}/${result.id}`, notice: documentNotice("Advance", advanceId && status, next === "post" ? "posted" : "draft", "given"), created: !advanceId });
+    return true;
   }
 
   return (
     <form onSubmit={handleSubmit((values) => submit(values, "post"), focusFirstInvalidField)} className="max-w-xl space-y-5" noValidate>
+      <UnfinishedBanner unfinished={form.unfinished} />
       <FormError message={serverError} reveal />
       <FormField label="Employee" htmlFor="employeeId" required error={errors.employeeId?.message}>
         <FormSelect control={control} name="employeeId" id="employeeId" searchable options={employees} placeholder="Choose an employee" />

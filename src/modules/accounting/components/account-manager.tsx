@@ -43,6 +43,7 @@ import { FormError } from "@/components/form-error";
 import { Select } from "@/components/ui/select";
 import { useActionPermission } from "@/components/permissions-provider";
 import { fieldErrorProps } from "@/lib/form-errors";
+import { saveAnswer } from "@/lib/action-result";
 
 type AccountRow = {
   id: string;
@@ -141,7 +142,7 @@ export function AccountManager({
   async function save() {
     setPending(true);
     setServerError("");
-    const result = await saveAccountAction(businessId, editing?.id ?? null, values);
+    const result = await saveAnswer(saveAccountAction(businessId, editing?.id ?? null, values));
     setPending(false);
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
@@ -152,7 +153,7 @@ export function AccountManager({
 
   /** The row menu's Activate / Deactivate: the dialog's save with only "Active" changed. */
   async function setActive(account: AccountRow, active: boolean): Promise<BatchActionResult> {
-    const result = await saveAccountAction(businessId, account.id, { name: account.name, groupId: account.groupId ?? "", isActive: active });
+    const result = await saveAnswer(saveAccountAction(businessId, account.id, { name: account.name, groupId: account.groupId ?? "", isActive: active }));
     return result.error
       ? { successCount: 0, failedCount: 1, errors: [{ id: account.id, number: account.name, error: result.error }] }
       : { successCount: 1, failedCount: 0, errors: [] };
@@ -165,7 +166,7 @@ export function AccountManager({
       confirmLabel: "Delete account",
       tone: "danger",
       onConfirm: async () => {
-        const result = await deleteAccountAction(businessId, account.id);
+        const result = await saveAnswer(deleteAccountAction(businessId, account.id));
         if (result.error) throw new Error(result.error);
         toast.success("Account deleted");
         router.refresh();
@@ -184,7 +185,7 @@ export function AccountManager({
     setPending(true);
     setGroupError("");
     const input = groupDraft.id ? { name: groupDraft.name } : { name: groupDraft.name, section: groupDraft.section };
-    const result = await saveAccountGroupAction(businessId, groupDraft.id, input);
+    const result = await saveAnswer(saveAccountGroupAction(businessId, groupDraft.id, input));
     setPending(false);
     setGroupErrors(result.fieldErrors ?? {});
     if (result.error) return setGroupError(result.error);
@@ -199,7 +200,7 @@ export function AccountManager({
       confirmLabel: "Delete group",
       tone: "danger",
       onConfirm: async () => {
-        const result = await deleteAccountGroupAction(businessId, group.id);
+        const result = await saveAnswer(deleteAccountGroupAction(businessId, group.id));
         if (result.error) throw new Error(result.error);
         toast.success("Group deleted");
         router.refresh();
@@ -211,7 +212,7 @@ export function AccountManager({
   async function saveOrders(changes: ChartReorder[]) {
     setPending(true);
     for (const change of changes) {
-      const result = await reorderChartAction(businessId, change);
+      const result = await saveAnswer(reorderChartAction(businessId, change));
       if (result.error) {
         setPending(false);
         setArranging(false);

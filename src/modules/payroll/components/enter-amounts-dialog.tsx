@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { countLabel, formatMoney } from "@/core/format";
 import { useGuardedClose } from "@/hooks/use-guarded-close";
-import { actionErrorMessage } from "@/lib/action-result";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import { saveEntriesAction } from "../actions/payroll-actions";
 import { periodLabel } from "../payroll-periods";
@@ -89,7 +89,7 @@ export function EnterAmountsDialog({ businessId, period, items, rows, currency, 
       return setError(actionErrorMessage(problem, "Check the amounts."));
     }
     setSaving(true);
-    const result = await saveEntriesAction(businessId, { period, rows: input });
+    const result = await saveAnswer(saveEntriesAction(businessId, { period, rows: input }));
     setSaving(false);
     if (result.error) return setError(result.error);
     toast.success(`Saved for ${countLabel(input.length, "employee")}`);

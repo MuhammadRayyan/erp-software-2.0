@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DetailsSection, DetailsTable, DocumentDetails } from "@/components/documents/document-details";
 import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
-import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import Link from "@/components/ui/link";
@@ -19,12 +18,10 @@ import { getPayslipWithLines } from "@/modules/payroll/services/payslip-service"
 
 export const metadata = { title: "Payslip" };
 
-export default async function PayslipPage({ params, searchParams }: {
+export default async function PayslipPage({ params }: {
   params: Promise<{ businessId: string; payslipId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, payslipId } = await params;
-  const query = await searchParams;
   const { user, access } = await requireModule(businessId, "payroll");
   const record = getPayslipWithLines(businessId, user.id, payslipId);
   if (!record) notFound();
@@ -36,7 +33,6 @@ export default async function PayslipPage({ params, searchParams }: {
 
   return (
     <div className="page-container">
-      <NoticeToast message={query.notice} />
       <Breadcrumbs businessId={businessId} items={[{ label: "Payslips", href: `${base}/payslips` }, { label: payslip.payslipNumber }]} />
       <PageHeader
         stacked

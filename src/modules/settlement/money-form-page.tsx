@@ -1,12 +1,11 @@
 import "server-only";
 
 import type { ReactNode } from "react";
-import { ArrowLeft } from "lucide-react";
 import type { MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import { MONEY_LISTS, type MoneyFormKind, type MoneyListName } from "@/components/documents/settlement-document-config";
+import { PageBackLink } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { PermissionDenied } from "@/components/permission-denied";
-import Link from "@/components/ui/link";
 import { accountReadOnlyMessage } from "@/core/admin/plans";
 import { validIsoDate } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
@@ -171,9 +170,7 @@ export async function MoneyFormPage({ list, params, searchParams }: {
 
   return (
     <div className="page-container">
-      <Link href={invoice?.href ?? listHref} className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" /> {invoice?.number ?? `${config.numberHeader}s`}
-      </Link>
+      <PageBackLink businessId={businessId} href={invoice?.href ?? listHref}>{invoice?.number ?? `${config.numberHeader}s`}</PageBackLink>
       <PageHeader title={`Record ${config.noun}`} />
       {/* The other kind is another form, with what was typed carried over in the address. */}
       <div key={kind.value}>{form}</div>

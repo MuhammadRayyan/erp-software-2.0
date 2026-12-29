@@ -74,9 +74,8 @@ export function NoteDocumentViewActions({
     <>
       {needsApproval && <AskApprover />}
       <DocumentViewActions
-        extraPrimaryActions={documentStatus === "draft" && !needsApproval ? <PostDocumentButton label={`Post ${config.documentType.charAt(0).toLowerCase()}${config.documentType.slice(1)}`} success={`${config.noun} posted.`} action={post} /> : undefined}
+        extraPrimaryActions={documentStatus === "draft" && !needsApproval ? <PostDocumentButton label={`Post ${config.documentType.charAt(0).toLowerCase()}${config.documentType.slice(1)}`} success={`${config.noun} posted`} action={post} /> : undefined}
         documentNumber={noteNumber}
-        documentType={config.documentType}
         editHref={documentStatus !== "void" && !locked && mayEdit(documentStatus) ? `${listHref}/${noteId}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/${config.kind}/${noteId}/pdf`}
         onEmail={emailDefaults ? () => { setEmailOpen(true); } : undefined}

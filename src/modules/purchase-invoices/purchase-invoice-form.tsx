@@ -4,7 +4,6 @@ import { saveAnswer } from "@/lib/action-result";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { SUPPLIER_CREATED_EVENT, type SupplierCreatedDetail } from "@/modules/suppliers/supplier-events";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -39,11 +38,9 @@ import {
   IsolatedDocumentTotals,
   useDocumentColumnVisibility,
 } from "@/components/documents";
-import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
-import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
@@ -71,7 +68,6 @@ type ItemOption = {
 export function PurchaseInvoiceForm({
   businessId,
   invoiceId,
-  isPrefilled = false,
   documentStatus = "draft",
   suppliers,
   expenseAccounts,
@@ -92,7 +88,6 @@ export function PurchaseInvoiceForm({
   formExtras?: DocumentFormExtras;
   businessId: string;
   invoiceId?: string;
-  isPrefilled?: boolean;
   documentStatus?: PurchaseInvoiceStatus;
   suppliers: Option[];
   expenseAccounts: AccountOption[];
@@ -106,7 +101,6 @@ export function PurchaseInvoiceForm({
   initial: PurchaseInvoiceInput;
   lineCustomFields?: CustomFieldInputDefinition[];
 }) {
-  const router = useRouter();
   const [serverError, setServerError] = useState("");
   const [supplierList, setSupplierList] = useState(suppliers);
   const [projectList, setProjectList] = useState(projects);
@@ -123,6 +117,7 @@ export function PurchaseInvoiceForm({
       taxCodes[0]?.id ||
       ""
   );
+  const extras = useDocumentFormExtras(formExtras);
   const form = useSaveForm<PurchaseInvoiceInput>({
     resolver: zodResolver(purchaseInvoiceInputSchema),
     // Validate on submit, then live as the user corrects fields. Blur validation
@@ -130,19 +125,16 @@ export function PurchaseInvoiceForm({
     mode: "onSubmit",
     reValidateMode: "onChange",
     defaultValues: initial,
-  });
+  }, { beside: extras.beside });
   const {
     register,
     control,
     handleSubmit,
-    reset,
-    watch,
     setError,
     setValue,
     getValues,
-    formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
+    formState: { errors, isSubmitting },
   } = form;
-  const extras = useDocumentFormExtras(formExtras);
   // A supplier added elsewhere on the page (Add supplier on an uploaded bill) is selected here.
   useEffect(() => {
     const select = (event: Event) => {
@@ -155,16 +147,6 @@ export function PurchaseInvoiceForm({
     window.addEventListener(SUPPLIER_CREATED_EVENT, select);
     return () => window.removeEventListener(SUPPLIER_CREATED_EVENT, select);
   }, [setValue]);
-  const keepsDraft = !invoiceId && !isPrefilled;
-  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
-  const draftRecovery = useFormDraftRecovery({
-    storageKey: `erp-draft:${businessId}:purchase-invoice:new`,
-    enabled: keepsDraft,
-    watch,
-    reset,
-    isDirty,
-    isSubmitSuccessful,
-  });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
@@ -245,7 +227,6 @@ export function PurchaseInvoiceForm({
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
-    draftRecovery.clearDraft();
     const result = await saveAnswer(savePurchaseInvoiceAction(
       businessId,
       invoiceId ?? null,
@@ -253,9 +234,6 @@ export function PurchaseInvoiceForm({
       intent,
       afterSave,
     ));
-    if (result.fieldErrors || result.error) {
-      draftRecovery.preserveDraft(values);
-    }
     applyServerFieldErrors(setError, result.fieldErrors);
     const sectionError = sectionServerError(result.fieldErrors);
     if (sectionError) setServerError(sectionError);
@@ -279,14 +257,7 @@ export function PurchaseInvoiceForm({
   return (
     <>
     <DocumentWorkspaceLayout
-      banner={
-        <DraftRecoveryBanner
-          hasDraft={draftRecovery.hasDraft}
-          savedAt={draftRecovery.savedAt}
-          onRestore={draftRecovery.restoreDraft}
-          onDiscard={draftRecovery.discardDraft}
-        />
-      }
+      banner={<UnfinishedBanner unfinished={form.unfinished} />}
       serverError={serverError}
       headerTitle="Purchase invoice details"
       header={
@@ -524,7 +495,7 @@ export function PurchaseInvoiceForm({
       }
       afterBottom={sectionSlots.termsEditor}
       footer={
-        <DocumentFormFooter onCancel={() => router.push(cancelHref)} status={documentStatus}>
+        <DocumentFormFooter cancelHref={cancelHref} status={documentStatus}>
           <DocumentSaveButton
             issued={documentStatus === "posted"}
             issuedPermission="post"

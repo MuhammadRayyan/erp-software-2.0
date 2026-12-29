@@ -17,6 +17,7 @@ import { deletePayslipItemAction, movePayslipItemAction, savePayslipItemAction, 
 import { canChangeMonthly } from "../payroll-input";
 import type { PayslipItemRecord } from "../services/payslip-item-service";
 import { PayrollSetupTable } from "./payroll-setup-table";
+import { saveAnswer } from "@/lib/action-result";
 
 type Type = PayslipItemRecord["type"];
 type Draft = {
@@ -50,7 +51,7 @@ export function PayslipItemManager({ businessId, items, accounts, suggestedAccou
   const inOrder = !state.sort && !state.q && !state.status;
 
   async function move(item: PayslipItemRecord, direction: "up" | "down") {
-    const result = await movePayslipItemAction(businessId, item.id, direction);
+    const result = await saveAnswer(movePayslipItemAction(businessId, item.id, direction));
     if (result.error) return toast.error(result.error);
     router.refresh();
   }

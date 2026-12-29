@@ -24,6 +24,7 @@ import { taxDirectionLabels, vatCategoryLabels, type TaxDirection, type VatCateg
 import { FormError } from "@/components/form-error";
 import { Select } from "@/components/ui/select";
 import { fieldErrorProps } from "@/lib/form-errors";
+import { saveAnswer } from "@/lib/action-result";
 
 type TaxCodeRow = {
   id: string;
@@ -101,7 +102,7 @@ export function TaxCodeManager({
 
   /** The row menu's Activate / Deactivate: the dialog's save with only "Active" changed. */
   async function setActive(code: TaxCodeRow, active: boolean): Promise<BatchActionResult> {
-    const result = await saveTaxCodeAction(businessId, code.id, { ...toInput(code), isActive: active });
+    const result = await saveAnswer(saveTaxCodeAction(businessId, code.id, { ...toInput(code), isActive: active }));
     return result.error
       ? { successCount: 0, failedCount: 1, errors: [{ id: code.id, number: code.name, error: result.error }] }
       : { successCount: 1, failedCount: 0, errors: [] };
@@ -109,7 +110,7 @@ export function TaxCodeManager({
 
   async function save() {
     setPending(true);
-    const result = await saveTaxCodeAction(businessId, editing?.id ?? null, values);
+    const result = await saveAnswer(saveTaxCodeAction(businessId, editing?.id ?? null, values));
     setPending(false);
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);

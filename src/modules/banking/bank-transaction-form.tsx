@@ -16,16 +16,15 @@ import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatMoney, getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { saveAnswer } from "@/lib/action-result";
 import { saveBankTransactionAction } from "./actions";
 import { bankTransactionInputSchema, type BankTransactionInput } from "./bank-transaction-input";
 import { emirateLabels, emirates, isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { FormSelect } from "@/components/ui/select";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { AskApprover } from "@/components/documents/ask-approver";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { MoneyKindSwitch, type MoneyKindChoice } from "@/components/documents/money-kind-switch";
-import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { Callout } from "@/components/ui/callout";
@@ -56,18 +55,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const [serverError, setServerError] = useState("");
   const [intent, setIntent] = useState<"draft" | "post">("post");
   const form = useSaveForm<BankTransactionInput>({ resolver: zodResolver(bankTransactionInputSchema), defaultValues: initial });
-  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  // New transactions keep a recoverable draft per bank account; one matched to a statement line starts fresh.
-  const keepsDraft = !transactionId && !initial.statementLineId;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful, { draftKept: keepsDraft });
-  const draftRecovery = useFormDraftRecovery({
-    storageKey: `erp-draft:${businessId}:bank-transaction:${other ? initial.type : initial.bankAccountId}:new`,
-    enabled: keepsDraft,
-    watch: form.watch,
-    reset: form.reset,
-    isDirty,
-    isSubmitSuccessful,
-  });
+  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove } = useFieldArray({ control, name: "lines" });
   const type = useWatch({ control, name: "type" });
   const watchedLines = useWatch({ control, name: "lines" });
@@ -86,9 +74,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const needsApproval = reachesApprovalLimit(limit, currency === baseCurrency ? totalMinor : null);
   async function save(values: BankTransactionInput) {
     setServerError("");
-    draftRecovery.clearDraft();
-    const result = await saveBankTransactionAction(businessId, transactionId ?? null, intent, values);
-    if (result.error || result.fieldErrors) draftRecovery.preserveDraft(values);
+    const result = await saveAnswer(saveBankTransactionAction(businessId, transactionId ?? null, intent, values));
     if (result.fieldErrors) {
       const { lines: _lines, ...headerErrors } = result.fieldErrors;
       void _lines;
@@ -102,13 +88,13 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const nameInput = <><Input id="contactName" aria-label="Name" {...register("contactName")} {...fieldErrorProps("contactName", errors.contactName)} /><FieldError name="contactName" message={errors.contactName?.message} /></>;
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
     {initial.statementLineId && <Callout tone="info">This transaction matches a bank statement line, so its {other ? "" : "type and "}total can’t change.</Callout>}
-    <DraftRecoveryBanner hasDraft={draftRecovery.hasDraft} savedAt={draftRecovery.savedAt} onRestore={draftRecovery.restoreDraft} onDiscard={draftRecovery.discardDraft} />
+    <UnfinishedBanner unfinished={form.unfinished} />
     {serverError && <FormError message={serverError} />}
     {other?.choice && (
       <MoneyKindSwitch
         choice={other.choice}
         typed={() => ({ ...form.getValues(), reference: form.getValues("reference") ?? "", amount: totalMinor > 0 ? minorToDecimalString(totalMinor, currency) : "", currency })}
-        onSwitch={draftRecovery.clearDraft}
+        onSwitch={form.unfinished.forget}
       />
     )}
     <input type="hidden" {...register("statementLineId")} />

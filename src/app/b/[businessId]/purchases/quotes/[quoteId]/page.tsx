@@ -2,7 +2,6 @@ import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { getPurchaseQuote, listPurchaseQuoteInvoices, listPurchaseQuoteRevisions } from "@/modules/purchase-quotes/purchase-quote-service";
@@ -23,15 +22,10 @@ import { RelatedPurchaseInvoices } from "@/components/documents/related-purchase
 import { LinkedOrders } from "@/components/documents/linked-orders";
 import { listPurchaseProformasFor } from "@/modules/purchase-proformas/proforma-service";
 
-export default async function PurchaseQuoteViewPage({
-  params,
-  searchParams,
-}: {
+export default async function PurchaseQuoteViewPage({ params }: {
   params: Promise<{ businessId: string; quoteId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, quoteId } = await params;
-  const { notice } = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getPurchaseQuote(businessId, user.id, quoteId);
   if (!record) notFound();
@@ -97,7 +91,6 @@ export default async function PurchaseQuoteViewPage({
 
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[

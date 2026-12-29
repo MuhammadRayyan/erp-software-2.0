@@ -15,7 +15,7 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetRoot, SheetTitle } from "@/components/ui/sheet";
 import { formatDate, formatMoney } from "@/core/format";
 import { useGuardedClose } from "@/hooks/use-guarded-close";
-import { actionErrorMessage } from "@/lib/action-result";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import { deleteDraftPayslipAction, getMonthPayAction, saveEntriesAction } from "../actions/payroll-actions";
 import { unpaidLeaveMinor } from "../payroll-rules";
@@ -102,7 +102,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
       return false;
     }
     setSaving(true);
-    const result = await saveEntriesAction(businessId, { period, rows: [row] });
+    const result = await saveAnswer(saveEntriesAction(businessId, { period, rows: [row] }));
     setSaving(false);
     if (result.error) {
       setError(result.error);
@@ -119,7 +119,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
     confirmLabel: "Delete draft",
     tone: "danger",
     onConfirm: async () => {
-      const result = await deleteDraftPayslipAction(businessId, pay!.row.payslip!.id);
+      const result = await saveAnswer(deleteDraftPayslipAction(businessId, pay!.row.payslip!.id));
       if (result.error) throw new Error(result.error);
       toast.success("Draft deleted");
       router.refresh();

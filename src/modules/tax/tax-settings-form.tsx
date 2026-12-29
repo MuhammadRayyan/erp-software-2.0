@@ -19,6 +19,7 @@ import { validateUaeTrn } from "./trn-validation";
 import { Callout } from "@/components/ui/callout";
 import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { RevealField } from "@/components/ui/reveal-field";
+import { saveAnswer } from "@/lib/action-result";
 
 const EMIRATE_SELECT_OPTIONS = [{ value: "", label: "Choose emirate" }, ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] }))];
 
@@ -46,7 +47,7 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
   const trnCheck = validateUaeTrn(values.trn);
   async function save() {
     setPending(true); setError("");
-    const result = await saveTaxSettingsAction(businessId, values);
+    const result = await saveAnswer(saveTaxSettingsAction(businessId, values));
     setPending(false);
     if (result.error) return setError(result.error);
     toast.success("VAT registration settings saved"); router.refresh();

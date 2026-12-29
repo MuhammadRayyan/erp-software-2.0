@@ -1,8 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { toast } from "@/lib/toast";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useUnfinished } from "@/hooks/use-unfinished";
+import { useOpenSaved } from "@/hooks/use-way-back";
+import { saveAnswer } from "@/lib/action-result";
+import { recordNotice } from "@/lib/saved-notice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -58,7 +61,7 @@ export function ChequeForm({
   /** Set when editing an existing held cheque. */
   pdcId?: string;
 }) {
-  const router = useRouter();
+  const openSaved = useOpenSaved();
   const today = getBusinessTodayIso();
   const [chequeType, setChequeType] = useState<ChequeType>(initial.chequeType);
   const [partyId, setPartyId] = useState(initial.partyId);
@@ -77,6 +80,29 @@ export function ChequeForm({
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
   const fieldError = (name: string) => <FieldError name={name} message={fieldErrors[name]?.[0]} />;
+
+  const typed = { chequeType, partyId, bankAccountId, invoiceId, amount, chequeNumber, chequeBankName, issueDate, maturityDate, notes };
+  const [opened] = useState(typed);
+  const [saved, setSaved] = useState(false);
+  const unfinished = useUnfinished({
+    dirty: !saved && JSON.stringify(typed) !== JSON.stringify(opened),
+    values: typed,
+    restore: (values) => {
+      setChequeType(values.chequeType);
+      setPartyId(values.partyId);
+      setBankAccountId(values.bankAccountId);
+      setInvoiceId(values.invoiceId);
+      setAmount(values.amount);
+      setChequeNumber(values.chequeNumber);
+      setChequeBankName(values.chequeBankName);
+      setIssueDate(values.issueDate);
+      setMaturityDate(values.maturityDate);
+      setNotes(values.notes);
+      setShowInvoice(Boolean(values.invoiceId));
+      setShowChequeBank(Boolean(values.chequeBankName));
+      setShowNotes(Boolean(values.notes));
+    },
+  });
 
   const { direction } = initial;
   const bankCurrency = bankAccounts.find((a) => a.id === bankAccountId)?.currencyCode ?? "";
@@ -107,19 +133,21 @@ export function ChequeForm({
       amount,
       notes,
     };
-    const result = pdcId ? await updatePdcAction(businessId, pdcId, values) : await createPdcAction(businessId, values);
+    const result = await saveAnswer(pdcId ? updatePdcAction(businessId, pdcId, values) : createPdcAction(businessId, values));
     if (result.fieldErrors || result.error || !result.id) {
       setSubmitting(false);
       setFieldErrors(result.fieldErrors ?? {});
       setError(result.error ?? "");
       return;
     }
-    toast.success(pdcId ? "Cheque saved" : "Cheque registered");
-    router.push(`/b/${businessId}/banking/pdcs/${result.id}`);
+    unfinished.forget();
+    setSaved(true);
+    openSaved({ path: `/b/${businessId}/banking/pdcs/${result.id}`, notice: recordNotice("Cheque", !pdcId), created: !pdcId });
   }
 
   return (
     <form onSubmit={submit} className="space-y-7" noValidate>
+      <UnfinishedBanner unfinished={unfinished} />
       {error && <FormError message={error} />}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5">

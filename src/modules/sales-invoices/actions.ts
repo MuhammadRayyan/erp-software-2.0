@@ -1,5 +1,7 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
 
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
@@ -14,7 +16,7 @@ import {
   businessPath,
   documentUrl,
   revalidateBusinessDocument,
-  savedDocumentNotice,
+  recordStatus,
 } from "@/modules/documents/engine/document-action-helpers";
 import { invoiceInputSchema } from "./invoice-input";
 import {
@@ -68,19 +70,13 @@ export async function createInvoiceAction(
   }
   const created = getInvoice(businessId, userId, invoiceId);
   const status = created?.invoice.documentStatus;
-  const notice = savedDocumentNotice(status, {
-    posted: appliedCredit ? "Invoice posted & advance credit applied" : "Invoice posted",
-    draft: "Draft saved",
-  });
+  const notice = documentNotice("Invoice", undefined, status, appliedCredit ? "posted, advance credit used" : "posted");
   revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
   const basePath = businessPath(businessId, SECTION);
   if (afterSave === "new") {
     redirect(documentUrl(`${basePath}/new`, { notice, fresh: Date.now() }));
   }
-  if (afterSave === "email" && status === "posted") {
-    redirect(documentUrl(`${basePath}/${invoiceId}`, { composeEmail: 1, notice }));
-  }
-  redirect(documentUrl(`${basePath}/${invoiceId}`, { notice }));
+  return openSaved(businessId, { path: `${basePath}/${invoiceId}`, notice, created: true, params: afterSave === "email" && status === "posted" ? { composeEmail: 1 } : undefined });
 }
 
 export async function updateInvoiceAction(
@@ -91,6 +87,7 @@ export async function updateInvoiceAction(
   customFieldValues?: unknown,
 ): Promise<InvoiceActionResult> {
   let userId: string;
+  let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "sales", invoiceId, intent);
     userId = user.id;
@@ -100,14 +97,15 @@ export async function updateInvoiceAction(
     }
     const parsedCustomFields = customFieldValuesSchema.safeParse(customFieldValues);
     if (!parsedCustomFields.success) return { error: "Check the highlighted fields." };
+    before = recordStatus(businessId, user.id, "sales_invoices", invoiceId);
     updateInvoice(businessId, user.id, invoiceId, parsed.data, intent, parsedCustomFields.data);
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be updated. Your entries are still here."), fieldErrors: actionFieldErrors(error) };
   }
   const updated = getInvoice(businessId, userId, invoiceId);
-  const notice = savedDocumentNotice(updated?.invoice.documentStatus, { posted: "Invoice posting updated", draft: "Draft updated" });
+  const notice = documentNotice("Invoice", before, updated?.invoice.documentStatus);
   revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
-  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${invoiceId}`, { notice }));
+  return openSaved(businessId, { path: `${businessPath(businessId, SECTION)}/${invoiceId}`, notice });
 }
 
 export async function postInvoiceAction(
@@ -149,7 +147,7 @@ export async function duplicateInvoiceAction(businessId: string, invoiceId: stri
   revalidateBusinessDocument(businessId, SECTION, [duplicateId]);
   copyDocumentTemplate(businessId, userId, "sales-invoice", invoiceId, duplicateId);
   copyHeaderCustomFields(businessId, userId, "sales-invoice", invoiceId, duplicateId);
-  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${duplicateId}`, { notice: "Invoice duplicated as draft" }));
+  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${duplicateId}/edit`, { notice: COPIED_NOTICE }));
 }
 
 export async function batchPostInvoicesAction(

@@ -32,6 +32,7 @@ import {
 import { useApprovalPolicy } from "@/components/permissions-provider";
 import { sameOrder } from "@/components/reorder-list-model";
 import { saveNavCustomizationAction } from "@/modules/preferences/nav-customization-actions";
+import { saveAnswer } from "@/lib/action-result";
 
 const moveButtonId = (path: string) => `move-item-${path}`;
 
@@ -126,7 +127,7 @@ export function NavCustomizationForm({
     if (!canEdit || saving) return;
     setSaving(true);
     try {
-      const result = await saveNavCustomizationAction(businessId, { hiddenPaths, groups });
+      const result = await saveAnswer(saveNavCustomizationAction(businessId, { hiddenPaths, groups }));
       if (result.error) {
         toast.error(result.error);
         return;

@@ -56,7 +56,6 @@ export function TradeDocumentViewActions({
   documentId,
   documentNumber,
   kind,
-  documentType,
   basePath,
   status,
   editable,
@@ -80,7 +79,6 @@ export function TradeDocumentViewActions({
   /** PDF and email document type. */
   kind: "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order" | "sales-proforma" | "purchase-proforma";
   /** Shown in the menu and dialogs, e.g. "Sales Quote". */
-  documentType: string;
   /** List path inside the business, e.g. "/sales/quotes". */
   basePath: string;
   status: string;
@@ -158,7 +156,6 @@ export function TradeDocumentViewActions({
     <>
       <DocumentViewActions
         documentNumber={documentNumber}
-        documentType={documentType}
         editHref={editable && mayEdit(status) ? `${listHref}/${documentId}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/${kind}/${documentId}/pdf`}
         onEmail={() => setEmailOpen(true)}
@@ -218,7 +215,7 @@ export function TradeDocumentViewActions({
                   onClick={() =>
                     runPrimary("revise", async () => {
                       const result = await revise.run();
-                      return { error: result.error, message: revise.success, href: result.id ? `${listHref}/${result.id}` : undefined };
+                      return { error: result.error, message: revise.success, href: result.id ? `${listHref}/${result.id}/edit` : undefined };
                     })
                   }
                 >

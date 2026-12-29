@@ -1,13 +1,14 @@
 "use server";
 
 import { z } from "zod";
+import { getBusinessDb } from "@/core/db/business";
 import { requirePermission } from "@/core/permissions/require-module";
 import { APPROVALS_AND_OVERVIEW, actionErrorMessage, businessPath, revalidateBusinessDocument } from "@/modules/documents/engine/document-action-helpers";
 import { cancelOrCorrectInvoice, getCancelPlan, type CancelPlan, type InvoiceSide } from "@/modules/documents/engine/cancel-or-correct";
 
 const PAGES = {
-  sales: { invoices: "sales/invoices", notes: "sales/credit-notes", related: ["sales/credit-notes", "sales/orders", "sales/quotes", "sales/delivery-notes"], voided: "Invoice voided", noted: "Credit note issued for the full invoice" },
-  purchases: { invoices: "purchases/invoices", notes: "purchases/debit-notes", related: ["purchases/debit-notes", "purchases/orders", "purchases/payments", "purchases/goods-receipts"], voided: "Purchase invoice voided", noted: "Debit note issued for the full purchase invoice" },
+  sales: { invoices: "sales/invoices", notes: "sales/credit-notes", related: ["sales/credit-notes", "sales/orders", "sales/quotes", "sales/delivery-notes"], voided: "Invoice voided", noteTable: "sales_credit_notes", noteNumber: "credit_note_number" },
+  purchases: { invoices: "purchases/invoices", notes: "purchases/debit-notes", related: ["purchases/debit-notes", "purchases/orders", "purchases/payments", "purchases/goods-receipts"], voided: "Purchase invoice voided", noteTable: "debit_notes", noteNumber: "debit_note_number" },
 } as const;
 const sideSchema = z.enum(["sales", "purchases"]);
 const inputSchema = z.object({
@@ -38,8 +39,9 @@ export async function cancelOrCorrectInvoiceAction(businessId: string, side: Inv
     const { copyId, noteId } = cancelOrCorrectInvoice(businessId, user.id, side, invoiceId, parsed.data);
     const pages = PAGES[side];
     revalidateBusinessDocument(businessId, pages.invoices, [invoiceId, copyId], [...pages.related, ...APPROVALS_AND_OVERVIEW]);
-    if (copyId) return { done: "Corrected copy saved as draft", href: `${businessPath(businessId, pages.invoices)}/${copyId}` };
-    return noteId ? { done: pages.noted, href: `${businessPath(businessId, pages.notes)}/${noteId}` } : { done: pages.voided };
+    const note = noteId && (getBusinessDb(businessId, user.id).sqlite.prepare(`SELECT ${pages.noteNumber} AS number FROM ${pages.noteTable} WHERE id = ?`).get(noteId) as { number: string }).number;
+    if (copyId) return { done: `${note ? `${note} issued. ` : way === "void" ? `${pages.voided}. ` : ""}Correct the copy and post it.`, href: `${businessPath(businessId, pages.invoices)}/${copyId}/edit` };
+    return noteId ? { done: `${note} issued`, href: `${businessPath(businessId, pages.notes)}/${noteId}` } : { done: pages.voided };
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be cancelled.") };
   }

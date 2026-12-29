@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { approvalTest } from "../support/approvals";
 import { createElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderNode } from "../support/render-node";
 
 // Money that waits, money that comes back and money that was refunded, where
 // something else changed meanwhile: what a review of refunds and "Cancel or
@@ -161,7 +161,7 @@ const asUser = <T>(userId: string, run: () => Promise<T>): Promise<T> => {
 const html = (userId: string, node: ReactNode) => {
   const access = getBusinessAccess(b, userId)!;
   const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", approvalsEnabled: approvalsEnabled(), requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
-  return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never },
+  return renderNode(createElement(AppRouterContext.Provider, { value: {} as never },
     createElement(PathnameContext.Provider, { value: `/b/${b}` },
       createElement(SearchParamsContext.Provider, { value: new URLSearchParams() }, createElement(PermissionsProvider, permissions)))));
 };
@@ -465,18 +465,18 @@ test("a void invoice says why, once; a cancelled one offers nothing more to make
 
     const alone = s.invoice(who, "100.00");
     run(alone, "cancel", "void", "Entered twice");
-    const voided = text(html(u, await open(p.invoice, { invoiceId: alone })));
+    const voided = text(await html(u, await open(p.invoice, { invoiceId: alone })));
     assert.match(voided, /AED 100\.00 Entered twice · Reversal JE-\d+/);
     assert.ok(!/Voided|0\.00 balance|\(reversed\)/.test(voided), voided);
 
     const wrong = s.invoice(who, "100.00");
     const { copyId } = run(wrong, "copy", "void", "Wrong quantity");
-    const original = text(html(u, await open(p.invoice, { invoiceId: wrong })));
+    const original = text(await html(u, await open(p.invoice, { invoiceId: wrong })));
     assert.equal(original.split("Wrong quantity").length - 1, 1, "the reason once, beside the corrected copy");
     assert.match(original, /Corrected copy:/);
-    assert.match(text(html(u, await open(p.invoice, { invoiceId: copyId! }))), /Corrects \S+ · Wrong quantity/);
+    assert.match(text(await html(u, await open(p.invoice, { invoiceId: copyId! }))), /Corrects \S+ · Wrong quantity/);
     const clerk = await member({ [p.side]: ["view"] });
-    const theirs = text(html(clerk, await open(p.invoice, { invoiceId: alone }, clerk)));
+    const theirs = text(await html(clerk, await open(p.invoice, { invoiceId: alone }, clerk)));
     assert.ok(theirs.includes("Entered twice") && !theirs.includes("Reversal"), "no journal for who may not open it");
 
     const paid = s.invoice(who, "100.00");
@@ -487,7 +487,7 @@ test("a void invoice says why, once; a cancelled one offers nothing more to make
     const cancelled = propsWith(await open(p.invoice, { invoiceId: paid }), "cancelledState")!;
     assert.deepEqual([cancelled.cancelledState, cancelled[p.goods]], ["cancelled", false]);
 
-    const note = text(html(u, await open(p.note, { [p.noteKey]: noteId })));
+    const note = text(await html(u, await open(p.note, { [p.noteKey]: noteId })));
     assert.match(note, /Unallocated AED 100\.00/);
     assert.ok(!/credit not yet used|Applied to/.test(note), note);
     if (side === "customer") assert.match(note, /For invoice INV-/);

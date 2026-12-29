@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { AskApprover } from "@/components/documents/ask-approver";
 import { MoneyKindSwitch, type MoneyKindChoice } from "@/components/documents/money-kind-switch";
@@ -18,8 +17,11 @@ import { RevealField } from "@/components/ui/reveal-field";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { countLabel, formatMoney } from "@/core/format";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { actionErrorMessage } from "@/lib/action-result";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useUnfinished } from "@/hooks/use-unfinished";
+import { useOpenSaved } from "@/hooks/use-way-back";
+import { documentNotice } from "@/lib/saved-notice";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { saveSalaryPaymentAction } from "../actions/payroll-actions";
 import { PAY_METHOD_LABELS, PAY_METHODS, type PayMethod } from "../payroll-input";
@@ -50,7 +52,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   /** Set when it stands on the page of a new payment, as what is paid to employees. */
   other?: { choice?: MoneyKindChoice; cancelHref: string; /** The bank statement line it is recorded from. */ statementLineId?: string };
 }) {
-  const router = useRouter();
+  const openSaved = useOpenSaved();
   const [values, setValues] = useState(initial);
   const [ticked, setTicked] = useState(() => new Set(rows.filter((row) => row.ticked).map((row) => row.payslipId)));
   const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(rows.map((row) => [row.payslipId, amountText(row.amountMinor, minorUnit)])));
@@ -65,7 +67,19 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   const [refusal, setRefusal] = useState<{ message: string } | null>(null);
   const setError = (message: string) => setRefusal(message ? { message } : null);
   const [dirty, setDirty] = useState(false);
-  useUnsavedChanges(dirty);
+  const unfinished = useUnfinished({
+    dirty,
+    values: { ...values, ticked: [...ticked], amounts, separately },
+    restore: ({ ticked, amounts, separately, ...values }) => {
+      setValues(values);
+      setTicked(new Set(ticked));
+      setAmounts(amounts);
+      setSeparately(separately);
+      setShowReference(Boolean(values.reference));
+      setShowNotes(Boolean(values.notes));
+      setDirty(true);
+    },
+  });
   const money = (minor: number) => formatMoney(minor, currency, minorUnit);
   const base = `/b/${businessId}/payroll/payments`;
   const posted = status === "posted";
@@ -105,19 +119,25 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
       return setError(actionErrorMessage(problem, "Check the amounts."));
     }
     setSaving(intent);
-    const result = await saveSalaryPaymentAction(businessId, { id: paymentId, date: values.date, bankAccountId: values.bankAccountId, reference: showReference ? values.reference : "", notes: showNotes ? values.notes : "", lines, separately: !paymentId && separately, statementLineId: other?.statementLineId }, intent);
+    const result = await saveAnswer(saveSalaryPaymentAction(businessId, { id: paymentId, date: values.date, bankAccountId: values.bankAccountId, reference: showReference ? values.reference : "", notes: showNotes ? values.notes : "", lines, separately: !paymentId && separately, statementLineId: other?.statementLineId }, intent));
     if (result.error || !result.ids) {
       setSaving(null);
       return setError(result.error ?? "The salary payment could not be saved.");
     }
+    unfinished.forget();
     setDirty(false);
-    const notice = intent === "draft" ? "Draft saved" : paymentId ? "Salary payment updated" : result.ids.length > 1 ? `${result.ids.length} salary payments posted` : "Salary payment posted";
-    router.push(result.ids.length > 1 ? `${base}?notice=${notice}` : `${base}/${result.ids[0]}?notice=${notice}`);
+    const several = result.ids.length > 1;
+    openSaved({
+      path: several ? base : `${base}/${result.ids[0]}`,
+      notice: several && intent === "post" ? `${result.ids.length} salary payments posted` : documentNotice("Salary payment", paymentId && status, intent === "post" ? "posted" : "draft"),
+      created: !paymentId,
+    });
   }
 
   return (
     <div className="space-y-7">
-      {other?.choice && <MoneyKindSwitch choice={other.choice} typed={() => ({ date: values.date, bankAccountId: values.bankAccountId, reference: values.reference })} />}
+      <UnfinishedBanner unfinished={unfinished} />
+      {other?.choice && <MoneyKindSwitch onSwitch={unfinished.forget} choice={other.choice} typed={() => ({ date: values.date, bankAccountId: values.bankAccountId, reference: values.reference })} />}
       <FormError message={refusal?.message} attempt={refusal} reveal />
       <section className="border-b border-border pb-7">
         <div className="grid max-w-3xl gap-5 sm:grid-cols-2">

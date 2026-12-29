@@ -14,6 +14,7 @@ import { formatDateTime } from "@/core/format";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import type { ActivityLogSettings } from "@/modules/activity-log/activity-log-service";
 import { runActivityLogCleanupAction, updateActivityLogSettingsAction } from "@/modules/activity-log/actions";
+import { actionErrorMessage } from "@/lib/action-result";
 
 const RETENTION_OPTIONS = [
   { value: "30", label: "30 days (1 month)" },
@@ -57,7 +58,7 @@ export function RetentionSettingsForm({
           : "Activity is kept until you delete it",
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "The setting could not be saved.");
+      toast.error(actionErrorMessage(err, "The setting could not be saved."));
     } finally {
       setSaving(false);
     }

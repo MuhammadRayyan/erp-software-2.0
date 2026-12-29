@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { approvalTest } from "../support/approvals";
 import { createElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderNode } from "../support/render-node";
 
 // Receipts and Payments list every kind of money in and out (customers,
 // suppliers, others) and one form records them: whose money it is comes first,
@@ -116,7 +116,7 @@ const asUser = <T>(userId: string, run: () => Promise<T>, phase: "action" | "ren
 const html = (userId: string, pathname: string, node: ReactNode) => {
   const access = getBusinessAccess(b, userId)!;
   const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", approvalsEnabled: approvalsEnabled(), requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
-  return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never },
+  return renderNode(createElement(AppRouterContext.Provider, { value: {} as never },
     createElement(PathnameContext.Provider, { value: pathname },
       createElement(SearchParamsContext.Provider, { value: new URLSearchParams() }, createElement(PermissionsProvider, permissions)))));
 };
@@ -130,7 +130,7 @@ const initialOf = (node: ReactNode): Record<string, unknown> | undefined => {
 };
 const form = async (list: "receipts" | "payments", query: Record<string, string> = {}, userId = u) => {
   const page = await newPage(list, query, userId);
-  return html(userId, `/b/${b}/${list === "receipts" ? "sales/receipts" : "purchases/payments"}/new`, page);
+  return await html(userId, `/b/${b}/${list === "receipts" ? "sales/receipts" : "purchases/payments"}/new`, page);
 };
 /** The kinds offered, the chosen one first marked with a star. */
 const kindsOf = (markup: string) => [...markup.matchAll(/role="radio" aria-checked="(true|false)"[^>]*>([^<]+)</g)].map(([, on, label]) => `${label}${on === "true" ? "*" : ""}`);
@@ -430,7 +430,7 @@ test("a refund is edited in the same form, its own share counted as left", async
   const edit = (side: "customer" | "supplier", id: string, userId = u) =>
     asUser(userId, () => RefundEditPage({ side, params: Promise.resolve({ businessId: b, refundId: id }) }), "render");
   const node = await edit("supplier", fromSeller.id);
-  const page = html(u, `/b/${b}/purchases/refunds/${fromSeller.id}/edit`, node);
+  const page = await html(u, `/b/${b}/purchases/refunds/${fromSeller.id}/edit`, node);
   assert.deepEqual(kindsOf(page), []);
   const initial = initialOf(node)!;
   assert.deepEqual([initial.partyId, initial.amount, initial.lines], [seller, "70.00", [{ sourceKind: "payment", sourceId: paid.id, amount: "70.00" }]]);
@@ -455,29 +455,29 @@ test("the amount of a refund and its lines always say the same", () => {
   assert.deepEqual(allocateFifo([credit("fils", "2026-03-01", 1_234, 3)], 1_000), { fils: "1.000" });
 });
 
-test("more than the credit there is, or none at all, is refused with what to do about it", () => {
-  const page = (side: "customer" | "supplier", partyId: string, amount: string, lines: { sourceKind: "payment"; sourceId: string; amount: string }[] = []) => {
+test("more than the credit there is, or none at all, is refused with what to do about it", async () => {
+  const page = async (side: "customer" | "supplier", partyId: string, amount: string, lines: { sourceKind: "payment"; sourceId: string; amount: string }[] = []) => {
     const { minorUnitOf, ...data } = getRefundFormData(b, u, side, "AED");
     assert.equal(minorUnitOf("AED"), 2);
-    return html(u, `/b/${b}/sales/receipts/new`, createElement(RefundForm, { businessId: b, side, ...data, initial: { partyId, amount, lines, date: LATER, bankAccountId: bank.ledger, currencyCode: "AED" } })).replaceAll("<!-- -->", "");
+    return (await html(u, `/b/${b}/sales/receipts/new`, createElement(RefundForm, { businessId: b, side, ...data, initial: { partyId, amount, lines, date: LATER, bankAccountId: bank.ledger, currencyCode: "AED" } }))).replaceAll("<!-- -->", "");
   };
   const text = (markup: string) => markup.replace(/<[^>]+>/g, "").replace(/\u00a0/g, " ");
   const stranger = idOf(createSupplier(b, u, { name: "New Supplier" } as never));
-  const none = page("supplier", stranger, "");
+  const none = await page("supplier", stranger, "");
   assert.match(text(none), /New Supplier owes you nothing in AED\. Make a debit note first\./);
   assert.ok(none.includes(`href="/b/${b}/purchases/debit-notes/new?supplierId=${stranger}"`));
 
   const left = createSupplierPayment(b, u, { ...base, supplierId: stranger, amount: "50.00" } as never);
   const line = (amount: string) => [{ sourceKind: "payment" as const, sourceId: left.id, amount }];
-  assert.match(text(page("supplier", stranger, "50.01", line("50.00"))), /AED 50\.01 is more than New Supplier owes you\. Make a debit note for the rest first\./);
-  assert.match(page("supplier", stranger, "50.01", line("50.00")), /<button[^>]*disabled=""[^>]*>[^<]*Post refund/);
-  assert.match(text(page("supplier", stranger, "50.01", line("50.01"))), /Only AED 50\.00 is left\./);
-  const exact = page("supplier", stranger, "50.00", line("50.00"));
+  assert.match(text(await page("supplier", stranger, "50.01", line("50.00"))), /AED 50\.01 is more than New Supplier owes you\. Make a debit note for the rest first\./);
+  assert.match(await page("supplier", stranger, "50.01", line("50.00")), /<button[^>]*disabled=""[^>]*>[^<]*Post refund/);
+  assert.match(text(await page("supplier", stranger, "50.01", line("50.01"))), /Only AED 50\.00 is left\./);
+  const exact = await page("supplier", stranger, "50.00", line("50.00"));
   assert.ok(!/more than|is left\./.test(text(exact)) && !/<button[^>]*disabled=""[^>]*>[^<]*Post refund/.test(exact));
 
   const newcomer = idOf(createCustomer(b, u, { name: "New Customer" } as never));
-  assert.match(text(page("customer", newcomer, "")), /You owe New Customer nothing in AED\. Make a credit note first\./);
-  assert.ok(page("customer", newcomer, "").includes(`href="/b/${b}/sales/credit-notes/new?customerId=${newcomer}"`));
+  assert.match(text(await page("customer", newcomer, "")), /You owe New Customer nothing in AED\. Make a credit note first\./);
+  assert.ok((await page("customer", newcomer, "")).includes(`href="/b/${b}/sales/credit-notes/new?customerId=${newcomer}"`));
 });
 
 const plain = (markup: string) => markup.replaceAll("<!-- -->", "").replace(/<[^>]+>/g, " ").replace(/[\s\u00a0]+/g, " ");
@@ -512,7 +512,7 @@ test("other money leads back to Receipts or Payments, and says only what applies
   const { default: TransactionPage } = await import("../../src/app/b/[businessId]/banking/transactions/[transactionId]/page");
   const { default: EditTransactionPage } = await import("../../src/app/b/[businessId]/banking/transactions/[transactionId]/edit/page");
   const { saveBankTransactionAction } = await import("../../src/modules/banking/actions");
-  const open = async (transactionId: string) => html(u, `/b/${b}/banking/transactions/${transactionId}`, await asUser(u, () => TransactionPage({ params: Promise.resolve({ businessId: b, transactionId }), searchParams: Promise.resolve({}) }), "render"));
+  const open = async (transactionId: string) => await html(u, `/b/${b}/banking/transactions/${transactionId}`, await asUser(u, () => TransactionPage({ params: Promise.resolve({ businessId: b, transactionId }) }), "render"));
   const trail = (page: string) => plain(page.slice(page.indexOf('aria-label="Breadcrumb"'), page.indexOf("</nav>")));
   const moneyIn = await open(nameless);
   assert.match(trail(moneyIn), /Receipts/);
@@ -523,14 +523,14 @@ test("other money leads back to Receipts or Payments, and says only what applies
   assert.match(trail(moneyOut), /Payments/);
   assert.match(plain(moneyOut), /Paid from Money bank/);
   assert.ok(!/Emirate|Source|Entered by hand/.test(plain(moneyOut)));
-  const edit = html(u, `/b/${b}/banking/transactions/${waiting}/edit`, await asUser(u, () => EditTransactionPage({ params: Promise.resolve({ businessId: b, transactionId: waiting }) }), "render"));
+  const edit = await html(u, `/b/${b}/banking/transactions/${waiting}/edit`, await asUser(u, () => EditTransactionPage({ params: Promise.resolve({ businessId: b, transactionId: waiting }) }), "render"));
   assert.match(trail(edit), /Payments .*Edit/);
   assert.match(plain(edit), /Edit payment BT-\d+/);
 
   for (const [type, message] of [["money_in", "Receipt posted"], ["money_out", "Payment posted"]] as const) {
     const input = { ...bankTransactionToInput(getBankTransaction(b, u, waiting)!), type };
     const redirected = await asUser(u, () => saveBankTransactionAction(b, null, "post", input)).then(() => "", (error: { digest?: string }) => error.digest ?? String(error));
-    assert.ok(decodeURIComponent(redirected).includes(`notice=${message}`), redirected);
+    assert.ok(redirected.includes(`notice=${message.replace(" ", "+")}`), redirected);
   }
 });
 
@@ -546,20 +546,20 @@ test("the menu marks the entry a page belongs to", () => {
 test("the amount in the base currency starts hidden while it only repeats the amount", async () => {
   const { MoneyDocumentTable } = await import("../../src/modules/settlement/money-document-table");
   const { NuqsTestingAdapter } = await import("nuqs/adapters/testing");
-  const table = (query: object, serverSnapshot: Record<string, boolean> = {}) => {
+  const table = async (query: object, serverSnapshot: Record<string, boolean> = {}) => {
     const page = listDocuments("receipts", b, u, query, {});
     assert.ok(page.total > 0);
     const list = createElement(MoneyDocumentTable, { list: "receipts", businessId: b, baseCurrency: "AED", page, serverSnapshot });
-    const markup = html(u, `/b/${b}/sales/receipts`, createElement(NuqsTestingAdapter, null, list));
+    const markup = await html(u, `/b/${b}/sales/receipts`, createElement(NuqsTestingAdapter, null, list));
     return { column: />In AED</.test(markup), total: markup.includes("Base equivalent"), headers: plain(markup.slice(markup.indexOf("<thead"), markup.indexOf("</thead>"))) };
   };
-  const dirhams = table({ q: received.paymentNumber });
+  const dirhams = await table({ q: received.paymentNumber });
   assert.deepEqual([dirhams.column, dirhams.total], [false, false]);
   assert.match(dirhams.headers, /Paid into/);
-  const mixed = table({});
+  const mixed = await table({});
   assert.deepEqual([mixed.column, mixed.total], [true, true], "one receipt is in dollars");
-  assert.equal(table({ q: received.paymentNumber }, { base_amount_minor: true }).column, true, "ticked under Columns, it stays");
-  assert.equal(table({}, { base_amount_minor: false }).column, false, "and off stays off");
+  assert.equal((await table({ q: received.paymentNumber }, { base_amount_minor: true })).column, true, "ticked under Columns, it stays");
+  assert.equal((await table({}, { base_amount_minor: false })).column, false, "and off stays off");
 });
 
 test("a receipt or payment being edited shows what was refunded, and offers only the rest as credit", async () => {
@@ -567,8 +567,8 @@ test("a receipt or payment being edited shows what was refunded, and offers only
   const { default: EditPaymentPage } = await import("../../src/app/b/[businessId]/purchases/payments/[paymentId]/edit/page");
   const receipt = createReceipt(b, u, { ...base, customerId: buyer, amount: "1300.00" } as never);
   const payment = createSupplierPayment(b, u, { ...base, supplierId: seller, amount: "1300.00" } as never);
-  const editReceipt = async () => plain(html(u, "/x", await asUser(u, () => EditReceiptPage({ params: Promise.resolve({ businessId: b, receiptId: receipt.id }) }), "render")));
-  const editPayment = async () => plain(html(u, "/x", await asUser(u, () => EditPaymentPage({ params: Promise.resolve({ businessId: b, paymentId: payment.id }) }), "render")));
+  const editReceipt = async () => plain(await html(u, "/x", await asUser(u, () => EditReceiptPage({ params: Promise.resolve({ businessId: b, receiptId: receipt.id }) }), "render")));
+  const editPayment = async () => plain(await html(u, "/x", await asUser(u, () => EditPaymentPage({ params: Promise.resolve({ businessId: b, paymentId: payment.id }) }), "render")));
   for (const text of [await editReceipt(), await editPayment()]) assert.ok(!text.includes("Refunded") && /credit AED 1,300\.00/.test(text), text);
   refund("customer", receipt.id, "100.00");
   refund("supplier", payment.id, "100.00");

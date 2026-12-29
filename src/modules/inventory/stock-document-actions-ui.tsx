@@ -11,6 +11,7 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import type { InventoryDocumentStatus } from "./inventory-document";
+import { saveAnswer } from "@/lib/action-result";
 
 /** The new invoice a delivery note (goods receipt) can be made into; its module is the one that has to allow it. */
 export type InvoiceAction = { href: string; label: string; module: "sales" | "purchases" };
@@ -119,7 +120,6 @@ export function StockDocumentViewActions({
     <>
       <DocumentViewActions
         documentNumber={number}
-        documentType="Document"
         editHref={canEdit ? `${basePath}/${documentId}/edit` : undefined}
         pdfHref={pdfHref}
         extraPrimaryActions={invoiceAction && canInvoice ? (
@@ -132,7 +132,7 @@ export function StockDocumentViewActions({
           label: "Void",
           description: text.voidDescription,
           action: async () => {
-            const result = await voidAction();
+            const result = await saveAnswer(voidAction());
             if (result.error) return result;
             toast.success(text.voided);
             router.refresh();
@@ -142,7 +142,7 @@ export function StockDocumentViewActions({
           label: "Delete draft",
           description: "This permanently removes the draft.",
           action: async () => {
-            const result = await deleteAction();
+            const result = await saveAnswer(deleteAction());
             if (result.error) return result;
             toast.success(text.deleted);
             router.push(basePath);

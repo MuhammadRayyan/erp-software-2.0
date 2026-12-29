@@ -20,6 +20,7 @@ import { MarginFields } from "./layout/part-panels";
 import { fetchPreviewPdf } from "./layout/preview-pdf";
 import PageEditor from "./layout/page-editor";
 import type { DocumentTemplateData } from "./types";
+import { saveAnswer } from "@/lib/action-result";
 
 const HTML_VARIABLES = [
   "{{companyName}}",
@@ -210,7 +211,7 @@ export function TemplateEditor({
     setSaving(true);
     // Saved in the current print-field version (reading already gave fields added since their value).
     const full = { ...compose(), fieldsVersion: PRINT_FIELDS_VERSION };
-    const result = await saveDocumentTemplateSettingsAction(businessId, templateId, full);
+    const result = await saveAnswer(saveDocumentTemplateSettingsAction(businessId, templateId, full));
     setSaving(false);
     if (result.error) {
       toast.error(result.error);

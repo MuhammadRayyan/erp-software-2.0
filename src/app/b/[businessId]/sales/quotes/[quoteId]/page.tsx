@@ -2,7 +2,6 @@ import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { getSalesQuote, listSalesQuoteInvoices, listSalesQuoteRevisions } from "@/modules/sales-quotes/quote-service";
@@ -23,9 +22,9 @@ import { LinkedOrders } from "@/components/documents/linked-orders";
 import { RelatedSalesInvoices } from "@/components/documents/related-sales-invoices";
 import { listSalesProformasFor } from "@/modules/sales-proformas/proforma-service";
 
-export default async function QuoteViewPage({ params, searchParams }: { params: Promise<{ businessId: string; quoteId: string }>; searchParams: Promise<{ notice?: string; composeEmail?: string }> }) {
+export default async function QuoteViewPage({ params, searchParams }: { params: Promise<{ businessId: string; quoteId: string }>; searchParams: Promise<{ composeEmail?: string }> }) {
   const { businessId, quoteId } = await params;
-  const { notice, composeEmail } = await searchParams;
+  const { composeEmail } = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
   const record = getSalesQuote(businessId, user.id, quoteId);
   if (!record) notFound();
@@ -93,7 +92,6 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
   const liveDirectInvoice = record.directInvoices.find((invoice) => invoice.payment_status !== "credited");
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[

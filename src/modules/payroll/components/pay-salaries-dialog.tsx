@@ -19,6 +19,7 @@ import { paySalariesAction } from "../actions/payroll-actions";
 import { PAY_METHOD_LABELS, PAY_METHODS, type PayMethod } from "../payroll-input";
 import { periodLabel } from "../payroll-periods";
 import type { MonthRow } from "../services/payroll-month-service";
+import { saveAnswer } from "@/lib/action-result";
 
 /**
  * Pays what is left of a month in full. WPS, transfers and cash are a payment
@@ -71,7 +72,7 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
     const missing = chosen.find((group) => !accounts[group.method]);
     if (missing) return setError(`Choose the account for ${PAY_METHOD_LABELS[missing.method]}.`);
     setSaving(true);
-    const result = await paySalariesAction(businessId, { date, groups: chosen.map((group) => ({ bankAccountId: accounts[group.method], lines: group.rows.map((row) => ({ payslipId: row.payslip!.id, amountMinor: row.toPayMinor })) })) }, needsApproval ? "draft" : "post");
+    const result = await saveAnswer(paySalariesAction(businessId, { date, groups: chosen.map((group) => ({ bankAccountId: accounts[group.method], lines: group.rows.map((row) => ({ payslipId: row.payslip!.id, amountMinor: row.toPayMinor })) })) }, needsApproval ? "draft" : "post"));
     if (result.error || !result.ids) {
       setSaving(false);
       return setError(result.error ?? "The salaries could not be paid.");

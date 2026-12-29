@@ -8,7 +8,6 @@ import { listProjectOptions } from "@/modules/projects/project-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getBusinessTodayIso } from "@/core/format";
@@ -19,7 +18,7 @@ export default async function NewPurchaseQuotePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ supplierId?: string; projectId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ supplierId?: string; projectId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
   const query = await searchParams;
@@ -58,13 +57,11 @@ export default async function NewPurchaseQuotePage({
           { label: "New purchase quote" },
         ]}
       />
-      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New purchase quote" />
       <PurchaseQuoteForm
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-quote", null)} termsOptions={termsOptions}
         key={query.fresh ?? "new"}
         businessId={businessId}
-        isPrefilled={Boolean(query.supplierId || query.projectId)}
         suppliers={suppliers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}

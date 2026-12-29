@@ -1,3 +1,5 @@
+import { forgetKeptText } from "@/lib/kept-text";
+
 /**
  * Lists and the overview keep a copy of a person's choices (columns, cards,
  * period) in the browser so a page draws right at once; the login's copy on the
@@ -18,11 +20,14 @@ export function forgetBrowserChoices() {
   }
 }
 
-/** After a sign-in: when someone else used this browser last, their copies must not become this person's. */
+/** After a sign-in: when someone else used this browser last, their copies and unfinished forms must not become this person's. */
 export function noteSignIn(userId: string) {
   try {
     const last = window.localStorage.getItem(LAST_LOGIN_KEY);
-    if (last && last !== userId) forgetBrowserChoices();
+    if (last && last !== userId) {
+      forgetBrowserChoices();
+      forgetKeptText();
+    }
     window.localStorage.setItem(LAST_LOGIN_KEY, userId);
   } catch {
     // No storage: nothing was kept.

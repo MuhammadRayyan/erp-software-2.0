@@ -13,15 +13,10 @@ import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules
 import type { InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
 import { StockDocumentView } from "@/modules/inventory/stock-document-view";
 
-export default async function DeliveryNotePage({
-  params,
-  searchParams,
-}: {
+export default async function DeliveryNotePage({ params }: {
   params: Promise<{ businessId: string; deliveryId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, deliveryId } = await params;
-  const { notice } = await searchParams;
   const { user, access } = await requireModule(businessId, "delivery-notes");
   const record = getDeliveryNote(businessId, user.id, deliveryId);
   if (!record) notFound();
@@ -61,7 +56,6 @@ export default async function DeliveryNotePage({
         { key: "invoice", label: "Sales invoice", id: document.sales_invoice_id, number: document.invoice_number, path: "sales/invoices" },
       ]}
       cancelledInvoice={cancelledInvoiceOf(getBusinessDb(businessId, user.id).sqlite, SALES_FULFILMENT, deliveryId)}
-      notice={notice}
       actions={<DeliveryNoteViewActions businessId={businessId} deliveryId={deliveryId} number={number} status={status} canBeInvoiced={Boolean(document.can_be_invoiced)} emailDefaults={emailDefaults} />}
       view={view}
       attachments={attachmentsTab(businessId, user.id, access, "delivery_note", deliveryId)}

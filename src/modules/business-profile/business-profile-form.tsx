@@ -17,6 +17,7 @@ import type { BusinessProfileInput } from "./business-profile-input";
 import type { ResolvedBusinessProfile } from "./business-profile-service";
 import { Select } from "@/components/ui/select";
 import { COUNTRY_OPTIONS, EMIRATE_OPTIONS, countries, parseEmirate } from "@/modules/einvoicing/domain/codelists";
+import { saveAnswer } from "@/lib/action-result";
 
 const EMIRATE_SELECT_OPTIONS = [{ value: "", label: "Choose emirate" }, ...EMIRATE_OPTIONS.map((e) => ({ value: e.value, label: e.label }))];
 
@@ -182,7 +183,7 @@ function ProfileSection({
 
     // The action takes the whole profile: send this tab's fields on top of the
     // last-saved values so the other tabs' fields stay as they are.
-    const res = await updateBusinessProfileAction(businessId, { ...saved, ...patch });
+    const res = await saveAnswer(updateBusinessProfileAction(businessId, { ...saved, ...patch }));
     setSaving(false);
 
     if (res.error) {

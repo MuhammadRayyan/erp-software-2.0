@@ -14,6 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import type { PdcRecord } from "./pdc-service";
 import { bouncePdcAction, cancelPdcAction, clearPdcAction, deletePdcAction, depositPdcAction } from "./pdc-actions";
+import { saveAnswer } from "@/lib/action-result";
 
 type ChequeAction = "deposit" | "clear" | "bounce" | "edit" | "cancel" | "delete";
 
@@ -72,11 +73,11 @@ export function ChequeActions({ businessId, pdc, variant }: { businessId: string
     setPending(true);
     setError("");
     const result =
-      open === "deposit" ? await depositPdcAction(businessId, pdc.id, date)
-      : open === "clear" ? await clearPdcAction(businessId, pdc.id, onChequeDate ? pdc.maturityDate : date)
-      : open === "bounce" ? await bouncePdcAction(businessId, pdc.id, reason, date)
-      : open === "delete" ? await deletePdcAction(businessId, pdc.id)
-      : await cancelPdcAction(businessId, pdc.id);
+      open === "deposit" ? await saveAnswer(depositPdcAction(businessId, pdc.id, date))
+      : open === "clear" ? await saveAnswer(clearPdcAction(businessId, pdc.id, onChequeDate ? pdc.maturityDate : date))
+      : open === "bounce" ? await saveAnswer(bouncePdcAction(businessId, pdc.id, reason, date))
+      : open === "delete" ? await saveAnswer(deletePdcAction(businessId, pdc.id))
+      : await saveAnswer(cancelPdcAction(businessId, pdc.id));
     setPending(false);
     if ("error" in result && result.error) {
       setError(result.error);

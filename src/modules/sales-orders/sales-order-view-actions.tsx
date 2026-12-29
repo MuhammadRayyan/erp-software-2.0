@@ -23,6 +23,7 @@ import {
 import type { SalesOrderStatus } from "./sales-order-service";
 import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
 import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
+import { saveAnswer } from "@/lib/action-result";
 
 export function SalesOrderViewActions({
   businessId, orderId, orderNumber, documentStatus, closedByHand, emailDefaults, invoicing,
@@ -49,7 +50,7 @@ export function SalesOrderViewActions({
     [businessId, orderId],
   );
   const createInvoice = useCallback(async (choice: Parameters<typeof convertSalesOrderToInvoiceAction>[2]) => {
-    const result = await convertSalesOrderToInvoiceAction(businessId, orderId, choice);
+    const result = await saveAnswer(convertSalesOrderToInvoiceAction(businessId, orderId, choice));
     return { error: result.error, href: result.invoiceId ? `/b/${businessId}/sales/invoices/${result.invoiceId}` : undefined };
   }, [businessId, orderId]);
 
@@ -59,7 +60,6 @@ export function SalesOrderViewActions({
       documentId={orderId}
       documentNumber={orderNumber}
       kind="sales-order"
-      documentType="Sales order"
       basePath="/sales/orders"
       status={status}
       editable={status === "draft" || status === "active" || status === "completed"}
@@ -102,7 +102,7 @@ export function SalesOrderViewActions({
       // Only the current, issued revision can be revised, and only while nothing is made from it yet; after that the order is edited.
       revise={(status === "active" || status === "completed") && invoicing.revisable && canCreate ? {
         run: async () => {
-          const result = await createSalesOrderRevisionAction(businessId, orderId);
+          const result = await saveAnswer(createSalesOrderRevisionAction(businessId, orderId));
           return { error: result.error, id: result.orderId };
         },
         success: "New order revision created",

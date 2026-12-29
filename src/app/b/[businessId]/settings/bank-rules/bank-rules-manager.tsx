@@ -22,6 +22,7 @@ import { Select } from "@/components/ui/select";
 import type { BankRule, BankRuleDirection, BankRuleMatchField, BankRuleMatchType } from "@/modules/banking/bank-rule-service";
 import { deleteBankRuleAction, saveBankRuleAction, toggleBankRuleActiveAction } from "@/modules/banking/actions";
 import { Callout } from "@/components/ui/callout";
+import { saveAnswer } from "@/lib/action-result";
 
 type AccountOption = { id: string; name: string; type: string };
 type TaxCodeOption = { id: string; name: string; rateBasisPoints: number };
@@ -152,7 +153,7 @@ export function BankRulesManager({
 
     setError("");
     startTransition(async () => {
-      const res = await saveBankRuleAction(businessId, editingRule ? editingRule.id : null, {
+      const res = await saveAnswer(saveBankRuleAction(businessId, editingRule ? editingRule.id : null, {
         name: name.trim(),
         direction,
         matchField,
@@ -163,7 +164,7 @@ export function BankRulesManager({
         targetTaxCodeId: targetTaxCodeId === "none" ? null : targetTaxCodeId,
         autoDescription: autoDescription.trim() || null,
         isActive,
-      });
+      }));
 
       if (res.error) {
         setError(res.error);
@@ -181,7 +182,7 @@ export function BankRulesManager({
       confirmLabel: "Delete rule",
       tone: "danger",
       onConfirm: async () => {
-        const res = await deleteBankRuleAction(businessId, ruleId);
+        const res = await saveAnswer(deleteBankRuleAction(businessId, ruleId));
         if (res.error) {
           throw new Error(res.error);
         }
@@ -193,7 +194,7 @@ export function BankRulesManager({
 
   function handleToggle(ruleId: string, current: number) {
     startTransition(async () => {
-      const res = await toggleBankRuleActiveAction(businessId, ruleId, !current);
+      const res = await saveAnswer(toggleBankRuleActiveAction(businessId, ruleId, !current));
       if (res.error) {
         toast.error(res.error);
       } else {

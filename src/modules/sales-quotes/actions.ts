@@ -1,5 +1,7 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
 
 import { redirect } from "next/navigation";
@@ -34,24 +36,20 @@ export async function saveSalesQuoteAction(
   afterSave: "view" | "new" | "email" = "view",
 ): Promise<SalesQuoteActionResult> {
   let id: string;
-  let wasIssued = false;
+  let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "sales", quoteId, intent);
     const parsed = salesQuoteInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the sales quote fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
-    wasIssued = Boolean(quoteId && getSalesQuote(businessId, user.id, quoteId)?.quote.documentStatus !== "draft");
+    before = quoteId ? getSalesQuote(businessId, user.id, quoteId)?.quote.documentStatus : undefined;
     id = saveSalesQuote(businessId, user.id, parsed.data, intent, quoteId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The sales quote could not be saved."), fieldErrors: actionFieldErrors(error) }; }
-  // Editing a sent quote saves changes; it is not issued again.
-  const notice = wasIssued ? "Changes saved" : intent === "issue" ? "Sales quote issued" : "Draft saved";
+  const notice = documentNotice("Sales quote", before, intent === "issue" ? "issued" : "draft", "issued");
   revalidateDocumentPaths(quotesPath(businessId), quoteId, id);
   if (!quoteId && afterSave === "new") {
     redirect(`${quotesPath(businessId)}/new?notice=${encodeURIComponent(notice)}&fresh=${Date.now()}`);
   }
-  if (afterSave === "email") {
-    redirect(`${quotesPath(businessId)}/${id}?composeEmail=1&notice=${encodeURIComponent(notice)}`);
-  }
-  redirect(`${quotesPath(businessId)}/${id}?notice=${encodeURIComponent(notice)}`);
+  return openSaved(businessId, { path: `${quotesPath(businessId)}/${id}`, notice, created: !quoteId, params: afterSave === "email" ? { composeEmail: 1 } : undefined });
 }
 
 async function runStatusAction(businessId: string, quoteId: string, action: "close" | "cancel" | "delete") {
@@ -169,7 +167,7 @@ export async function duplicateSalesQuoteAction(businessId: string, quoteId: str
   revalidateDocumentPaths(quotesPath(businessId), newQuoteId);
   copyDocumentTemplate(businessId, userId, "sales-quote", quoteId, newQuoteId);
   copyHeaderCustomFields(businessId, userId, "sales-quote", quoteId, newQuoteId);
-  redirect(`${quotesPath(businessId)}/${newQuoteId}?notice=Sales quote duplicated as draft`);
+  redirect(`${quotesPath(businessId)}/${newQuoteId}/edit?notice=${COPIED_NOTICE}`);
 }
 
 export async function makeSalesQuoteRevisionCurrentAction(businessId: string, revisionId: string) {

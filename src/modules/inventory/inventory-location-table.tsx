@@ -22,6 +22,7 @@ import { formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/f
 import { toast } from "@/lib/toast";
 import { deleteInventoryLocationAction } from "./actions";
 import { formatQuantityMicros } from "./inventory-format";
+import { saveAnswer } from "@/lib/action-result";
 
 export type InventoryLocationRow = {
   id: string;
@@ -131,7 +132,7 @@ export function InventoryLocationTable({
               title: `Delete ${row.original.name}?`,
               confirmLabel: "Delete location",
               onConfirm: async () => {
-                const result = await deleteInventoryLocationAction(businessId, row.original.id);
+                const result = await saveAnswer(deleteInventoryLocationAction(businessId, row.original.id));
                 if (result.error) throw new Error(result.error);
                 toast.success("Location deleted");
                 router.refresh();

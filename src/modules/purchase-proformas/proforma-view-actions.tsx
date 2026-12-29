@@ -16,6 +16,7 @@ import {
   previewPurchaseProformaInvoiceAction,
 } from "./actions";
 import type { PurchaseProformaStatus } from "./proforma-service";
+import { saveAnswer } from "@/lib/action-result";
 
 export function PurchaseProformaViewActions({
   businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, invoicing,
@@ -44,7 +45,7 @@ export function PurchaseProformaViewActions({
     [businessId, proformaId],
   );
   const create = useCallback(async (choice: Parameters<typeof copyPurchaseProformaToInvoiceAction>[2]) => {
-    const result = await copyPurchaseProformaToInvoiceAction(businessId, proformaId, choice);
+    const result = await saveAnswer(copyPurchaseProformaToInvoiceAction(businessId, proformaId, choice));
     return { error: result.error, href: result.href };
   }, [businessId, proformaId]);
 
@@ -54,7 +55,6 @@ export function PurchaseProformaViewActions({
       documentId={proformaId}
       documentNumber={proformaNumber}
       kind="purchase-proforma"
-      documentType="Supplier pro forma"
       basePath="/purchases/proformas"
       status={status}
       editable={status === "draft" || status === "sent"}

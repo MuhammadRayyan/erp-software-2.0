@@ -1,5 +1,7 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
 
 import { redirect } from "next/navigation";
@@ -10,6 +12,7 @@ import {
   actionErrorMessage,
   businessPath,
   documentUrl,
+  recordStatus,
   revalidateBusinessDocument,
 } from "@/modules/documents/engine/document-action-helpers";
 import { debitNoteInputSchema } from "./debit-note-input";
@@ -28,18 +31,20 @@ export async function saveDebitNoteAction(
   intent: "draft" | "post"
 ): Promise<DebitNoteActionResult> {
   let id: string;
+  let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "purchases", noteId, intent);
     const parsed = debitNoteInputSchema.safeParse(input);
     if (!parsed.success) {
       return { error: "Check the debit note fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
     }
+    before = recordStatus(businessId, user.id, "debit_notes", noteId);
     id = saveDebitNote(businessId, user.id, parsed.data, intent, noteId ?? undefined);
   } catch (error) {
     return { error: actionErrorMessage(error, "The debit note could not be saved."), fieldErrors: actionFieldErrors(error) };
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId, id]);
-  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: intent === "post" ? "Debit note posted" : "Draft saved" }));
+  return openSaved(businessId, { path: `${businessPath(businessId, SECTION)}/${id}`, notice: documentNotice("Debit note", before, intent === "post" ? "posted" : "draft"), created: !noteId });
 }
 
 export async function duplicateDebitNoteAction(businessId: string, noteId: string) {
@@ -55,7 +60,7 @@ export async function duplicateDebitNoteAction(businessId: string, noteId: strin
   revalidateBusinessDocument(businessId, SECTION, [id]);
   copyDocumentTemplate(businessId, userId, "debit-note", noteId, id);
   copyHeaderCustomFields(businessId, userId, "debit-note", noteId, id);
-  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Debit note duplicated as draft" }));
+  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}/edit`, { notice: COPIED_NOTICE }));
 }
 
 export async function deleteDebitNoteAction(businessId: string, noteId: string) {

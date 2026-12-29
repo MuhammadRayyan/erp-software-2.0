@@ -41,7 +41,6 @@ export function SalesOrderForm({
 }: {
   businessId: string;
   orderId?: string;
-  isPrefilled?: boolean;
   status?: SalesOrderStatus;
   customers: TradeDocumentParty[];
   taxCodes: TradeDocumentTaxCode[];

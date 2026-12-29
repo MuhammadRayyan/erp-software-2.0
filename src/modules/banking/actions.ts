@@ -1,5 +1,8 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { documentNotice, recordNotice } from "@/lib/saved-notice";
+import { recordStatus } from "@/modules/documents/engine/document-action-helpers";
 import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -7,7 +10,6 @@ import { z } from "zod";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { bankAccountFormSchema } from "./bank-account-input";
 import { saveBankAccount, setBankAccountsActive } from "./bank-account-service";
-import { RECEIPT_CONFIG, SUPPLIER_PAYMENT_CONFIG } from "@/components/documents/settlement-document-config";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { bankTransactionInputSchema } from "./bank-transaction-input";
 import { deleteDraftBankTransaction, postDraftBankTransaction, saveBankTransaction, voidBankTransaction } from "./bank-transaction-service";
@@ -44,7 +46,7 @@ export async function saveBankAccountAction(
     if (bankAccountId) checkEInvoicesAgain(businessId, user.id);
   } catch (error) { return { error: actionErrorMessage(error, "The account could not be saved.") }; }
   revalidatePath(`/b/${businessId}/banking/accounts`);
-  redirect(`/b/${businessId}/banking/accounts/${id}?notice=${bankAccountId ? "Account updated" : "Account created"}`);
+  return openSaved(businessId, { path: `/b/${businessId}/banking/accounts/${id}`, notice: recordNotice("Account", !bankAccountId), created: !bankAccountId });
 }
 
 export async function batchSetBankAccountsActiveAction(businessId: string, ids: string[], active: boolean): Promise<BatchActionResult> {
@@ -59,14 +61,20 @@ export async function saveBankTransactionAction(
 ): Promise<BankingActionResult> {
   let id: string;
   let type: "money_in" | "money_out";
+  let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "banking", transactionId, intent);
     const parsed = bankTransactionInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the bank transaction fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]> };
     type = parsed.data.type;
+    before = recordStatus(businessId, user.id, "bank_transactions", transactionId);
     id = saveBankTransaction(businessId, user.id, parsed.data, intent, transactionId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be saved.") }; }
-  redirect(`/b/${businessId}/banking/transactions/${id}?notice=${intent === "post" ? (type === "money_in" ? RECEIPT_CONFIG : SUPPLIER_PAYMENT_CONFIG).postedMessage : "Draft saved"}`);
+  return openSaved(businessId, {
+    path: `/b/${businessId}/banking/transactions/${id}`,
+    notice: documentNotice(type === "money_in" ? "Receipt" : "Payment", before, intent === "post" ? "posted" : "draft"),
+    created: !transactionId,
+  });
 }
 
 /** Posts a draft from its page. */
@@ -107,7 +115,7 @@ export async function createBankTransferAction(businessId: string, input: unknow
     if (!parsed.success) return { error: "Check the transfer fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     id = createBankTransfer(businessId, user.id, parsed.data);
   } catch (error) { return { error: actionErrorMessage(error, "The transfer could not be posted.") }; }
-  redirect(`/b/${businessId}/banking/transfers/${id}?notice=Transfer posted`);
+  return openSaved(businessId, { path: `/b/${businessId}/banking/transfers/${id}`, notice: "Transfer posted", created: true });
 }
 
 export async function voidBankTransferAction(businessId: string, transferId: string) {

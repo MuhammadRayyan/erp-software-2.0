@@ -21,7 +21,8 @@ import { FormSelect } from "@/components/ui/select";
 import { saveInventoryItemAction } from "./actions";
 import { inventoryItemInputSchema, type InventoryItemInput } from "./inventory-item-input";
 import { useActionPermission } from "@/components/permissions-provider";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { saveAnswer } from "@/lib/action-result";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { ItemReadinessHints } from "@/modules/einvoicing/ui/readiness-hints";
@@ -48,19 +49,19 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
     reValidateMode: "onChange",
     defaultValues: initial,
   });
-  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
+  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
   // HS code applies to goods, the service accounting code to services; both show for mixed items.
   const itemType = useWatch({ control, name: "itemType" });
   // Opening stock is posted with the new item; an existing item takes a stock adjustment.
   const canPost = useActionPermission("post");
   async function save(values: InventoryItemInput) {
     setServerError("");
-    const result = await saveInventoryItemAction(businessId, itemId ?? null, values);
+    const result = await saveAnswer(saveInventoryItemAction(businessId, itemId ?? null, values));
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result.error) setServerError(result.error);
   }
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
+    <UnfinishedBanner unfinished={form.unfinished} />
     {serverError && <FormError message={serverError} />}
     <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Item details</h2><div className="mt-5 space-y-5">
       <div className="flex flex-wrap gap-5">

@@ -12,6 +12,7 @@ import { partyIdentityFormValues } from "@/modules/shared/party-identity";
 import { SupplierForm } from "@/modules/suppliers/supplier-form";
 import { announceSupplierCreated } from "@/modules/suppliers/supplier-events";
 import { discardBillScanAction } from "./actions";
+import { saveAnswer } from "@/lib/action-result";
 
 type SupplierFromBill = { name: string; trn: string; address: string; email: string; phone: string; paymentTermsDays: number | null };
 
@@ -223,7 +224,7 @@ export function BillScanPanel({
         error={discardError}
         onConfirm={async () => {
           setDiscarding(true);
-          const result = await discardBillScanAction(businessId, scanId);
+          const result = await saveAnswer(discardBillScanAction(businessId, scanId));
           if (result?.error) {
             setDiscardError(result.error);
             setDiscarding(false);

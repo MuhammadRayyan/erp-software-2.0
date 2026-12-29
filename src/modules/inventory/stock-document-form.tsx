@@ -8,7 +8,7 @@ import { useSaveForm } from "@/hooks/use-save-form";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { DocumentLineTable, DocumentWorkspaceLayout, LineColumnsMenu, useDocumentColumnVisibility } from "@/components/documents";
 import { plainAmountMinor } from "@/components/documents/document-line-table";
-import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Combobox } from "@/components/ui/combobox";
@@ -19,8 +19,6 @@ import { Label } from "@/components/ui/label";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/core/format";
-import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
@@ -77,7 +75,6 @@ export type StockDocumentFormProps = {
   kind: StockDocumentKind;
   businessId: string;
   documentId?: string;
-  isPrefilled?: boolean;
   status?: InventoryDocumentStatus;
   parties: { id: string; name: string }[];
   items: Item[];
@@ -114,7 +111,6 @@ export function StockDocumentForm({
   kind,
   businessId,
   documentId,
-  isPrefilled = false,
   status = "draft",
   parties,
   items,
@@ -135,12 +131,9 @@ export function StockDocumentForm({
   const config = CONFIG[kind];
   const { party, links, price } = config;
   const [serverError, setServerError] = useState("");
-  const form = useSaveForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "" } });
-  const { register, control, handleSubmit, reset, watch, setError, setValue, getValues, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  const keepsDraft = !documentId && !isPrefilled;
   const extras = useDocumentFormExtras(formExtras);
-  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
-  const draftRecovery = useFormDraftRecovery({ storageKey: `erp-draft:${businessId}:${kind}:new`, enabled: keepsDraft, watch, reset, isDirty, isSubmitSuccessful });
+  const form = useSaveForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "" } }, { beside: extras.beside });
+  const { register, control, handleSubmit, setError, setValue, getValues, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const columns = useDocumentColumnVisibility({ lines: initial.lines, discounts: false, lineTaxCodes: false });
@@ -174,10 +167,8 @@ export function StockDocumentForm({
     if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
     const missing = extras.missingRequired();
     if (missing) return refuseSave(setError, setServerError, `"${missing}" is required.`);
-    draftRecovery.clearDraft();
     const result = await saveAnswer(config.save(businessId, documentId ?? null, { ...values, ...extras.payload(), ...(usesLocations && values.updatesStock ? {} : { locationId: "" }) }, intent));
     if (!result) return;
-    draftRecovery.preserveDraft(values);
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     const message = sectionServerError(result.fieldErrors) ?? result.error;
     if (message) refuseSave(setError, setServerError, message);
@@ -219,7 +210,7 @@ export function StockDocumentForm({
 
   return (
     <DocumentWorkspaceLayout
-      banner={<DraftRecoveryBanner hasDraft={draftRecovery.hasDraft} savedAt={draftRecovery.savedAt} onRestore={draftRecovery.restoreDraft} onDiscard={draftRecovery.discardDraft} />}
+      banner={<UnfinishedBanner unfinished={form.unfinished} />}
       serverError={serverError}
       headerTitle={config.title}
       header={

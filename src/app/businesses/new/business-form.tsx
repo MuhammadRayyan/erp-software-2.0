@@ -17,6 +17,7 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { cn } from "@/lib/cn";
 import { createBusinessAction } from "../actions";
 import { FormSelect, Select } from "@/components/ui/select";
+import { saveAnswer } from "@/lib/action-result";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorId, fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
@@ -64,7 +65,7 @@ export function BusinessForm() {
   async function submit(values: Values) {
     setServerError("");
     if (!showDetails) values = { ...values, addressLine1: "", city: "", emirate: "", vatStatus: "later", trn: "", vatEffectiveDate: "" };
-    const result = await createBusinessAction(values);
+    const result = await saveAnswer(createBusinessAction(values));
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result.error) setServerError(result.error);
   }

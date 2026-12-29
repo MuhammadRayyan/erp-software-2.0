@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/lib/toast";
 import { setBillReadingEnabledAction } from "./actions";
+import { saveAnswer } from "@/lib/action-result";
 
 /** Settings → Document defaults → Bill reading: the per-business switch for Upload bill. */
 export function BillReadingSettings({ businessId, enabled, configured }: { businessId: string; enabled: boolean; configured: boolean }) {
@@ -18,7 +19,7 @@ export function BillReadingSettings({ businessId, enabled, configured }: { busin
   async function change(next: boolean) {
     setOn(next);
     setSaving(true);
-    const result = await setBillReadingEnabledAction(businessId, next);
+    const result = await saveAnswer(setBillReadingEnabledAction(businessId, next));
     setSaving(false);
     if (result.error) {
       setOn(!next);

@@ -2,7 +2,6 @@ import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { Pencil } from "lucide-react";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
@@ -41,7 +40,7 @@ type DocumentView = (typeof DOCUMENT_VIEWS)[number];
 
 export default async function CustomerPage({ params, searchParams }: {
   params: Promise<{ businessId: string; customerId: string }>;
-  searchParams: Promise<{ notice?: string; tab?: string; view?: string; from?: string; to?: string; currency?: string }>;
+  searchParams: Promise<{ tab?: string; view?: string; from?: string; to?: string; currency?: string }>;
 }) {
   const { businessId, customerId } = await params;
   const query = await searchParams;
@@ -59,7 +58,6 @@ export default async function CustomerPage({ params, searchParams }: {
   const tabHref = (key: Tab) => (key === "overview" ? pageHref : `${pageHref}?tab=${key}`);
 
   return <div className="page-container">
-    <NoticeToast message={query.notice} />
     <Breadcrumbs businessId={businessId} items={[{ label: "Customers", href: `/b/${businessId}/customers` }, { label: customer.name }]} />
     <PageHeader
       title={customer.name}

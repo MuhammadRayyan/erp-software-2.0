@@ -2,7 +2,6 @@ import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
@@ -26,15 +25,10 @@ import { RelatedPurchaseInvoices } from "@/components/documents/related-purchase
 import { listPurchaseProformasFor } from "@/modules/purchase-proformas/proforma-service";
 import { InvoicingOverview } from "@/components/documents/invoicing-overview";
 
-export default async function PurchaseOrderViewPage({
-  params,
-  searchParams,
-}: {
+export default async function PurchaseOrderViewPage({ params }: {
   params: Promise<{ businessId: string; orderId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, orderId } = await params;
-  const { notice } = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getPurchaseOrder(businessId, user.id, orderId);
   const revisions = listPurchaseOrderRevisions(businessId, user.id, orderId);
@@ -114,7 +108,6 @@ export default async function PurchaseOrderViewPage({
 
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[

@@ -1,5 +1,7 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
 
 import { revalidatePath } from "next/cache";
@@ -31,30 +33,21 @@ const ordersPath = (businessId: string) => `/b/${businessId}/purchases/orders`;
 export async function savePurchaseOrderAction(businessId: string, orderId: string | null, input: unknown, intent: PurchaseOrderIntent): Promise<PurchaseOrderActionResult> {
   let userId: string;
   let id: string;
-  let wasIssued = false;
+  let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "purchases", orderId, intent);
     userId = user.id;
     const parsed = purchaseOrderInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the purchase order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
-    const before = orderId ? purchaseOrderStatus(businessId, user.id, orderId) : undefined;
-    wasIssued = before === "issued" || before === "closed";
+    before = orderId ? purchaseOrderStatus(businessId, user.id, orderId) : undefined;
     id = savePurchaseOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The purchase order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   const status = purchaseOrderStatus(businessId, userId, id);
-  // Editing an issued or closed order saves changes; it is not issued again.
-  const notice =
-    status === "pending_approval"
-      ? "Submitted for approval"
-      : wasIssued
-        ? "Changes saved"
-        : status === "issued"
-          ? "Purchase order issued"
-          : "Draft saved";
+  const notice = documentNotice("Purchase order", before, status, "issued");
   revalidateDocumentPaths(ordersPath(businessId), orderId, id);
   revalidatePath(`/b/${businessId}/approvals`);
   revalidatePath(`/b/${businessId}/overview`);
-  redirect(`${ordersPath(businessId)}/${id}?notice=${encodeURIComponent(notice)}`);
+  return openSaved(businessId, { path: `${ordersPath(businessId)}/${id}`, notice, created: !orderId });
 }
 
 async function runStatusAction(businessId: string, orderId: string, action: "close" | "reopen" | "cancel" | "delete") {
@@ -131,8 +124,8 @@ export async function duplicatePurchaseOrderAction(businessId: string, orderId: 
       ...documentSectionsInputOf(order),
       date: getBusinessTodayIso(),
       expectedDate: "",
-      // The supplier's reference (their quotation) still applies to a copy.
-      reference: order.reference || "",
+      // The supplier's number belongs to one paper of his, not to its copy.
+      reference: "",
       purchaseQuoteId: "",
       notes: order.notes || "",
       terms: order.terms || "",
@@ -145,7 +138,7 @@ export async function duplicatePurchaseOrderAction(businessId: string, orderId: 
   revalidateDocumentPaths(ordersPath(businessId), newOrderId);
   copyDocumentTemplate(businessId, userId, "purchase-order", orderId, newOrderId);
   copyHeaderCustomFields(businessId, userId, "purchase-order", orderId, newOrderId);
-  redirect(`${ordersPath(businessId)}/${newOrderId}?notice=Purchase order duplicated as draft`);
+  redirect(`${ordersPath(businessId)}/${newOrderId}/edit?notice=${COPIED_NOTICE}`);
 }
 
 export async function makePurchaseOrderRevisionCurrentAction(businessId: string, revisionId: string) {

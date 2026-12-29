@@ -3,7 +3,6 @@
 import { saveAnswer } from "@/lib/action-result";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -37,9 +36,7 @@ import {
   IsolatedDocumentTotals,
   useDocumentColumnVisibility,
 } from "@/components/documents";
-import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
@@ -62,7 +59,6 @@ export function InvoiceForm({
   onDefaultSave,
   businessId,
   invoiceId,
-  isPrefilled = false,
   documentStatus = "draft",
   customers,
   salesAccounts,
@@ -87,7 +83,6 @@ export function InvoiceForm({
   onDefaultSave?: (values: any, customValues: Record<string, string>) => Promise<{ error?: string; fieldErrors?: any } | undefined>;
   businessId: string;
   invoiceId?: string;
-  isPrefilled?: boolean;
   documentStatus?: DocumentStatus;
   customers: CustomerOption[];
   salesAccounts: AccountOption[];
@@ -105,7 +100,6 @@ export function InvoiceForm({
   lineCustomFields?: CustomFieldInputDefinition[];
   /** Active non-cash bank accounts the customer can pay into. */
 }) {
-  const router = useRouter();
   const [serverError, setServerError] = useState("");
   const [customerList, setCustomerList] = useState(customers);
   const [projectList, setProjectList] = useState(projects);
@@ -130,19 +124,11 @@ export function InvoiceForm({
     mode: "onSubmit",
     reValidateMode: "onChange",
     defaultValues: initial,
+  }, {
+    beside: { dirty: haveCustomFieldValuesChanged(initialCustomValues, customValues), values: customValues, restore: (values) => setCustomValues(values as Record<string, string>) },
+    keep: !onDefaultSave,
   });
-  const { register, control, handleSubmit, reset, watch, setError, setValue, getValues, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  const customDirty = haveCustomFieldValuesChanged(initialCustomValues, customValues);
-  const keepsDraft = !invoiceId && !onDefaultSave && !isPrefilled;
-  useUnsavedChanges((isDirty || customDirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
-  const draftRecovery = useFormDraftRecovery({
-    storageKey: `erp-draft:${businessId}:sales-invoice:new`,
-    enabled: keepsDraft,
-    watch,
-    reset,
-    isDirty,
-    isSubmitSuccessful,
-  });
+  const { register, control, handleSubmit, setError, setValue, getValues, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lines: initial.lines });
@@ -254,13 +240,9 @@ export function InvoiceForm({
       return;
     }
 
-    draftRecovery.clearDraft();
 
     if (onDefaultSave) {
       const result = await saveAnswer(Promise.resolve(onDefaultSave(values, customValues)));
-      if (result?.fieldErrors || result?.error) {
-        draftRecovery.preserveDraft(values);
-      }
       if (result?.fieldErrors) {
         applyServerFieldErrors(setError, result.fieldErrors);
         const sectionError = sectionServerError(result.fieldErrors);
@@ -276,9 +258,6 @@ export function InvoiceForm({
     const result = await saveAnswer(invoiceId
       ? updateInvoiceAction(businessId, invoiceId, values, intent, customValues)
       : createInvoiceAction(businessId, values, intent, customValues, afterSave));
-    if (result.fieldErrors || result.error) {
-      draftRecovery.preserveDraft(values);
-    }
     if (result.fieldErrors) {
       applyServerFieldErrors(setError, result.fieldErrors);
       const sectionError = sectionServerError(result.fieldErrors);
@@ -300,14 +279,7 @@ export function InvoiceForm({
   return (
     <>
     <DocumentWorkspaceLayout
-      banner={
-        <DraftRecoveryBanner
-          hasDraft={draftRecovery.hasDraft}
-          savedAt={draftRecovery.savedAt}
-          onRestore={draftRecovery.restoreDraft}
-          onDiscard={draftRecovery.discardDraft}
-        />
-      }
+      banner={<UnfinishedBanner unfinished={form.unfinished} />}
       serverError={serverError}
       headerTitle="Invoice details"
       header={
@@ -547,7 +519,7 @@ export function InvoiceForm({
       }
       afterBottom={sectionSlots.termsEditor}
       footer={
-        <DocumentFormFooter onCancel={() => router.push(cancelHref)} status={documentStatus}>
+        <DocumentFormFooter cancelHref={cancelHref} status={documentStatus}>
           <DocumentSaveButton
             issued={documentStatus === "posted"}
             issuedPermission="post"

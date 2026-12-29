@@ -53,7 +53,6 @@ export function PayrollViewActions({ businessId, kind, id, number, status, pdfHr
   return (
     <DocumentViewActions
       documentNumber={number}
-      documentType={config.type}
       editHref={status !== "void" && mayEdit(status) ? `${listHref}/${id}/edit` : undefined}
       pdfHref={pdfHref}
       extraPrimaryActions={

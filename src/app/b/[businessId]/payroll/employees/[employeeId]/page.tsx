@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import { DoorOpen, HandCoins, MoreHorizontal, Pencil, ReceiptText } from "lucide-react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,7 +60,6 @@ export default async function EmployeePage({ params, searchParams }: {
 
   return (
     <div className="page-container">
-      <NoticeToast message={typeof query.notice === "string" ? query.notice : undefined} />
       <Breadcrumbs businessId={businessId} items={[{ label: "Employees", href: `${base}/employees` }, { label: employee.name }]} />
       <PageHeader
         title={employee.name}

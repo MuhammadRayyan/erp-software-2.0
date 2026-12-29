@@ -14,6 +14,7 @@ import { toast } from "@/lib/toast";
 import { previewMonthGratuityAction, savePayrollMonthAction } from "../actions/payroll-actions";
 import { periodLabel } from "../payroll-periods";
 import type { GratuityToSetAside, MonthRow } from "../services/payroll-month-service";
+import { saveAnswer } from "@/lib/action-result";
 
 /** The last look before payslips are posted: how many, how much, and what to check. */
 export function PostMonthDialog({ businessId, period, date: monthEnd, rows, withoutSalary, currency, minorUnit, setsGratuityAside, onClose, onDone }: {
@@ -46,7 +47,7 @@ export function PostMonthDialog({ businessId, period, date: monthEnd, rows, with
   async function save() {
     setError("");
     setSaving(true);
-    const result = await savePayrollMonthAction(businessId, { period, date, setGratuityAside: aside && canSetAside, rows: rows.map(({ id, isExtra, employeeId, netMinor }) => ({ employeeId, netMinor, ...(isExtra ? { payslipId: id } : {}) })) });
+    const result = await saveAnswer(savePayrollMonthAction(businessId, { period, date, setGratuityAside: aside && canSetAside, rows: rows.map(({ id, isExtra, employeeId, netMinor }) => ({ employeeId, netMinor, ...(isExtra ? { payslipId: id } : {}) })) }));
     setSaving(false);
     if (result.error || !result.result) return setError(result.error ?? "The payslips could not be posted.");
     toast.success(`${countLabel(result.result.posted, "payslip")} posted${aside && canSetAside ? `, ${money(gratuity.amountMinor)} of gratuity set aside` : ""}`);

@@ -1,6 +1,5 @@
 import { PageHeader } from "@/components/page-header";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessTodayIso } from "@/core/format";
 import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
@@ -19,7 +18,7 @@ export default async function NewSalesProformaPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ customerId?: string; projectId?: string; orderId?: string; quoteId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ customerId?: string; projectId?: string; orderId?: string; quoteId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
   const query = await searchParams;
@@ -40,13 +39,11 @@ export default async function NewSalesProformaPage({
   return (
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: "Pro forma invoices", href: `/b/${businessId}/sales/proformas` }, { label: "New pro forma invoice" }]} />
-      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New pro forma invoice" />
       <SalesProformaForm
         key={query.fresh ?? "new"}
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-proforma", null)}
         businessId={businessId}
-        isPrefilled={Boolean(source || query.customerId || query.projectId)}
         {...form}
         currency={access.business.currency}
         initial={{

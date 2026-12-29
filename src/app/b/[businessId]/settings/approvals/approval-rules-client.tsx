@@ -14,6 +14,7 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { APPROVAL_ENTITY_CONFIG, type ApprovalRuleRecord } from "@/modules/approvals/approval-constants";
 import { saveApprovalRulesAction } from "@/modules/approvals/approval-actions";
 import { Callout } from "@/components/ui/callout";
+import { saveAnswer } from "@/lib/action-result";
 
 const ACTIVE_ENTITY_TYPES = new Set([
   "sales_invoice",
@@ -113,7 +114,7 @@ export function ApprovalRulesClient({
 
     setSavingAll(true);
     try {
-      const res = await saveApprovalRulesAction(businessId, payload);
+      const res = await saveAnswer(saveApprovalRulesAction(businessId, payload));
       if (res.error) {
         toast.error(res.error);
         return;

@@ -36,7 +36,6 @@ export function SalesQuoteForm({
 }: {
   businessId: string;
   quoteId?: string;
-  isPrefilled?: boolean;
   status?: SalesQuoteStatus;
   customers: TradeDocumentParty[];
   taxCodes: TradeDocumentTaxCode[];

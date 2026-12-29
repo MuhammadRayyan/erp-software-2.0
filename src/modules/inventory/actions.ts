@@ -1,7 +1,8 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { recordNotice } from "@/lib/saved-notice";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
 import { inventoryItemInputSchema } from "./inventory-item-input";
@@ -24,7 +25,7 @@ export async function saveInventoryItemAction(businessId: string, itemId: string
   revalidatePath(`/b/${businessId}/inventory/adjustments`);
   if (itemId) revalidatePath(`/b/${businessId}/inventory/items/${itemId}`);
   revalidatePath(`/b/${businessId}/inventory/items/${id}`);
-  redirect(`/b/${businessId}/inventory/items/${id}?notice=${itemId ? "Item updated" : "Item created"}`);
+  return openSaved(businessId, { path: `/b/${businessId}/inventory/items/${id}`, notice: recordNotice("Item", !itemId), created: !itemId && `item:${id}` });
 }
 
 export async function saveInventoryLocationAction(businessId: string, locationId: string | null, input: unknown): Promise<InventoryActionResult> {
@@ -37,7 +38,7 @@ export async function saveInventoryLocationAction(businessId: string, locationId
   } catch (error) { return { error: inventoryErrorMessage(error, "The inventory location could not be saved.") }; }
   // A second location makes Location show on every stock page.
   revalidatePath(`/b/${businessId}`, "layout");
-  redirect(`/b/${businessId}/inventory/locations/${id}?notice=${locationId ? "Location updated" : "Location created"}`);
+  return openSaved(businessId, { path: `/b/${businessId}/inventory/locations/${id}`, notice: recordNotice("Location", !locationId), created: !locationId });
 }
 
 export async function deleteInventoryLocationAction(businessId: string, locationId: string): Promise<InventoryActionResult> {

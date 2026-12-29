@@ -1,8 +1,10 @@
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
+import { getBusinessDb } from "@/core/db/business";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
 import type { InventoryDocumentIntent } from "@/modules/inventory/inventory-document";
+import { openSaved } from "@/lib/open-saved";
+import { documentNotice } from "@/lib/saved-notice";
 import { inventoryErrorMessage } from "@/modules/inventory/inventory-error";
 
 /**
@@ -88,13 +90,16 @@ export function documentUrl(path: string, params: Record<string, string | number
   return query ? `${path}?${query}` : path;
 }
 
-/**
- * The notice after saving a document that can go through approval:
- * pending approval → "Submitted for approval"; posted → `posted`; otherwise `draft`.
- */
-export function savedDocumentNotice(status: string | null | undefined, notices: { posted: string; draft: string }) {
-  if (status === "pending_approval") return "Submitted for approval";
-  return status === "posted" ? notices.posted : notices.draft;
+/** The status of a document before it is saved, for the message afterwards (`documentNotice`); undefined for a new one. */
+export function recordStatus(
+  businessId: string,
+  userId: string,
+  table: "sales_invoices" | "purchase_invoices" | "sales_credit_notes" | "debit_notes" | "purchase_quotes" | "delivery_notes" | "goods_receipts" | "stock_adjustments" | "bank_transactions" | "manual_journals",
+  id: string | null | undefined,
+): string | undefined {
+  if (!id) return undefined;
+  const row = getBusinessDb(businessId, userId).sqlite.prepare(`SELECT document_status AS status FROM ${table} WHERE id = ?`).get(id) as { status: string } | undefined;
+  return row?.status;
 }
 
 export { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, exchangeRateToInput, pricedLinesToInput, withLineAccount } from "./document-input-helpers";
@@ -123,13 +128,15 @@ export async function saveStockDocumentAction<Schema extends z.ZodType>(
     return { error: `Check the ${target.label} fields and lines.`, fieldErrors: z.flattenError(parsed.error).fieldErrors };
   }
   let id: string;
+  const before = recordStatus(businessId, user.id, target.scope === "delivery-notes" ? "delivery_notes" : "goods_receipts", documentId);
   try {
     id = save(user.id, parsed.data, documentId ?? undefined);
   } catch (error) {
     return { error: inventoryErrorMessage(error, `The ${target.label} could not be saved.`) };
   }
   revalidateDocumentPaths(target.basePath, documentId, id);
-  redirect(`${target.basePath}/${id}?notice=${intent === "post" ? `${target.label.charAt(0).toUpperCase()}${target.label.slice(1)} posted` : "Draft saved"}`);
+  const label = `${target.label.charAt(0).toUpperCase()}${target.label.slice(1)}`;
+  return openSaved(businessId, { path: `${target.basePath}/${id}`, notice: documentNotice(label, before, intent === "post" ? "posted" : "draft"), created: !documentId });
 }
 
 /** Void or delete action for a stock document; requires delete on its scope. */

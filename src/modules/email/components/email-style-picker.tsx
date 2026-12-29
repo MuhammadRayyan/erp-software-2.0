@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import type { EmailStyle } from "../email-layout";
 import { saveEmailStyleAction } from "../email-signature-actions";
+import { saveAnswer } from "@/lib/action-result";
 
 const OPTIONS: { value: EmailStyle; title: string; description: string }[] = [
   {
@@ -72,7 +73,7 @@ export function EmailStylePicker({
     const previous = style;
     setStyle(next);
     startTransition(async () => {
-      const res = await saveEmailStyleAction(businessId, next);
+      const res = await saveAnswer(saveEmailStyleAction(businessId, next));
       if (!res.error) toast.success(next === "plain" ? "Emails will look like normal messages" : "Emails will use the branded layout");
       else {
         setStyle(previous);

@@ -7,6 +7,7 @@ import { useActionPermission } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { setTemplateDefaultAction } from "../actions";
 import { TYPE_LABELS } from "../template-labels";
+import { saveAnswer } from "@/lib/action-result";
 
 type TemplateChoice = { id: string; name: string; documentTypes: string[] };
 
@@ -39,7 +40,7 @@ export function TemplateDefaults({
     const previous = values[scope] ?? SAME_AS_ALL;
     setValues((current) => ({ ...current, [scope]: templateId }));
     setPending(scope);
-    const result = await setTemplateDefaultAction(businessId, scope, templateId === SAME_AS_ALL ? null : templateId);
+    const result = await saveAnswer(setTemplateDefaultAction(businessId, scope, templateId === SAME_AS_ALL ? null : templateId));
     setPending(null);
     if (result.error) {
       setValues((current) => ({ ...current, [scope]: previous }));

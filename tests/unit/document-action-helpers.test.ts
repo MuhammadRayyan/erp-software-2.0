@@ -9,7 +9,6 @@ const {
   businessDocumentPaths,
   APPROVALS_AND_OVERVIEW,
   documentUrl,
-  savedDocumentNotice,
 } = await import("../../src/modules/documents/engine/document-action-helpers");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 
@@ -83,10 +82,16 @@ test("document URLs keep parameter order, encode values and skip undefined ones"
   assert.equal(documentUrl("/p/new", { notice: "Draft saved", fresh: 42, skip: undefined }), "/p/new?notice=Draft%20saved&fresh=42");
 });
 
-test("the saved-document notice follows the approval status", () => {
-  const notices = { posted: "Invoice posted", draft: "Draft saved" };
-  assert.equal(savedDocumentNotice("pending_approval", notices), "Submitted for approval");
-  assert.equal(savedDocumentNotice("posted", notices), "Invoice posted");
-  assert.equal(savedDocumentNotice("draft", notices), "Draft saved");
-  assert.equal(savedDocumentNotice(undefined, notices), "Draft saved");
+test("the message says posted only when this save posted it", async () => {
+  const { documentNotice, recordNotice } = await import("../../src/lib/saved-notice");
+  assert.equal(documentNotice("Invoice", undefined, "draft"), "Draft saved");
+  assert.equal(documentNotice("Invoice", undefined, "posted"), "Invoice posted");
+  assert.equal(documentNotice("Invoice", "draft", "posted"), "Invoice posted");
+  assert.equal(documentNotice("Invoice", "draft", "draft"), "Changes saved");
+  assert.equal(documentNotice("Invoice", "posted", "posted"), "Changes saved");
+  assert.equal(documentNotice("Invoice", undefined, "pending_approval"), "Submitted for approval");
+  assert.equal(documentNotice("Invoice", "pending_approval", "pending_approval"), "Changes saved");
+  assert.equal(documentNotice("Sales quote", "draft", "issued", "issued"), "Sales quote issued");
+  assert.equal(documentNotice("Sales order", "closed", "closed", "issued"), "Changes saved");
+  assert.deepEqual([recordNotice("Customer", true), recordNotice("Customer", false)], ["Customer created", "Changes saved"]);
 });

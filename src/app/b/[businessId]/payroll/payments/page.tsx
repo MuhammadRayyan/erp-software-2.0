@@ -1,7 +1,6 @@
 import { Plus, Banknote } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { LiveRefresh } from "@/components/live-refresh";
-import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -21,13 +20,11 @@ export default async function SalaryPaymentsPage({ params, searchParams }: {
 }) {
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "payroll");
-  const { notice } = await searchParams;
-  const list = listDocuments("salary-payment", businessId, user.id, await loadDocumentListParams(searchParams));
+    const list = listDocuments("salary-payment", businessId, user.id, await loadDocumentListParams(searchParams));
   const add = <Button asChild permission="create"><Link href={`/b/${businessId}/payroll/payments/new`}><Plus className="size-4" /> New salary payment</Link></Button>;
   return (
     <div className="page-container">
       <LiveRefresh />
-      <NoticeToast message={typeof notice === "string" ? notice : undefined} />
       <PageHeader title="Salary payments" badges={
         <InfoTip label="How salary payments work">A payment takes the salaries off Payroll Payable, what you owe your staff, and out of the bank or cash account you choose. The cost was booked by the payslips already. One payment can hold many employees, and the WPS file for the bank is made from it.</InfoTip>
       }>{add}</PageHeader>

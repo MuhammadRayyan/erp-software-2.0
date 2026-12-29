@@ -5,7 +5,6 @@ import { ArrowRightLeft, FileUp, Pencil, Plus, Scale } from "lucide-react";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { NoticeToast } from "@/components/notice-toast";
 import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
@@ -32,7 +31,7 @@ type Section = (typeof sections)[number];
 
 export default async function BankAccountViewPage({ params, searchParams }: {
   params: Promise<{ businessId: string; accountId: string }>;
-  searchParams: Promise<{ section?: string; notice?: string }>;
+  searchParams: Promise<{ section?: string }>;
 }) {
   const { businessId, accountId } = await params; const query = await searchParams;
   const { user, access } = await requireModule(businessId, "banking");
@@ -88,8 +87,7 @@ export default async function BankAccountViewPage({ params, searchParams }: {
     }
   }
   const reconciliations = section === "reconciliation" ? listReconciliations(businessId, user.id, accountId) : [];
-  return <div className="page-container"><NoticeToast message={query.notice} />
-    <Breadcrumbs
+  return <div className="page-container">    <Breadcrumbs
       businessId={businessId}
       items={[
         { label: "Accounts", href: `/b/${businessId}/banking/accounts` },

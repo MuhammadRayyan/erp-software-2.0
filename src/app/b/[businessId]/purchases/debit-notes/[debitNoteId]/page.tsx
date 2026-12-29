@@ -2,7 +2,6 @@ import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { draftNoteNeedsApprover, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
@@ -20,15 +19,10 @@ import { getNoteCreditPanelData } from "@/modules/settlement/party-credit-servic
 import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
 import { getBusinessTodayIso } from "@/core/format";
 
-export default async function DebitNoteViewPage({
-  params,
-  searchParams,
-}: {
+export default async function DebitNoteViewPage({ params }: {
   params: Promise<{ businessId: string; debitNoteId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, debitNoteId } = await params;
-  const { notice } = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getDebitNote(businessId, user.id, debitNoteId);
   if (!record) notFound();
@@ -82,7 +76,6 @@ export default async function DebitNoteViewPage({
 
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[

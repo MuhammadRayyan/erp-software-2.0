@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useOpenSaved } from "@/hooks/use-way-back";
 import type { MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import { SettlementAllocationForm } from "@/components/documents/settlement-allocation-form";
 import { settlementFormInitial } from "@/components/documents/settlement-form-initial";
@@ -24,7 +24,7 @@ export function AdvanceRepaymentForm({ businessId, currency, minorUnit, employee
   /** The bank statement line it is recorded from. */
   statementLineId?: string;
 }) {
-  const router = useRouter();
+  const openSaved = useOpenSaved();
   const documents = useMemo(
     () => advances.map(({ advanceNumber, employeeId, date, amountMinor, ...advance }) => ({ ...advance, documentNumber: advanceNumber, counterpartyId: employeeId, invoiceDate: date, dueDate: "", totalMinor: amountMinor, currencyCode: currency, minorUnit })),
     [advances, currency, minorUnit],
@@ -47,7 +47,7 @@ export function AdvanceRepaymentForm({ businessId, currency, minorUnit, employee
       onSubmitAction={async ({ counterpartyId, date, bankAccountId, reference, allocations }) => {
         const lines = allocations.map(({ invoiceId, amount }) => ({ advanceId: invoiceId, amountMinor: readAmount(amount, minorUnit, "The amount") }));
         const result = await recordAdvanceRepaymentsAction(businessId, { date, bankAccountId, reference, lines, statementLineId });
-        if (!result.error) router.push(`/b/${businessId}/payroll/employees/${counterpartyId}?tab=advances&notice=Repayment recorded`);
+        if (!result.error) openSaved({ path: `/b/${businessId}/payroll/employees/${counterpartyId}?tab=advances`, notice: "Repayment recorded" });
         return result;
       }}
     />

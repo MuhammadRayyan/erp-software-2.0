@@ -16,7 +16,7 @@ import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useActionPermission, useCanRecordPayment, useMayEditDocument, useSubmitsForApproval } from "@/components/permissions-provider";
 import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
-import { actionErrorMessage } from "@/lib/action-result";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 
 export function PurchaseInvoiceViewActions({
   businessId, invoiceId, internalNumber, documentStatus, balanceMinor, journalEntryId, reversalJournalEntryId, cancelledState, canAddDeliveries, goodsToReceive
@@ -78,18 +78,17 @@ export function PurchaseInvoiceViewActions({
     <>
     <DocumentViewActions
       documentNumber={internalNumber}
-      documentType="Purchase invoice"
       editHref={canEdit ? `/b/${businessId}/purchases/invoices/${invoiceId}/edit` : undefined}
       pdfHref={`/api/businesses/${businessId}/documents/purchase-invoice/${invoiceId}/pdf`}
       onDuplicate={async () => {
-        const result = await duplicatePurchaseInvoiceAction(businessId, invoiceId);
+        const result = await saveAnswer(duplicatePurchaseInvoiceAction(businessId, invoiceId));
         if (result?.error) throw new Error(result.error);
       }}
       onDelete={documentStatus === "draft" ? {
         label: "Delete draft",
         description: "This permanently removes the draft.",
         action: async () => {
-          const result = await deletePurchaseInvoiceAction(businessId, invoiceId);
+          const result = await saveAnswer(deletePurchaseInvoiceAction(businessId, invoiceId));
           if (result.error) throw new Error(result.error);
           toast.success("Draft purchase invoice deleted");
           router.push(`/b/${businessId}/purchases/invoices`);

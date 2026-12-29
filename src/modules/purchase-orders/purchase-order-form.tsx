@@ -43,7 +43,6 @@ export function PurchaseOrderForm({
 }: {
   businessId: string;
   orderId?: string;
-  isPrefilled?: boolean;
   status?: PurchaseOrderStatus;
   suppliers: TradeDocumentParty[];
   taxCodes: TradeDocumentTaxCode[];

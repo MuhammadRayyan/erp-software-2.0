@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { approvalTest } from "../support/approvals";
 import { createElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderNode } from "../support/render-node";
 
 // Whoever needs approval to post an invoice needs it for its credit or debit
 // note too, or the note would cancel the invoice without a second person.
@@ -236,7 +236,7 @@ const asUser = <T>(userId: string, run: () => Promise<T>): Promise<T> => {
 const html = (userId: string, side: Side, node: ReactNode) => {
   const access = getBusinessAccess(b, userId)!;
   const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", approvalsEnabled: approvalsEnabled(), requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
-  return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never },
+  return renderNode(createElement(AppRouterContext.Provider, { value: {} as never },
     createElement(PathnameContext.Provider, { value: `/b/${b}/${side}/notes` },
       createElement(PathParamsContext.Provider, { value: { businessId: b } },
         createElement(SearchParamsContext.Provider, { value: new URLSearchParams() }, createElement(PermissionsProvider, permissions))))));

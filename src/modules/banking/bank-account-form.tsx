@@ -17,7 +17,8 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { cn } from "@/lib/cn";
 import { saveBankAccountAction } from "./actions";
 import { bankAccountFormSchema, type BankAccountInput } from "./bank-account-input";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { saveAnswer } from "@/lib/action-result";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
@@ -40,8 +41,7 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
     reValidateMode: "onChange",
     defaultValues: initial,
   });
-  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
+  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
   const isCash = Boolean(initial.isCashAccount);
   const currencyCode = useWatch({ control, name: "currencyCode" });
   const currencyOptions = currencies.map((currency) => ({
@@ -50,11 +50,12 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
   }));
   async function save(values: BankAccountInput) {
     setServerError("");
-    const result = await saveBankAccountAction(businessId, accountId ?? null, { ...values, isCashAccount: isCash });
+    const result = await saveAnswer(saveBankAccountAction(businessId, accountId ?? null, { ...values, isCashAccount: isCash }));
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result.error) setServerError(result.error);
   }
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7 max-w-4xl" noValidate>
+    <UnfinishedBanner unfinished={form.unfinished} />
     {serverError && <FormError message={serverError} />}
     <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Account details</h2><div className="mt-5 space-y-5">
       <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="name" required>Account name</Label><Input id="name" autoFocus={!accountId} {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>

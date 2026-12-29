@@ -16,6 +16,7 @@ import { clientIpFromHeaders } from "@/core/auth/client-ip";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { moduleForBusinessPath, scopeModules } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
+import { NoticeToast } from "@/components/notice-toast";
 import { PermissionsProvider } from "@/components/permissions-provider";
 import { PermissionDenied } from "@/components/permission-denied";
 import { OptionalFieldsProvider } from "@/components/optional-fields-provider";
@@ -108,6 +109,7 @@ export default async function BusinessLayout({ children, params }: { children: R
       unreadNotificationsCount={unreadNotificationsCount}
       pendingApprovalsCount={pendingApprovalsCount}
     >
+      <NoticeToast />
       {adminView && (
         <div
           className={cn(

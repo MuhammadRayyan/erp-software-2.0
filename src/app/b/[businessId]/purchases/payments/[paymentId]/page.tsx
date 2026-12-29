@@ -20,20 +20,14 @@ import { getDocumentViewData } from "@/modules/document-templates/document-data-
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
-import { NoticeToast } from "@/components/notice-toast";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
 import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
 import { getSettlementEmailDefaults } from "@/modules/settlement/settlement-email";
 
-export default async function SupplierPaymentViewPage({
-  params,
-  searchParams,
-}: {
+export default async function SupplierPaymentViewPage({ params }: {
   params: Promise<{ businessId: string; paymentId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, paymentId } = await params;
-  const query = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getSupplierPayment(businessId, user.id, paymentId);
   if (!record) notFound();
@@ -97,7 +91,6 @@ export default async function SupplierPaymentViewPage({
 
   return (
     <div className="page-container">
-      <NoticeToast message={query.notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[

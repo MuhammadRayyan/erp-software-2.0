@@ -27,6 +27,7 @@ import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import type { DocumentTemplatePickerData } from "./document-template-picker";
 import { CollapsibleGroup, PrintFieldChecklist } from "./print-field-checklist";
 import { SpacingControls } from "./print-spacing";
+import { saveAnswer } from "@/lib/action-result";
 
 /** A document's spacing: its row height, how it fills the page, and the space above (and between the sections of) each part that prints on it. */
 export type DocumentSpacingModel = {
@@ -143,14 +144,14 @@ export function useDocumentFieldOverrides(
     setChoices(next);
     onPreview(applied(next));
     startTransition(async () => {
-      const result = await setDocumentFieldOverridesAction(
+      const result = await saveAnswer(setDocumentFieldOverridesAction(
         picker!.businessId,
         picker!.documentType,
         picker!.documentId,
         Object.keys(next.fields).length ? next.fields : null,
         Object.keys(next.options).length ? next.options : null,
         Object.keys(next.gaps).length ? next.gaps : null,
-      );
+      ));
       if (result.error) {
         setChoices(previous);
         onPreview(applied(previous));

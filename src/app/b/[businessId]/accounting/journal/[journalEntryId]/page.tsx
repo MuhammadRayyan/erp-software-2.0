@@ -1,7 +1,6 @@
 import { Fragment } from "react";
 import { notFound, redirect } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
@@ -17,9 +16,8 @@ import { getManualJournal } from "@/modules/accounting/services/manual-journal-s
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 
 /** Any ledger entry, or a journal entry made by hand (by its own id, drafts included). */
-export default async function JournalEntryPage({ params, searchParams }: { params: Promise<{ businessId: string; journalEntryId: string }>; searchParams: Promise<{ notice?: string }> }) {
+export default async function JournalEntryPage({ params }: { params: Promise<{ businessId: string; journalEntryId: string }> }) {
   const { businessId, journalEntryId } = await params;
-  const { notice } = await searchParams;
   const { user, access } = await requireModule(businessId, "accounting");
   const currency = access.business.currency;
   const journalHref = `/b/${businessId}/accounting/journal`;
@@ -30,7 +28,6 @@ export default async function JournalEntryPage({ params, searchParams }: { param
     const { journal, lines } = manual;
     return (
       <div className="page-container">
-        <NoticeToast message={notice} />
         {crumbs(journal.journal_number)}
         <PageHeader
           stacked

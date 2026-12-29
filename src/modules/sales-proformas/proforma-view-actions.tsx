@@ -16,6 +16,7 @@ import {
   previewSalesProformaInvoiceAction,
 } from "./actions";
 import type { SalesProformaStatus } from "./proforma-service";
+import { saveAnswer } from "@/lib/action-result";
 
 export function SalesProformaViewActions({
   businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, invoicing,
@@ -45,7 +46,7 @@ export function SalesProformaViewActions({
     [businessId, proformaId],
   );
   const create = useCallback(async (choice: Parameters<typeof copySalesProformaToInvoiceAction>[2]) => {
-    const result = await copySalesProformaToInvoiceAction(businessId, proformaId, choice);
+    const result = await saveAnswer(copySalesProformaToInvoiceAction(businessId, proformaId, choice));
     return { error: result.error, href: result.invoiceId ? `${b}/sales/invoices/${result.invoiceId}` : undefined };
   }, [b, businessId, proformaId]);
 
@@ -55,7 +56,6 @@ export function SalesProformaViewActions({
       documentId={proformaId}
       documentNumber={proformaNumber}
       kind="sales-proforma"
-      documentType="Pro forma invoice"
       basePath="/sales/proformas"
       status={status}
       editable={status === "draft" || status === "sent"}

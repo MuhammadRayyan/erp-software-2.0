@@ -1,4 +1,5 @@
-import { redirect } from "next/navigation";
+import { openSaved } from "@/lib/open-saved";
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { z } from "zod";
 import { requirePermission, requirePostDraftPermission } from "@/core/permissions/require-module";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
@@ -10,7 +11,6 @@ import {
   APPROVALS_AND_OVERVIEW,
   actionErrorMessage,
   businessPath,
-  documentUrl,
   revalidateBusinessDocument,
   type RelatedDocumentPath,
 } from "@/modules/documents/engine/document-action-helpers";
@@ -41,7 +41,6 @@ export type SettlementActionTarget = {
     invalidInput: string;
     submittedNotice: string;
     postedNotice: string;
-    updatedNotice: string;
     createFailed: string;
     updateFailed: string;
     voidFailed: string;
@@ -102,7 +101,7 @@ export async function createSettlementDocumentAction<Data>(
   if (afterSave === "stay") {
     return { saved: { id: result.id, number: result.paymentNumber, documentStatus: result.documentStatus } };
   }
-  redirect(documentUrl(`${businessPath(businessId, target.section)}/${result.id}`, { notice }));
+  return openSaved(businessId, { path: `${businessPath(businessId, target.section)}/${result.id}`, notice, created: true });
 }
 
 export async function updateSettlementDocumentAction<Data>(
@@ -126,7 +125,7 @@ export async function updateSettlementDocumentAction<Data>(
   }
   // The invoices it settled before and settles now, and the statement line it may have been matched to.
   revalidateBusinessDocument(businessId, target.section, [documentId], [{ layout: target.invoices }, { layout: "banking" }, ...APPROVALS_AND_OVERVIEW, ...(target.related ?? [])]);
-  redirect(documentUrl(`${businessPath(businessId, target.section)}/${documentId}`, { notice: target.messages.updatedNotice }));
+  return openSaved(businessId, { path: `${businessPath(businessId, target.section)}/${documentId}`, notice: CHANGES_SAVED });
 }
 
 export async function voidSettlementDocumentAction(

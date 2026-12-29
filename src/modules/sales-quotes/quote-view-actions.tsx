@@ -18,6 +18,7 @@ import {
   makeSalesQuoteRevisionCurrentAction,
 } from "./actions";
 import type { SalesQuoteStatus } from "./quote-service";
+import { saveAnswer } from "@/lib/action-result";
 
 export function SalesQuoteViewActions({
   businessId, quoteId, quoteNumber, documentStatus, emailDefaults, linkedOrder, linkedInvoice, autoOpenEmail, hasOrders = false,
@@ -44,7 +45,6 @@ export function SalesQuoteViewActions({
       documentId={quoteId}
       documentNumber={quoteNumber}
       kind="sales-quote"
-      documentType="Sales quote"
       basePath="/sales/quotes"
       status={status}
       editable={status === "draft" || status === "sent"}
@@ -100,7 +100,7 @@ export function SalesQuoteViewActions({
       // Only the current, issued revision can be revised, and only while nothing is made from it yet.
       revise={(status === "sent" || status === "accepted" || status === "rejected") && !madeInto && canCreate ? {
         run: async () => {
-          const result = await createSalesQuoteRevisionAction(businessId, quoteId);
+          const result = await saveAnswer(createSalesQuoteRevisionAction(businessId, quoteId));
           return { error: result.error, id: result.quoteId };
         },
         success: "New quote revision created",
@@ -110,7 +110,7 @@ export function SalesQuoteViewActions({
       convert={(status === "sent" || (status === "accepted" && !hasOrders && !linkedInvoice)) && !linkedOrder && !linkedInvoice && canCreate ? {
         label: "Convert to order",
         run: async () => {
-          const result = await convertSalesQuoteToOrderAction(businessId, quoteId);
+          const result = await saveAnswer(convertSalesQuoteToOrderAction(businessId, quoteId));
           return { error: result.error, href: result.orderId ? `${b}/sales/orders/${result.orderId}` : undefined };
         },
         success: "Sales order created",

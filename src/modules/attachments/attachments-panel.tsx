@@ -16,6 +16,7 @@ import { uploadFile } from "@/lib/upload-file";
 import { removeDocumentAttachmentAction, renameDocumentAttachmentAction } from "./actions";
 import { ATTACHMENT_LIMITS, attachmentDocument, attachmentUrlType, type AttachmentDocumentType } from "./attachment-documents";
 import type { DocumentAttachment } from "./document-attachment-service";
+import { saveAnswer } from "@/lib/action-result";
 
 /**
  * A document's files (for a purchase invoice, its uploaded bill first; a
@@ -76,7 +77,7 @@ export function DocumentAttachmentsPanel({
     event.preventDefault();
     if (!renaming || !newName.trim() || renamePending) return;
     setRenamePending(true);
-    const result = await renameDocumentAttachmentAction(businessId, documentType, documentId, renaming.id, newName);
+    const result = await saveAnswer(renameDocumentAttachmentAction(businessId, documentType, documentId, renaming.id, newName));
     setRenamePending(false);
     if (result.error) {
       setRenameError(result.error);
@@ -175,7 +176,7 @@ export function DocumentAttachmentsPanel({
         onConfirm={async () => {
           if (!removing) return;
           setRemovePending(true);
-          const result = await removeDocumentAttachmentAction(businessId, documentType, documentId, removing.id);
+          const result = await saveAnswer(removeDocumentAttachmentAction(businessId, documentType, documentId, removing.id));
           setRemovePending(false);
           if (result.error) {
             setRemoveError(result.error);

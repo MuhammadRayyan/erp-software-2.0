@@ -11,6 +11,7 @@ import { SettingsTabs } from "@/components/settings-tabs";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { updateInvoiceNumberingAction } from "../actions";
 import type { InvoiceNumberingInput } from "../numbering-input";
+import { saveAnswer } from "@/lib/action-result";
 
 export function NumberingForm({ businessId, initial }: { businessId: string; initial: InvoiceNumberingInput }) {
   const canEdit = useActionPermission("edit");
@@ -25,7 +26,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
   async function save() {
     setPending(true);
     setServerError("");
-    const result = await updateInvoiceNumberingAction(businessId, values);
+    const result = await saveAnswer(updateInvoiceNumberingAction(businessId, values));
     setPending(false);
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);

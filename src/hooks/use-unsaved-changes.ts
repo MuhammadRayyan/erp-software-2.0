@@ -5,17 +5,27 @@ import { useEffect } from "react";
 export const CONFIRM_LEAVE_EVENT = "erp:confirm-leave";
 /** Fired when the last form with unsaved changes is gone (saved and left, or reset). */
 export const GUARD_RELEASED_EVENT = "erp:guard-released";
+/** The one question before anything typed is left behind, on a page or in a window. */
+export const LEAVE_QUESTION = {
+  title: "Leave without saving?",
+  kept: "What you typed is kept in this tab. Open this form again to continue.",
+  lost: "What you typed will be lost.",
+  leave: "Leave",
+  stay: "Stay",
+};
 let bypassBeforeUnload = false;
 let activeDirtyForms = 0;
-/** Dirty forms that keep a recoverable draft for the session (useFormDraftRecovery). */
-let activeDraftKeptForms = 0;
+/** Dirty forms whose text is kept in this tab (`useUnfinished`). */
+let formsKeepingText = 0;
 
 export type ConfirmLeaveDetail = {
   href: string;
   isSameOrigin: boolean;
   onConfirm?: () => void;
-  /** The form keeps a draft for the session: leaving does not lose the changes. */
-  draftKept?: boolean;
+  /** The link replaces the form in the browser's history (Cancel). */
+  replace?: boolean;
+  /** What was typed is kept in this tab: leaving does not lose it. */
+  textKept?: boolean;
 };
 
 export function markBypassBeforeUnload() {
@@ -32,24 +42,29 @@ export function requestGuardedNavigation(href: string, navigate: () => void) {
   }
   window.dispatchEvent(
     new CustomEvent<ConfirmLeaveDetail>(CONFIRM_LEAVE_EVENT, {
-      detail: { href, isSameOrigin: true, onConfirm: navigate, draftKept: activeDraftKeptForms > 0 && activeDraftKeptForms === activeDirtyForms },
+      detail: { href, isSameOrigin: true, onConfirm: navigate, textKept: formsKeepingText > 0 && formsKeepingText === activeDirtyForms },
     }),
   );
 }
 
+/** On a link that takes the form's place in the history (Cancel). */
+export const REPLACE_ATTRIBUTE = "data-replace";
+
+/** On a link out of a form that comes back to it (`DetourLink`, "resume"): the text is put back then, so nothing is asked. */
+export const NO_QUESTION_ATTRIBUTE = "data-comes-back";
+
 /**
- * Warns users about unsaved changes when navigating away or closing the tab.
- * Hooks into `beforeunload` (browser refresh/close) and client anchor navigation
- * via the in-app `<UnsavedChangesModalHost />`. `draftKept`: the form keeps a
- * draft for the session (see use-form-draft-recovery), so the dialog says the
- * changes can be restored instead of lost.
+ * Asks before a link, a refresh or closing the tab leaves unsaved text behind
+ * (`<UnsavedChangesModalHost />` shows the question). `textKept`: the text is
+ * kept in this tab, and the question says so. Forms use it through
+ * `useUnfinished` or `useSaveForm`; settings pages on their own.
  */
-export function useUnsavedChanges(isDirty: boolean, options: { draftKept?: boolean } = {}) {
-  const draftKept = Boolean(options.draftKept);
+export function useUnsavedChanges(isDirty: boolean, options: { textKept?: boolean } = {}) {
+  const textKept = Boolean(options.textKept);
   useEffect(() => {
     if (!isDirty) return;
     activeDirtyForms += 1;
-    if (draftKept) activeDraftKeptForms += 1;
+    if (textKept) formsKeepingText += 1;
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (bypassBeforeUnload) return;
@@ -74,6 +89,7 @@ export function useUnsavedChanges(isDirty: boolean, options: { draftKept?: boole
         return;
       }
       if (target.target.toLowerCase() === "_blank" || target.hasAttribute("download")) return;
+      if (textKept && target.hasAttribute(NO_QUESTION_ATTRIBUTE)) return;
 
       let isSameOrigin = href.startsWith("/");
       let targetHref = href;
@@ -93,7 +109,7 @@ export function useUnsavedChanges(isDirty: boolean, options: { draftKept?: boole
 
       window.dispatchEvent(
         new CustomEvent<ConfirmLeaveDetail>(CONFIRM_LEAVE_EVENT, {
-          detail: { href: targetHref, isSameOrigin, draftKept },
+          detail: { href: targetHref, isSameOrigin, textKept, replace: target.hasAttribute(REPLACE_ATTRIBUTE) },
         }),
       );
     };
@@ -103,7 +119,7 @@ export function useUnsavedChanges(isDirty: boolean, options: { draftKept?: boole
 
     return () => {
       activeDirtyForms = Math.max(0, activeDirtyForms - 1);
-      if (draftKept) activeDraftKeptForms = Math.max(0, activeDraftKeptForms - 1);
+      if (textKept) formsKeepingText = Math.max(0, formsKeepingText - 1);
       window.removeEventListener("beforeunload", handleBeforeUnload);
       document.removeEventListener("click", handleClick, true);
       // A "Leave this page?" dialog raised while a save was still running must not
@@ -113,5 +129,5 @@ export function useUnsavedChanges(isDirty: boolean, options: { draftKept?: boole
         if (activeDirtyForms === 0) window.dispatchEvent(new Event(GUARD_RELEASED_EVENT));
       });
     };
-  }, [isDirty, draftKept]);
+  }, [isDirty, textKept]);
 }

@@ -6,6 +6,7 @@ import { Sparkles, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { batchApplyBankRulesAction } from "./actions";
+import { saveAnswer } from "@/lib/action-result";
 
 export function BatchAutoCategorizeButton({
   businessId,
@@ -25,7 +26,7 @@ export function BatchAutoCategorizeButton({
   function handleBatchApply() {
     setError("");
     startTransition(async () => {
-      const res = await batchApplyBankRulesAction(businessId, accountId);
+      const res = await saveAnswer(batchApplyBankRulesAction(businessId, accountId));
       if (res.error) {
         setError(res.error);
       } else {

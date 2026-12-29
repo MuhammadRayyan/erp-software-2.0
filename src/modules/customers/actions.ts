@@ -1,7 +1,8 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { CHANGES_SAVED, recordNotice } from "@/lib/saved-notice";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
 import { actionErrorMessage } from "@/lib/action-result";
@@ -35,7 +36,7 @@ export async function createCustomerAction(
   }
   revalidatePath(`/b/${businessId}/customers`);
   revalidatePath(`/b/${businessId}/customers/${customerId}`);
-  redirect(`/b/${businessId}/customers/${customerId}?notice=Customer saved`);
+  return openSaved(businessId, { path: `/b/${businessId}/customers/${customerId}`, notice: recordNotice("Customer", true), created: `customer:${customerId}` });
 }
 
 export async function updateCustomerAction(
@@ -56,7 +57,7 @@ export async function updateCustomerAction(
   }
   revalidatePath(`/b/${businessId}/customers`);
   revalidatePath(`/b/${businessId}/customers/${customerId}`);
-  redirect(`/b/${businessId}/customers/${customerId}?notice=Customer updated`);
+  return openSaved(businessId, { path: `/b/${businessId}/customers/${customerId}`, notice: CHANGES_SAVED });
 }
 
 export async function batchSetCustomersActiveAction(businessId: string, ids: string[], active: boolean): Promise<BatchActionResult> {

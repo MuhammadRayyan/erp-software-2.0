@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import Link from "@/components/ui/link";
 import { PageHeader } from "@/components/page-header";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
@@ -21,10 +20,10 @@ export default async function SalesProformaViewPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string; proformaId: string }>;
-  searchParams: Promise<{ notice?: string; composeEmail?: string }>;
+  searchParams: Promise<{ composeEmail?: string }>;
 }) {
   const { businessId, proformaId } = await params;
-  const { notice, composeEmail } = await searchParams;
+  const { composeEmail } = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
   const record = getSalesProforma(businessId, user.id, proformaId);
   if (!record) notFound();
@@ -51,7 +50,6 @@ export default async function SalesProformaViewPage({
 
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs businessId={businessId} items={[{ label: "Pro forma invoices", href: `${b}/sales/proformas` }, { label: proforma.proformaNumber }]} />
       <PageHeader
         stacked

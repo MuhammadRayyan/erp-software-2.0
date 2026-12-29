@@ -13,6 +13,7 @@ import { useActionPermission, useMayEditDocument } from "@/components/permission
 import { toast } from "@/lib/toast";
 import { deleteManualJournalAction, postManualJournalAction, voidManualJournalAction } from "../manual-journal-actions";
 import type { ManualJournalStatus } from "../manual-journal-input";
+import { saveAnswer } from "@/lib/action-result";
 
 /** Edit, post, duplicate, void and delete of a journal entry made by hand: icons in the list, buttons on its page. */
 export function ManualJournalActions({ businessId, journalId, number, status, variant }: {
@@ -35,7 +36,7 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
   async function run() {
     setPending(true);
     setError("");
-    const result = confirm === "void" ? await voidManualJournalAction(businessId, journalId) : await deleteManualJournalAction(businessId, journalId);
+    const result = confirm === "void" ? await saveAnswer(voidManualJournalAction(businessId, journalId)) : await saveAnswer(deleteManualJournalAction(businessId, journalId));
     setPending(false);
     if (result.error) return setError(result.error);
     toast.success(confirm === "void" ? "Journal entry voided" : "Draft deleted");
@@ -45,7 +46,7 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
   }
 
   async function post() {
-    const result = await postManualJournalAction(businessId, journalId);
+    const result = await saveAnswer(postManualJournalAction(businessId, journalId));
     if (result.error) return void toast.error(result.error);
     toast.success("Journal entry posted");
     router.refresh();

@@ -18,6 +18,7 @@ import {
   makePurchaseQuoteRevisionCurrentAction,
 } from "./actions";
 import type { PurchaseQuoteStatus } from "./purchase-quote-service";
+import { saveAnswer } from "@/lib/action-result";
 
 export function PurchaseQuoteViewActions({
   businessId, quoteId, quoteNumber, documentStatus, emailDefaults, linkedOrder, hasOrders = false,
@@ -40,7 +41,6 @@ export function PurchaseQuoteViewActions({
       documentId={quoteId}
       documentNumber={quoteNumber}
       kind="purchase-quote"
-      documentType="Purchase quote"
       basePath="/purchases/quotes"
       status={status}
       editable={status === "draft" || status === "sent"}
@@ -89,7 +89,7 @@ export function PurchaseQuoteViewActions({
       // Only the current, issued revision can be revised, and only while nothing is made from it yet.
       revise={(status === "sent" || status === "accepted" || status === "rejected") && !hasOrders && canCreate ? {
         run: async () => {
-          const result = await createPurchaseQuoteRevisionAction(businessId, quoteId);
+          const result = await saveAnswer(createPurchaseQuoteRevisionAction(businessId, quoteId));
           return { error: result.error, id: result.quoteId };
         },
         success: "New purchase quote revision created",
@@ -99,7 +99,7 @@ export function PurchaseQuoteViewActions({
       convert={(status === "sent" || (status === "accepted" && !hasOrders)) && !linkedOrder && canCreate ? {
         label: "Convert to order",
         run: async () => {
-          const result = await convertPurchaseQuoteToOrderAction(businessId, quoteId);
+          const result = await saveAnswer(convertPurchaseQuoteToOrderAction(businessId, quoteId));
           return { error: result.error, href: result.orderId ? `${b}/purchases/orders/${result.orderId}` : undefined };
         },
         success: "Purchase order created from quote",

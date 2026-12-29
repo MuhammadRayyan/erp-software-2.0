@@ -2,7 +2,6 @@ import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
@@ -24,9 +23,8 @@ import { listSalesProformasFor } from "@/modules/sales-proformas/proforma-servic
 import { InvoicingOverview } from "@/components/documents/invoicing-overview";
 import { RelatedSalesInvoices } from "@/components/documents/related-sales-invoices";
 
-export default async function OrderViewPage({ params, searchParams }: { params: Promise<{ businessId: string; orderId: string }>; searchParams: Promise<{ notice?: string }> }) {
+export default async function OrderViewPage({ params }: { params: Promise<{ businessId: string; orderId: string }> }) {
   const { businessId, orderId } = await params;
-  const { notice } = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
   const record = getSalesOrder(businessId, user.id, orderId);
   const revisions = listSalesOrderRevisions(businessId, user.id, orderId);
@@ -106,7 +104,6 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
 
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[
