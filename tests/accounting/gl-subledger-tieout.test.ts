@@ -259,7 +259,7 @@ const lastActivity = (entityId: string) => sqlite.prepare(`
   SELECT summary, details_json FROM activity_logs WHERE entity_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1
 `).get(entityId) as { summary: string; details_json: string };
 
-test("editing a posted sales invoice reverses and reposts, keeping AR and VAT tied to the GL", () => {
+test("editing a posted sales invoice overwrites its entry, keeping AR and VAT tied to the GL", () => {
   const gapBefore = arGap();
   const invoiceInput = {
     customerId: aedCustomer.id, invoiceDate: "2034-05-10", taxDate: "2034-05-10", dueDate: "2034-06-10", reference: "TIEOUT-AMEND",
@@ -278,13 +278,13 @@ test("editing a posted sales invoice reverses and reposts, keeping AR and VAT ti
 
   updateInvoice(businessId, adminId, invoiceId, { ...invoiceInput, lines: twoLines }, "post");
 
-  // The old version survives as its own entry and is reversed, not rewritten.
+  // The entry is overwritten under its number; the old version stands in the history.
   const history = sqlite.prepare(`
     SELECT entry_number, source_type FROM journal_entries WHERE source_id = ? OR source_id LIKE ? || ':%'
   `).all(invoiceId, invoiceId) as { entry_number: string; source_type: string }[];
-  assert.deepEqual(history.map((row) => row.source_type).sort(), ["sales_invoice", "sales_invoice_amendment", "sales_invoice_superseded"]);
-  assert.equal(history.find((row) => row.source_type === "sales_invoice_superseded")?.entry_number, original.entry_number);
-  assert.notEqual(history.find((row) => row.source_type === "sales_invoice")?.entry_number, original.entry_number);
+  assert.deepEqual(history.map((row) => row.source_type).sort(), ["sales_invoice"]);
+  assert.equal(history[0].entry_number, original.entry_number);
+  assert.equal(sqlite.prepare("SELECT json_extract(snapshot_json, '$.entries[0].number') FROM document_history WHERE document_id = ?").pluck().get(invoiceId), original.entry_number);
   const live = sqlite.prepare(`
     SELECT SUM(jl.debit_minor) AS debit FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
     WHERE je.source_type = 'sales_invoice' AND je.source_id = ? AND jl.account_id = ?
@@ -302,7 +302,7 @@ test("editing a posted sales invoice reverses and reposts, keeping AR and VAT ti
   assert.deepEqual([details.before.vatMinor, details.after.vatMinor], [5_000, 6_500]);
   assert.equal(details.lineChangeSummary, "1 line added, 1 line changed");
   assert.match(log.summary, /1050\.00 → AED 1365\.00/);
-  assert.equal(details.amendment.supersededEntry, original.entry_number);
+  assert.equal(details.amendment.journalEntry, original.entry_number);
 
   assert.throws(
     () => updateInvoice(businessId, adminId, invoiceId, {
@@ -354,7 +354,7 @@ test("posted invoice edits are refused when the old or new date is in a locked p
   assert.equal(amendments.count, 0);
 });
 
-test("editing a posted purchase invoice reverses and reposts, keeping AP and input VAT tied to the GL", () => {
+test("editing a posted purchase invoice overwrites its entry, keeping AP and input VAT tied to the GL", () => {
   const gapBefore = apGap();
   const billInput = {
     supplierId: aedSupplier.id, supplierInvoiceNumber: "TIEOUT-AMEND-BILL", invoiceDate: "2034-05-10", taxDate: "2034-05-10", dueDate: "2034-06-10",
@@ -374,8 +374,8 @@ test("editing a posted purchase invoice reverses and reposts, keeping AP and inp
   const vat = vatTieOut("purchase_invoice", billId, vatAccounts.input);
   assert.equal(vat.tax.recoverable, 4_000);
   assert.equal(-vat.gl, vat.tax.recoverable, "input VAT rows tie to the VAT ledger");
-  const superseded = sqlite.prepare("SELECT COUNT(*) AS count FROM journal_entries WHERE source_type = 'purchase_invoice_superseded' AND source_id LIKE ? || ':%'").get(billId) as { count: number };
-  assert.equal(superseded.count, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id LIKE ? || '%'").pluck().get(billId), 1, "one entry, however often it is edited");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) FROM document_history WHERE document_id = ?").pluck().get(billId), 1);
 
   assert.throws(
     () => savePurchaseInvoice(businessId, adminId, {

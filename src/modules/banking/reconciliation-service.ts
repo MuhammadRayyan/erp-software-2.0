@@ -1,3 +1,5 @@
+import type { DocumentVersion } from "@/modules/history/history-service";
+import { notYetOf } from "./matching-service";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -121,15 +123,6 @@ export function undoReconciliation(businessId: string, userId: string, bankAccou
 
 const beforeNotYet = (snapshot: ReconciliationSnapshot) => snapshot.outstanding.filter((entry) => entry.is_before).map((entry) => entry.doc_id);
 
-/** What a first reconciliation had as `notYet` when it was completed; empty when the log no longer has it. */
-function notYetOf(sqlite: Sqlite, bankAccountId: string, reconciliationId: string): string[] {
-  const details = sqlite.prepare(`
-    SELECT details_json FROM activity_logs WHERE entity_type = 'bank_reconciliation' AND entity_id = ? AND action = 'reconciled'
-      AND json_extract(details_json, '$.reconciliationId') = ? ORDER BY rowid DESC LIMIT 1
-  `).pluck().get(bankAccountId, reconciliationId) as string | undefined;
-  return (details && (JSON.parse(details) as { notYet?: string[] }).notYet) || [];
-}
-
 type SnapshotEntry = EntryTexts & {
   journal_entry_id: string; entry_number: string; date: string; source_type: string; source_id: string; amount_minor: number;
   /** The document behind it, the same after an edit. */
@@ -187,6 +180,42 @@ const STOOD = `(je.posted_at <= @asOf OR je.source_type = 'opening_balance') AND
   AND (je.source_type NOT GLOB '*_superseded' OR NOT EXISTS (
     SELECT 1 FROM journal_entries undone WHERE undone.source_type = replace(je.source_type, '_superseded', '_amendment') AND undone.source_id = je.source_id AND undone.posted_at <= @asOf
   ))`;
+type KnownEntry = Omit<SnapshotEntry, "booked_later" | "is_before" | "matched_later"> & { posted_at: string };
+
+/**
+ * Entries of the account that stood at `asOf` and were overwritten or taken out
+ * after it, as they were then: from the history of their documents.
+ */
+function changedSince(sqlite: Sqlite, ledgerAccountId: string, asOf: string): KnownEntry[] {
+  if (asOf === FOREVER) return [];
+  const rows = sqlite.prepare(`
+    SELECT h.document_type AS type, h.document_id AS id, h.document_number AS number, h.snapshot_json AS json
+    FROM document_history h WHERE h.created_at > ? AND instr(h.snapshot_json, ?) > 0 ORDER BY h.created_at, h.revision
+  `).all(asOf, ledgerAccountId) as { type: string; id: string; number: string | null; json: string }[];
+  const stands = sqlite.prepare("SELECT 1 FROM journal_entries WHERE entry_number = ? AND posted_at <= ?");
+  const found = new Map<string, KnownEntry>();
+  for (const { type, id, number, json } of rows) {
+    const version = JSON.parse(json) as DocumentVersion;
+    const party = version.header?.customer_id ?? version.header?.supplier_id;
+    for (const entry of version.entries) {
+      // The first change after that moment kept the entry as it was at it.
+      if (found.has(entry.number) || entry.postedAt > asOf || entry.sourceType.endsWith("_void") || stands.get(entry.number, asOf)) continue;
+      const own = entry.lines.filter((line) => line.account_id === ledgerAccountId);
+      if (!own.length) continue;
+      const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+      found.set(entry.number, {
+        journal_entry_id: `history:${entry.number}`, entry_number: entry.number, date: entry.date, posted_at: entry.postedAt, source_type: entry.sourceType, source_id: id, doc_id: id,
+        amount_minor: own.reduce((total, line) => total + Number(line.currency_amount_minor ?? Number(line.debit_minor) - Number(line.credit_minor)), 0),
+        number, name: text(party && version.names[String(party)]) ?? text(version.header?.contact_name),
+        description: PAYROLL_SOURCES.has(type) ? null : text(version.header?.description), reference: PAYROLL_SOURCES.has(type) ? null : text(version.header?.reference),
+      });
+    }
+  }
+  return [...found.values()];
+}
+/** Whose name and words stay in payroll. */
+const PAYROLL_SOURCES = new Set(["salary_payment", "employee_advance", "employee_advance_repayment"]);
+
 /** Lines `line` in a reconciliation completed by `@asOf`. */
 const SETTLED = `EXISTS (
   SELECT 1 FROM bank_reconciliation_items bri INNER JOIN bank_reconciliations done ON done.id = bri.reconciliation_id AND done.status = 'completed'
@@ -230,10 +259,11 @@ export function getReconciliationSnapshot(
     WHERE bank_account_id = @account AND status = 'completed' AND id <> @id AND statement_date <= @date AND COALESCE(completed_at, '') <= @asOf ${NEWEST}
   `).get(own) as { id: string; statement_date: string; statement_ending_balance_minor: number; completed_at: string | null } | undefined;
 
-  const bookBalanceMinor = sqlite.prepare(`
+  const changed = changedSince(sqlite, reconciliation.ledger_account_id, at.asOf);
+  const bookBalanceMinor = sum(changed.filter((entry) => entry.date <= at.date)) + (sqlite.prepare(`
     SELECT COALESCE(SUM(${BANK_AMOUNT_SQL}), 0) FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
     WHERE je.status = 'posted' AND jl.account_id = @ledger AND je.date <= @date AND (je.posted_at <= @asOf OR je.source_type = 'opening_balance')
-  `).pluck().get({ date: at.date, asOf: at.asOf, ledger: reconciliation.ledger_account_id }) as number;
+  `).pluck().get({ date: at.date, asOf: at.asOf, ledger: reconciliation.ledger_account_id }) as number);
 
   // Its own lines: those of a completed one, or the matched ones no completed one holds.
   const ownLines = `SELECT line.*, line.rowid AS place FROM bank_statement_lines line WHERE line.bank_account_id = @account AND ${completed
@@ -280,6 +310,20 @@ export function getReconciliationSnapshot(
     SELECT journal_entry_id, doc_id, -amount_minor AS amount_minor FROM (${bankEntriesSql(`ba.id = @account AND je.date > @date AND ${STOOD}`)}) e WHERE ${onStatement} AND amount_minor <> 0
   `).all(at) as { journal_entry_id: string; doc_id: string; amount_minor: number }[];
 
+  if (changed.length) {
+    const firstLine = sqlite.prepare("SELECT MIN(transaction_date) FROM bank_statement_lines WHERE bank_account_id = ? AND created_at <= ?").pluck().get(at.account, at.asOf) as string | null;
+    const matched = sqlite.prepare("SELECT 1 FROM bank_statement_match_items WHERE bank_account_id = ? AND source_type = ? AND source_id = ?");
+    const cleared = sqlite.prepare(`SELECT 1 FROM bank_statement_match_items mi INNER JOIN bank_statement_lines line ON line.id = mi.statement_line_id
+      WHERE mi.bank_account_id = @account AND mi.source_type = @type AND mi.source_id = @doc AND line.transaction_date <= @date AND ${SETTLED}`);
+    for (const entry of changed) {
+      const settledThen = cleared.get({ ...at, type: entry.source_type, doc: entry.doc_id });
+      if (entry.date > at.date) {
+        if (settledThen) bookedLater.push({ journal_entry_id: entry.journal_entry_id, doc_id: entry.doc_id, amount_minor: -entry.amount_minor });
+      } else if (!settledThen && entry.amount_minor) {
+        waiting.push({ ...entry, is_before: entry.date < (firstLine ?? "") ? 1 : 0, matched_later: matched.get(at.account, entry.source_type, entry.doc_id) ? 1 : 0, voided_later: 0 });
+      }
+    }
+  }
   const before = waiting.filter((entry) => entry.is_before);
   const others = [...waiting.filter((entry) => !entry.is_before), ...bookedLater];
   const first = previous ? sqlite.prepare("SELECT id FROM bank_reconciliations WHERE bank_account_id = ? AND status = 'completed' ORDER BY statement_date, completed_at, rowid LIMIT 1").pluck().get(at.account) as string : own.id;
@@ -308,6 +352,7 @@ export function getReconciliationSnapshot(
       SELECT e.journal_entry_id, e.entry_number, e.date, e.source_type, e.source_id, ${ENTRY_TEXTS}
       FROM (${bankEntriesSql("ba.id = @account AND je.id IN (SELECT value FROM json_each(@ids))")}) e ${ENTRY_JOINS}
     `).all({ account: at.account, ids: JSON.stringify(rows.map((row) => row.journal_entry_id)) }) as Omit<SnapshotEntry, "amount_minor" | "doc_id" | "booked_later" | "is_before" | "matched_later">[]).map((row) => [row.journal_entry_id, row]));
+    for (const { posted_at: _posted, doc_id: _doc, amount_minor: _amount, ...entry } of changed) found.set(entry.journal_entry_id, entry);
     return rows.map((row): SnapshotEntry => {
       const entry = found.get(row.journal_entry_id)!;
       return { ...entry, doc_id: row.doc_id, amount_minor: row.amount_minor, booked_later: entry.date > at.date ? 1 : 0, is_before: row.is_before ? 1 : 0, matched_later: row.matched_later ? 1 : 0 };

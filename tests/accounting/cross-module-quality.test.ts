@@ -78,7 +78,7 @@ test("Phase 0 quality changes applied across modules", async (t) => {
     saveApprovalRules(businessId, adminId, [{ entityType: "purchase_invoice", isEnabled: false, thresholdMinor: 0, requireCheckerSeparation: true }]);
   }));
 
-  await t.test("debit notes: draft reference, then an amendment supersedes the journal", () => {
+  await t.test("debit notes: draft reference, then an amendment overwrites its entry", () => {
     const billId = savePurchaseInvoice(businessId, adminId, bill("500.00"), "post");
     const input = (unitPrice: string) => ({
       supplierId, purchaseInvoiceId: billId, date: "2026-11-16", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
@@ -91,8 +91,8 @@ test("Phase 0 quality changes applied across modules", async (t) => {
     const original = sqlite.prepare("SELECT id FROM journal_entries WHERE source_type = 'debit_note' AND source_id = ?").get(noteId) as { id: string };
     saveDebitNote(businessId, adminId, input("120.00"), "post", noteId);
     const types = (sqlite.prepare("SELECT id, source_type FROM journal_entries WHERE source_id IN (?, ?)").all(noteId, `${noteId}:1`) as { id: string; source_type: string }[]);
-    assert.deepEqual(types.map((j) => j.source_type).sort(), ["debit_note", "debit_note_amendment", "debit_note_superseded"]);
-    assert.equal(types.find((j) => j.source_type === "debit_note_superseded")?.id, original.id);
+    assert.deepEqual(types.map((j) => j.source_type).sort(), ["debit_note"]);
+    assert.equal(types[0].id, original.id);
     const vat = sqlite.prepare("SELECT COALESCE(SUM(vat_amount_minor), 0) AS v FROM tax_entries WHERE source_id IN (?, ?)").get(noteId, `${noteId}:1`) as { v: number };
     assert.equal(vat.v, -600);
   });

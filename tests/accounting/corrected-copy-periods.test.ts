@@ -103,9 +103,9 @@ test("two open VAT periods: the corrected copy of an old bill counts once in the
   bills.postPurchaseInvoiceDoc(b, u, copyId!);
   assert.deepEqual(since(), [[100_000, 5_000], [0, 0]]);
 
-  // The copy cancelled for good is a plain void: the old period keeps it, today's takes it back.
+  // The copy cancelled for good leaves the period it is in; today's knows nothing of it.
   run("purchases", copyId!, "cancel", "void");
-  assert.deepEqual(since(), [[100_000, 5_000], [-100_000, -5_000]]);
+  assert.deepEqual(since(), [[0, 0], [0, 0]]);
   sqlite.prepare("DELETE FROM vat_periods WHERE id IN ('p-old', 'p-new')").run();
 });
 
@@ -128,7 +128,7 @@ test("two months without VAT periods: cost, VAT and ageing hold the bill once, a
   bills.postPurchaseInvoiceDoc(b, u, corrected);
   assert.deepEqual(changed(start), [100_000, 0, 0, 5_000], "cost on the bill's date, VAT on its tax date");
   cleanUp(corrected);
-  assert.deepEqual([changed(start), agedAt(monthEnd), agedAt(today)], [[100_000, 0, -100_000, 0], [[nr(corrected), 105_000]], []], "a plain void is dated today");
+  assert.deepEqual([changed(start), agedAt(monthEnd), agedAt(today)], [[0, 0, 0, 0], [], []], "a void leaves its own month");
 });
 
 test("a bill paid in the old month: the payment is credit from its own date and settles the copy", () => {
@@ -144,15 +144,15 @@ test("a bill paid in the old month: the payment is credit from its own date and 
   assert.deepEqual(agedAt(today), []);
 });
 
-test("a plain void of an old bill is dated today, as before", () => {
+test("a void of an old bill leaves the old month, and today is not touched", () => {
   const start = snapshot();
   const id = bill();
   run("purchases", id, "cancel", "void");
-  assert.deepEqual([changed(start), pluck("SELECT date FROM journal_entries WHERE source_type = 'purchase_invoice_void' AND source_id = ?", id)], [[100_000, 5_000, -100_000, -5_000], today]);
+  assert.deepEqual([changed(start), pluck("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?", id)], [[0, 0, 0, 0], 0]);
 });
 
-test("a copy that can't keep the dates: the void or debit note and the copy are both dated today", () => {
-  // Its VAT return is finalized, but the bill has no VAT: voided, and both land today.
+test("a copy that can't keep the dates is dated today, and so is a debit note", () => {
+  // Its VAT return is finalized, but the bill has no VAT: it leaves its month, and the copy is dated today.
   const start = snapshot();
   const plain = bill({}, "300", NO_VAT);
   sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = ? WHERE id = 'default'").run(monthEnd);
@@ -160,7 +160,7 @@ test("a copy that can't keep the dates: the void or debit note and the copy are 
   sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = NULL WHERE id = 'default'").run();
   assert.deepEqual([dates(copy), statusOf(plain)], [{ date: today, taxDate: today }, "void"]);
   bills.postPurchaseInvoiceDoc(b, u, copy);
-  assert.deepEqual(changed(start), [30_000, 0, 0, 0]);
+  assert.deepEqual(changed(start), [0, 0, 30_000, 0]);
 
   // Debited in full by hand while its month is still open: the note is dated today, so the copy is too.
   const debited = bill();
@@ -168,7 +168,7 @@ test("a copy that can't keep the dates: the void or debit note and the copy are 
   const other = run("purchases", debited, "copy", "none").copyId!;
   assert.deepEqual(dates(other), { date: today, taxDate: today });
   bills.postPurchaseInvoiceDoc(b, u, other);
-  assert.deepEqual(changed(start), [130_000, 5_000, 0, 0]);
+  assert.deepEqual(changed(start), [100_000, 5_000, 30_000, 0]);
 
   // Closed: a debit note.
   const closed = bill();
@@ -176,7 +176,7 @@ test("a copy that can't keep the dates: the void or debit note and the copy are 
   const third = run("purchases", closed, "copy", "note").copyId!;
   setFinancialLockDate(b, u, null);
   bills.postPurchaseInvoiceDoc(b, u, third);
-  assert.deepEqual([dates(third), changed(start)], [{ date: today, taxDate: today }, [230_000, 10_000, 0, 0]]);
+  assert.deepEqual([dates(third), changed(start)], [{ date: today, taxDate: today }, [200_000, 10_000, 30_000, 0]]);
   cleanUp(copy, other, third);
 });
 

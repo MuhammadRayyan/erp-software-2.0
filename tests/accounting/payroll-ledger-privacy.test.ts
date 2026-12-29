@@ -79,7 +79,9 @@ const figures = (sqlite: Sqlite) => sqlite.prepare("SELECT je.id, je.entry_numbe
 
 test("no entry of payroll says whose it is", async () => {
   const { b, sqlite, zebedee } = books("Private LLC");
-  const texts = [...lineTexts(sqlite), ...entryTexts(sqlite)];
+  // What was in the books before an edit or a void stands in the history, in the same words.
+  const kept = (sqlite.prepare("SELECT snapshot_json FROM document_history").pluck().all() as string[]).flatMap((json) => (JSON.parse(json) as { entries: { description: string; lines: { description: string }[] }[] }).entries.flatMap((entry) => [entry.description, ...entry.lines.map((line) => line.description)]));
+  const texts = [...lineTexts(sqlite), ...entryTexts(sqlite), ...kept];
   assert.deepEqual(texts.filter((text) => PRIVATE.test(text)), []);
   const number = sqlite.prepare("SELECT p.payslip_number FROM payslips p WHERE p.employee_id = ? AND p.period = ?").pluck().get(zebedee, JAN);
   for (const expected of [`Salaries to pay, ${number}`, `Bonus / Commission, ${number}`, `Salary paid, ${number}`, "Employee advance ADV-0001", "Employee advance ADV-0001 paid back", `Payslip ${number}, January 2026`]) assert.ok(texts.includes(expected), `${expected}\n${texts.join("\n")}`);

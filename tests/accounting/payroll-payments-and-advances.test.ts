@@ -176,13 +176,13 @@ test("the bank can match a salary payment and an advance to its statement", () =
 
 test("a posted payment can be corrected: one employee out, the amount and the ledger follow", () => {
   payments.saveSalaryPayment(businessId, userId, { id: paymentId, date: "2031-02-01", bankAccountId: bank.id, reference: "WPS-JAN", lines: [{ payslipId: january[0], amountMinor: 197_000 }] }, "post");
-  const { payment, lines, amendmentJournals } = payments.getSalaryPayment(businessId, userId, paymentId)!;
-  assert.deepEqual([payment.totalMinor, lines.length, payment.status, amendmentJournals.length], [197_000, 1, "posted", 2]);
+  const { payment, lines, edits } = payments.getSalaryPayment(businessId, userId, paymentId)!;
+  assert.deepEqual([payment.totalMinor, lines.length, payment.status, edits], [197_000, 1, "posted", 1]);
   assert.equal(payslips.getPayslipWithLines(businessId, userId, january[1])!.payslip.payStatus, "unpaid");
   assertTied();
   // Notes alone change nothing in the ledger.
   payments.saveSalaryPayment(businessId, userId, { id: paymentId, date: "2031-02-01", bankAccountId: bank.id, reference: "WPS-JAN", notes: "Sent 1 Feb", lines: [{ payslipId: january[0], amountMinor: 197_000 }] }, "post");
-  assert.equal(payments.getSalaryPayment(businessId, userId, paymentId)!.amendmentJournals.length, 2);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?").pluck().get(paymentId), 1);
 });
 
 test("a paid payslip can't be voided or drop below what was paid; a correction keeps payment and advance right", () => {
@@ -194,7 +194,7 @@ test("a paid payslip can't be voided or drop below what was paid; a correction k
   // 30.00 more overtime: 30.00 is owed again.
   change(lines.map((line) => (line.itemId === OVERTIME ? { ...line, amountMinor: 10_000 } : line)));
   const after = payslips.getPayslipWithLines(businessId, userId, january[0])!;
-  assert.deepEqual([after.payslip.netAmountMinor, after.payslip.payStatus, after.payslip.balanceMinor, after.amendmentJournals.length], [200_000, "partially_paid", 3_000, 2]);
+  assert.deepEqual([after.payslip.netAmountMinor, after.payslip.payStatus, after.payslip.balanceMinor, after.edits], [200_000, "partially_paid", 3_000, 1]);
   assert.throws(() => payslips.savePayslip(businessId, userId, { id: january[0], employeeId: sara, period: "2031-01", date: "2031-01-31", lines }), /stays with its employee/);
   assertTied();
 });

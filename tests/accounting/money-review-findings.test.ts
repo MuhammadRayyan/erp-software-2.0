@@ -466,7 +466,7 @@ test("a void invoice says why, once; a cancelled one offers nothing more to make
     const alone = s.invoice(who, "100.00");
     run(alone, "cancel", "void", "Entered twice");
     const voided = text(await html(u, await open(p.invoice, { invoiceId: alone })));
-    assert.match(voided, /AED 100\.00 Entered twice · Reversal JE-\d+/);
+    assert.match(voided, /AED 100\.00 Entered twice/);
     assert.ok(!/Voided|0\.00 balance|\(reversed\)/.test(voided), voided);
 
     const wrong = s.invoice(who, "100.00");
@@ -518,15 +518,14 @@ test("a foreign refund of several credits is converted once, so the bank line is
 
 // ---------------------------------------------------------------- 6. dates around a voided refund
 
-test("money that a voided refund paid back can't be dated after that refund", () => {
+test("a voided refund never took anything: the money it paid back can get any date", () => {
   for (const side of SIDES) {
     const s = books[side];
     const who = s.party("Moved");
     const advance = s.pays(who, "719.98");
     const id = refund(side, [["payment", advance, "350.08"]]);
     refunds.voidRefund(b, u, side, id);
-    const noun = side === "customer" ? "receipt" : "payment";
-    assert.throws(() => s.editPayment(advance, who, "719.98", [], { date: "2026-04-04" }), new RegExp(`Refund [CS]RF-\\d+ was taken from this ${noun} on 20 Mar 2026 and voided later, so the ${noun} can't be dated after that\\. Choose 20 Mar 2026 or earlier\\.`));
+    s.editPayment(advance, who, "719.98", [], { date: "2026-04-04" });
     s.editPayment(advance, who, "719.98", [], { date: LATER });
     sound();
 
@@ -535,7 +534,7 @@ test("money that a voided refund paid back can't be dated after that refund", ()
     s.pays(who, "100.00", [[target, "100.00"]]);
     const note = s.note(who, target, "100.00");
     refunds.voidRefund(b, u, side, refund(side, [["note", note, "40.00"]], { date: "2026-03-25" }));
-    assert.throws(() => s.note(who, target, "100.00", note, { date: "2026-04-04" }), /can't be dated after that\. Choose 25 Mar 2026 or earlier\./);
+    s.note(who, target, "100.00", note, { date: "2026-04-04" });
     s.note(who, target, "100.00", note, { date: "2026-03-22" });
   }
 });

@@ -202,7 +202,7 @@ test("sales, why it can't be voided: closed period, finalized VAT return, anothe
   sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = NULL WHERE id = 'default'").run();
 
   sqlite.prepare("INSERT INTO vat_periods (id, period_reference, start_date, end_date, filing_due_date, created_at, updated_at) VALUES ('p-old', 'P-OLD', ?, ?, ?, 'x', 'x')").run(addDaysIso(yesterday, -30), yesterday, today);
-  assert.equal(because(first), "its VAT is in another VAT period");
+  assert.equal(because(first), undefined, "an older return that is still open is no obstacle");
   sqlite.prepare("DELETE FROM vat_periods WHERE id = 'p-old'").run();
 
   const item = newItem("Lamp");

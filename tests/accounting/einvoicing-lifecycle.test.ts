@@ -104,7 +104,7 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     saveApprovalRules(businessId, adminId, [{ entityType: "sales_invoice", isEnabled: false, thresholdMinor: 0, requireCheckerSeparation: true }]);
   }));
 
-  await t.test("An amended credit note supersedes its journal instead of rewriting it", () => {
+  await t.test("An amended credit note keeps one entry, and what it was in its history", () => {
     const id = invoice([{ unitPrice: "300.00" }]);
     const input = (unitPrice: string) => ({
       customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: id, date: "2026-11-05", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
@@ -114,13 +114,13 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     const original = sqlite.prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'sales_credit_note' AND source_id = ?").get(noteId) as { id: string; entry_number: string };
     saveCreditNote(businessId, adminId, input("120.00"), "post", noteId);
     const journals = sqlite.prepare("SELECT id, source_type FROM journal_entries WHERE source_id IN (?, ?) ORDER BY posted_at").all(noteId, `${noteId}:1`) as { id: string; source_type: string }[];
-    assert.deepEqual(journals.map((j) => j.source_type).sort(), ["sales_credit_note", "sales_credit_note_amendment", "sales_credit_note_superseded"]);
-    assert.equal(journals.find((j) => j.source_type === "sales_credit_note_superseded")?.id, original.id, "the original entry is kept, relabelled");
+    assert.deepEqual(journals.map((j) => j.source_type).sort(), ["sales_credit_note"]);
+    assert.equal(journals[0].id, original.id, "the same entry, with the new amounts");
     const vat = sqlite.prepare("SELECT COALESCE(SUM(vat_amount_minor), 0) AS vat FROM tax_entries WHERE source_id IN (?, ?)").get(noteId, `${noteId}:1`) as { vat: number };
     assert.equal(vat.vat, -600, "VAT nets to the amended credit (120.00 at 5%)");
     // An edit that does not change the posting adds no amendment.
     saveCreditNote(businessId, adminId, { ...(input("120.00") as object), notes: "memo" } as never, "post", noteId);
-    assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM journal_entries WHERE source_type = 'sales_credit_note_superseded' AND source_id LIKE ?").get(`${noteId}:%`) as { n: number }).n, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id LIKE ?").pluck().get(`${noteId}%`), 1);
   });
 
   await t.test("Cancel with credit note issues a full credit note with reason DL8.61.1.A", () => {

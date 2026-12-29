@@ -183,7 +183,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
     voidReceipt(businessId, adminId, created.id);
     const view = getReceipt(businessId, adminId, created.id);
     assert.equal(view?.receipt.document_status, "void");
-    assert.equal(view?.journals.length, 2);
+    assert.equal(view?.journals.length, 0);
     assert.equal(getInvoice(businessId, adminId, invoiceId)?.balanceMinor, before);
   });
 
@@ -245,7 +245,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
     voidSupplierPayment(businessId, adminId, payment.id);
     const view = getSupplierPayment(businessId, adminId, payment.id);
     assert.equal(view?.payment.document_status, "void");
-    assert.equal(view?.journals.length, 2);
+    assert.equal(view?.journals.length, 0);
     assert.equal(getPurchaseInvoice(businessId, adminId, purchaseInvoiceId)?.balanceMinor, before);
   });
 

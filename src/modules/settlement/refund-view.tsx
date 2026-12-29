@@ -173,7 +173,7 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
             canOpenBankAccount={canViewBanking}
           />
           <DocumentJournalEntries businessId={businessId} userId={userId} sources={[{ type: text.entity, id: refundId }]} />
-          <DocumentHistory businessId={businessId} userId={user.id} type={side === "customer" ? "customer_refund" : "supplier_refund"} id={refundId} />
+          <DocumentHistory businessId={businessId} userId={userId} type={side === "customer" ? "customer_refund" : "supplier_refund"} id={refundId} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

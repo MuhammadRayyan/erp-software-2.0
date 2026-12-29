@@ -326,7 +326,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
   // -------------------------------------------------------------
   // TEST 6: Void / General Ledger Reversal
   // -------------------------------------------------------------
-  await t.test("6. Void Payslip & Automated GL Reversal", () => {
+  await t.test("6. A void payslip leaves the books", () => {
     voidPayslip(testBusinessId, testUserId, payslipId);
 
     const voidedRecord = getPayslipWithLines(testBusinessId, testUserId, payslipId);
@@ -334,23 +334,11 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     assert.equal(voidedRecord.payslip.documentStatus, "void");
     assert.equal(getAdvance(testBusinessId, testUserId, advanceId)!.advance.balanceMinor, 600000, "voiding gives the advance its balance back");
 
-    // Verify reversal journal entry was posted
-    const reversal = context.sqlite.prepare(`
-      SELECT id, entry_number FROM journal_entries
-      WHERE source_type = 'payslip_void' AND source_id = ?
-    `).get(payslipId) as { id: string; entry_number: string } | undefined;
-
-    assert.ok(reversal, "Reversal journal entry must be created");
-
-    const reversalLines = context.sqlite.prepare(`
-      SELECT account_id, debit_minor, credit_minor FROM journal_lines WHERE journal_entry_id = ?
-    `).all(reversal.id) as Array<{ account_id: string; debit_minor: number; credit_minor: number }>;
-
-    const revDebit = reversalLines.reduce((s, l) => s + l.debit_minor, 0);
-    const revCredit = reversalLines.reduce((s, l) => s + l.credit_minor, 0);
-    assert.equal(revDebit, 1700000);
-    assert.equal(revCredit, 1700000);
-    assert.equal(revDebit, revCredit);
+    // Its entry is out of the books and stands in the history.
+    assert.equal(context.sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?").pluck().get(payslipId), 0);
+    const kept = JSON.parse(context.sqlite.prepare("SELECT snapshot_json FROM document_history WHERE document_id = ? AND action = 'voided'").pluck().get(payslipId) as string) as { entries: { lines: { debit_minor: number; credit_minor: number }[] }[] };
+    assert.equal(kept.entries[0].lines.reduce((sum, line) => sum + line.debit_minor, 0), 1700000);
+    assert.equal(kept.entries[0].lines.reduce((sum, line) => sum + line.credit_minor, 0), 1700000);
   });
 
   // -------------------------------------------------------------

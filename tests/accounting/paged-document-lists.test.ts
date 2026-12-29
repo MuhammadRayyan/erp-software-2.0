@@ -170,7 +170,7 @@ test("search looks through every page and takes %, _ and \\ as typed", () => {
   const orderNumber = pluck<string>("SELECT order_number FROM sales_orders WHERE id = ?", open);
   assert.deepEqual(list("delivery-note", { q: orderNumber }).rows.map((row) => row.id), [note], "a delivery note by its order");
   assert.deepEqual(list("journal", { q: "100% draft" }).rows.map((row) => row.id), [draftJournal]);
-  assert.equal(total("journal", { q: "credit note void" }), list("journal", { type: "sales_credit_note_void" }).total, "an entry by its source's name");
+  assert.equal(total("journal", { q: "sales credit note" }), list("journal", { type: "sales_credit_note" }).total, "an entry by its source's name");
 });
 
 // ---------------------------------------------------------------- filters, old links, revisions
@@ -193,7 +193,7 @@ test("old links still filter: party id or name, project, dates, status, invoicin
   const { options } = list("sales-quote", { q: "nothing at all" });
   assert.ok(options.parties!.some((option) => option.value === odd), "choices do not depend on the filters");
   assert.ok(options.projects!.some((option) => option.value === project && option.label === "Paged tower"));
-  assert.ok(list("journal").options.sources!.some((option) => option.value === "sales_credit_note_void" && option.label === "Sales credit note void"));
+  assert.ok(list("journal").options.sources!.some((option) => option.value === "sales_credit_note" && option.label === "Sales credit note"));
 });
 
 test("a draft revision is listed beside the quote in force; a replaced one only when asked for", () => {

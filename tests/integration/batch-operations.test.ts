@@ -234,14 +234,11 @@ test("Batch Operations & Bulk Document Actions Suite", async (t) => {
     assert.ok(voidResult.errors[0], "Error must be recorded for invB");
     assert.match(voidResult.errors[0].error, /Receipts or credit are applied to it\. Use Cancel or correct on /);
 
-    // Verify invA is void and has GL reversal journal entry
+    // invA is void and out of the books
     const voidedA = getInvoice(businessId, userId, invAId);
     assert.equal(voidedA?.invoice.documentStatus, "void");
 
-    const reversalEntry = sqlite
-      .prepare("SELECT id FROM journal_entries WHERE source_type = 'sales_invoice_void' AND source_id = ?")
-      .get(invAId) as { id: string } | undefined;
-    assert.ok(reversalEntry, "GL reversal entry should exist for voided sales invoice");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?").pluck().get(invAId), 0);
 
     // invB remains posted
     const stillPostedB = getInvoice(businessId, userId, invBId);

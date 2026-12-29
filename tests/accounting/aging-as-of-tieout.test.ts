@@ -26,6 +26,7 @@ const { REPORT_PRINTS } = await import("../../src/modules/reports/report-prints"
 const { reportCsv } = await import("../../src/modules/reports/report-export");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 
+const { reverseTransaction } = await import("../../src/modules/accounting/services/posting-service");
 const seeded = await seedDemoData();
 const businessId = seeded.business.id;
 const adminId = seeded.admin.id;
@@ -161,7 +162,27 @@ test("payables: bills, partial payments, debit notes and FX tie out at every as-
   assert.equal(getPayablesAging(businessId, adminId, "2035-03-04").rows.some((row) => row.document_id === advance.id), false);
 });
 
-test("a void counts from its reversal date: earlier as-of dates still see the document", () => {
+/** As voids were booked before the history: the entry stays, its reversal is dated today. Old books have them. */
+function voidTheOldWay(kind: "receipt" | "supplier_payment", id: string) {
+  sqlite.transaction(() => {
+    reverseTransaction(sqlite, { originalSourceType: kind, originalSourceId: id, reversalSourceType: `${kind}_void`, reversalSourceId: id, date: getBusinessTodayIso(), description: "Void" });
+    sqlite.prepare(`UPDATE ${kind === "receipt" ? "receipts" : "supplier_payments"} SET document_status = 'void', voided_at = ? WHERE id = ?`).run(new Date().toISOString(), id);
+  })();
+}
+
+test("a void receipt never counted, on any date", () => {
+  const today = getBusinessTodayIso();
+  const shift = (days: number) => new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+  const invoiceId = createInvoice(businessId, adminId, {
+    customerId: aedCustomer.id, invoiceDate: shift(-40), taxDate: shift(-40), dueDate: shift(-10), reference: "AGING-VOID-NOW",
+    lines: [{ description: "Void fixture", quantity: "1", unitPrice: "300.00", salesAccountId: accounting.sales, taxCodeId: noVat }],
+  }, "post");
+  const receipt = createReceipt(businessId, adminId, { customerId: aedCustomer.id, invoiceId, date: shift(-20), bankAccountId: accounting.bank, amount: "300.00", reference: "AGING-VOID-NOW" });
+  voidReceipt(businessId, adminId, receipt.id);
+  for (const day of [-30, -20, -5, 0]) assert.equal(assertTiesOut(shift(day)).ar.rows.find((row) => row.document_id === invoiceId)!.base_carrying_minor, 30_000);
+});
+
+test("a void from before the history counts from its reversal date: earlier as-of dates still see the document", () => {
   const today = getBusinessTodayIso();
   const shift = (days: number) => new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
   const invoiceId = createInvoice(businessId, adminId, {
@@ -171,7 +192,7 @@ test("a void counts from its reversal date: earlier as-of dates still see the do
   const receipt = createReceipt(businessId, adminId, {
     customerId: aedCustomer.id, invoiceId, date: shift(-20), bankAccountId: accounting.bank, amount: "300.00", reference: "AGING-VOID-RCPT",
   });
-  voidReceipt(businessId, adminId, receipt.id);
+  voidTheOldWay("receipt", receipt.id);
   const before = assertTiesOut(shift(-5)).ar;
   assert.equal(before.rows.some((row) => row.document_id === invoiceId), false, "receipt was still effective before its void date");
   const now = assertTiesOut(today).ar;
@@ -223,7 +244,7 @@ for (const currency of ["AED", "USD"] as const) {
     const at = (days: number) => getReceivablesAging(businessId, adminId, daysAgo(days)).rows.find((row) => row.document_id === invoiceId);
 
     const first = receive(30, "333.33", "3.700000");
-    voidReceipt(businessId, adminId, first.id);
+    voidTheOldWay("receipt", first.id);
     receive(20, "100.00", "3.650000");
     assertTiesOutEveryDay(55);
     receive(25, "233.33", "3.650000");
@@ -258,7 +279,7 @@ for (const currency of ["AED", "USD"] as const) {
     const at = (days: number) => getPayablesAging(businessId, adminId, daysAgo(days)).rows.find((row) => row.document_id === billId);
 
     const first = pay(30, "333.33", "3.700000");
-    voidSupplierPayment(businessId, adminId, first.id);
+    voidTheOldWay("supplier_payment", first.id);
     pay(20, "100.00", "3.650000");
     assertTiesOutEveryDay(55);
     pay(25, "233.33", "3.650000");

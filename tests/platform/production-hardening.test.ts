@@ -140,10 +140,9 @@ test("Production hardening: permissions, financial state, recovery and startup",
     const edited = getPayslipWithLines(businessId, admin, id)!;
     assert.equal(edited.payslip.documentStatus, "posted");
     assert.equal(edited.payslip.netAmountMinor, 120000);
-    assert.notEqual(edited.payslip.journalEntryId, (before[0] as typeof edited).payslip.journalEntryId);
-    assert.equal(edited.amendmentJournals.length, 2);
-    // Old entry, its reversal and the new one together leave just the new amount.
-    const net = () => sqlite.prepare("SELECT SUM(l.debit_minor) - SUM(l.credit_minor) AS off, SUM(CASE WHEN l.account_id=? THEN l.debit_minor-l.credit_minor ELSE 0 END) AS expense FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id WHERE e.status='posted' AND (e.source_id=? OR e.source_id LIKE ? || ':%')").get(expense, id, id);
+    assert.equal(edited.payslip.journalEntryId, (before[0] as typeof edited).payslip.journalEntryId, "the same entry, with the new amount");
+    assert.equal(edited.edits, 1);
+    const net = () => sqlite.prepare("SELECT COALESCE(SUM(l.debit_minor) - SUM(l.credit_minor), 0) AS off, COALESCE(SUM(CASE WHEN l.account_id=? THEN l.debit_minor-l.credit_minor ELSE 0 END), 0) AS expense FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id WHERE e.status='posted' AND (e.source_id=? OR e.source_id LIKE ? || ':%')").get(expense, id, id);
     assert.deepEqual(net(), { off: 0, expense: 120000 });
     assert.throws(() => savePayslip(businessId, admin, { ...input, id: randomUUID() }), /not found/);
     reconcileBusinessDatabase(sqlite);

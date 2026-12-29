@@ -143,20 +143,20 @@ test("a payment from before the first statement that the bank paid later, or tha
   const first = start(other, "2026-05-05", "1100.00");
   assert.deepEqual(figures(first), [110_000, 80_000, 0, 30_000]);
   voidBankTransaction(b, u, wrong);
-  assert.deepEqual([figures(first), waiting(first)], [[110_000, 80_000, -30_000, 0], [["Never paid", -30_000]]]);
-  assert.deepEqual(figures(first, [`-${wrong}`]), [110_000, 80_000, 0, 30_000]);
-  // Completed as paid and voided after that, it shows the same when it is undone.
-  const third = newBank("Voided after");
+  assert.deepEqual([figures(first), waiting(first)], [[110_000, 110_000, 0, 0], []], "it is out of the books, and nothing waits for it");
+  // Counted as paid in a completed reconciliation, it can't be taken out or changed behind its back.
+  const third = newBank("Counted as paid");
   book(third, "2026-04-01", 1000, "Start");
   const paid = book(third, "2026-04-20", -300, "Paid, then sent back");
   importRows(third, "2026-05-01,SALE,100.00");
   book(third, "2026-05-01", 100, "Sale", "SALE");
   const done = start(third, "2026-05-05", "800.00");
   complete(third, done);
-  voidBankTransaction(b, u, paid);
+  assert.throws(() => voidBankTransaction(b, u, paid), /The reconciliation to 05 May 2026 counts this as paid\. If the money came back, record that on the day it did/);
   assert.deepEqual(figures(done), [80_000, 80_000, 0, 0]);
-  const said = reconciliations.undoReconciliation(b, u, third.id, done);
-  assert.deepEqual([said, figures(done, said)], [[`-${paid}`], [80_000, 80_000, 0, 0]]);
+  reconciliations.undoReconciliation(b, u, third.id, done);
+  voidBankTransaction(b, u, paid);
+  assert.deepEqual(figures(done)[1], 110_000);
 });
 
 test("several old payments not paid yet keep their names: completed, undone, edited and in the next reconciliation", () => {
@@ -214,9 +214,9 @@ test("a completed reconciliation opens with the same figures, whatever is booked
   const today = getBusinessTodayIso();
   const next = start(bank, today, "83.00");
   assert.deepEqual([figures(next), waiting(next)], [[8_300, 8_200, -100, 0], [["Forgotten", -100]]]);
-  // Before the day of the void only the payment itself is there.
+  // What was voided is gone from every day.
   const between = start(bank, addDaysIso(today, -1), "83.00");
-  assert.deepEqual([figures(between), waiting(between)], [[8_300, 7_700, -600, 0], [["Forgotten", -100], ["Typed twice", -500]]]);
+  assert.deepEqual([figures(between), waiting(between)], [[8_300, 8_200, -100, 0], [["Forgotten", -100]]]);
 });
 
 test("the first statement's own day may go on, an older file changes nothing, and a line booked later says so", () => {

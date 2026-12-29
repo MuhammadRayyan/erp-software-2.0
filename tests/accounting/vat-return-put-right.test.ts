@@ -264,8 +264,13 @@ test("the audit file: the supplier's number, the country, lines per document, no
   assert.deepEqual([bought!.label, bought!.netMinor, bought!.recoverableMinor], ["Total purchases", totals.purchasesNetAedMinor, report.vat201.box13RecoverableMinor]);
   assert.deepEqual(sqlite.prepare("SELECT SUM(output_vat_minor) AS o, SUM(recoverable_vat_minor) AS r FROM tax_entries WHERE tax_date BETWEEN ? AND ?").get(from, to), { o: totals.suppliesVatAedMinor, r: totals.purchasesVatAedMinor });
 
-  // A version whose reversal is on another day (old data) stays, so the file still adds up for either month.
-  sqlite.prepare("UPDATE tax_entries SET tax_date = '2026-06-01' WHERE source_type = 'purchase_invoice_amendment' AND source_id LIKE ?").run(`${bill}:%`);
+  // A version that was taken back on another day (old data) stays, so the file still adds up for either month.
+  for (const [suffix, day, sign] of [["superseded", "2026-05-04", 1], ["amendment", "2026-06-01", -1]] as const) {
+    const row = sqlite.prepare("SELECT * FROM tax_entries WHERE source_id = ? LIMIT 1").get(bill) as Record<string, unknown>;
+    const signed = Object.fromEntries(Object.entries(row).map(([name, value]) => [name, /_minor$/.test(name) ? sign * Number(value) : value]));
+    Object.assign(signed, { id: `old-${suffix}`, source_type: `purchase_invoice_${suffix}`, source_id: `${bill}:1`, tax_date: day });
+    sqlite.prepare(`INSERT INTO tax_entries (${Object.keys(signed).join(", ")}) VALUES (${Object.keys(signed).map((name) => `@${name}`).join(", ")})`).run(signed);
+  }
   for (const [start, end] of [[from, to], ["2026-06-01", "2026-06-30"]] as const) {
     const net = sqlite.prepare("SELECT SUM(base_net_minor) FROM tax_entries WHERE direction = 'purchases' AND tax_date BETWEEN ? AND ?").pluck().get(start, end);
     assert.equal(generateFtaAuditFile(b, u, { dateFrom: start, dateTo: end }).totals.purchasesNetAedMinor, net);
@@ -277,7 +282,7 @@ test("the list behind a box: the supplier's number and totals over everything, i
   const bill = buy("2026-05-04", "JE-INV-9", ["100.00"]);
   buy("2026-05-04", "JE-INV-9", ["120.00"], bill);
   const rows = getVatTransactionDetail(b, u, {});
-  assert.ok(rows.length === 3 && rows.every((row) => row.supplier_number === "JE-INV-9"), "also on the versions an edit left");
+  assert.ok(rows.length === 1 && rows.every((row) => row.supplier_number === "JE-INV-9"), "once, however often it is edited");
   assert.deepEqual(vatDetailTotals(rows).map(({ label, netMinor, vatMinor, recoverableMinor }) => [label, netMinor, vatMinor, recoverableMinor]), [["Total", 12_000, 600, 600]]);
   assert.deepEqual(vatDetailTotals([]), []);
   sell("2026-05-04", ["10.00"]);

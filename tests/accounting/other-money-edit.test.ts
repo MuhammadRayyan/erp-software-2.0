@@ -68,7 +68,7 @@ function books() {
   /** What the VAT records hold of a document: its rows now, and the sum with everything an edit left behind. */
   const vat = (id: string) => ({
     rows: all("SELECT tax_date, vat_category, net_amount_minor AS net, vat_amount_minor AS vat FROM tax_entries WHERE source_type = 'bank_transaction' AND source_id = ? ORDER BY net", id).map(Object.values),
-    sum: all("SELECT SUM(net_amount_minor) AS net, SUM(vat_amount_minor) AS vat FROM tax_entries WHERE source_id = ? OR source_id GLOB ?", id, `${id}:*`).map(Object.values)[0],
+    sum: all("SELECT COALESCE(SUM(net_amount_minor), 0) AS net, COALESCE(SUM(vat_amount_minor), 0) AS vat FROM tax_entries WHERE source_id = ? OR source_id GLOB ?", id, `${id}:*`).map(Object.values)[0],
   });
   const entries = (id: string) => all("SELECT source_type, date FROM journal_entries WHERE source_id = ? OR source_id GLOB ? ORDER BY rowid", id, `${id}:*`).map(Object.values);
   const bankLine = (date: string, amount: string, account = bank) => {
@@ -148,7 +148,7 @@ test("a posted expense is changed under its number: ledger, VAT, project and ban
   // Amount: the bank line is free again.
   oneLine({ amount: "210" });
   assert.deepEqual([costs(OPERATING), balance(VAT_IN), balance(bank.ledger), vat(id).rows, vat(id).sum], [20_000, 1_000, -21_000, [[DAY, "standard", 20_000, 1_000]], [20_000, 1_000]]);
-  assert.deepEqual(entries(id), [["bank_transaction_superseded", DAY], ["bank_transaction_amendment", DAY], ["bank_transaction", DAY]], "the old entry is taken back on its own day");
+  assert.deepEqual(entries(id), [["bank_transaction", DAY]], "one entry, however often it is edited");
   assert.equal(lineStatus(line), "unmatched");
 
   // Day: earlier keeps the bank line, past its line frees it.
@@ -177,7 +177,7 @@ test("a posted expense is changed under its number: ledger, VAT, project and ban
   edit(id, { type: "money_in" });
   assert.deepEqual([balance(second.ledger), read(id).transaction.transaction_number, read(id).transaction.document_status], [21_000, number, "posted"]);
   assert.equal(getBankTransactionHistory(b, u, second.id).length, 1, "the account shows what stands now");
-  assert.match(String(pluck("SELECT summary FROM activity_logs WHERE entity_id = ? ORDER BY rowid DESC LIMIT 1", id)), new RegExp(`^Updated receipt ${number}; journal JE-\\S+ reversed by JE-\\S+ and posted again$`));
+  assert.match(String(pluck("SELECT summary FROM activity_logs WHERE entity_id = ? ORDER BY rowid DESC LIMIT 1", id)), new RegExp(`^Updated receipt ${number}; journal entry JE-\\S+ updated$`));
 
   // Void takes back what stands, and nothing more.
   T.voidBankTransaction(b, u, id);
@@ -337,7 +337,7 @@ test("a transfer from euros to dirhams, edited and voided: the exchange result g
   assert.equal(lineStatus(out), "unmatched");
   assert.throws(() => X.updateBankTransfer(b, u, id, { ...stale, reference: "x" }), /changed this transfer/);
   assert.throws(() => X.updateBankTransfer(b, u, id, { ...now(), toBankAccountId: euros.id }), /must differ/);
-  assert.deepEqual(all("SELECT date, source_type FROM journal_entries WHERE source_id GLOB ? OR source_id = ? ORDER BY rowid", `${id}:*`, id).map((row) => row.date), [DAY, DAY, DAY, DAY, "2026-03-12"], "each is taken back on its own day");
+  assert.deepEqual(all("SELECT date, source_type FROM journal_entries WHERE source_id GLOB ? OR source_id = ? ORDER BY rowid", `${id}:*`, id).map((row) => row.date), ["2026-03-12"], "one entry, on the day it has now");
   // The other way round, then in one currency.
   X.updateBankTransfer(b, u, id, { ...now(), fromBankAccountId: bank.id, toBankAccountId: euros.id, amount: "430", toAmount: "100" });
   assert.deepEqual(books4(), [43_000, -43_000, 0, 0, 10_000]);
@@ -389,10 +389,10 @@ test("the VAT of a receipt is in the emirate its form shows: the one chosen, els
   assert.deepEqual([now(id), perEmirate()], [[[AJMAN], AJMAN], { ajman: 5_000 }]);
   edit(id, { supplyEmirate: "" });
   assert.deepEqual([now(id), perEmirate()], [[[DUBAI], DUBAI], { dubai: 5_000 }], "back to the business's");
-  assert.equal(entries(id).length, 3);
+  assert.equal(entries(id).length, 1);
   edit(id, { supplyEmirate: "" });
   edit(id, { supplyEmirate: DUBAI, reference: "R" });
-  assert.equal(entries(id).length, 3, "the same one said twice is no change");
+  assert.equal(pluck("SELECT COUNT(*) FROM document_history WHERE document_id = ?", id), 2, "the same one said twice is no change; the reference is");
 
   // The business moves: what is posted stays where it was, whatever else is changed, until somebody chooses.
   sqlite.prepare("UPDATE business_tax_settings SET default_supply_emirate = 'sharjah'").run();
@@ -403,7 +403,7 @@ test("the VAT of a receipt is in the emirate its form shows: the one chosen, els
   forget();
   assert.equal(T.bankTransactionToInput(read(id)).supplyEmirate, DUBAI);
   edit(id, { reference: "words" });
-  assert.deepEqual([now(id), entries(id).length], [[[DUBAI], DUBAI], 5]);
+  assert.deepEqual([now(id), entries(id).length], [[[DUBAI], DUBAI], 1]);
   forget();
   recodeSelectedLines(b, u, { action: { type: "account", targetAccountId: EQUITY }, lines: [{ lineId: String(read(id).lines[0]!.id), sourceType: "bank_transaction", sourceId: id }] });
   assert.deepEqual([now(id), perEmirate()], [[[DUBAI], DUBAI], { dubai: 10_000 }], "Find & recode asks nobody, so it keeps it");
@@ -448,7 +448,7 @@ test("a tax date left on money without VAT changes nothing until the day changes
   assert.throws(() => edit(id, (now) => ({ ...FORM, lines: [{ ...now.lines[0]!, amount: "31" }] })), /Books are closed/);
   setFinancialLockDate(b, u, null);
   edit(id, { ...FORM, date: "2026-03-11" });
-  assert.deepEqual([dates(), entries(id).length], [["2026-03-11", "2026-03-11"], 3]);
+  assert.deepEqual([dates(), entries(id).length], [["2026-03-11", "2026-03-11"], 1]);
   // With VAT it is on the form, so emptied means the day itself.
   edit(id, (now) => ({ taxDate: "2026-02-10", lines: [{ ...now.lines[0]!, taxCodeId: VAT }] }));
   edit(id, { ...FORM });
@@ -473,6 +473,6 @@ test("Find & recode writes the VAT rows a line needs on its new account", () => 
   move(SALES);
   assert.deepEqual([vat(id).rows.length, vat(id).sum, balance(SALES), balance(EQUITY)], [2, [10_100, 0], -10_100, 0]);
   move(EQUITY);
-  assert.deepEqual([vat(id).rows.length, vat(id).sum, entries(id).length], [1, [100, 0], 5]);
+  assert.deepEqual([vat(id).rows.length, vat(id).sum, entries(id).length], [1, [100, 0], 1]);
   agrees();
 });

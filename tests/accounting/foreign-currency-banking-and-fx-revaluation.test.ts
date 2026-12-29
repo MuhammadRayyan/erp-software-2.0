@@ -215,14 +215,13 @@ test("a bank transaction on a USD bank is entered in USD and posted in base at t
   assert.deepEqual(lineFor(lines, usdBank.ledgerAccountId), { account_id: usdBank.ledgerAccountId, debit_minor: 0, credit_minor: 18_250, currency_amount_minor: -5_000 });
   assert.equal(lineFor(lines, settings.expense)?.debit_minor, 18_250);
 
-  // Voiding reverses the bank-currency amount along with the base amount.
+  // Voiding takes the bank-currency amount out along with the base amount.
   const voided = saveBankTransaction(businessId, adminId, {
     bankAccountId: usdBank.id, date: "2036-01-15", taxDate: "2036-01-15", type: "money_in", description: "Posted in error",
     lines: [{ accountId: settings.sales, taxCodeId: "tax-out-of-scope", description: "Error", amount: "20.00" }],
   }, "post");
   voidBankTransaction(businessId, adminId, voided);
-  assert.deepEqual(lineFor(journalLines("bank_transaction_void", voided), usdBank.ledgerAccountId),
-    { account_id: usdBank.ledgerAccountId, debit_minor: 0, credit_minor: 7_300, currency_amount_minor: -2_000 });
+  assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?").pluck().get(voided), 0);
 });
 
 test("transfers between currencies take both amounts and book the conversion difference as realized FX", () => {

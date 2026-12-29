@@ -9,9 +9,12 @@ import { findSchemaObjectDrift, referenceTriggerNames } from "../../src/core/db/
 // that way; v66 restored them). Removing or renaming a trigger is a deliberate
 // change: update this list in the same commit.
 const EXPECTED_TRIGGERS = [
+  "books_openings_no_delete",
   "debit_notes_party_currency_delete",
   "debit_notes_party_currency_insert",
   "debit_notes_party_currency_update",
+  "document_history_no_delete",
+  "document_history_no_update",
   "document_templates_builtin_locked",
   "einvoice_document_production_accepted_final",
   "einvoice_document_submitted_immutable",

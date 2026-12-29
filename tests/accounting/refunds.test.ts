@@ -228,7 +228,7 @@ test("a posted refund is edited like a receipt: reversed on its own date and pos
 
   // Wording only: the ledger is left alone.
   refunds.updateRefund(b, u, "customer", id, { date: LATER, bankAccountId: main.ledger, lines: [from("payment", one.id, "100")], reference: "New ref" });
-  assert.deepEqual([refunds.getRefund(b, u, "customer", id)!.amendmentJournals.length, refunds.getRefund(b, u, "customer", id)!.refund.reference], [0, "New ref"]);
+  assert.deepEqual([refunds.getRefund(b, u, "customer", id)!.refund.date === LATER, refunds.getRefund(b, u, "customer", id)!.refund.reference], [true, "New ref"]);
 
   const form = getRefundFormData(b, u, "customer", "AED", refunds.getRefund(b, u, "customer", id)!);
   assert.deepEqual(form.credits.filter((credit) => credit.partyId === who).map((credit) => [credit.sourceId, credit.leftMinor]), [[one.id, 10_000], [two.id, 8_000]], "its own share counts as left again");
@@ -239,10 +239,10 @@ test("a posted refund is edited like a receipt: reversed on its own date and pos
 
   const record = refunds.getRefund(b, u, "customer", id)!;
   assert.deepEqual([record.refund.refund_number, record.refund.amount_minor, record.refund.date], [refundNumber, 12_000, "2026-03-25"]);
-  assert.deepEqual(record.amendmentJournals.map((row) => row.kind), ["superseded", "reversal"]);
+  assert.equal(record.edits, 2, "the words, then the money");
   assert.deepEqual([balance(main.ledger) - start[0], balance(second.ledger) - start[1]], [0, -12_000]);
   assert.deepEqual([left("customer", "payment", one.id), left("customer", "payment", two.id)], [6_000, 0]);
-  assert.match(summaries(id).at(-1)!, /from AED 100\.00 to AED 120\.00; journal .+ reversed by .+ and posted again; pays back REC-\d+ 40\.00, REC-\d+ 80\.00 instead of REC-\d+ 100\.00/);
+  assert.match(summaries(id).at(-1)!, /from AED 100\.00 to AED 120\.00; journal entry JE-\d+ updated; pays back REC-\d+ 40\.00, REC-\d+ 80\.00 instead of REC-\d+ 100\.00/);
   assert.match(summaries(two.id).at(-1)!, /it pays back AED 80\.00 of REC-/);
   sound();
 
@@ -452,7 +452,7 @@ test("foreign rounding differences are booked, and undone when the note is edite
   assert.deepEqual(live, [1, 0, 1], "one entry holds the whole difference, however often the note stepped in");
   const before = balance(settings().gain) + balance(settings().loss);
   voidCreditNote(b, u, note);
-  assert.deepEqual([entries("customer", note, "_void"), balance(settings().gain) + balance(settings().loss) - before], [1, -1]);
+  assert.deepEqual([entries("customer", note), balance(settings().gain) + balance(settings().loss) - before], [0, -1]);
   assert.equal(owed(target), 135, "the invoice stands alone again");
 
   const them = supplier("Rounding");

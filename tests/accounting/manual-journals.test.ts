@@ -279,7 +279,7 @@ test("editing a posted entry replaces its ledger lines, keeps its number, and lo
   trialBalanced();
 });
 
-test("void reverses once; a void entry can't be edited, voided again or deleted, and drafts only can be deleted", () => {
+test("void takes the entry out; a void entry can't be edited or voided again", () => {
   const before = balance(depreciation);
   const id = save(pair("300"));
   assert.throws(() => J.deleteManualJournal(b, owner, id), /Only a draft/);
@@ -287,18 +287,18 @@ test("void reverses once; a void entry can't be edited, voided again or deleted,
   J.voidManualJournal(b, owner, id);
   assert.equal(balance(depreciation), before);
   assert.equal(status(id), "void");
-  assert.ok(ledger(id, "manual_journal_void"));
+  assert.equal(ledger(id, "manual_journal"), undefined);
   assert.throws(() => J.voidManualJournal(b, owner, id), /Only a posted/);
   assert.throws(() => save(pair("1"), "post", {}, id), /void journal entry cannot be edited/);
   assert.throws(() => J.postManualJournal(b, owner, id), /Only a draft/);
   assert.equal(findRecodableLines(b, owner, { sourceType: "manual_journal" }).some((line) => line.sourceId === id), false);
-  assert.equal(listDocumentJournals(b, owner, [{ type: "manual_journal", id }]).length, 2, "the entry and its reversal");
+  assert.equal(listDocumentJournals(b, owner, [{ type: "manual_journal", id }]).length, 0, "nothing of it is left in the books");
 
-  // A future-dated entry is reversed on its own date.
+  // The same for one dated ahead.
   const future = addDaysIso(today, 40);
   const later = save(pair("5"), "post", { date: future });
   J.voidManualJournal(b, owner, later);
-  assert.equal(ledger(later, "manual_journal_void")!.date, future);
+  assert.equal(ledger(later, "manual_journal"), undefined);
 
   const draft = save(pair("4"), "draft");
   J.deleteManualJournal(b, owner, draft);
@@ -477,7 +477,7 @@ test("documents show their entries: posting, reversal, and what a receipt's refu
   assert.equal(lines.reduce((sum, line) => sum + line.debit_minor - line.credit_minor, 0), 0);
   assert.equal(lines.reduce((sum, line) => sum + line.debit_minor, 0), 10_500);
   voidInvoice(b, owner, posted);
-  assert.deepEqual(listDocumentJournals(b, owner, [{ type: "sales_invoice", id: posted }]).map((row) => row.source_type), ["sales_invoice", "sales_invoice_void"]);
+  assert.deepEqual(listDocumentJournals(b, owner, [{ type: "sales_invoice", id: posted }]).map((row) => row.source_type), []);
 
   const bank = (sqlite.prepare("SELECT ledger_account_id AS id FROM bank_accounts LIMIT 1").get() as { id: string } | undefined)?.id ?? "acct-bank-1010";
   const receiptId = createReceipt(b, owner, { customerId, bankAccountId: bank, date: today, amount: "50.00", currencyCode: "AED" } as never).id;
@@ -487,7 +487,7 @@ test("documents show their entries: posting, reversal, and what a receipt's refu
   const receiptTypes = () => listDocumentJournals(b, owner, [{ type: "receipt", id: receiptId }]).map((row) => row.source_type);
   assert.deepEqual(receiptTypes(), ["receipt", "customer_refund"]);
   party.voidCustomerRefund(b, owner, typeof refund === "string" ? refund : (refund as { id: string }).id);
-  assert.deepEqual(receiptTypes(), ["receipt", "customer_refund", "customer_refund_void"]);
+  assert.deepEqual(receiptTypes(), ["receipt"]);
   // Every page's query runs, and finds nothing for a document that does not exist.
   for (const type of ["purchase_invoice", "sales_credit_note", "debit_note", "supplier_payment", "delivery_note", "goods_receipt", "stock_adjustment", "bank_transaction", "bank_transfer", "payslip", "pdc", "fx_revaluation"]) {
     assert.deepEqual(listDocumentJournals(b, owner, [{ type, id: "none" }]), [], type);

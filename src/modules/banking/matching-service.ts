@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
+import { formatDate } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import type { MatchCandidate, MatchSourceRef, MatchSourceType } from "./matching-types";
 import { HELD_BY_BANK, linesOpenText, reconciledText } from "./words";
@@ -346,6 +347,7 @@ export function recordMatchItems(sqlite: Sqlite, statementLineId: string, bankAc
  * again (a split line releases all of its other entries too).
  */
 export function releaseStatementMatchesForSource(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, held?: string) {
+  assertNotCountedAsPaid(sqlite, sourceType, sourceId);
   for (const line of assertSourceNotReconciled(sqlite, sourceType, sourceId, held)) unmatchLine(sqlite, line.id);
 }
 
@@ -359,6 +361,7 @@ export function releaseStatementMatchesForSource(sqlite: Sqlite, sourceType: Mat
  */
 export function releaseStatementMatchesForChange(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, change: { accountOrAmount: boolean; from: string; to: string; bankAccountId?: string }) {
   if (!change.accountOrAmount && change.to === change.from) return;
+  assertNotCountedAsPaid(sqlite, sourceType, sourceId, change.bankAccountId);
   const dateOf = sqlite.prepare("SELECT transaction_date FROM bank_statement_lines WHERE id = ?").pluck();
   for (const line of assertSourceNotReconciled(sqlite, sourceType, sourceId, HELD_BY_BANK, change.bankAccountId)) {
     if (change.accountOrAmount || (change.to > change.from && String(dateOf.get(line.id)) < change.to)) unmatchLine(sqlite, line.id);
@@ -372,6 +375,39 @@ const LINES_OF_SOURCE = `
   UNION
   SELECT id, bank_account_id FROM bank_statement_lines
   WHERE match_status IN ('matched', 'created') AND matched_source_type = @type AND matched_source_id = @source`;
+
+/** What a first reconciliation had as `notYet` when it was completed; empty when the log no longer has it. */
+export function notYetOf(sqlite: Sqlite, bankAccountId: string, reconciliationId: string): string[] {
+  const details = sqlite.prepare(`
+    SELECT details_json FROM activity_logs WHERE entity_type = 'bank_reconciliation' AND entity_id = ? AND action = 'reconciled'
+      AND json_extract(details_json, '$.reconciliationId') = ? ORDER BY rowid DESC LIMIT 1
+  `).pluck().get(bankAccountId, reconciliationId) as string | undefined;
+  return (details && (JSON.parse(details) as { notYet?: string[] }).notYet) || [];
+}
+
+/**
+ * An entry from before the first statement has no line to be matched with. A
+ * completed reconciliation counted it as paid, unless somebody said that it
+ * wasn't yet: then it can't change or go any more, or the balance agreed with
+ * the bank would no longer be in the books.
+ */
+function assertNotCountedAsPaid(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, bankAccountId?: string) {
+  const accounts = sqlite.prepare(`
+    SELECT DISTINCT ba.id, je.date, je.posted_at AS postedAt FROM journal_entries je
+    INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id INNER JOIN bank_accounts ba ON ba.ledger_account_id = jl.account_id
+    WHERE je.source_type = ? AND je.source_id = ?
+  `).all(sourceType, sourceId) as { id: string; date: string; postedAt: string }[];
+  for (const { id: account, date, postedAt } of accounts) {
+    if (bankAccountId && bankAccountId !== account) continue;
+    const first = sqlite.prepare("SELECT id, statement_date AS date, completed_at AS completedAt FROM bank_reconciliations WHERE bank_account_id = ? AND status = 'completed' ORDER BY statement_date, completed_at, rowid LIMIT 1")
+      .get(account) as { id: string; date: string; completedAt: string } | undefined;
+    if (!first || date > first.date || postedAt > first.completedAt) continue;
+    const firstLine = sqlite.prepare("SELECT MIN(transaction_date) FROM bank_statement_lines WHERE bank_account_id = ? AND created_at <= ?").pluck().get(account, first.completedAt) as string | null;
+    if (!firstLine || date >= firstLine || notYetOf(sqlite, account, first.id).includes(sourceId)) continue;
+    if (sqlite.prepare("SELECT 1 FROM bank_statement_match_items WHERE bank_account_id = ? AND source_type = ? AND source_id = ?").get(account, sourceType, sourceId)) continue;
+    throw new Error(`The reconciliation to ${formatDate(first.date)} counts this as paid. If the money came back, record that on the day it did. If it never moved, undo the reconciliation first.`);
+  }
+}
 
 /** Refuses when the source is in a completed reconciliation; returns the statement lines matched to it. */
 function assertSourceNotReconciled(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, held?: string, bankAccountId?: string) {

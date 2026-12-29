@@ -109,12 +109,12 @@ test("amount, date, bank and customer of a posted receipt: the ledger ends as if
   assert.deepEqual([balance(bank) - start[0], balance(otherBank) - start[1]], [0, 55_000]);
   assert.deepEqual([party("customer_id", wrong, ar), party("customer_id", right, ar)], [100_000, -5_000], "50 stays as credit");
   assert.deepEqual(entries(id), [
-    { source_type: "receipt_superseded", date: DAY }, { source_type: "receipt_amendment", date: DAY }, { source_type: "receipt", date: "2026-11-12" },
+    { source_type: "receipt", date: "2026-11-12" },
   ]);
   const record = receipts.getReceipt(b, u, id)!;
-  assert.deepEqual([record.receipt.reference, record.receipt.amount_minor, record.amendmentJournals.map((row) => row.kind)], ["TT-2", 55_000, ["superseded", "reversal"]]);
+  assert.deepEqual([record.receipt.reference, record.receipt.amount_minor, record.edits], ["TT-2", 55_000, 1]);
   const log = listActivityLogs(b, u, { entityType: "receipt", search: paymentNumber }).logs[0];
-  assert.match(log.summary, /from AED 700\.00 to AED 550\.00; journal .+ reversed by .+ and posted again/);
+  assert.match(log.summary, /from AED 700\.00 to AED 550\.00; journal entry JE-\d+ updated/);
 
   // A second edit, then void: nothing is left of it.
   receipts.updateReceipt(b, u, id, terms(right, { amount: "500.00", allocations: [{ invoiceId: second, amount: "500.00" }] }));
@@ -182,7 +182,7 @@ test("payments mirror receipts", () => {
   const { id } = payments.createSupplierPayment(b, u, payTerms(who, { amount: "800.00", allocations: [{ invoiceId: one, amount: "800.00" }] }));
   payments.updateSupplierPayment(b, u, id, payTerms(who, { amount: "1000.00", allocations: [{ invoiceId: one, amount: "800.00" }, { invoiceId: two, amount: "200.00" }] }));
   assert.deepEqual([balance(bank) - start, party("supplier_id", who, ap)], [-100_000, 0]);
-  assert.deepEqual(entries(id).map((row) => row.source_type), ["supplier_payment_superseded", "supplier_payment_amendment", "supplier_payment"]);
+  assert.deepEqual(entries(id).map((row) => row.source_type), ["supplier_payment"]);
   assert.equal(journalSourceHref(b, "supplier_payment_superseded", `${id}:1`), `/b/${b}/purchases/payments/${id}`);
   assert.equal(journalSourceLabel("supplier_payment_amendment"), "Payment amendment reversal");
   assert.equal(journalSourceLabel("sales_invoice_superseded"), "Sales invoice (earlier version)");
