@@ -79,6 +79,8 @@ test("a final payslip dated ahead settles at once; gratuity paid while employed 
   const day = addDaysIso(today, 5);
   const ahead = employee("Ahead", { leavingDate: day });
   payslip(ahead, day, GRATUITY, 3_000_000);
+  assert.deepEqual([row(ahead).status, row(ahead).gratuityMinor], ["working", 0], "the last month is not paid yet");
+  payslip(ahead, day, BASIC, 100_000);
   assert.deepEqual([row(ahead).status, row(ahead).gratuityMinor], ["settled", 0]);
   const early = employee("Early", { leavingDate: "2026-03-15" });
   payslip(early, "2024-01-31", GRATUITY, 700_000);
@@ -86,7 +88,7 @@ test("a final payslip dated ahead settles at once; gratuity paid while employed 
   assert.deepEqual(getSettlement(b, u, early)!.gratuityPaid, { amount: 700_000, settled: false });
 });
 
-test("nothing owed: settled by the last month's payslip, or by making them inactive", () => {
+test("nothing owed: settled by the last month's payslip, switched off or not", () => {
   const { employee, payslip, row } = books("Nothing owed LLC");
   const national = employee("National", { gratuityEligible: false });
   assert.deepEqual([row(national).status, row(national).gratuityMinor], ["working", null]);
@@ -97,7 +99,13 @@ test("nothing owed: settled by the last month's payslip, or by making them inact
   assert.equal(row(short).status, "left", "the month before is not the last one");
   for (const id of [goneNational, short]) payslip(id, "2026-03-31", BASIC, 483_871);
   assert.deepEqual([row(goneNational).status, row(short).status], ["settled", "settled"]);
-  assert.equal(row(employee("Old", { joiningDate: "2025-10-01", leavingDate: "2026-03-15", isActive: false })).status, "settled");
+  // The leaving date decides: switched off, the last month is still to be paid.
+  const off = employee("Off", { joiningDate: "2025-10-01", leavingDate: "2026-03-15", isActive: false });
+  assert.equal(row(off).status, "left");
+  payslip(off, "2026-03-31", BASIC, 483_871);
+  assert.equal(row(off).status, "settled");
+  // Without a salary nothing is due.
+  assert.equal(row(employee("Unpaid", { gratuityEligible: false, leavingDate: "2026-03-15" }, 0)).status, "settled");
 });
 
 test("what is missing leaves a dash, never a wrong amount", () => {

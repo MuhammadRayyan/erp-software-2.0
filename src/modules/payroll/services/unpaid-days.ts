@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { getBusinessTodayIso } from "@/core/format";
 import { employedDays } from "../payroll-periods";
 import { recordedUnpaidLeave } from "./leave-service";
 
@@ -87,16 +88,23 @@ export function unpaidDaysUntil(sqlite: Database.Database, day: string, { employ
       // Whoever is employed again starts afresh.
       if (period > lastDay.slice(0, 7) || (joiningDate && period < joiningDate.slice(0, 7))) continue;
       const [month, key] = [byMonth.get(`${id} ${period}`), `${id} ${period}`];
-      const employed = employedDays(period, joiningDate, lastDay);
+      // Days typed for a month stand while somebody works here: only a last working day may cut them, not the day it is asked on.
+      const employed = employedDays(period, joiningDate, leaving ?? leavingDate);
+      const soFar = employedDays(period, joiningDate, lastDay) * DAY;
       const recordedNow = recorded(id, period, lastDay);
       if (month?.isPosted) {
-        micros += countedLeave({ takenMicros: month.postedMicros, leaveMicros: month.leaveMicros, days: month.paidDays ?? employedDays(period, joiningDate, leavingDate) }, recordedNow, employed).fewest;
+        const { fewest } = countedLeave({ takenMicros: month.postedMicros, leaveMicros: month.leaveMicros, days: month.paidDays ?? employedDays(period, joiningDate, leavingDate) }, recordedNow, employed);
+        micros += Math.min(fewest, soFar);
         continue;
       }
       // Still open: a draft says its days, then what was typed, then what is recorded.
       const open = month?.isDrafted ? month.draftMicros : month?.postedMicros ? 0 : typedFor.get(key) ?? recordedNow;
-      micros += Math.min((month?.postedMicros ?? 0) + open, employed * DAY);
+      micros += Math.min((month?.postedMicros ?? 0) + open, soFar);
     }
     return micros > 0 ? [[id, micros / DAY]] : [];
   }));
 }
+
+/** The same for one person's settlement on a last working day. Today, of somebody who has none, is only the day it is asked on: the figure is the one of the lists. */
+export const unpaidDaysOnLeaving = (sqlite: Database.Database, employee: { id: string; leavingDate: string | null }, lastDay: string) =>
+  unpaidDaysUntil(sqlite, lastDay, { employeeId: employee.id, leaving: employee.leavingDate || lastDay !== getBusinessTodayIso() ? lastDay : undefined }).get(employee.id);

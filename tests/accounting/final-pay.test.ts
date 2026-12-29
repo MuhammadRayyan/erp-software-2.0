@@ -29,10 +29,11 @@ const { GRATUITY_EXPENSE_ACCOUNT_ID, getGratuityProvisionBalances, postGratuityA
 const { getEmployeeLeave, saveLeave } = await import("../../src/modules/payroll/services/leave-service");
 const { assertNotPayrollAccount } = await import("../../src/modules/payroll/services/payroll-control-accounts");
 const { getPayrollMonth, previewMonthGratuity, saveEntries, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
-const { savePayslipItem } = await import("../../src/modules/payroll/services/payslip-item-service");
-const { getPayslipWithLines, postPayslipToLedger, savePayslip, voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
+const { savePayslipItem, setPayslipItemsActive } = await import("../../src/modules/payroll/services/payslip-item-service");
+const { deleteDraftPayslip, getPayslipWithLines, postPayslipToLedger, savePayslip, voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { paySalaries, voidSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
 const { previewSalaryDifference, saveSalary } = await import("../../src/modules/payroll/services/salary-service");
+const { unpaidDaysUntil } = await import("../../src/modules/payroll/services/unpaid-days");
 const { switchOff } = await import("../support/deactivate");
 const { admin } = await seedDemoData();
 const u = admin.id;
@@ -311,6 +312,160 @@ test("days typed for a month count before and after its payslip, also on a draft
   assert.equal(getSettlement(b, u, id, "2027-01-12")!.leave.unpaidDays, 5.5);
 });
 
+test("days typed for a running month stay whole when it is posted while somebody works here", () => {
+  const { b, sqlite, employee, row, status } = books("Running LLC");
+  const id = employee("Rana", 900_000);
+  saveEntries(b, u, { period: DEC, rows: [{ employeeId: id, unpaidDaysMicros: 5 * DAY }] });
+  const days = (...at: string[]) => at.map((day) => unpaidDaysUntil(sqlite, day).get(id) ?? 0);
+  const dates = ["2026-12-03", "2026-12-04", "2026-12-05", "2026-12-20", "2026-12-29", "2026-12-31", "2027-01-10"];
+  const before = days(...dates);
+  assert.deepEqual(before, [3, 4, 5, 5, 5, 5, 5], "never more than there were days");
+  savePayrollMonth(b, u, { period: DEC, date: "2026-12-20", rows: [{ employeeId: id, netMinor: row(DEC, id)!.netMinor }] });
+  assert.deepEqual(days(...dates), before);
+  assert.equal(status(id).gratuityMinor, getSettlement(b, u, id)!.pay!.lines.find((line) => line.itemKind === "gratuity")!.amountMinor, "the settlement asked for today has the figure of the list");
+  // A real last working day cuts them: they may have been typed for the days after it.
+  recordLastWorkingDay(b, u, [id], "2026-12-28");
+  assert.deepEqual(days("2026-12-28", "2026-12-31"), [2, 2]);
+});
+
+test("a draft final payslip does not pay again what another payslip paid since", () => {
+  const { b, employee, balanceOn, final, status, linesOf, clean } = books("Meanwhile LLC");
+  const id = employee("Sami", 900_000);
+  balanceOn(id, "2026-12-01", 20);
+  const line = (itemId: string, amountMinor: number, days?: number) => ({ itemId, type: "earnings", description: itemId, accountId: SALARIES, amountMinor, quantityMicros: days ? days * DAY : null });
+  const ordinary = (lines: object[], autoPost = true) => savePayslip(b, u, { employeeId: id, period: DEC, date: "2026-12-15", autoPost, lines } as never);
+  const draft = final(id, "2026-12-20", { post: false });
+  const { payslip, lines } = getPayslipWithLines(b, u, draft)!;
+  const amounts = new Map(lines.map((entry) => [entry.itemKind, entry.amountMinor]));
+  assert.deepEqual([amounts.get("gratuity"), amounts.get("leave_salary")], [1_819_233, 645_000]);
+  // The ordinary one is stopped first, for what the draft has.
+  assert.throws(() => ordinary([line(GRATUITY, 1_000_000), line(LEAVE_SALARY, 600_000, 20)]), new RegExp(`Final payslip ${payslip.payslipNumber}, still a draft, already pays the gratuity and the unused leave\\. Take it off there, or delete that draft first`));
+  const bonus = ordinary([line("item-bonus-commission", 50_000)]);
+  // Taken off the draft, paid on the ordinary one, and typed back in.
+  const edit = (change: (entry: (typeof lines)[number]) => object[]) => savePayslip(b, u, { id: draft, employeeId: id, period: DEC, date: "2026-12-20", lines: lines.flatMap(change) } as never);
+  edit((entry) => (entry.itemKind === "gratuity" || entry.itemKind === "leave_salary" ? [] : [entry]));
+  const paid = ordinary([line(GRATUITY, 1_000_000), line(LEAVE_SALARY, 600_000, 20)]);
+  const { payslipNumber } = getPayslipWithLines(b, u, paid)!.payslip;
+  edit((entry) => [entry]);
+  assert.throws(() => postPayslipToLedger(b, u, draft), new RegExp(`${payslipNumber} was posted or changed after this final payslip was worked out, so its gratuity and unused leave are no longer right\\. Delete this draft and make it again`));
+  // What is left of both fits.
+  edit((entry) => [entry.itemKind === "gratuity" ? { ...entry, amountMinor: 819_233 } : entry.itemKind === "leave_salary" ? { ...entry, amountMinor: 45_000, quantityMicros: 1.5 * DAY } : entry]);
+  postPayslipToLedger(b, u, draft);
+  assert.equal(status(id).status, "settled");
+  assert.equal(getEmployeeBalances(b, u, getEmployee(b, u, id)!).leaveLeftMicros! < DAY / 2, true);
+  voidPayslip(b, u, draft);
+  // Made again, an amount agreed on is nobody's mistake; the bonus says nothing about it.
+  voidPayslip(b, u, paid);
+  const agreed = final(id, "2026-12-20", { post: false });
+  savePayslip(b, u, { id: agreed, employeeId: id, period: DEC, date: "2026-12-20", lines: getPayslipWithLines(b, u, agreed)!.lines.map((entry) => (entry.itemKind === "gratuity" ? { ...entry, amountMinor: 2_500_000 } : entry)) } as never);
+  savePayslip(b, u, { id: bonus, employeeId: id, period: DEC, date: "2026-12-15", notes: "Changed", lines: [line("item-bonus-commission", 40_000)] } as never);
+  postPayslipToLedger(b, u, agreed);
+  assert.ok(linesOf(agreed).some(([, minor]) => minor === 2_500_000));
+  clean();
+});
+
+test("a final payslip form left open does not save what was paid meanwhile", () => {
+  const { b, employee, balanceOn } = books("Two tabs LLC");
+  const id = employee("Sami", 900_000);
+  balanceOn(id, "2026-12-01", 20);
+  const { form } = newPayslipFormData(b, u, { employeeId: id, period: DEC, date: "2026-12-20", final: true });
+  assert.ok(form.openedAt);
+  assert.equal(newPayslipFormData(b, u, { employeeId: id }).form.openedAt, undefined);
+  const leave = { itemId: LEAVE_SALARY, type: "earnings", description: "Leave", accountId: SALARIES, amountMinor: 600_000, quantityMicros: 20 * DAY };
+  const save = (openedAt?: string) => savePayslip(b, u, { employeeId: id, period: DEC, date: "2026-12-20", leavingDate: "2026-12-20", openedAt, lines: [{ ...leave, amountMinor: 645_000, quantityMicros: 21.5 * DAY }] } as never);
+  savePayslip(b, u, { employeeId: id, period: DEC, date: "2026-12-10", autoPost: true, lines: [leave] } as never);
+  // Worked out before the other one was posted, whatever the clock says.
+  assert.throws(() => save(new Date(Date.parse(form.openedAt!) - 1).toISOString()), /so its unused leave is no longer right\. Make it again under End of service/);
+  save(new Date(Date.now() + 1).toISOString());
+});
+
+test("a month corrected or posted after the draft of the final payslip is not taken back, or paid, twice", () => {
+  const { b, employee, post, final, linesOf, account, clean } = books("Corrected since LLC");
+  const id = employee("Yusuf", 290_000);
+  const [december] = post(id, DEC);
+  const draft = final(id, "2026-12-20", { post: false });
+  assert.ok(linesOf(draft).some(([, minor]) => minor === -102_903));
+  const correct = (amountMinor: number) => savePayslip(b, u, { id: december, employeeId: id, period: DEC, date: "2026-12-31", lines: [{ itemId: BASIC, type: "earnings", description: "Basic", accountId: SALARIES, amountMinor }] } as never);
+  correct(187_097);
+  assert.throws(() => postPayslipToLedger(b, u, draft), /was posted or changed after .* so its correction for December 2026 is no longer right/);
+  deleteDraftPayslip(b, u, draft);
+  const again = final(id, "2026-12-20");
+  assert.equal(getPayslipWithLines(b, u, again)!.payslip.netAmountMinor, 586_197, "gratuity to 20 December, and nothing off it");
+  assert.ok(!linesOf(again).some(([, minor]) => (minor as number) < 0));
+  assert.equal(account("acct-payroll-payable-2200"), -(187_097 + getPayslipWithLines(b, u, again)!.payslip.netAmountMinor));
+
+  // The final payslip has the month's salary itself, and somebody makes that month by hand beside it.
+  const other = employee("Zaid", 290_000);
+  const whole = final(other, "2026-12-20", { post: false });
+  savePayslip(b, u, { employeeId: other, period: DEC, date: "2026-12-20", autoPost: true, lines: [{ itemId: BASIC, type: "earnings", description: "Basic", accountId: SALARIES, amountMinor: 187_097 }] } as never);
+  assert.throws(() => postPayslipToLedger(b, u, whole), /so its salary for December 2026 is no longer right/);
+  clean();
+});
+
+test("a draft, or no payslip, for the last month: named on the settlement, and nobody is settled", () => {
+  const { b, employee, row, final, status, post } = books("Draft month LLC");
+  const id = employee("Rajesh", 290_000);
+  const [draft] = savePayrollMonth(b, u, { period: DEC, date: "2026-12-29", post: false, rows: [{ employeeId: id, netMinor: row(DEC, id)!.netMinor }] }).payslipIds;
+  const number = getPayslipWithLines(b, u, draft)!.payslip.payslipNumber;
+  const read = () => getSettlement(b, u, id, "2026-12-20")!;
+  assert.deepEqual([read().open, read().pay!.salaryDraft], [[{ period: DEC, netMinor: 290_000, payslip: { id: draft, number } }], number]);
+  assert.equal(newPayslipFormData(b, u, { employeeId: id, period: DEC, date: "2026-12-20", final: true }).isBlocked, true, "the final payslip waits for it");
+  deleteDraftPayslip(b, u, draft);
+  assert.deepEqual([read().open, read().pay!.salaryDraft, read().pay!.lines.find((line) => line.itemKind === "basic")!.amountMinor], [[], null, 187_097]);
+  // A draft of a month before is named and holds nothing up; settled only once it is posted or gone.
+  const [november] = savePayrollMonth(b, u, { period: NOV, date: "2026-11-30", post: false, rows: [{ employeeId: id, netMinor: 290_000 }] }).payslipIds;
+  final(id, "2026-12-20");
+  assert.deepEqual([status(id).status, read().open.map((entry) => entry.period)], ["left", [NOV]]);
+  postPayslipToLedger(b, u, november);
+  assert.deepEqual([status(id).status, read().open], ["settled", []]);
+
+  // The month posted apart, and voided after the final payslip: it is to be paid again.
+  const other = employee("Tariq", 290_000);
+  const [december] = post(other, DEC);
+  final(other, "2026-12-20");
+  assert.equal(status(other).status, "settled");
+  voidPayslip(b, u, december);
+  const { status: state, open } = getSettlement(b, u, other)!;
+  assert.deepEqual([state, status(other).status, open], ["left", "left", [{ period: DEC, netMinor: row(DEC, other)!.netMinor, payslip: null }]]);
+  assert.equal(row(DEC, other)!.netMinor, 290_000);
+  post(other, DEC);
+  assert.deepEqual([status(other).status, getSettlement(b, u, other)!.open], ["settled", []]);
+
+  // Beside a draft final payslip, the month by hand starts with the days up to the last one, as its list does.
+  const third = employee("Omar", 290_000);
+  const [month] = post(third, DEC);
+  final(third, "2026-12-20", { post: false });
+  voidPayslip(b, u, month);
+  const offered = newPayslipFormData(b, u, { employeeId: third, period: DEC }).form.initial.lines.reduce((sum, line) => sum + (line.type === "earnings" ? 1 : -1) * Math.round(Number(line.amount) * 100), 0);
+  assert.deepEqual([offered, status(third).status], [row(DEC, third)!.netMinor, "working"]);
+});
+
+test("switched off before a leaving date was entered: the date decides, and the last month is still to be paid", () => {
+  const { b, sqlite, employee, edit, row, status, final } = books("Switched off LLC");
+  const id = employee("Hiba", 372_000, { joiningDate: "2026-08-01" });
+  const [old, wholeMonthOff] = [employee("Long here", 372_000), employee("Off all month", 372_000, { joiningDate: "2026-08-01" })];
+  switchOff(sqlite, [id, old, wholeMonthOff]);
+  edit(id, { leavingDate: "2026-12-15", isActive: false });
+  assert.deepEqual([row(DEC, id)!.netMinor, getSettlement(b, u, id)!.pay!.netMinor, status(id).status], [180_000, 180_000, "left"]);
+  final(id, "2026-12-15");
+  assert.equal(status(id).status, "settled");
+  // Leaving on a day to come, they still work here.
+  const soon = employee("Leaves soon", 372_000);
+  switchOff(sqlite, [soon]);
+  edit(soon, { leavingDate: addDaysIso(today, 20), isActive: false });
+  assert.deepEqual([status(soon).status, listEmployeesPaginated(b, u).rows.map((entry) => entry.name)], ["working", ["Leaves soon"]]);
+  // Owed in the list, and so set aside; without a date nobody knows since when.
+  const setAside = () => previewGratuityAccrual(b, u, DEC).lines.find((line) => line.employeeId === old)?.liabilityMinor;
+  assert.equal(setAside(), undefined);
+  edit(old, { leavingDate: "2026-12-15", isActive: false });
+  assert.deepEqual([setAside(), status(old).status], [status(old).gratuityMinor, "left"]);
+  // Unpaid leave for the whole of the last month, recorded or typed: there is nothing to pay.
+  edit(wholeMonthOff, { leavingDate: "2026-12-15", isActive: false });
+  assert.equal(status(wholeMonthOff).status, "left");
+  saveEntries(b, u, { period: DEC, rows: [{ employeeId: wholeMonthOff, unpaidDaysMicros: 15 * DAY }] });
+  assert.deepEqual([row(DEC, wholeMonthOff)!.netMinor, status(wholeMonthOff).status], [0, "settled"]);
+});
+
 test("gratuity already set aside in the old books counts once", () => {
   const setUp = (name: string, openingMinor: number, accountName = "Staff gratuity provision") => {
     const own = books(name);
@@ -384,6 +539,13 @@ test("a salary corrected downwards says what the posted months paid above it", (
   // A month on: only the months from there on, the ones before keep their salary.
   assert.deepEqual(previewSalaryDifference(b, u, save("2027-02", 600_000)), { difference: null, paidAbove: null });
   assert.deepEqual(previewSalaryDifference(b, u, save(JAN, 600_000)).paidAbove, { amountMinor: 100_000, label: "January 2027" });
+  // Only the months that paid too much are named, also those a later payslip made up for.
+  assert.deepEqual(previewSalaryDifference(b, u, save(NOV, 620_000, raise)).paidAbove, { amountMinor: 240_000, label: "November 2026 to January 2027" });
+  const other = employee("Lena", 500_000);
+  saveSalary(b, u, { ...save(NOV, 600_000), employeeId: other });
+  post(other, "2026-10", NOV, DEC);
+  const first = getBusinessDb(b, u).sqlite.prepare("SELECT id FROM employee_salaries WHERE employee_id = ? ORDER BY from_period LIMIT 1").pluck().get(other) as string;
+  assert.deepEqual(previewSalaryDifference(b, u, { ...save("2024-02", 400_000, first), employeeId: other }).paidAbove, { amountMinor: 100_000, label: "October 2026" });
   saveSalary(b, u, save(NOV, 650_000, raise));
   assert.equal(row("2027-02", id)!.netMinor, 650_000, "said, not taken back");
 });
@@ -436,8 +598,21 @@ test("gratuity goes to one cost account, unless somebody chose another", () => {
   const paid = getPayslipWithLines(b, u, payslipId)!.lines.find((line) => line.itemId === GRATUITY)!.amountMinor;
   assert.deepEqual([account(GRATUITY_EXPENSE_ACCOUNT_ID), itemAccount()], [paid, GRATUITY_EXPENSE_ACCOUNT_ID]);
   clean();
+  // Renamed or switched it is still the ready-made one; a draft from before follows it.
+  for (const [name, change] of [
+    ["Renamed LLC", (book: string) => savePayslipItem(book, u, { id: GRATUITY, name: "Leaving indemnity", type: "earnings", accountId: SALARIES, isVariable: false, isActive: true })],
+    ["Switched LLC", (book: string) => { for (const active of [false, true]) assert.equal(setPayslipItemsActive(book, u, [GRATUITY], active).failedCount, 0); }],
+  ] as const) {
+    const other = books(name);
+    const draft = other.final(other.employee("Vera", 300_000), "2026-12-20", { post: false });
+    change(other.b);
+    postPayslipToLedger(other.b, u, draft);
+    assert.equal(other.account(GRATUITY_EXPENSE_ACCOUNT_ID), paid, name);
+    other.clean();
+  }
+  // Pointed there, another account is somebody's choice, salaries among them.
   const own = books("Own account LLC");
-  savePayslipItem(own.b, u, { id: GRATUITY, name: "End of Service Gratuity", type: "earnings", accountId: SALARIES, isVariable: false, isActive: true });
+  for (let time = 0; time < 2; time += 1) savePayslipItem(own.b, u, { id: GRATUITY, name: "End of Service Gratuity", type: "earnings", accountId: SALARIES, isVariable: false, isActive: true });
   own.final(own.employee("Vera", 300_000), "2026-12-20");
   assert.deepEqual([own.account(GRATUITY_EXPENSE_ACCOUNT_ID), own.sqlite.prepare("SELECT account_id FROM payslip_items WHERE id = ?").pluck().get(GRATUITY)], [0, SALARIES]);
 });

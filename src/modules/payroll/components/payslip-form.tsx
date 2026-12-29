@@ -40,7 +40,7 @@ let lastKey = 0;
 /** Gives each row a key of its own, so removing one never mixes up what is typed in the others. */
 const keyed = (rows: PayslipFormLine[]): Line[] => rows.map((row) => ({ ...row, key: ++lastKey }));
 
-export function PayslipForm({ businessId, payslipId, posted = false, initial, initialDefaults, employees, items: activeItems, accounts, currency, minorUnit, today }: {
+export function PayslipForm({ businessId, payslipId, posted = false, initial, initialDefaults, employees, items: activeItems, accounts, currency, minorUnit, today, openedAt: openedNow }: {
   businessId: string;
   payslipId?: string;
   posted?: boolean;
@@ -53,6 +53,8 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   currency: string;
   minorUnit: number;
   today: string;
+  /** Of a new final payslip: when its lines were worked out. */
+  openedAt?: string;
 }) {
   const openSaved = useOpenSaved();
   const [employeeId, setEmployeeId] = useState(initial.employeeId);
@@ -71,6 +73,8 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   /** The user changed a line, or the lines are a final settlement: another month keeps them. */
   const [ownLines, setOwnLines] = useState(Boolean(initialDefaults?.leavingDate));
   const [leavingDate, setLeavingDate] = useState(initialDefaults?.leavingDate ?? null);
+  // The page may be read again meanwhile; the lines stay the ones it opened with.
+  const [openedAt] = useState(openedNow);
   const [refusal, setRefusal] = useState<{ message: string } | null>(null);
   const [noEmployee, setNoEmployee] = useState(false);
   const setError = (message: string) => setRefusal(message ? { message } : null);
@@ -157,7 +161,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
     let input;
     try {
       input = {
-        id: payslipId, version: initial.version, employeeId, period, date, payslipNumber: showNumber ? payslipNumber : "", notes: showNotes ? notes : "", leavingDate,
+        id: payslipId, version: initial.version, employeeId, period, date, payslipNumber: showNumber ? payslipNumber : "", notes: showNotes ? notes : "", leavingDate, openedAt,
         lines: lines.filter((line) => line.amount.trim() || line.itemId || line.description.trim()).map((line) => ({
           itemId: line.itemId || null, type: line.type, accountId: line.accountId, advanceId: line.advanceId, correctsPeriod: line.correctsPeriod,
           description: line.description.trim() || items.find((item) => item.id === line.itemId)?.name || "",

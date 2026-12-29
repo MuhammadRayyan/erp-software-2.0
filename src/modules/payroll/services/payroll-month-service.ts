@@ -218,6 +218,13 @@ export function getPayrollMonth(businessId: string, userId: string, period: stri
   return { period, date: payslipDate(period, getBusinessTodayIso(), lastAdvance), items: monthItems(month.items), rows: [...rows, ...[...extras.values()].flat().map((extra) => extraRowOf(extra, month, money))] };
 }
 
+/** One employee's row of a month, for their settlement; null when they are not paid in it. */
+export function readMonthRow(sqlite: Sqlite, employeeId: string, period: string): MonthRow | null {
+  const month = readMonth(sqlite, period, employeeId);
+  const [person] = month.people;
+  return person ? rowOf(person, month, period, moneyOf(sqlite)) : null;
+}
+
 /**
  * The month payroll is at: the one before this one while it is still being
  * finished in the first half of a month, this one otherwise.

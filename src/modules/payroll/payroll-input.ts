@@ -142,6 +142,8 @@ export const payslipInputSchema = z.object({
   })).max(100).refine((lines) => lines.some((line) => line.type === "earnings"), "Payslip must contain at least one earnings line."),
   /** On a final payslip: the last working day, kept on the employee as well. */
   leavingDate: optionalDate,
+  /** When the lines of a new final payslip were worked out: what changed since then is looked at again. */
+  openedAt: z.string().datetime().nullish(),
   /** Post it as well. */
   autoPost: z.boolean().optional(),
 });

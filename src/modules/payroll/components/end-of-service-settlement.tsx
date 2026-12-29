@@ -7,6 +7,7 @@ import { ArrowRight } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
+import { Callout } from "@/components/ui/callout";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
 import Link from "@/components/ui/link";
@@ -15,6 +16,7 @@ import { isDateOnly } from "@/core/dates";
 import { countLabel, formatDate, formatMoney } from "@/core/format";
 import type { FinalPay, Settlement } from "../services/end-of-service-service";
 import { canMakeFinalPayslip, settlementAmounts } from "../settlement";
+import { periodLabel } from "../payroll-periods";
 import { serviceText } from "./end-of-service-text";
 import { PaidTooMuchNotice } from "./paid-too-much";
 
@@ -37,8 +39,30 @@ export function EndOfServiceSettlement({ typed, ...props }: Props & { typed: Typ
   return (
     <>
       <PaidTooMuchNotice businessId={businessId} currency={currency} entries={settlement.tooMuch} className="mb-5" />
+      <OpenPayNotice {...props} />
       {settlement.final?.isDone ? <Settled {...props} final={settlement.final} /> : <ToSettle {...props} typed={typed} />}
     </>
+  );
+}
+
+/** Pay that is neither in the lines below nor due yet: a payslip still a draft, or the last month without one. */
+function OpenPayNotice({ businessId, currency, settlement: { open, pay } }: Props) {
+  if (!open.length) return null;
+  const base = `/b/${businessId}/payroll/payslips`;
+  return (
+    <Callout tone="warning" className="mb-5">
+      <ul className="space-y-2">
+        {open.map(({ period, netMinor, payslip }) => (
+          <li key={payslip?.id ?? period} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <span className="min-w-0">
+              {payslip ? `${payslip.number}, ${periodLabel(period)}, is still a draft: ` : `${periodLabel(period)} is still to be paid: `}{formatMoney(netMinor, currency)}.
+              {payslip && payslip.number === pay?.salaryDraft && " Post or delete it, then make the final payslip."}
+            </span>
+            <Button variant="secondary" size="sm" asChild><Link href={payslip ? `${base}/${payslip.id}` : `${base}?month=${period}`}>Open {payslip?.number ?? periodLabel(period)}</Link></Button>
+          </li>
+        ))}
+      </ul>
+    </Callout>
   );
 }
 

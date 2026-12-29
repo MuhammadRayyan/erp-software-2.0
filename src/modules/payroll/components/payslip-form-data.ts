@@ -42,7 +42,7 @@ export function newPayslipFormData(businessId: string, userId: string, query: { 
   };
   // There is one already, or a posted month is to be put right first: the settlement page says which, and what to do.
   const isBlocked = Boolean(final && (!defaults || !canMakeFinalPayslip(final.settlement)));
-  return { form: { ...data, today, initial, initialDefaults: defaults }, isBlocked };
+  return { form: { ...data, today, initial, initialDefaults: defaults, openedAt: final ? new Date().toISOString() : undefined }, isBlocked };
 }
 
 export function editPayslipFormData(businessId: string, userId: string, payslipId: string) {

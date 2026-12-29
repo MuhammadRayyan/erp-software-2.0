@@ -24,8 +24,9 @@ import { unpaidDaysUntil } from "./unpaid-days";
  * by posted final-settlement payslips on or before month end. The month's run
  * posts one journal (Dr gratuity expense / Cr EOSB provision, per employee;
  * the reverse for releases). Running a month again replaces that month's
- * journal in place, so a month is never accrued twice. Inactive employees are
- * accrued to zero, which releases any provision left after their settlement.
+ * journal in place, so a month is never accrued twice. Whoever is settled, or
+ * inactive without a leaving date, is accrued to zero, which releases any
+ * provision left.
  *
  * What the account holds before the first run (the old books' provision, from
  * the opening balances) is nobody's: the first run books only the difference
@@ -119,19 +120,25 @@ const GRATUITY_ITEM_ID = "item-eosb-gratuity";
 const SALARIES_ACCOUNT_ID = "acct-salaries-expense-6100";
 
 /**
- * Where a gratuity line of a payslip is a cost: the account gratuity set aside
- * goes to as well. The ready-made item comes pointing to salaries; it is
- * pointed here with the first posting, unless somebody changed it. Runs inside
- * the caller's transaction.
+ * The ready-made gratuity item comes pointing to salaries. It is pointed to the
+ * account gratuity set aside goes to before it is first posted, renamed or
+ * switched; from then on its account is somebody's choice. Runs inside the
+ * caller's transaction. Returns the account the item has.
  */
+export function pointGratuityItem(sqlite: Database.Database, itemId = GRATUITY_ITEM_ID) {
+  if (itemId !== GRATUITY_ITEM_ID) return null;
+  const item = sqlite.prepare("SELECT account_id AS accountId, updated_at = created_at AS isUntouched FROM payslip_items WHERE id = ?").get(itemId) as { accountId: string; isUntouched: number } | undefined;
+  if (!item?.isUntouched || item.accountId !== SALARIES_ACCOUNT_ID) return item?.accountId ?? null;
+  const accountId = expenseAccountId(sqlite);
+  sqlite.prepare("UPDATE payslip_items SET account_id = ? WHERE id = ?").run(accountId, itemId);
+  return accountId;
+}
+
+/** Where a gratuity line of a payslip is a cost: a draft from before the item was pointed to the gratuity account follows it. */
 export function gratuityCostAccountId(sqlite: Database.Database, line: { itemId: string | null; accountId: string }) {
   if (line.itemId !== GRATUITY_ITEM_ID || line.accountId !== SALARIES_ACCOUNT_ID) return line.accountId;
-  const item = sqlite.prepare("SELECT account_id AS accountId, updated_at = created_at AS isUntouched FROM payslip_items WHERE id = ?").get(GRATUITY_ITEM_ID) as { accountId: string; isUntouched: number } | undefined;
-  if (!item?.isUntouched) return line.accountId;
-  if (item.accountId !== SALARIES_ACCOUNT_ID) return item.accountId;
-  const accountId = expenseAccountId(sqlite);
-  sqlite.prepare("UPDATE payslip_items SET account_id = ? WHERE id = ?").run(accountId, GRATUITY_ITEM_ID);
-  return accountId;
+  const accountId = pointGratuityItem(sqlite);
+  return accountId && accountId === findAccount(sqlite, GRATUITY_EXPENSE_ACCOUNT_ID, "expense")?.id ? accountId : line.accountId;
 }
 
 /** Provision drawn down by posted payslips (debits to the provision account). */
@@ -244,8 +251,8 @@ function computeLines(sqlite: Database.Database, period: string, accrualDate: st
     const basic = basicOf(salaryFor(salaries.get(employee.id) ?? [], lastPeriod)?.items ?? []);
     let liability = 0;
     let note: string | null = null;
-    // Someone made inactive after leaving keeps what was set aside until it is settled; nothing new is set aside for them.
-    if (!employee.is_active && !(opening > 0 && employee.leaving_date && employee.leaving_date <= accrualDate)) {
+    // Who left is owed it until they are settled, switched off or not: the leaving date decides.
+    if (!employee.is_active && !employee.leaving_date) {
       note = "No longer active";
     } else if (!employee.gratuity_eligible) {
       note = "Not entitled to gratuity";

@@ -158,8 +158,10 @@ function correctionsOf(person: Person, salaries: readonly Salary[], sources: Sou
   };
   // The other way round, for whoever is told before a salary is corrected: made for more than the salary now says, and differences paid beyond what was short.
   const touched = options.above === undefined ? [] : worked.filter((month) => month.period >= options.above! && month.days > 0);
-  const over = addMinor(touched.map((month) => partOfMonth(Math.max(0, month.salaryMinor - earned(salaryFor(salaries, month.period)?.items ?? [])), month.period, month.days, month.takenMicros)));
-  const above = touched.length ? { amountMinor: over - left, label: labelOf(touched) } : null;
+  const made = touched.map((month) => ({ period: month.period, overMinor: partOfMonth(Math.max(0, month.salaryMinor - earned(salaryFor(salaries, month.period)?.items ?? [])), month.period, month.days, month.takenMicros) }));
+  /** A later payslip made up for the month, and by more than it was short. */
+  const madeUp = (at: string) => left < 0 && at >= first! && paidSince.some((line) => line.period > at);
+  const above = touched.length ? { amountMinor: addMinor(made.map((month) => month.overMinor)) - left, label: labelOf(made.filter((month) => month.overMinor > 0 || madeUp(month.period))) } : null;
 
   // Leave and dates, month by month.
   const until = lastDay ?? person.leavingDate;
