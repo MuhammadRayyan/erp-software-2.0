@@ -44,7 +44,7 @@ test.describe('Deep Inventory Testing', () => {
     await selectComboboxOption(page, page.getByLabel(/supplier/i).first(), supplier);
     await selectComboboxOption(page, page.getByLabel('Line 1 inventory item'), item);
     await page.getByLabel(/Line 1 quantity/i).fill('10');
-    await page.getByRole('button', { name: /post receipt/i }).click();
+    await page.getByRole('button', { name: /post goods receipt/i }).click();
     await expect(page.getByText('POSTED').first()).toBeVisible();
 
     // 4. Stock Adjustment
@@ -98,9 +98,9 @@ test.describe('Deep Inventory Testing', () => {
     await expect(async () => {
       await page.getByLabel('Line 1 quantity').fill('6');
       await expect(page.getByLabel('Line 1 quantity')).toHaveValue('6', { timeout: 300 });
-      await expect(page.getByRole('button', { name: /post receipt/i })).toBeEnabled();
+      await expect(page.getByRole('button', { name: /post goods receipt/i })).toBeEnabled();
     }).toPass();
-    await page.getByRole('button', { name: /post receipt/i }).click();
+    await page.getByRole('button', { name: /post goods receipt/i }).click();
     await expect(page.getByText('POSTED').first()).toBeVisible();
     const receiptUrl = page.url().split('?')[0];
     const receiptNumber = (await page.locator('h1.page-title').textContent())!.trim();

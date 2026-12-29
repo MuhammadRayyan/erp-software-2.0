@@ -257,8 +257,8 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.waitForURL((url) => url.pathname.endsWith(`/sales/invoices/${overdueId}`));
     await page.getByRole("link", { name: /Amended 1×/ }).click();
     await expect(page).toHaveURL(/tab=operations/);
-    const history = page.getByRole("region", { name: "Posting history" });
-    await expect(history).toBeVisible();
+    const history = page.locator("details").filter({ hasText: "Posting history" });
+    await history.locator("summary").click();
     await expect(history.locator("tbody tr")).toHaveCount(2);
     await expect(history).toContainText("Earlier posting (replaced)");
     await expect(history).toContainText("Reversal of an earlier posting");

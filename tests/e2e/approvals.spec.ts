@@ -92,7 +92,7 @@ test.describe("switched off", () => {
     await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
     await saveDraftThen(page, "Post invoice");
-    await expect(page.getByText("Posted", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/^(Unpaid|Overdue)$/).first()).toBeVisible();
     await page.getByRole("button", { name: "Record receipt", exact: true }).click();
     await page.getByRole("dialog").getByRole("button", { name: /^(Record|Post) receipt$/ }).click();
     await expect(page.getByText(/^Receipt posted/)).toBeVisible();
@@ -232,7 +232,7 @@ test.describe("switched on", () => {
     await decisionItem.click();
 
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/sales/invoices/${invoiceId}`));
-    await expect(page.getByText("Posted", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/^(Unpaid|Overdue)$/).first()).toBeVisible();
 
     // 6. Negative path: Maker submits another invoice -> Admin rejects to draft -> Maker notified & can resubmit from view page
     await page.goto(`/b/${f.businessId}/sales/invoices/new`);
