@@ -1,5 +1,6 @@
 "use client";
 
+import { SUPPLIER_NOTE_NUMBER } from "./debit-note-input";
 import { NoteDocumentTable, type NoteDocumentTableConfig, type NoteDocumentTableProps } from "@/components/documents/note-document-table";
 
 const CONFIG: NoteDocumentTableConfig = {
@@ -13,7 +14,7 @@ const CONFIG: NoteDocumentTableConfig = {
   party: { param: "supplierId", label: "Supplier", plural: "suppliers" },
   columnIds: { number: "debit_note_number", party: "supplier_name", date: "debit_note_date", total: "total", status: "status" },
   projectColumn: false,
-  referenceColumnId: "reference",
+  reference: { columnId: "reference", label: SUPPLIER_NOTE_NUMBER },
   minWidth: "min-w-table-lg",
   totalLabel: "Total debited",
 };

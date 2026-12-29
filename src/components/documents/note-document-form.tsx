@@ -90,8 +90,8 @@ export type NoteDocumentFormConfig = {
   dateLabel: string;
   /** Debit notes take a separate tax date. */
   showTaxDate: boolean;
-  /** "header" puts Reference among the header fields; "bottom" under the pricing options. */
-  referencePlacement: "header" | "bottom";
+  /** "header": a field of its own among the header fields; "bottom": behind its name, under the pricing options. */
+  reference: { placement: "header" | "bottom"; label: string };
   /** Which projects can be picked for the chosen party. */
   projectMatchesParty: (project: NoteDocumentProject, partyId: string) => boolean;
   linesTitle: string;
@@ -393,10 +393,20 @@ export function NoteDocumentForm({
 
   const partyError = errors[partyField];
   const invoiceError = errors[invoiceField];
-  const referenceField = (
-    <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}>
-      <Input id="reference" aria-label="Reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} />
+  const referenceInput = (
+    <>
+      <Input id="reference" aria-label={config.reference.label} {...register("reference")} {...fieldErrorProps("reference", errors.reference)} />
       <FieldError name="reference" message={errors.reference?.message as string | undefined} />
+    </>
+  );
+  const referenceField = config.reference.placement === "header" ? (
+    <div className="space-y-1.5">
+      <Label htmlFor="reference">{config.reference.label}</Label>
+      {referenceInput}
+    </div>
+  ) : (
+    <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label={config.reference.label} contentClassName={FIELD_WIDTH.md}>
+      {referenceInput}
     </FormRevealField>
   );
 
@@ -505,6 +515,8 @@ export function NoteDocumentForm({
             </div>
           </Held>
 
+          {config.reference.placement === "header" && referenceField}
+
           {config.showTaxDate && <Held when={holds(held, "dates")}><OtherTaxDate control={control} register={register} setValue={setValue} taxCodes={taxCodes} error={errors.taxDate as { message?: string } | undefined} /></Held>}
 
           <Held when={holds(held, "projects")}>
@@ -528,8 +540,6 @@ export function NoteDocumentForm({
             />
           </FormRevealField>
           </Held>
-
-          {config.referencePlacement === "header" && referenceField}
 
           {extras.headerFields}
 
@@ -581,7 +591,7 @@ export function NoteDocumentForm({
             showAmountsIncludeTaxToggle
             showDocumentDiscount
           /></Held>
-          {config.referencePlacement === "bottom" && (
+          {config.reference.placement === "bottom" && (
             <div className="form-section grid gap-4 sm:grid-cols-2">
               {referenceField}
               {extraBottomFields?.({ register, control, setValue })}

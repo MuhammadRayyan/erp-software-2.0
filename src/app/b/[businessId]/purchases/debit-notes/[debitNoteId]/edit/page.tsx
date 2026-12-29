@@ -125,6 +125,7 @@ export default async function EditDebitNotePage({
           taxDate: record.note.taxDate === record.note.debitNoteDate ? "" : record.note.taxDate,
           reference: record.note.reference ?? "",
           lines: record.lines.map((line) => ({
+            itemId: line.itemId ?? "",
             description: line.description,
             ...formattedDescription(line),
             quantity: quantityMicrosToInput(line.quantityMicros),

@@ -68,7 +68,7 @@ const CONFIG: NoteDocumentFormConfig = {
   },
   dateLabel: "Credit note date",
   showTaxDate: false,
-  referencePlacement: "bottom",
+  reference: { placement: "bottom", label: "Reference" },
   projectMatchesParty: (project, customerId) => {
     if (!customerId) return true;
     const cids = project.customerIds;

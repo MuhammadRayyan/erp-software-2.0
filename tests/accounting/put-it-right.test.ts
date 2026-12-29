@@ -125,7 +125,7 @@ for (const side of ["sales", "purchases"] as const) {
     const start = noteFormStart(b, u, side, id)!;
     assert.deepEqual(start.lines.map((line) => [line.description, line.quantity, line.unitPrice]), [["A", "1.5", "333.33"], ["B", "0.5", "99.99"], ["C", "3.5", "14.29"]]);
     assert.deepEqual([start.amountsIncludeTax, start.documentDiscountType, start.documentDiscountValue], [true, "percentage", "7.5"]);
-    assert.equal(start.reference, side === "sales" ? "LPO 7" : `PR-${supplierNo}`);
+    assert.equal(start.reference, side === "sales" ? "LPO 7" : "", "the supplier's credit note has a number of its own");
 
     if (side === "purchases") taxLock(day(-1));
     const { noteId } = side === "sales" ? run(side, id, "note") : { noteId: debitNotes.cancelPurchaseInvoiceWithDebitNote(b, u, id) };

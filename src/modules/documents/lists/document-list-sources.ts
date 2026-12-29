@@ -178,7 +178,7 @@ function noteList({ scope, table, lines, parent, noun, party, date, ids, invoice
       ...(invoice ? { invoiceId: "i.id", invoiceNumber: "i.invoice_number", projects: `(SELECT json_group_array(json_object('id', id, 'name', name)) FROM ${projects})` } : {}),
     },
     toRow: invoice ? (row) => ({ ...row, projects: JSON.parse(String(row.projects)) }) as unknown as NoteDocumentRow : undefined,
-    search: [`d.${noun}_number`, "p.name", ...(invoice ? ["i.invoice_number", `(SELECT GROUP_CONCAT(name, ' ') FROM ${projects})`] : [])],
+    search: [`d.${noun}_number`, "p.name", "d.reference", ...(invoice ? ["i.invoice_number", `(SELECT GROUP_CONCAT(name, ' ') FROM ${projects})`] : [])],
     filters: {
       status: "d.document_status = ?",
       [party.filter]: invoice ? "p.name = ?" : `d.${party.column} = ?`,

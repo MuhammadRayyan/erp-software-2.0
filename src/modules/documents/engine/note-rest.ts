@@ -147,6 +147,8 @@ export function noteStart(sqlite: Sqlite, side: NoteSide, invoiceId: string): No
   const discount = rest?.discount ?? invoice.discount;
   const minorUnit = sqlite.prepare(`SELECT c.minor_unit FROM ${side.order.invoices} i INNER JOIN currencies c ON c.code = i.currency_code WHERE i.id = ?`).pluck().get(invoiceId) as number;
   const { purchases } = tablesOf(side);
+  // A debit note doesn't take stock back. The line of an item starts on the account of stock adjustments, where the adjustment that takes the goods out meets it.
+  const stockAccountId = purchases ? sqlite.prepare("SELECT a.id FROM business_accounting_settings s INNER JOIN accounts a ON a.id = s.inventory_adjustment_account_id WHERE s.id = 'default' AND a.is_active = 1").pluck().get() as string | undefined : undefined;
   return {
     amountsIncludeTax: invoice.amountsIncludeTax,
     documentDiscountType: discount.type,
@@ -154,15 +156,14 @@ export function noteStart(sqlite: Sqlite, side: NoteSide, invoiceId: string): No
     known: rest ? [rest.known] : [],
     complete: rest !== null,
     lines: (rest?.lines ?? invoice.lines).map((line) => ({
-      itemId: purchases ? "" : line.itemId ?? "",
+      itemId: line.itemId ?? "",
       description: line.description,
       ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unitPrice: minorToDecimalString(line.unitPriceMinor, undefined, minorUnit),
       discountType: (line.discountType || "none") as NoteLineStart["discountType"],
       discountValue: line.discountValue || "0",
-      // A debit note doesn't take stock back: the line of an item starts without an account, so the person picks the one it reduces.
-      accountId: purchases && line.itemId ? "" : line.accountId,
+      accountId: purchases && line.itemId ? stockAccountId ?? "" : line.accountId,
       taxCodeId: line.taxCodeId,
       projectId: line.projectId ?? "",
     })),

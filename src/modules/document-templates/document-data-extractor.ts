@@ -30,6 +30,7 @@ import { getSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
 import { getGoodsReceipt } from "@/modules/inventory/goods-receipt-service";
 import { getDeliveryNote } from "@/modules/inventory/delivery-note-service";
+import { SUPPLIER_NOTE_NUMBER } from "@/modules/debit-notes/debit-note-input";
 import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { getReceipt } from "@/modules/receipts/receipt-service";
 import { getSupplierPayment } from "@/modules/supplier-payments/supplier-payment-service";
@@ -511,11 +512,12 @@ export function buildDocumentTemplateData(
     dateLabel = formatDate(record.note.debitNoteDate);
     if (record.note.taxDate && record.note.taxDate !== record.note.debitNoteDate) supplyDate = formatDate(record.note.taxDate);
     supplyDateLabel = "Tax date";
-    addReference("Reference", record.note.reference);
+    addReference(SUPPLIER_NOTE_NUMBER, record.note.reference);
     foreignDetail = foreignCurrencyDetail({ currency, baseCurrency, rate: record.note.exchangeRateToBase, rateSource: { source: record.note.exchangeRateSource, date: record.note.exchangeRateDate }, baseTotalMinor: record.note.baseTotalMinor });
-    if ((record.note as any).purchaseInvoiceNumber) {
+    if (record.note.purchaseInvoiceNumber) {
       dueLabel = "Invoice";
-      dueValue = String((record.note as any).purchaseInvoiceNumber);
+      // The number on the supplier's own paper first: the note goes to him.
+      dueValue = record.note.supplierInvoiceNumber ? `${record.note.supplierInvoiceNumber} (${record.note.purchaseInvoiceNumber})` : record.note.purchaseInvoiceNumber;
     }
     if ((record.note as any).reason) { docSubject = String((record.note as any).reason); subjectLabel = "Reason"; }
     subtotalMinor = record.note.subtotalMinor;

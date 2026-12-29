@@ -1,3 +1,6 @@
+import { Callout } from "@/components/ui/callout";
+import { hasActionPermission } from "@/core/permissions/permissions";
+import { goodsStillInStock } from "@/modules/debit-notes/goods-in-stock";
 import { getBusinessDb } from "@/core/db/business";
 import { noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { DetourLink } from "@/components/detour-link";
@@ -31,6 +34,8 @@ export default async function DebitNoteViewPage({ params }: {
   const { note } = record;
   const currency = note.currencyCode;
   const currencyMinorUnit = getCurrencyMinorUnit(currency);
+  const inStock = access.modules.includes("inventory") ? goodsStillInStock(businessId, user.id, debitNoteId) : [];
+  const canAdjust = hasActionPermission(businessId, user.id, "inventory", "create");
   const creditPanel = getNoteCreditPanelData(businessId, user.id, "supplier", debitNoteId);
 
   const flowSteps: FlowStep[] = [
@@ -99,7 +104,7 @@ export default async function DebitNoteViewPage({ params }: {
             </DetourLink>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Date: {formatDate(note.debitNoteDate)}
+            Date: {formatDate(note.debitNoteDate)}{note.reference ? ` · Supplier's credit note no.: ${note.reference}` : ""}
           </p>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(note.totalMinor, currency, currencyMinorUnit)}</span>
@@ -117,6 +122,16 @@ export default async function DebitNoteViewPage({ params }: {
           needsApproval={draftNoteNeedsApprover(businessId, user.id, PURCHASE_NOTES, note, record.lines)}
         />
       </PageHeader>
+      {inStock.length > 0 && (
+        <Callout className="no-print mb-5">
+          {inStock.map(({ itemId, name, quantity, adjustment }) => (
+            <p key={itemId}>
+              The {quantity} {name} {quantity === "1" ? "is" : "are"} still in stock.
+              {canAdjust && <>{" "}<DetourLink href={adjustment} className="font-medium text-primary hover:underline">Take {quantity === "1" ? "it" : "them"} out</DetourLink></>}
+            </p>
+          ))}
+        </Callout>
+      )}
       {creditPanel && (
         <div className="no-print">
           <PartyCreditPanel businessId={businessId} side="supplier" today={getBusinessTodayIso()} {...creditPanel} />

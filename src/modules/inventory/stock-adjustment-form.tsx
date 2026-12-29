@@ -20,6 +20,7 @@ import {
   stockAdjustmentInputSchema,
   type StockAdjustmentInput,
 } from "./stock-adjustment-input";
+import { REASON_OPTIONS } from "./stock-adjustment-reasons";
 import type { InventoryDocumentStatus } from "./inventory-document";
 import { FormSelect } from "@/components/ui/select";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
@@ -38,13 +39,6 @@ type Item = {
 type Location = { id: string; code: string; name: string };
 type Account = { id: string; name: string };
 type Project = { id: string; code: string; name: string };
-
-const REASON_OPTIONS = [
-  { value: "Stock count correction", label: "Stock count correction" },
-  { value: "Damaged", label: "Damaged" },
-  { value: "Opening Balance", label: "Opening balance" },
-  { value: "Other", label: "Other" },
-];
 
 export function StockAdjustmentForm({
   businessId,

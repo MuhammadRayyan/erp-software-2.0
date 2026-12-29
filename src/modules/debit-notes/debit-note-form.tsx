@@ -7,7 +7,7 @@ import type { DocumentFormExtras } from "@/modules/documents/document-extras-inp
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { saveDebitNoteAction } from "./actions";
-import { debitNoteInputSchema, type DebitNoteInput } from "./debit-note-input";
+import { SUPPLIER_NOTE_NUMBER, debitNoteInputSchema, type DebitNoteInput } from "./debit-note-input";
 import type { DebitNoteStatus } from "./debit-note-service";
 
 type Option = { id: string; name: string; isActive?: boolean; countryCode?: string | null; trn?: string | null };
@@ -57,7 +57,7 @@ const CONFIG: NoteDocumentFormConfig = {
   },
   dateLabel: "Debit note date",
   showTaxDate: true,
-  referencePlacement: "header",
+  reference: { placement: "header", label: SUPPLIER_NOTE_NUMBER },
   projectMatchesParty: (project, supplierId) => !project.supplierId || project.supplierId === supplierId,
   linesTitle: "Debited items",
   account: { field: "expenseAccountId", columnLabel: "Expense account", ariaLabel: "expense account" },

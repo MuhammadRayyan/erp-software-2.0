@@ -28,8 +28,8 @@ export function noteFormStart(businessId: string, userId: string, side: "sales" 
   const { sqlite } = getBusinessDb(businessId, userId);
   const sales = side === "sales";
   const notes = sales ? SALES_NOTES : PURCHASE_NOTES;
-  // The reference of a credit note is the customer's PO number, as on the invoice (the e-invoice sends it as such); a debit note names the supplier's own invoice.
-  const header = sqlite.prepare(`SELECT i.project_id AS projectId, ${sales ? "i.reference, i.supply_emirate" : "COALESCE(NULLIF(i.supplier_invoice_number, ''), i.internal_number) AS reference, NULL"} AS supplyEmirate,
+  // The reference of a credit note is the customer's PO number, as on the invoice (the e-invoice sends it as such); a debit note's is the number of the supplier's credit note, which nobody knows yet.
+  const header = sqlite.prepare(`SELECT i.project_id AS projectId, ${sales ? "i.reference, i.supply_emirate" : "NULL AS reference, NULL"} AS supplyEmirate,
       i.total_minor - COALESCE((SELECT SUM(n.total_minor) FROM ${notes.notes} n WHERE n.${notes.invoiceColumn} = i.id AND n.document_status = 'posted'), 0) AS left
     FROM ${notes.order.invoices} i WHERE i.id = ? AND i.document_status = 'posted'`).get(invoiceId) as { projectId: string | null; reference: string | null; supplyEmirate: string | null; left: number } | undefined;
   if (!header || header.left <= 0) return null;

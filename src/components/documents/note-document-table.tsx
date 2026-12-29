@@ -67,8 +67,8 @@ export type NoteDocumentTableConfig = {
   projectColumn: boolean;
   /** Credit notes link their invoice (column and row menu). */
   invoice?: { columnId: string; label: string; basePath: string; menuLabel: string };
-  /** Debit notes show their reference. */
-  referenceColumnId?: string;
+  /** Debit notes show the number of the supplier's own credit note. */
+  reference?: { columnId: string; label: string };
   minWidth: "min-w-table-lg" | "min-w-table-xl";
   totalLabel: string;
 };
@@ -142,10 +142,10 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
         ),
       }] : []),
       { id: ids.date, accessorKey: "date", header: "Date", cell: ({ row }: any) => formatDate(row.original.date) },
-      ...(config.referenceColumnId ? [{
-        id: config.referenceColumnId,
+      ...(config.reference ? [{
+        id: config.reference.columnId,
         accessorKey: "reference",
-        header: "Reference",
+        header: config.reference.label,
         cell: ({ row }: any) => (row.original.reference ? row.original.reference : "—"),
       }] : []),
       {
@@ -227,7 +227,7 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
       { header: config.party.label, accessorKey: "partyName" },
       ...(config.invoice ? [{ header: config.invoice.label, accessorKey: "invoiceNumber" }] : []),
       { header: "Date", accessorKey: "date" },
-      ...(config.referenceColumnId ? [{ header: "Reference", accessorKey: "reference" }] : []),
+      ...(config.reference ? [{ header: config.reference.label, accessorKey: "reference" }] : []),
       { header: "Currency", accessorKey: "currencyCode" },
       { header: "Total", accessorFn: (row: NoteDocumentRow) => minorToDecimalString(row.totalMinor, row.currencyCode, row.currencyMinorUnit) },
       { header: "Status", accessorKey: "status" },

@@ -272,6 +272,10 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     postedLines: postedLinesOf(context.sqlite, "debit_note_lines", existingNote?.documentStatus === "posted" ? noteId : null),
     takesBack: postedLinesOf(context.sqlite, "purchase_invoice_lines", data.purchaseInvoiceId),
   });
+  // The item only says what the line is for: it posts to the line's own account and moves no stock.
+  const billItems = data.lines.some((line) => line.itemId) && data.purchaseInvoiceId
+    ? new Set(context.sqlite.prepare("SELECT item_id FROM purchase_invoice_lines WHERE purchase_invoice_id = ? AND item_id IS NOT NULL").pluck().all(data.purchaseInvoiceId) as string[]) : null;
+  const itemOf = (line: StoredLine) => { const itemId = data.lines[line.lineIndex]?.itemId; return itemId && billItems?.has(itemId) ? itemId : null; };
   settleNoteLines(context.sqlite, PURCHASE_NOTES, lines, { invoiceId: data.purchaseInvoiceId || null, noteId, posted, amountsIncludeTax: Boolean(data.amountsIncludeTax), discount: documentDiscountOf(data) });
   const amounts = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
@@ -302,7 +306,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       expenseAccountId: line.expenseAccountId!,
       taxCodeId: line.taxCodeId,
       projectId: line.projectId || null,
-      itemId: line.itemId || null,
+      itemId: itemOf(line),
       netAmountMinor: line.netAmountMinor,
       taxAmountMinor: line.taxAmountMinor,
       grossAmountMinor: line.grossAmountMinor,
@@ -497,6 +501,7 @@ function debitNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], re
       ...formattedDescription(line),
       quantity: quantityMicrosToInput(line.quantityMicros), 
       unitPrice: minorToInput(line.unitPriceMinor, rate.currencyMinorUnit), 
+      itemId: line.itemId ?? "",
       discountType: line.discountType, 
       discountValue: line.discountValue || "0", 
       expenseAccountId: line.expenseAccountId, 
@@ -617,7 +622,7 @@ export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: s
       // Never before the bill it takes back.
       date: invoice.invoiceDate > today ? invoice.invoiceDate : today,
       taxDate: invoice.taxDate > today ? invoice.taxDate : today,
-      reference: invoice.reference ?? "",
+      reference: "",
       lines: start.lines.map(({ accountId, ...line }) => ({ ...line, expenseAccountId: accountId })),
     } as DebitNoteInput, "post");
     const note = sqlite.prepare("SELECT debit_note_number AS number FROM debit_notes WHERE id = ?").get(noteId) as { number: string };
@@ -642,7 +647,7 @@ export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: s
 export function getDebitNote(businessId: string, userId: string, noteId: string) {
   const context = getBusinessDb(businessId, userId);
   const header = context.sqlite.prepare(`
-    SELECT n.*, s.name as supplierName, s.email as supplierEmail, s.default_currency_code as supplierCurrency, pi.internal_number as purchaseInvoiceNumber
+    SELECT n.*, s.name as supplierName, s.email as supplierEmail, s.default_currency_code as supplierCurrency, pi.internal_number as purchaseInvoiceNumber, NULLIF(pi.supplier_invoice_number, '') as supplierInvoiceNumber
     FROM debit_notes n
     JOIN suppliers s ON n.supplier_id = s.id
     LEFT JOIN purchase_invoices pi ON pi.id = n.purchase_invoice_id
@@ -675,6 +680,8 @@ export function getDebitNote(businessId: string, userId: string, noteId: string)
       supplierCurrency: header.supplierCurrency,
       purchaseInvoiceId: header.purchase_invoice_id,
       purchaseInvoiceNumber: (header.purchaseInvoiceNumber as string | null) ?? null,
+      /** The supplier's own number of that invoice. */
+      supplierInvoiceNumber: (header.supplierInvoiceNumber as string | null) ?? null,
       projectId: header.project_id,
       amountsIncludeTax: header.amounts_include_tax === 1,
       documentDiscountType: header.document_discount_type as "none" | "percentage" | "fixed",
@@ -705,6 +712,7 @@ export function getDebitNote(businessId: string, userId: string, noteId: string)
       id: line.id,
       description: line.description,
       descriptionRich: line.description_rich,
+      itemId: (line.item_id as string | null) ?? null,
       quantityMicros: line.quantity_micros,
       unitPriceMinor: line.unit_price_minor,
       discountType: line.discount_type,

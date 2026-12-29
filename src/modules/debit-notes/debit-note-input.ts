@@ -14,8 +14,13 @@ import {
 import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
 import { lineDescriptionShape } from "@/modules/documents/line-description";
 
+/** What `reference` is on a debit note: the number of the paper the supplier sent. */
+export const SUPPLIER_NOTE_NUMBER = "Supplier's credit note no.";
+
 const debitNoteLineSchema = z.object({
   ...lineDescriptionShape,
+  /** The purchase invoice's item the line debits; kept to say what is still in stock. */
+  itemId: z.string().optional().default(""),
   quantity: quantitySchema,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
