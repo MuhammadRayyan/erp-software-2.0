@@ -322,7 +322,9 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   const baseReleasedMinor = appliedBaseMinor + excessBaseMinor;
 
   context.sqlite.transaction(() => {
-    if (!linkedBill) rememberTypedRate(context.sqlite, businessId, userId, data.exchangeRateSource, rate);
+    if (!linkedBill && intent === "post" && existingNote?.documentStatus !== "posted") {
+      rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", wasDraft: Boolean(existingNote), relevantDate: taxDate });
+    }
     if (intent === "post" && existingNote?.documentStatus !== "posted") assertMayPostAlone(businessId, userId, PURCHASE_NOTES.approval, base.baseTotalMinor, context.sqlite);
     let oldLineIds: string[] = [];
     let number: string;

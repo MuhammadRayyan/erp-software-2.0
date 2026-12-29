@@ -215,9 +215,9 @@ test("the exchange rate is the one on file for the date, or the one typed", () =
   assert.deepEqual(rateOf(refund("customer", [from("payment", receipt.id, "100.00")], usd("3.700000")).id), ["3.700000", "2026-03-02"]);
   const typed = { currencyCode: "USD", exchangeRateToBase: "3.111111", exchangeRateDate: LATER, exchangeRateSource: "Manual" };
   assert.deepEqual(rateOf(refund("customer", [from("payment", receipt.id, "50.00")], typed).id), ["3.111111", LATER], "nor is another one refused");
-  // One typed on the form is the bank's rate of that day, for the next document too.
-  refund("customer", [from("payment", receipt.id, "50.00")], { ...typed, exchangeRateToBase: "3.65", exchangeRateSource: "Typed" });
-  assert.deepEqual(sqlite.prepare("SELECT rate_to_base, source FROM exchange_rates WHERE currency_code = 'USD' AND rate_date = ?").all(LATER), [{ rate_to_base: "3.65", source: "Manual" }]);
+  // One typed on the form counts there; the dollar's rate for others stays (`rememberTypedRate`).
+  assert.deepEqual(rateOf(refund("customer", [from("payment", receipt.id, "50.00")], { ...typed, exchangeRateToBase: "3.65", exchangeRateSource: "Typed" }).id), ["3.65", LATER]);
+  assert.deepEqual(sqlite.prepare("SELECT rate_to_base FROM exchange_rates WHERE currency_code = 'USD' AND rate_date = ?").all(LATER), []);
 });
 
 test("a posted refund is edited like a receipt: reversed on its own date and posted again", () => {

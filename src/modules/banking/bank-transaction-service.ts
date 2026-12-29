@@ -5,7 +5,8 @@ import { getBusinessDb } from "@/core/db/business";
 import { minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import { addMinor, splitTaxInclusive } from "@/modules/accounting/calculations/money";
 import { convertDocumentLinesToBase, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
-import { resolveRateSnapshot } from "@/modules/currency/validation";
+import { rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
+import { hasRate } from "@/modules/currency/rates";
 import { bankAccountCurrency } from "./bank-currency";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
@@ -168,16 +169,23 @@ export function saveBankTransaction(
     const lines = prepareLines(context.sqlite, data, bank.ledger_account_id, bankCurrency.minorUnit);
     const totalMinor = addMinor(lines.map((line) => line.grossAmountMinor));
     // Amounts are in the bank account's currency; a foreign account also keeps
-    // the rate (the Central Bank's newest up to the tax date when VAT applies) and base total.
+    // the rate (the Central Bank's when VAT applies, else the bank's) and base total.
     const rate = resolveRateSnapshot(context.sqlite, {
       currencyCode: bankCurrency.code,
+      exchangeRateToBase: data.exchangeRateToBase,
+      exchangeRateDate: data.exchangeRateDate,
+      exchangeRateSource: data.exchangeRateSource,
       relevantDate: taxDate,
       taxCodeIds: lines.map((line) => line.taxCodeId),
       enforceVatPolicy: true,
+      bankRate: true,
       draft: intent === "draft",
     });
     const baseTotalMinor = convertDocumentLinesToBase(lines, rate).baseTotalMinor;
-    if (intent === "post") assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
+    if (intent === "post") {
+      rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", wasDraft: Boolean(current), relevantDate: taxDate, bankRate: true });
+      assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
+    }
     if (data.statementLineId) validateStatementLine(context.sqlite, data.statementLineId,
       data.bankAccountId, data.type, totalMinor, transactionId);
     // On a statement line the money has moved already, so recording it needs nobody's approval.
@@ -287,6 +295,9 @@ export function bankTransactionToInput(record: NonNullable<ReturnType<typeof get
     reference: String(transaction.reference ?? ""),
     description: String(transaction.description),
     statementLineId: String(transaction.statement_line_id ?? ""),
+    exchangeRateToBase: hasRate(String(transaction.exchange_rate_to_base ?? "")) ? String(transaction.exchange_rate_to_base) : "",
+    exchangeRateDate: String(transaction.exchange_rate_date ?? ""),
+    exchangeRateSource: transaction.exchange_rate_source as "Base" | "Manual" | "CBUAE",
     lines: record.lines.map((line) => ({
       accountId: String(line.account_id), taxCodeId: String(line.tax_code_id ?? ""),
       projectId: String(line.project_id ?? ""), description: line.description === transaction.description ? "" : String(line.description),

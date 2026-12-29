@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Link from "@/components/ui/link";
 import { formatDate } from "@/core/format";
-import { fixedRateOf, hasRate } from "./rates";
+import { BANK_RATE_REFERENCE, farFromLastRate, fixedRateOf, hasRate } from "./rates";
 
 export type DocumentCurrencyOption = {
   code: string;
@@ -28,22 +28,23 @@ type PickedRate = Pick<DocumentRateOption, "rateDate" | "rateToBase" | "source">
 
 /**
  * The rate a document gets by itself, as `resolveRateSnapshot` finds it: the
- * newest on or before its date, the Central Bank's first (`bankRate`: money
- * received or paid goes by the newest, whoever it is from).
+ * Central Bank's newest on or before its date, then the dollar's fixed one, and
+ * only then another. Money received or paid (`bankRate`) goes by the newest,
+ * whoever it is from; a rate typed on such money counts nowhere else.
  */
 export function pickAutoExchangeRate(
   rates: readonly DocumentRateOption[],
   currencyCode: string,
   relevantDate: string,
-  bankRate = false,
-): DocumentRateOption | undefined {
-  return rates
+  { baseCurrencyCode, bankRate = false }: { baseCurrencyCode: string; bankRate?: boolean },
+): PickedRate | undefined {
+  const known = rates
     .filter((rate) => rate.currencyCode === currencyCode && rate.rateDate <= relevantDate)
-    .sort((a, b) => {
-      const bySource = a.source === b.source ? 0 : a.source === "CBUAE" ? -1 : 1;
-      const byDate = b.rateDate.localeCompare(a.rateDate);
-      return bankRate ? byDate || bySource : bySource || byDate;
-    })[0];
+    .sort((a, b) => b.rateDate.localeCompare(a.rateDate) || (a.source === b.source ? 0 : a.source === "CBUAE" ? -1 : 1));
+  const fixed = fixedRateOf(currencyCode, baseCurrencyCode);
+  const fixedRate = fixed ? { rateToBase: fixed, rateDate: relevantDate, source: "CBUAE" as const } : undefined;
+  if (bankRate) return known[0] ?? fixedRate;
+  return known.find((rate) => rate.source === "CBUAE") ?? fixedRate ?? known.find((rate) => rate.sourceReference !== BANK_RATE_REFERENCE);
 }
 
 export function DocumentCurrencyFields({
@@ -59,6 +60,7 @@ export function DocumentCurrencyFields({
   lockCurrency = false,
   bankRate = false,
   compact = false,
+  rateOnly = false,
   onChange,
 }: {
   baseCurrencyCode: string;
@@ -75,17 +77,19 @@ export function DocumentCurrencyFields({
   bankRate?: boolean;
   /** One row (label beside a small picker), for the pricing box under the line items. */
   compact?: boolean;
+  /** Just the rate: the currency is that of the bank account chosen. */
+  rateOnly?: boolean;
   onChange: (field: "currencyCode" | "exchangeRateToBase" | "exchangeRateDate" | "exchangeRateSource", value: string) => void;
 }) {
   const foreign = currencyCode !== baseCurrencyCode;
   const businessId = useParams<{ businessId?: string }>()?.businessId;
-  const prevRelevantDateRef = useRef(relevantDate);
+  const pickedFor = useRef({ relevantDate, bankRate });
   const typed = exchangeRateSource === "Typed";
 
-  const rateFor = useCallback((code: string): PickedRate | undefined => {
-    const fixed = fixedRateOf(code, baseCurrencyCode);
-    return pickAutoExchangeRate(rates, code, relevantDate, bankRate) ?? (fixed ? { rateToBase: fixed, rateDate: relevantDate, source: "CBUAE" } : undefined);
-  }, [rates, relevantDate, bankRate, baseCurrencyCode]);
+  const rateFor = useCallback(
+    (code: string) => pickAutoExchangeRate(rates, code, relevantDate, { baseCurrencyCode, bankRate }),
+    [rates, relevantDate, bankRate, baseCurrencyCode],
+  );
   const matchedRate = useMemo(() => (foreign ? rateFor(currencyCode) : undefined), [foreign, rateFor, currencyCode]);
 
   const setRate = useCallback((rate: PickedRate | undefined) => {
@@ -97,19 +101,20 @@ export function DocumentCurrencyFields({
   // The rate follows the document's date, and a newer one that was added since,
   // until somebody types one: that is the rate of the document's own date.
   useEffect(() => {
-    const dateChanged = prevRelevantDateRef.current !== relevantDate;
-    prevRelevantDateRef.current = relevantDate;
+    // Another date, or VAT put on money moved (its rate is no longer the bank's).
+    const changed = pickedFor.current.relevantDate !== relevantDate || pickedFor.current.bankRate !== bankRate;
+    pickedFor.current = { relevantDate, bankRate };
     if (disabled || !foreign) return;
     if (typed) {
       if (exchangeRateDate !== relevantDate) onChange("exchangeRateDate", relevantDate);
       return;
     }
     const known = hasRate(exchangeRateToBase);
-    if (known && !dateChanged && !(matchedRate && matchedRate.rateDate > exchangeRateDate)) return;
+    if (known && !changed && !(matchedRate && matchedRate.rateDate > exchangeRateDate)) return;
     if (!known && !matchedRate) return;
     if (exchangeRateToBase === matchedRate?.rateToBase && exchangeRateDate === matchedRate.rateDate && exchangeRateSource === matchedRate.source) return;
     setRate(matchedRate);
-  }, [disabled, foreign, typed, relevantDate, matchedRate, exchangeRateToBase, exchangeRateDate, exchangeRateSource, onChange, setRate]);
+  }, [disabled, foreign, typed, relevantDate, bankRate, matchedRate, exchangeRateToBase, exchangeRateDate, exchangeRateSource, onChange, setRate]);
 
   function typeRate(value: string) {
     onChange("exchangeRateToBase", value);
@@ -141,6 +146,7 @@ export function DocumentCurrencyFields({
   }
 
   const missing = foreign && !hasRate(exchangeRateToBase);
+  const farOff = typed && matchedRate && farFromLastRate(exchangeRateToBase, matchedRate.rateToBase) ? matchedRate : null;
   const picker = (
     <Combobox
       id="currencyCode"
@@ -157,7 +163,7 @@ export function DocumentCurrencyFields({
 
   return (
     <div className={compact ? "space-y-1" : "space-y-1.5"}>
-      {compact ? (
+      {rateOnly ? <Label htmlFor="exchangeRateToBase">Rate</Label> : compact ? (
         <div className="flex items-center gap-3 text-xs font-medium text-foreground">
           <Label htmlFor="currencyCode" className="w-20 shrink-0 text-xs">Currency</Label>
           <div className="w-44">{picker}</div>
@@ -194,6 +200,11 @@ export function DocumentCurrencyFields({
       {missing && !disabled && (
         <p className="text-xs text-danger">
           No rate for {currencyCode} on this date yet. Type it here, or add it in <Link href={`/b/${businessId}/settings/currencies`} className="font-medium underline">Currencies</Link>.
+        </p>
+      )}
+      {farOff && !disabled && (
+        <p className="text-xs text-danger">
+          Is this right? The last rate was {farOff.rateToBase}{farOff.rateDate !== relevantDate ? ` of ${formatDate(farOff.rateDate)}` : ""}.
         </p>
       )}
       <input type="hidden" name="exchangeRateDate" value={exchangeRateDate} readOnly />

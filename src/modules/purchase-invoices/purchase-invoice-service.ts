@@ -700,7 +700,6 @@ export function savePurchaseInvoice(
   let returnedReceipts: Delivery[] = [];
   let revaluations: ReceiptRevaluation[] = [];
   runImmediateTransaction(context.sqlite, () => {
-    rememberTypedRate(context.sqlite, businessId, userId, data.exchangeRateSource, rate);
     let internalNumber: string;
     let shouldPost = intent === "post" && !approvalEval.requiresApproval;
     let shouldSubmitApproval = !shouldPost && (intent === "submit_approval" || (intent === "post" && approvalEval.requiresApproval));
@@ -812,6 +811,7 @@ export function savePurchaseInvoice(
       finalStatus = "pending_approval";
     }
     if (shouldPost) assertMutationPermission(businessId, userId, "purchases", "post");
+    if (shouldPost) rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", wasDraft: Boolean(invoiceId) && !replace, relevantDate: taxDate });
     if (shouldPost && !replace) {
       internalNumber = assignFiscalNumberAtPosting(context.sqlite, "purchaseInvoice", id);
       recordedNumber = internalNumber;

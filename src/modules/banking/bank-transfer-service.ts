@@ -3,7 +3,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import Decimal from "decimal.js";
-import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
+import { formatDate, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { convertToBase, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { bankAccountCurrency, type BankCurrency } from "./bank-currency";
@@ -21,7 +21,7 @@ type TransferSide = { currency: BankCurrency; amountMinor: number };
 function spotRate(sqlite: Sqlite, currency: BankCurrency, date: string) {
   if (currency.isBase) return "1";
   try {
-    return resolveRateSnapshot(sqlite, { currencyCode: currency.code, relevantDate: date }).exchangeRateToBase;
+    return resolveRateSnapshot(sqlite, { currencyCode: currency.code, relevantDate: date, bankRate: true }).exchangeRateToBase;
   } catch {
     return null;
   }
@@ -50,7 +50,7 @@ function valueTransferLegs(sqlite: Sqlite, date: string, from: TransferSide, to:
   let toRate = from.currency.code === to.currency.code ? fromRate : spotRate(sqlite, to.currency, date);
   let toBaseMinor = value(to, toRate);
   if (fromBaseMinor === null && toBaseMinor === null) {
-    throw new Error(`An exchange rate is required for ${from.currency.code} on ${date}.`);
+    throw new Error(`${from.currency.code} has no exchange rate for ${formatDate(date)}. Add it in Settings → Currencies.`);
   }
   if (fromBaseMinor === null) {
     fromBaseMinor = toBaseMinor!;

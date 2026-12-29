@@ -14,6 +14,8 @@ const { createSupplier } = await import("../../src/modules/suppliers/supplier-se
 const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
+const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
+const { bankTransactionToInput, getBankTransaction, postDraftBankTransaction, saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const quotes = await import("../../src/modules/sales-quotes/quote-service");
@@ -44,7 +46,7 @@ test("a draft without any rate is saved, prints no AED amounts, and can't be pos
   assert.deepEqual(rateOf(id), ["0", day(3), "Manual", 0]);
   assert.doesNotMatch(JSON.stringify(getDocumentViewData(b, u, "Demo", "AED", "sales-invoice", id)), /1 GBP =/);
   invoices.updateInvoice(b, u, id, input("GBP", day(3), { reference: "PO 1", exchangeRateToBase: "0", exchangeRateDate: day(3), exchangeRateSource: "Manual" }), "draft");
-  const message = `GBP has no exchange rate for ${formatDate(day(3))}. Type the Central Bank's rate beside the currency on the document, or add it in Settings → Currencies.`;
+  const message = `GBP has no exchange rate for ${formatDate(day(3))}. Type the Central Bank's rate on the document, or add it in Settings → Currencies.`;
   assert.throws(() => invoices.postInvoice(b, u, id), { message });
   assert.throws(() => invoice("GBP", day(3)), { message });
   // A quote can go out without one.
@@ -66,18 +68,81 @@ test("dollars start at 3.6725; the last published rate counts and keeps its own 
   assert.match(JSON.stringify(getDocumentViewData(b, u, "Demo", "AED", "sales-invoice", id)), new RegExp(`1 EUR = 4\\.00 AED \\(CBUAE, ${day(10)}\\)`));
 });
 
-test("a rate typed on a document is the rate of its day, for the next one too; earlier documents keep theirs", () => {
+const rates = (currencyCode: string) => sqlite.prepare("SELECT rate_to_base, rate_date, source, source_reference FROM exchange_rates WHERE currency_code = ? ORDER BY rate_date, rate_to_base").all(currencyCode).map((row) => Object.values(row as object));
+const typedRate = (exchangeRateToBase: string) => ({ exchangeRateToBase, exchangeRateDate: "", exchangeRateSource: "Typed" });
+
+test("a rate typed on a document is the rate of its day for the next one once it is posted; earlier documents keep theirs", () => {
   const before = invoice("EUR", day(2), "draft");
-  const typed = invoice("EUR", day(2), "draft", { exchangeRateToBase: "4.2", exchangeRateDate: "", exchangeRateSource: "Typed" });
+  const known = rates("EUR");
+  const typed = invoice("EUR", day(2), "draft", typedRate("4.2"));
   assert.deepEqual([rateOf(typed), rateOf(before)[0]], [["4.2", day(2), "CBUAE", 44_100], "4.00"]);
+  assert.deepEqual(rates("EUR"), known, "a draft's rate stays on the draft");
+  assert.equal(rateOf(invoice("EUR", day(1), "draft"))[0], "4.00");
+  invoices.postInvoice(b, u, typed);
+  assert.equal(rateOf(typed)[0], "4.2");
   assert.deepEqual(rateOf(invoice("EUR", day(1)))[0], "4.2");
-  const rows = () => pluck("SELECT COUNT(*) FROM exchange_rates WHERE currency_code = 'EUR'");
-  const count = rows();
-  invoice("EUR", day(2), "draft", { exchangeRateToBase: "4.20", exchangeRateSource: "Typed" });
-  assert.equal(rows(), count, "the same number is no new rate");
+  const count = rates("EUR").length;
+  invoice("EUR", day(2), "post", typedRate("4.20"));
+  assert.equal(rates("EUR").length, count, "the same number is no new rate");
   assert.match(pluck<string>("SELECT summary FROM activity_logs WHERE entity_type = 'currency' ORDER BY created_at DESC, rowid DESC LIMIT 1"), /^Typed the EUR exchange rate for .+ on a document: 4\.2$/);
-  assert.throws(() => invoice("EUR", day(2), "draft", { exchangeRateToBase: "4,2", exchangeRateSource: "Typed" }), /Exchange rate must be a positive decimal/);
-  assert.throws(() => invoice("EUR", day(2), "draft", { exchangeRateToBase: "-1", exchangeRateSource: "Typed" }), /Exchange rate must be a positive decimal/);
+  assert.throws(() => invoice("EUR", day(2), "draft", typedRate("4,2")), /Exchange rate must be a positive decimal/);
+  assert.throws(() => invoice("EUR", day(2), "draft", typedRate("-1")), /Exchange rate must be a positive decimal/);
+});
+
+test("a slip spreads to no other document: not from a quote or a draft, and not when it is far off", () => {
+  const known = rates("EUR");
+  const quote = idOf(quotes.saveSalesQuote(b, u, { customerId, date: day(1), currencyCode: "EUR", ...typedRate("42.0"), lines: [line()] } as never, "issue"));
+  assert.equal(rateOf(quote, "sales_quotes")[0], "42.0");
+  invoice("EUR", day(1), "draft", typedRate("42.0"));
+  assert.equal(rateOf(invoice("EUR", day(1), "post", typedRate("42.0")))[0], "42.0", "what somebody insists on goes on that document");
+  assert.deepEqual(rates("EUR"), known);
+  assert.equal(rateOf(invoice("EUR", today))[0], "4.2");
+  // The dollar keeps its fixed rate, whatever was agreed for one deal.
+  assert.equal(rateOf(invoice("USD", day(1), "post", typedRate("3.68")))[0], "3.68");
+  assert.deepEqual([rates("USD"), rateOf(invoice("USD", today))[0]], [[], "3.6725"]);
+});
+
+test("the bank's rate on a receipt or payment is for money only, never for the VAT of an invoice", () => {
+  const bank = pluck<string>("SELECT ledger_account_id FROM bank_accounts WHERE is_cash_account = 0 LIMIT 1");
+  const receive = (currencyCode: string, extra: object = {}) => idOf(createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "100", currencyCode, allocations: [], ...extra } as never));
+  receive("USD", typedRate("3.60"));
+  assert.deepEqual(rateOf(invoice("USD", today)), ["3.6725", today, "CBUAE", 38_561]);
+  // Francs have no rate at all yet: the receipt's helps the next receipt, the invoice still asks.
+  saveCurrency(b, u, { code: "CHF", name: "Swiss franc", symbol: "", minorUnit: 2, isActive: true });
+  receive("CHF", typedRate("4.60"));
+  assert.deepEqual(rates("CHF"), [["4.60", today, "Manual", "Receipt or payment"]]);
+  assert.deepEqual(Object.values(sqlite.prepare("SELECT exchange_rate_to_base, exchange_rate_source FROM receipts WHERE id = ?").get(receive("CHF")) as object), ["4.60", "Manual"]);
+  assert.throws(() => invoice("CHF", today), /CHF has no exchange rate for .* Type the Central Bank's rate on the document/);
+  assert.throws(() => invoice("CHF", today, "post", { lines: [line({ salesAccountId: "acct-sales-4000", taxCodeId: "tax-out-of-scope" })] }), /CHF has no exchange rate/);
+  assert.equal(rateOf(invoice("CHF", today, "draft"))[0], "0");
+  // Nor does it replace a rate other documents go by.
+  rate("CHF", today, "4.55", "Manual");
+  receive("CHF", typedRate("4.61"));
+  assert.deepEqual(rates("CHF"), [["4.55", today, "Manual", null]]);
+  ties();
+});
+
+test("other money from an account in another currency: the rate typed on it, the Central Bank's with VAT", () => {
+  const account = saveBankAccount(b, u, { name: "Franc Bank", currencyCode: "CHF", isActive: true } as never);
+  sqlite.prepare("DELETE FROM exchange_rates WHERE currency_code = 'CHF'").run();
+  const pay = (intent: "draft" | "post", taxCodeId = "tax-out-of-scope", extra: object = {}, id?: string) => saveBankTransaction(b, u, { bankAccountId: account, date: today, type: "money_out", description: "Bank charges", lines: [{ accountId: "acct-purchases-6100", taxCodeId, amount: "50.00" }], ...extra } as never, intent, id);
+  assert.throws(() => pay("post"), { message: `CHF has no exchange rate for ${formatDate(today)}. Type it on the document, or add it in Settings → Currencies.` });
+  const draft = pay("draft");
+  assert.equal(bankTransactionToInput(getBankTransaction(b, u, draft)!).exchangeRateToBase, "");
+  pay("draft", undefined, typedRate("4.6"), draft);
+  assert.deepEqual(rates("CHF"), []);
+  postDraftBankTransaction(b, u, draft);
+  const stored = (id: string) => Object.values(sqlite.prepare("SELECT exchange_rate_to_base, exchange_rate_source, base_total_minor FROM bank_transactions WHERE id = ?").get(id) as object);
+  assert.deepEqual(stored(draft), ["4.6", "Manual", 23_000]);
+  assert.deepEqual(rates("CHF"), [["4.6", today, "Manual", "Receipt or payment"]]);
+  assert.deepEqual(stored(pay("post")), ["4.6", "Manual", 23_000]);
+  // With VAT the bank's rate doesn't count; one typed is the Central Bank's.
+  assert.throws(() => pay("post", VAT), /Type the Central Bank's rate on the document/);
+  assert.deepEqual(stored(pay("post", VAT, typedRate("4.5"))), ["4.5", "CBUAE", 22_500]);
+  assert.equal(rateOf(invoice("CHF", today))[0], "4.5");
+  // A rate left from an account in the base currency is not taken for the other currency.
+  assert.deepEqual(stored(pay("post", VAT, { exchangeRateToBase: "1", exchangeRateDate: today, exchangeRateSource: "Base" }))[0], "4.5");
+  ties();
 });
 
 test("the date of a posted, unpaid invoice changes, and it is posted again at that day's rate", () => {

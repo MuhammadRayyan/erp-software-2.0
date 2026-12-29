@@ -16,6 +16,7 @@ import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatMoney, getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { DocumentCurrencyFields, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { saveBankTransactionAction } from "./actions";
 import { bankTransactionInputSchema, type BankTransactionInput } from "./bank-transaction-input";
 import { emirateLabels, emirates, isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
@@ -41,11 +42,12 @@ const SUPPLY_EMIRATE_OPTIONS = [
   ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] })),
 ];
 
-export function BankTransactionForm({ businessId, transactionId, bankAccounts, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, other }: {
+export function BankTransactionForm({ businessId, transactionId, bankAccounts, rates, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, other }: {
   businessId: string; transactionId?: string;
   /** Base currency; amounts are entered in the selected bank account's currency. */
   currency: string;
   bankAccounts: { id: string; name: string; is_cash_account: number; currency_code?: string }[];
+  rates: DocumentRateOption[];
   counterAccounts: { id: string; name: string; type: string; subtype: string }[];
   taxCodes: { id: string; name: string; rateBasisPoints: number; direction: string; vatCategory: string | null }[];
   projects: { id: string; name: string }[];
@@ -75,6 +77,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const watchedLines = useWatch({ control, name: "lines" });
   const selectedBankAccountId = useWatch({ control, name: "bankAccountId" });
   const currency = bankAccounts.find((account) => account.id === selectedBankAccountId)?.currency_code ?? baseCurrency;
+  const [date, taxDate, exchangeRateToBase, exchangeRateDate, exchangeRateSource] = useWatch({ control, name: ["date", "taxDate", "exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] });
   const minorUnit = getCurrencyMinorUnit(currency);
   const totalMinor = watchedLines.reduce((sum, line) => {
     try {
@@ -131,7 +134,11 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
               id="bankAccountId"
               options={bankAccounts.map((account) => ({ value: account.id, label: account.currency_code && account.currency_code !== baseCurrency ? `${account.name} · ${account.currency_code}` : account.name }))}
               value={field.value ?? ""}
-              onValueChange={field.onChange}
+              onValueChange={(next) => {
+                field.onChange(next);
+                if ((bankAccounts.find((account) => account.id === next)?.currency_code ?? baseCurrency) === currency) return;
+                for (const name of ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] as const) setValue(name, "", { shouldDirty: true });
+              }}
               placeholder="Choose account…"
               searchPlaceholder="Search accounts…"
               emptyText="No accounts found."
@@ -143,6 +150,21 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       </div>
       {!other && <div className="space-y-1.5"><Label htmlFor="type" required>Type</Label><FormSelect control={control} name="type" id="type" ariaLabel="Type" options={DIRECTION_OPTIONS} /></div>}
       <div className="space-y-1.5"><Label htmlFor="date" required>Date</Label><Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} /><FieldError name="date" message={errors.date?.message} /></div>
+      {currency !== baseCurrency && (
+        <DocumentCurrencyFields
+          rateOnly
+          baseCurrencyCode={baseCurrency}
+          currencies={[]}
+          rates={rates}
+          currencyCode={currency}
+          exchangeRateToBase={exchangeRateToBase ?? ""}
+          exchangeRateDate={exchangeRateDate ?? ""}
+          exchangeRateSource={exchangeRateSource ?? ""}
+          relevantDate={(taxed && taxDate) || date}
+          bankRate={!taxed}
+          onChange={(field, value) => { if (field !== "currencyCode") setValue(field, value as never, { shouldDirty: value === "Typed" }); }}
+        />
+      )}
       {type === "money_in" && taxed && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
       {!other && <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["contactName"]} label="Name" contentClassName={FIELD_WIDTH.md}>{nameInput}</FormRevealField>}
       <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}><Input id="reference" aria-label="Reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} /><FieldError name="reference" message={errors.reference?.message} /></FormRevealField>
@@ -216,7 +238,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
         <div className="flex items-end gap-1 self-start"><div className="space-y-1"><Label className="text-xs" required>Amount incl. tax</Label><Input className="w-32 text-right tabular" inputMode="decimal" {...register(`lines.${index}.amount`)} aria-invalid={!!errors.lines?.[index]?.amount} />{errors.lines?.[index]?.amount && <p className="field-error">{errors.lines[index].amount?.message}</p>}</div><Button type="button" variant="ghost" size="icon" aria-label={`Remove line ${index + 1}`} disabled={fields.length === 1} onClick={() => remove(index)}><Trash2 className="size-4" /></Button></div>
       </div>)}</div>
       {errors.lines?.root?.message && <p className="field-error">{errors.lines.root.message}</p>}
-      <div className="mt-4 flex justify-end"><div className="min-w-64 border-t border-border pt-3 text-sm"><div className="flex justify-between gap-6"><span className="text-muted-foreground">Total{currency !== baseCurrency ? ` (${currency}, converted to ${baseCurrency} at the saved rate)` : ""}</span><span className="money font-semibold">{formatMoney(totalMinor, currency)}</span></div></div></div>
+      <div className="mt-4 flex justify-end"><div className="min-w-64 border-t border-border pt-3 text-sm"><div className="flex justify-between gap-6"><span className="text-muted-foreground">Total</span><span className="money font-semibold">{formatMoney(totalMinor, currency)}</span></div></div></div>
     </section>
     <DocumentFormFooter cancelHref={other ? other.cancelHref : transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}><div className="flex flex-wrap items-center justify-end gap-2">
       {needsApproval && <AskApprover />}

@@ -3,6 +3,7 @@ import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { listAccounts } from "@/modules/accounting/services/account-service";
 import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
+import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { listProjects } from "@/modules/projects/project-service";
 import { listBankAccounts } from "./bank-account-service";
 import type { BankTransactionInput } from "./bank-transaction-input";
@@ -11,8 +12,13 @@ import { getStatementLine } from "./statement-service";
 
 /** Everything the money in / money out form chooses from. */
 export function getBankTransactionFormData(businessId: string, userId: string) {
+  const bankAccounts = listBankAccounts(businessId, userId, false).map((a) => ({ id: a.id, name: a.name, is_cash_account: a.is_cash_account, currency_code: a.currency_code }));
+  const currencies = new Set(bankAccounts.map((account) => account.currency_code));
   return {
-    bankAccounts: listBankAccounts(businessId, userId, false).map((a) => ({ id: a.id, name: a.name, is_cash_account: a.is_cash_account, currency_code: a.currency_code })),
+    bankAccounts,
+    // Only of the currencies of the accounts, so usually none.
+    rates: getCurrencySettings(businessId, userId).rates.filter((rate) => currencies.has(rate.currency_code))
+      .map((rate) => ({ id: rate.id, currencyCode: rate.currency_code, rateDate: rate.rate_date, rateToBase: rate.rate_to_base, source: rate.source, sourceReference: rate.source_reference })),
     counterAccounts: listAccounts(businessId, userId).map((a) => ({ id: a.id, name: a.name, type: a.type, subtype: a.subtype })),
     taxCodes: getActiveTaxCodes(businessId, userId).filter((code) => code.vatCategory),
     projects: listProjects(businessId, userId).filter((p) => p.status !== "cancelled").map((p) => ({ id: p.id, code: p.code, name: p.name })),

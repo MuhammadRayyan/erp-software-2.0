@@ -856,8 +856,10 @@ export function createInvoice(
   const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
 
   context.sqlite.transaction(() => {
-    rememberTypedRate(context.sqlite, businessId, userId, data.exchangeRateSource, rate);
-    if (effectiveIntent === "post") assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
+    if (effectiveIntent === "post") {
+      rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", relevantDate: taxDate });
+      assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
+    }
     // D1: only a posted invoice takes a fiscal number; drafts and invoices awaiting
     // approval carry a draft reference until they are posted.
     const isDraftReference = effectiveIntent !== "post";
@@ -1164,12 +1166,13 @@ export function updateInvoice(
     taxAmountMinor: line.taxAmountMinor,
   }));
   // A posted invoice keeps the emirate it was posted with unless another one is named.
-  const supplyEmirate = data.supplyEmirate || (isPostedAmendment ? current.supplyEmirate : null) || null;
+  const postedEmirate = isPostedAmendment ? current.supplyEmirate ?? postedSupplyEmirate(context.sqlite, "sales_invoice", invoiceId) : null;
+  const supplyEmirate = data.supplyEmirate || postedEmirate;
   const postingChanged = isPostedAmendment && postingFingerprint({
     partyId: current.customerId,
     date: current.invoiceDate,
     taxDate: current.taxDate,
-    supplyEmirate: current.supplyEmirate,
+    supplyEmirate: postedEmirate,
     lines: postingBefore,
   }) !== postingFingerprint({
     partyId: data.customerId,
@@ -1213,7 +1216,7 @@ export function updateInvoice(
   let returnedDeliveries: Delivery[] = [];
   runImmediateTransaction(context.sqlite, () => {
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal", { businessId, userId });
-    rememberTypedRate(context.sqlite, businessId, userId, data.exchangeRateSource, rate);
+    if (shouldPost) rememberTypedRate(context.sqlite, businessId, userId, rate, { typed: data.exchangeRateSource === "Typed", wasDraft: !isPostedAmendment, relevantDate: taxDate });
     if (postingChanged) {
       assertDateNotLocked(context.sqlite, current.invoiceDate, "Sales invoice");
       assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, current.taxDate);

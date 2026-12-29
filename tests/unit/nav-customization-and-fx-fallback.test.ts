@@ -121,11 +121,16 @@ test("pickAutoExchangeRate selects exact/latest rate on or before relevantDate a
   ];
 
   // Exact tax date matches CBUAE over Manual on the same date
-  assert.equal(pickAutoExchangeRate(rates, "USD", "2026-08-27")?.id, "r3");
-  // Earlier date resolves latest rate <= relevantDate instead of future r4
-  assert.equal(pickAutoExchangeRate(rates, "USD", "2026-08-26")?.id, "r1");
+  const pick = (currencyCode: string, date: string, bankRate = false) => pickAutoExchangeRate(rates, currencyCode, date, { baseCurrencyCode: "AED", bankRate });
+  assert.equal(pick("USD", "2026-08-27")?.id, "r3");
+  // Before the Central Bank's first: the dollar's fixed rate, not another one; money received or paid takes the newest
+  assert.deepEqual(pick("USD", "2026-08-26"), { rateToBase: "3.6725", rateDate: "2026-08-26", source: "CBUAE" });
+  assert.equal(pick("USD", "2026-08-26", true)?.id, "r1");
+  // Without a fixed rate another one counts, unless it was typed on a receipt or payment
+  rates.push({ id: "e1", currencyCode: "GBP", rateDate: "2026-08-01", rateToBase: "4.90", source: "Manual", sourceReference: null }, { id: "e2", currencyCode: "GBP", rateDate: "2026-08-20", rateToBase: "4.60", source: "Manual", sourceReference: "Receipt or payment" });
+  assert.deepEqual([pick("GBP", "2026-08-27")?.id, pick("GBP", "2026-08-27", true)?.id, pick("GBP", "2026-07-01")], ["e1", "e2", undefined]);
   // Missing currency returns undefined
-  assert.equal(pickAutoExchangeRate(rates, "EUR", "2026-08-27"), undefined);
+  assert.equal(pick("EUR", "2026-08-27"), undefined);
 });
 
 test("resolveRateSnapshot auto-resolves backend rates when rate inputs are omitted the Central Bank first with VAT", () => {
@@ -162,9 +167,9 @@ test("resolveRateSnapshot auto-resolves backend rates when rate inputs are omitt
   assert.equal(vatAuto.exchangeRateSource, "CBUAE");
   assert.equal(vatAuto.exchangeRateDate, "2026-08-27");
 
-  // 2. With VAT and no rate of the Central Bank up to that date, the newest other one counts
+  // 2. With VAT and no rate of the Central Bank up to that date, the dollar's fixed one counts
   const vat = { currencyCode: "USD", taxCodeIds: [stdTax.id], enforceVatPolicy: true };
-  assert.equal(resolveRateSnapshot(sqlite, { ...vat, relevantDate: "2026-08-26" }).exchangeRateToBase, "3.671000");
+  assert.equal(resolveRateSnapshot(sqlite, { ...vat, relevantDate: "2026-08-26" }).exchangeRateToBase, "3.6725");
   // Later the last published one, with its own date
   assert.deepEqual([resolveRateSnapshot(sqlite, { ...vat, relevantDate: "2026-08-30" })].map((rate) => [rate.exchangeRateToBase, rate.exchangeRateDate]), [["3.672500", "2026-08-27"]]);
 

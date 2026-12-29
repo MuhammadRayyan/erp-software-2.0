@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import { emirates } from "@/modules/tax/uae-vat-config";
 
 const optionalUuid = z.union([z.literal(""), z.string().uuid()]).optional().default("");
@@ -19,6 +20,10 @@ export const bankTransactionInputSchema = z.object({
   /** Typed once: here or on a line. */
   description: z.string().trim().max(300).optional().default(""),
   statementLineId: optionalUuid,
+  /** Of an account in another currency; empty: the one that counts on the date. */
+  exchangeRateToBase: exchangeRateInputShape.exchangeRateToBase,
+  exchangeRateDate: exchangeRateInputShape.exchangeRateDate,
+  exchangeRateSource: exchangeRateInputShape.exchangeRateSource,
   lines: z.array(z.object({
     accountId: z.string().min(1, "Choose an account"),
     taxCodeId: z.string().min(1, "Choose a tax code"),
