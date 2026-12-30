@@ -34,7 +34,8 @@ const nextConfig: NextConfig = {
     ]),
   ],
   // Standalone output for container deployment (server.js + traced node_modules).
-  output: "standalone",
+  // Previews run with `next start` from the folder itself and don't need the copy.
+  ...(process.env.NEXT_DIST_DIR === ".next-preview" ? {} : { output: "standalone" as const }),
   // Caddy owns gzip/zstd compression in production.
   compress: false,
   // No `deploymentId`: it adds ?dpl=<revision> to every script and stylesheet, so

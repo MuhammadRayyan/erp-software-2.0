@@ -11,7 +11,8 @@ import { build } from "esbuild";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-const outdir = "dist-workers";
+// The tests put theirs beside the compiled tests (run-shard.mjs), away from a running server's.
+const outdir = process.env.ERP_WORKER_BUNDLE_DIR || "dist-workers";
 const extraConditions = (process.env.ERP_WORKER_CONDITIONS ?? "").split(",").map((c) => c.trim()).filter(Boolean);
 const external = ["better-sqlite3", "puppeteer-core"];
 
@@ -45,7 +46,7 @@ for (const entry of entries) {
     conditions: [...new Set(entry.conditions)],
     mainFields: ["module", "main"],
     external: [...external, ...(entry.external ?? [])],
-    alias: { "server-only": `./${serverOnlyStub}` },
+    alias: { "server-only": path.resolve(serverOnlyStub) },
     define: { "process.env.NODE_ENV": '"production"', "import.meta.url": "__import_meta_url" },
     // import.meta.url in ESM dependencies, rewritten for the CJS bundle.
     banner: { js: "const __import_meta_url = require('node:url').pathToFileURL(__filename).href;" },
