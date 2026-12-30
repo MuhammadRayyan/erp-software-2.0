@@ -133,7 +133,7 @@ export default async function NewOrderPage({
           reference: "",
           amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
           ...documentDiscountInputOf(sourceQuote?.quote),
-          ...(sourceQuote ? documentSectionsInputOf(sourceQuote.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions, "orders") }),
+          ...(sourceQuote ? documentSectionsInputOf(sourceQuote.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),
           lines,
         }}
       />

@@ -499,11 +499,14 @@ export function applyFieldVersion(settings: TemplateSettings, registry: readonly
 // ---------------------------------------------------------------------------
 // Fields with a default of their own on some document types (offByDefault)
 
-/** The fields a document type has a default of its own for, with what the template prints of them on it. */
+/** The fields a document type has a value of its own for (by default, or set in the template), with what the template prints of them on it. */
 function typeFieldChoices(settings: TemplateSettings, documentType: string): Record<string, boolean> {
   const own = settings.typeFields?.[documentType] ?? {};
-  return Object.fromEntries(PRINT_FIELDS.filter((field) => field.offByDefault?.includes(documentType)).map((field) => [field.key, own[field.key] === true]));
+  return { ...Object.fromEntries(PRINT_FIELDS.filter((field) => field.offByDefault?.includes(documentType)).map((field) => [field.key, own[field.key] === true])), ...own };
 }
+
+/** What the built-in design shows on some document types only: where to pay, on what asks for money. */
+export const BUILTIN_TYPE_FIELDS: NonNullable<TemplateSettings["typeFields"]> = { "sales-invoice": { "body.bank": true }, "sales-proforma": { "body.bank": true } };
 
 /**
  * A template as one document type prints it: the fields that are off by
@@ -528,7 +531,8 @@ export function setTemplateFields(settings: TemplateSettings, documentType: stri
   return { ...next, typeFields: { ...next.typeFields, [documentType]: { ...next.typeFields?.[documentType], ...forType } } };
 }
 
-/** The field that shows or hides a whole part on a document type with a default of its own for it (delivery note totals), or null. */
-export function typeFieldOfPart(partType: string, documentType: string): string | null {
-  return PRINT_FIELDS.find((field) => field.offByDefault?.includes(documentType) && field.targets.some((target) => target.kind === "part" && target.part === partType))?.key ?? null;
+/** The field that shows or hides a whole part on a document type with a value of its own for it (delivery note totals, an invoice's bank details), or null. */
+export function typeFieldOfPart(partType: string, documentType: string, settings?: TemplateSettings): string | null {
+  const own = settings?.typeFields?.[documentType] ?? {};
+  return PRINT_FIELDS.find((field) => (field.offByDefault?.includes(documentType) || Object.hasOwn(own, field.key)) && field.targets.some((target) => target.kind === "part" && target.part === partType))?.key ?? null;
 }

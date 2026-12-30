@@ -604,7 +604,7 @@ export function buildDocumentTemplateData(
       extraTotals = [
         { label, value: formatMoney(proforma.requestSubtotalMinor, currency) },
         { label: DOCUMENT_WORDS.vat, value: formatMoney(proforma.requestTaxMinor, currency) },
-        { label: DOCUMENT_WORDS.balanceDue, value: formatMoney(proforma.requestTotalMinor, currency), strong: true },
+        { label: DOCUMENT_WORDS.amountDue, value: formatMoney(proforma.requestTotalMinor, currency), strong: true },
       ];
       onlyExtraTotals = !proforma.showFullValue;
       wordsMinor = proforma.requestTotalMinor;

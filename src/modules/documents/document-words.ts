@@ -10,6 +10,11 @@ export const DOCUMENT_WORDS = {
   vat: "VAT",
   /** What is still to pay. */
   balanceDue: "Balance due",
+  /** What a pro forma asks for: nothing is owed on it yet. */
+  amountDue: "Amount due",
+  /** Money that came in for an invoice, and credit used on it. */
+  received: "Received",
+  credited: "Credited",
   unitPrice: "Unit price",
   unitPriceInclVat: "Unit price incl. VAT",
   amount: "Amount",
