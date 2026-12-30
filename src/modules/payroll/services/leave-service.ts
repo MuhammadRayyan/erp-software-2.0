@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { daysBetweenIso } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { earnedLeaveMicros, leaveBalanceOf, outsideEmployment, type LeaveBalance, type LeaveEmployee, type LeavePaidOut } from "../leave-balance";
+import { earnedLeaveMicros, leaveBalanceOf, leaveDaysBetween, outsideEmployment, type LeaveBalance, type LeaveEmployee, type LeavePaidOut } from "../leave-balance";
 import { LEAVE_TYPE_LABELS, leaveInputSchema, type LeaveInput, type LeaveType } from "../payroll-input";
 import { periodEnd, periodStart, shiftPeriod } from "../payroll-periods";
 import { groupByEmployee } from "./payroll-entries";
@@ -38,7 +37,8 @@ function leavePaidOut(sqlite: Sqlite, employeeIds: readonly string[]) {
 /**
  * The annual leave left of each employee, in two queries. Someone who had worked
  * for over a year when they were entered here has no known balance until one
- * is entered: what they took before is not in the app.
+ * is entered: what they took before is not in the app. One entered for a day
+ * still to come counts at once (leave-balance.ts).
  */
 export function leaveBalances(sqlite: Sqlite, employees: readonly LeaveEmployee[], asOf = getBusinessTodayIso()): Map<string, LeaveBalance> {
   if (!employees.length) return new Map();
@@ -54,15 +54,10 @@ export function leaveBalances(sqlite: Sqlite, employees: readonly LeaveEmployee[
 
 type UnpaidRow = LeaveRow & { joiningDate: string | null };
 
-/** Days of a leave that fall in a month, while employed. A leave over the end of a month fills the days before it first, up to the days entered. */
+/** Days of a leave that fall in a month, while employed. */
 function daysInside(row: UnpaidRow, period: string, lastDay: string | null) {
-  const day = (...dates: (string | null)[]) => dates.filter((date): date is string => Boolean(date)).sort();
-  const start = day(row.fromDate, row.joiningDate).at(-1)!;
-  const from = day(start, periodStart(period)).at(-1)!;
-  const until = day(row.toDate, periodEnd(period), lastDay)[0];
-  if (from > until) return 0;
-  const left = row.daysMicros - daysBetweenIso(row.fromDate, from) * 1_000_000;
-  return Math.max(0, Math.min(left, (daysBetweenIso(from, until) + 1) * 1_000_000));
+  const [first, last] = [periodStart(period), periodEnd(period)];
+  return leaveDaysBetween(row, row.joiningDate && row.joiningDate > first ? row.joiningDate : first, lastDay && lastDay < last ? lastDay : last);
 }
 
 /** Unpaid leave recorded for a range of months, read once: days of one employee in one of them, up to their last day; and `periodsOf`, the months that have any. */
@@ -100,37 +95,47 @@ function log(businessId: string, userId: string, sqlite: Sqlite, employeeId: str
   recordActivity(businessId, { userId, action: "updated", entityType: "employee", entityId: employeeId, entityNumber: employee.code || employee.name, summary: `${verb} ${what} ${formatDate(leave.fromDate)} for "${employee.name}"`, sqlite });
 }
 
+type StoredLeave = Pick<LeaveRow, "type" | "fromDate" | "toDate" | "daysMicros" | "notes">;
 export function saveLeave(businessId: string, userId: string, input: LeaveInput): string {
   assertSavePermission(businessId, userId, "payroll", input.id, "draft");
   const data = leaveInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
-  let id = data.id ?? randomUUID();
-  const toDate = data.type === "balance" ? data.fromDate : data.toDate;
-  sqlite.transaction(() => {
-    const employee = sqlite.prepare("SELECT name, joining_date AS joiningDate, leaving_date AS leavingDate FROM employees WHERE id = ?").get(data.employeeId) as { name: string; joiningDate: string | null; leavingDate: string | null } | undefined;
+  const { employeeId } = data;
+  const store = (leave: StoredLeave, id?: string) => {
+    const now = new Date().toISOString();
+    if (id) sqlite.prepare("UPDATE employee_leave SET type = ?, from_date = ?, to_date = ?, days_micros = ?, notes = ?, updated_at = ? WHERE id = ?").run(leave.type, leave.fromDate, leave.toDate, leave.daysMicros, leave.notes, now, id);
+    const saved = id ?? randomUUID();
+    if (!id) sqlite.prepare("INSERT INTO employee_leave (id, employee_id, type, from_date, to_date, days_micros, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(saved, employeeId, leave.type, leave.fromDate, leave.toDate, leave.daysMicros, leave.notes, userId, now, now);
+    log(businessId, userId, sqlite, employeeId, id ? "Changed" : "Recorded", leave);
+    return saved;
+  };
+  /** One balance a day: another one for the same day takes the place of the first. */
+  const storeBalance = (fromDate: string, daysMicros: number, notes: string | null, id?: string) => {
+    const same = sqlite.prepare("SELECT id FROM employee_leave WHERE employee_id = ? AND type = 'balance' AND from_date = ? AND id <> ? ORDER BY rowid DESC").pluck().all(employeeId, fromDate, id ?? "") as string[];
+    if (same.length) assertMutationPermission(businessId, userId, "payroll", "edit");
+    const kept = id ?? same.shift();
+    for (const old of same) sqlite.prepare("DELETE FROM employee_leave WHERE id = ?").run(old);
+    return store({ type: "balance", fromDate, toDate: fromDate, daysMicros, notes }, kept);
+  };
+  return sqlite.transaction(() => {
+    const employee = sqlite.prepare("SELECT name, joining_date AS joiningDate, leaving_date AS leavingDate FROM employees WHERE id = ?").get(employeeId) as { name: string; joiningDate: string | null; leavingDate: string | null } | undefined;
     if (!employee) throw new Error("Employee not found.");
-    const current = data.id ? sqlite.prepare("SELECT from_date AS fromDate, to_date AS toDate FROM employee_leave WHERE id = ? AND employee_id = ?").get(id, data.employeeId) as { fromDate: string; toDate: string } | undefined : undefined;
+    const current = data.id ? sqlite.prepare("SELECT from_date AS fromDate, to_date AS toDate FROM employee_leave WHERE id = ? AND employee_id = ?").get(data.id, employeeId) as { fromDate: string; toDate: string } | undefined : undefined;
     if (data.id && !current) throw new Error("This leave no longer exists. Open the employee again.");
+    const { type, fromDate, daysMicros, notes } = data;
+    const toDate = type === "balance" ? fromDate : data.toDate;
     // Leave entered before the joining or leaving date was changed (somebody employed again) keeps its days.
-    if (data.type !== "balance" && !(current?.fromDate === data.fromDate && current.toDate === toDate)) {
-      const outside = outsideEmployment(employee, data.fromDate, toDate);
+    if (!(current?.fromDate === fromDate && current.toDate === toDate)) {
+      const outside = outsideEmployment(employee, fromDate, toDate);
       if (outside.fromDate ?? outside.toDate) throw new Error(outside.fromDate ?? outside.toDate);
     }
-    const other = data.type === "balance" ? undefined : sqlite.prepare("SELECT from_date AS fromDate, to_date AS toDate FROM employee_leave WHERE employee_id = ? AND type <> 'balance' AND id <> ? AND from_date <= ? AND to_date >= ? LIMIT 1")
-      .get(data.employeeId, id, toDate, data.fromDate) as { fromDate: string; toDate: string } | undefined;
+    if (type === "balance") return storeBalance(fromDate, daysMicros, notes, data.id);
+    const other = sqlite.prepare("SELECT from_date AS fromDate, to_date AS toDate FROM employee_leave WHERE employee_id = ? AND type <> 'balance' AND id <> ? AND from_date <= ? AND to_date >= ? LIMIT 1")
+      .get(employeeId, data.id ?? "", toDate, fromDate) as { fromDate: string; toDate: string } | undefined;
     if (other) throw new Error(`There is already leave from ${formatDate(other.fromDate)} to ${formatDate(other.toDate)}. Change that one, or choose other days.`);
-    const now = new Date().toISOString();
-    // One balance a day: another one for the same day takes the place of the first.
-    const [same, ...more] = data.type === "balance" ? sqlite.prepare("SELECT id FROM employee_leave WHERE employee_id = ? AND type = 'balance' AND from_date = ? AND id <> ? ORDER BY rowid DESC").pluck().all(data.employeeId, data.fromDate, id) as string[] : [];
-    if (same) assertMutationPermission(businessId, userId, "payroll", "edit");
-    if (same && !data.id) id = same;
-    for (const old of data.id && same ? [same, ...more] : more) sqlite.prepare("DELETE FROM employee_leave WHERE id = ?").run(old);
-    const change = Boolean(data.id ?? same);
-    if (change) sqlite.prepare("UPDATE employee_leave SET type = ?, from_date = ?, to_date = ?, days_micros = ?, notes = ?, updated_at = ? WHERE id = ?").run(data.type, data.fromDate, toDate, data.daysMicros, data.notes, now, id);
-    else sqlite.prepare("INSERT INTO employee_leave (id, employee_id, type, from_date, to_date, days_micros, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, data.employeeId, data.type, data.fromDate, toDate, data.daysMicros, data.notes, userId, now, now);
-    log(businessId, userId, sqlite, data.employeeId, change ? "Changed" : "Recorded", data);
+    if (type === "annual" && data.leftBeforeMicros != null) storeBalance(fromDate, data.leftBeforeMicros, null);
+    return store({ type, fromDate, toDate, daysMicros, notes }, data.id);
   }).immediate();
-  return id;
 }
 
 export function deleteLeave(businessId: string, userId: string, id: string) {

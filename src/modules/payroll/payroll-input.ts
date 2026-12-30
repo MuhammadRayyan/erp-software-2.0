@@ -99,6 +99,8 @@ export const leaveInputSchema = z.object({
   toDate: date(),
   /** In millionths; half days are allowed. */
   daysMicros: z.number().int().safe().min(-400_000_000).max(400_000_000),
+  /** Annual leave left before this leave: kept as the balance of its first day. */
+  leftBeforeMicros: z.number().int().safe().min(-400_000_000).max(400_000_000).nullish(),
   notes: optionalText(500),
 }).superRefine((leave, context) => {
   if (leave.type === "balance") return;

@@ -16,6 +16,7 @@ const { addDaysIso } = await import("../../src/core/dates");
 const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { getEmployee, recordLastWorkingDay, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { getSettlement } = await import("../../src/modules/payroll/services/end-of-service-service");
+const { heldInBalance, leaveBalanceOf } = await import("../../src/modules/payroll/leave-balance");
 const { deleteLeave, earnedLeaveMicros, getEmployeeLeave, leaveBalances, saveLeave } = await import("../../src/modules/payroll/services/leave-service");
 const { getPayrollMonth, saveEntries, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
 const { voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
@@ -75,7 +76,7 @@ test("a balance counts from its day, whatever was before; a later one takes its 
   leave(ann, "annual", "2026-08-01", "2026-08-10", 10);
   const second = leave(ann, "balance", "2026-09-30", "2026-09-30", 5);
   // 92 days.
-  assert.deepEqual(balance(ann, "2026-12-31"), { since: "2026-09-30", openingMicros: 5 * DAY, earnedMicros: 7_561_644, takenMicros: 0, bookedMicros: 0, paidOutMicros: 0, leftMicros: 12_561_644 });
+  assert.deepEqual(balance(ann, "2026-12-31"), { since: "2026-09-30", isSet: true, openingMicros: 5 * DAY, earnedMicros: 7_561_644, takenMicros: 0, bookedMicros: 0, paidOutMicros: 0, leftMicros: 12_561_644, later: [] });
   leave(ann, "balance", "2026-09-30", "2026-09-30", -2, second);
   assert.equal(balance(ann, "2026-10-01")!.leftMicros, -2 * DAY + 82_192);
   deleteLeave(b, u, second);
@@ -108,7 +109,7 @@ test("taken until today, booked after it; leave from the day of the balance on c
   leave(ann, "annual", "2026-06-30", "2026-07-02", 3);
   leave(ann, "annual", "2026-07-10", "2026-07-11", 2);
   // 91 days earn 7.479452.
-  assert.deepEqual(balance(ann, "2026-06-30"), { since: "2026-03-31", openingMicros: 20 * DAY, earnedMicros: 7_479_452, takenMicros: 8.5 * DAY, bookedMicros: 2 * DAY, paidOutMicros: 0, leftMicros: 16_979_452 });
+  assert.deepEqual(balance(ann, "2026-06-30"), { since: "2026-03-31", isSet: true, openingMicros: 20 * DAY, earnedMicros: 7_479_452, takenMicros: 8.5 * DAY, bookedMicros: 2 * DAY, paidOutMicros: 0, leftMicros: 16_979_452, later: [] });
 });
 
 test("nothing is earned after the last working day", () => {
@@ -122,7 +123,7 @@ test("unknown when they joined over a year ago and nothing was entered; known in
   const { employee, leave, balance } = books("Unknown LLC");
   const [ann, old, future] = [employee("Ann"), employee("Old", { joiningDate: "2015-01-01" }), employee("Future", { joiningDate: "2026-09-01" })];
   assert.deepEqual(["2025-05-31", "2025-12-31"].map((day) => balance(ann, day)!.leftMicros), [0, 30 * DAY]);
-  assert.deepEqual([balance(ann, "2026-01-01"), balance(old, "2026-06-30"), balance(future, "2026-06-30")], [undefined, undefined, undefined]);
+  assert.deepEqual([balance(ann, "2026-01-01"), balance(old, "2026-06-30"), balance(future, "2026-06-30")!.leftMicros], [undefined, undefined, 0], "who is still to start has none yet");
   leave(old, "sick", "2026-05-01", "2026-05-02", 2);
   assert.equal(balance(old, "2026-06-30"), undefined);
   leave(ann, "annual", "2025-08-01", "2025-08-10", 10);
@@ -136,11 +137,85 @@ test("the first leave recorded for someone who joined years ago does not make ye
   assert.equal(balance(old, "2026-06-30"), undefined);
 });
 
-test("a balance entered for a later day says nothing about the days before it", () => {
-  const { employee, leave, balance } = books("Later balance LLC");
-  const old = employee("Old", { joiningDate: "2015-01-01" });
-  leave(old, "balance", "2026-06-30", "2026-06-30", 10);
-  assert.equal(balance(old, "2026-06-29"), undefined);
+test("a balance of a day still to come counts at once, with the leave booked from that day on", () => {
+  // As a business enters it at the end of the year: joined long ago, 30 days from 1 January, 16 days in February.
+  const { b, employee, leave, balance } = books("Later balance LLC");
+  const old = employee("Old", { joiningDate: "2015-01-17" });
+  const id = leave(old, "balance", "2027-01-01", "2027-01-01", 30);
+  leave(old, "annual", "2027-02-01", "2027-02-16", 16);
+  assert.deepEqual(balance(old, "2026-12-29"), { since: "2027-01-01", isSet: true, openingMicros: 30 * DAY, earnedMicros: 0, takenMicros: 0, bookedMicros: 16 * DAY, paidOutMicros: 0, leftMicros: 14 * DAY, later: [] });
+  // On the day itself nothing changes; from then on it is earned and taken as always (47 days until 17 February: 3.863014).
+  assert.equal(balance(old, "2027-01-01")!.leftMicros, 14 * DAY);
+  assert.deepEqual([balance(old, "2027-02-17")!.takenMicros, balance(old, "2027-02-17")!.leftMicros], [16 * DAY, 17_863_014]);
+  // The settlement on a last working day has the same days, and none before the balance begins.
+  assert.equal(getSettlement(b, u, old, "2027-02-17")!.leave.unusedDays, 18);
+  assert.equal(getSettlement(b, u, old, "2026-12-29")!.leave.unusedDays, null);
+  // Changed and deleted.
+  leave(old, "balance", "2027-01-01", "2027-01-01", 10, id);
+  assert.equal(balance(old, "2026-12-29")!.leftMicros, -6 * DAY);
+  deleteLeave(b, u, id);
+  assert.equal(balance(old, "2026-12-29"), undefined);
+});
+
+test("today's balance stays while a later one waits: no day is counted twice, none is lost", () => {
+  const { employee, leave, balance } = books("Two balances LLC");
+  const ann = employee("Ann", { joiningDate: "2015-01-01" });
+  leave(ann, "balance", "2026-12-29", "2026-12-29", 12);
+  leave(ann, "balance", "2027-01-01", "2027-01-01", 30);
+  leave(ann, "balance", "2028-01-01", "2028-01-01", 25);
+  leave(ann, "annual", "2026-12-30", "2027-01-04", 6);
+  leave(ann, "annual", "2027-02-01", "2027-02-16", 16);
+  leave(ann, "annual", "2028-03-01", "2028-03-02", 2);
+  const now = balance(ann, "2026-12-29")!;
+  // Two of the six days are in December.
+  assert.deepEqual([now.since, now.bookedMicros, now.leftMicros], ["2026-12-29", 2 * DAY, 10 * DAY]);
+  assert.deepEqual(now.later, [
+    { since: "2027-01-01", openingMicros: 30 * DAY, bookedMicros: 20 * DAY, leftMicros: 10 * DAY }, { since: "2028-01-01", openingMicros: 25 * DAY, bookedMicros: 2 * DAY, leftMicros: 23 * DAY },
+  ]);
+  assert.deepEqual([balance(ann, "2027-01-01")!.takenMicros, balance(ann, "2027-01-01")!.bookedMicros, balance(ann, "2027-01-01")!.later.length], [4 * DAY, 16 * DAY, 1]);
+});
+
+test("leave over the last working day takes the days up to it; half a day at the start of a balance", () => {
+  const { b, employee, leave, balance } = books("Over the day LLC");
+  const ann = employee("Ann", { joiningDate: "2015-01-01" });
+  leave(ann, "balance", "2026-03-01", "2026-03-01", 10);
+  leave(ann, "annual", "2026-03-30", "2026-04-02", 4);
+  recordLastWorkingDay(b, u, [ann], "2026-03-31");
+  // 30 days earn 2.465753; two of the four days are before the end.
+  assert.equal(balance(ann, "2026-12-31")!.leftMicros, 10_465_753);
+  assert.throws(() => leave(ann, "balance", "2026-04-01", "2026-04-01", 5), /The last working day of Ann is 31 Mar 2026\./);
+  const ben = employee("Ben", { joiningDate: "2015-01-01" });
+  leave(ben, "annual", "2026-05-30", "2026-06-02", 2.5);
+  leave(ben, "balance", "2026-06-01", "2026-06-01", 8);
+  assert.equal(balance(ben, "2026-06-01")!.leftMicros, 7.5 * DAY);
+});
+
+test("somebody employed again starts afresh: a balance and leave from before say nothing", () => {
+  const { b, employee, leave, balance } = books("Employed again LLC");
+  const ann = employee("Ann", { joiningDate: "2015-01-01" });
+  leave(ann, "balance", "2025-06-01", "2025-06-01", 20);
+  leave(ann, "annual", "2025-07-01", "2025-07-05", 5);
+  saveEmployee(b, u, { ...getEmployee(b, u, ann)!, documents: [], joiningDate: "2026-02-01" } as never);
+  assert.deepEqual([balance(ann, "2026-06-30")!.leftMicros, balance(ann, "2026-07-31")!.leftMicros, balance(ann, "2026-07-31")!.isSet], [0, 12 * DAY, false]);
+  assert.throws(() => leave(ann, "balance", "2026-01-31", "2026-01-31", 5), /Ann joined on 01 Feb 2026\./);
+});
+
+test("the days left before a leave are asked with it, and leave a balance holds is named", () => {
+  const { b, employee } = books("Asked LLC");
+  const ann = employee("Ann", { joiningDate: "2015-01-01" });
+  const read = () => { const { rows, employee: person, paidOut } = getEmployeeLeave(b, u, getEmployee(b, u, ann)!); return { rows, person, entries: [...rows].reverse(), paidOut }; };
+  const save = (fromDate: string, toDate: string, days: number, leftBefore?: number) => saveLeave(b, u, { employeeId: ann, type: "annual", fromDate, toDate, daysMicros: days * DAY, leftBeforeMicros: leftBefore === undefined ? undefined : leftBefore * DAY });
+  save("2026-04-28", "2026-05-02", 5);
+  save("2026-03-01", "2026-03-03", 3);
+  assert.equal(leaveBalanceOf(read().person, read().entries, [], "2026-04-01"), null);
+  // Refused as a whole: no balance stays behind.
+  assert.throws(() => save("2026-05-01", "2026-05-04", 4, 20), /already leave/);
+  assert.equal(read().rows.length, 2);
+  save("2026-05-03", "2026-05-06", 4, 20);
+  const { rows, person, entries } = read();
+  const balance = leaveBalanceOf(person, entries, [], "2026-04-01")!;
+  assert.deepEqual([balance.since, balance.leftMicros], ["2026-05-03", 16 * DAY]);
+  assert.deepEqual(rows.map((row) => heldInBalance(person, entries, balance, row)), [null, null, { day: "2026-05-03", micros: 5 * DAY }, { day: "2026-05-03", micros: 3 * DAY }]);
 });
 
 test("unpaid leave comes off the month it is in, over the end of a month on both sides, by half days too", () => {
