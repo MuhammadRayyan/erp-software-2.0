@@ -81,7 +81,7 @@ test.describe("E-invoicing (mock provider)", () => {
     // A trade licence until another type is chosen; the own emirate's authority comes first.
     await expect(page.locator("#einv-reg-type")).toContainText("trade licence");
     await page.locator("#einv-reg-authority").click();
-    await page.getByRole("option").first().click();
+    await page.getByRole("option").filter({ hasNotText: "Not specified" }).first().click();
     await expect(page.locator("#einv-reg-authority")).toContainText("Dubai Department of Economy and Tourism");
     await selectComboboxOption(page, page.locator("#einv-payment"), "10");
     await page.getByText("Advanced", { exact: true }).click();
@@ -174,7 +174,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.getByText("Technical details").click();
     await page.getByRole("button", { name: "Check again" }).click();
     await expect(page.getByText("The reason is missing.")).toBeVisible();
-    await expect(page.getByRole("tabpanel").getByRole("link", { name: "Edit", exact: true })).toHaveAttribute("href", new RegExp(`/credit-notes/${creditId}/edit\\?field=einvoiceReasonCode&returnTo=`));
+    await expect(page.getByRole("listitem").getByRole("link", { name: "Edit", exact: true })).toHaveAttribute("href", new RegExp(`/credit-notes/${creditId}/edit\\?field=einvoiceReasonCode&returnTo=`));
     withDb((db) => db.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = 'DL8.61.1.A' WHERE id = ?").run(creditId));
     await page.getByRole("button", { name: "Check again" }).click();
     await expect(page.getByRole("heading", { name: "Ready to send", exact: true })).toBeVisible();

@@ -146,7 +146,7 @@ export function EInvoiceRegisterTable({
         },
       }]),
       { id: "details", accessorFn: (row: RegisterRow) => row.issue ?? "", header: "Details", enableSorting: false, meta: { wrap: true }, cell: ({ row: { original: row } }: Cell) => (row.status === "NeedsData" && row.missing.length
-        ? <MissingDetailsLine label="" className="min-w-72 text-[13px]" businessId={businessId} missing={row.missing} editHref={`${href(row).split("?")[0]}/edit`} source={{ type: row.sourceType, id: row.sourceId }} />
+        ? <MissingDetailsLine label="" className="min-w-60 text-[13px]" businessId={businessId} missing={row.missing} editHref={`${href(row).split("?")[0]}/edit`} source={{ type: row.sourceType, id: row.sourceId }} />
         : <span className="text-muted-foreground">{row.issue ?? "—"}</span>) },
     ];
   }, [businessId, today, canSubmit, practice]);

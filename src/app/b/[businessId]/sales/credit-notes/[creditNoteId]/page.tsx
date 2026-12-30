@@ -27,7 +27,7 @@ import { getNoteCreditPanelData } from "@/modules/settlement/party-credit-servic
 import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
 import { getBusinessTodayIso } from "@/core/format";
 import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
-import { eInvoiceSourceLock, getEInvoicePanel, savedDraftMissing } from "@/modules/einvoicing/einvoice-service";
+import { eInvoiceSourceLock, getEInvoicePanel, missingOnDraft } from "@/modules/einvoicing/einvoice-service";
 import { MissingDetailsLine } from "@/modules/einvoicing/ui/missing-details";
 
 export default async function CreditNoteViewPage({ params }: { params: Promise<{ businessId: string; creditNoteId: string }> }) {
@@ -115,7 +115,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
       </PageHeader>
       {customerDetailsChanged(businessId, user.id, "sales_credit_note", creditNoteId) && <CustomerChangedNotice businessId={businessId} source="sales_credit_note" documentId={creditNoteId} />}
       <EInvoiceAttentionNotice panel={eInvoice} />
-      <MissingDetailsLine businessId={businessId} missing={savedDraftMissing(businessId, user.id, "sales_credit_note", creditNoteId)} editHref={`/b/${businessId}/sales/credit-notes/${creditNoteId}/edit`} className="no-print mb-4" />
+      <MissingDetailsLine businessId={businessId} missing={missingOnDraft(businessId, user.id, "sales_credit_note", creditNoteId)} editHref={`/b/${businessId}/sales/credit-notes/${creditNoteId}/edit`} className="no-print mb-4" />
       {creditPanel && (
         <div className="no-print">
           <PartyCreditPanel businessId={businessId} side="customer" today={getBusinessTodayIso()} {...creditPanel} />

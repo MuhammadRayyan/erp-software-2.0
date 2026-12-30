@@ -36,7 +36,7 @@ import { PartyCreditBanner } from "@/modules/settlement/party-credit-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
-import { eInvoiceSourceLock, getEInvoicePanel, savedDraftMissing } from "@/modules/einvoicing/einvoice-service";
+import { eInvoiceSourceLock, getEInvoicePanel, missingOnDraft } from "@/modules/einvoicing/einvoice-service";
 import { MissingDetailsLine } from "@/modules/einvoicing/ui/missing-details";
 import { DocumentHistory } from "@/modules/history/components/document-history";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
@@ -158,7 +158,7 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
       <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} money={moneyAfterCancelling(businessId, user.id, "sales", invoiceId, record.cancelledBy)} noteLabel="credit note" notesPath={`/b/${businessId}/sales/credit-notes`} invoicesPath={`/b/${businessId}/sales/invoices`} links={corrections} />
       {record.cancelledBy.length === 0 && customerDetailsChanged(businessId, user.id, "sales_invoice", invoiceId) && <CustomerChangedNotice businessId={businessId} source="sales_invoice" documentId={invoiceId} />}
       <EInvoiceAttentionNotice panel={eInvoice} />
-      <MissingDetailsLine businessId={businessId} missing={savedDraftMissing(businessId, user.id, "sales_invoice", invoiceId)} editHref={`/b/${businessId}/sales/invoices/${invoiceId}/edit`} className="no-print mb-4" />
+      <MissingDetailsLine businessId={businessId} missing={missingOnDraft(businessId, user.id, "sales_invoice", invoiceId)} editHref={`/b/${businessId}/sales/invoices/${invoiceId}/edit`} className="no-print mb-4" />
       {availableCredits.length > 0 && (
         <PartyCreditBanner
           businessId={businessId}

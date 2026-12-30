@@ -54,10 +54,10 @@ export function MissingDetailsLine({ businessId, missing, editHref = "", back = 
   return (
     <p role="status" className={cn("text-xs text-muted-foreground", className)}>
       {label}
-      {missing.map(({ fix, ruleId, sentences, mayBePrivate }) => {
+      {missing.map(({ fix, ruleId, sentences, mayBePrivate }, index) => {
         const href = fixHref(businessId, fix, editHref, ruleId);
         return (
-          <span key={`${fix.target}:${fix.id ?? ""}`}>
+          <span key={`${fix.target}:${fix.id ?? ""}`} className={index ? "block" : undefined}>
             {sentences.join(" ")}{" "}
             {href && mayOpen(href) ? <><DetourLink back={back} href={href} className={LINK}>{FIX_ACTION[fix.target]}</DetourLink>{" "}</> : null}
             {mayBePrivate && fix.id ? <>{"· "}<PrivatePerson businessId={businessId} customerId={fix.id} source={source} onDone={onPrivate} />{" "}</> : null}

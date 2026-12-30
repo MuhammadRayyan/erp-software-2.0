@@ -667,7 +667,8 @@ function paymentIssues(sqlite: ReturnType<typeof context>, meansCode: string | n
 }
 
 /** The same for an invoice or credit note saved as a draft, for the line above its Post button. */
-export function savedDraftMissing(businessId: string, userId: string, sourceType: EInvoiceSourceType, sourceId: string): MissingFrom[] {
+export function missingOnDraft(businessId: string, userId: string, sourceType: EInvoiceSourceType, sourceId: string): MissingFrom[] {
+  if (!hasActionPermission(businessId, userId, "einvoicing", "view")) return [];
   const sqlite = context(businessId, userId);
   const [table, lines, parent, date, means] = sourceType === "sales_invoice"
     ? ["sales_invoices", "sales_invoice_lines", "invoice_id", "invoice_date", "payment_means_code"]

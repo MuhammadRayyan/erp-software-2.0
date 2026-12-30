@@ -117,9 +117,10 @@ test("everything missing is named at once: the business, its customer and the ta
   assert.deepEqual(hint(known, undefined, { paymentMeansCode: "30", kind: "credit_note" }), []);
   // The same sentence stands above Post invoice on a draft, and goes with it.
   const draft = createInvoice(b, u, input(bare), "draft");
-  assert.deepEqual(service.savedDraftMissing(b, u, "sales_invoice", draft).flatMap((entry) => entry.sentences), ["The customer's TRN and address are missing."]);
+  assert.deepEqual(service.missingOnDraft(b, u, "sales_invoice", draft).flatMap((entry) => entry.sentences), ["The customer's TRN and address are missing."]);
+  assert.deepEqual(service.missingOnDraft(b, standard.id, "sales_invoice", draft), [], "said only to people who may see e-invoices");
   updateInvoice(b, u, draft, input(bare), "post");
-  assert.deepEqual(service.savedDraftMissing(b, u, "sales_invoice", draft), []);
+  assert.deepEqual(service.missingOnDraft(b, u, "sales_invoice", draft), []);
   assert.deepEqual(panel(draft).document!.missing.flatMap((entry) => entry.sentences), ["The customer's TRN and address are missing."]);
   assert.equal(service.listEInvoiceRegister(b, u, { q: getInvoice(b, u, draft)!.invoice.invoiceNumber }).rows[0].issue, "The customer's TRN and address are missing.");
 });
@@ -205,7 +206,7 @@ test("practice has no deadlines; switched off, it leaves nothing behind, and swi
 
   off();
   assert.equal(panel(id).document, null);
-  assert.equal(service.savedDraftMissing(b, u, "sales_invoice", id).length, 0);
+  assert.equal(service.missingOnDraft(b, u, "sales_invoice", id).length, 0);
   assert.equal(service.countEInvoicesToDo(b, u), 0);
   const left = service.listEInvoiceRegister(b, u, { pageSize: 200 });
   assert.deepEqual([left.rows.map((row) => row.sourceId), left.counts.all], [[real], 1], "one a provider has stays to be seen");
