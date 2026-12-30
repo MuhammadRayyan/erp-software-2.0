@@ -11,6 +11,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import Link from "@/components/ui/link";
 import type { DocumentLink } from "@/lib/document-links";
 import type { StepName } from "@/modules/documents/document-steps";
+import { DELETE_VOID_TEXT } from "@/modules/history/deletable";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 
 /**
@@ -44,7 +45,7 @@ export function SettlementDocumentViewActions({
   const has = (name: StepName) => offered(name, status);
   const remove = (name: "delete" | "deleteDraft") => ({
     label: stepOf(name).label,
-    description: [name === "delete" && reopensDocuments.length > 0 && `${MONEY_DOCUMENTS[kind].deleteEffect}: ${reopensDocuments.join(", ")}.`, bankNote, stepOf(name).asks!.description].filter(Boolean).join(" "),
+    description: status === "void" ? DELETE_VOID_TEXT : [name === "delete" && reopensDocuments.length > 0 && `${MONEY_DOCUMENTS[kind].deleteEffect}: ${reopensDocuments.join(", ")}.`, bankNote, stepOf(name).asks!.description].filter(Boolean).join(" "),
     action: async () => run(name, documentId, { quiet: true, after: listHref }),
   });
 

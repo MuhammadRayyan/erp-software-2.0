@@ -24,6 +24,7 @@ import { customFieldColumns } from "@/modules/custom-fields/custom-field-display
 import { exportDocumentListAction } from "@/modules/documents/lists/document-list-actions";
 import type { DocumentListPage } from "@/modules/documents/lists/document-list-query";
 import type { MoneyDocumentRow } from "@/modules/documents/lists/document-list-sources";
+import type { StepName } from "@/modules/documents/document-steps";
 import { batchMoneyDocumentsAction } from "./money-list-actions";
 import { totalIn } from "@/modules/documents/document-words";
 
@@ -37,10 +38,13 @@ const ROW_KINDS = {
   payments: { customer: "customer-refund", supplier: "supplier-payment", other: "money-out" },
 } as const;
 
+/** Most void ones were voided the old way and can't be deleted: their page knows and says so. */
+const withoutOf = (row: MoneyDocumentRow): readonly StepName[] => (row.status === "void" ? ["delete"] : []);
+
 /** The menus of a list with rows of several kinds: one inside the other. */
 function MoneyRowMenus({ list, businessId, children }: { list: MoneyListName; businessId: string; children: ReactNode }) {
   return MONEY_KINDS.reduce((inside, { value }) => (
-    <DocumentRowMenus<MoneyDocumentRow> businessId={businessId} kind={ROW_KINDS[list][value]} only={(row) => row.kind === value}>{inside}</DocumentRowMenus>
+    <DocumentRowMenus<MoneyDocumentRow> businessId={businessId} kind={ROW_KINDS[list][value]} only={(row) => row.kind === value} without={withoutOf}>{inside}</DocumentRowMenus>
   ), children);
 }
 

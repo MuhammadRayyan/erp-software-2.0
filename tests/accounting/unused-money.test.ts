@@ -25,7 +25,9 @@ const { setFinancialLockDate } = await import("../../src/modules/accounting/serv
 const { settlementFormInitial } = await import("../../src/components/documents/settlement-form-initial");
 const { owedFigures } = await import("../../src/modules/shared/party-page");
 const { applyAllCredit, applyPartyCredit, createCustomerRefund, getCreditActivity, getCreditState, removeCreditAllocation, undoAppliedCredit } = await import("../../src/modules/settlement/party-credit-service");
-const { updateRefund } = await import("../../src/modules/settlement/refund-service");
+const { createRefund, deleteDraftRefund, updateRefund, voidRefund } = await import("../../src/modules/settlement/refund-service");
+const { reverseTransaction } = await import("../../src/modules/accounting/services/posting-service");
+const { deletePostedDocument } = await import("../../src/modules/history/delete-posted-service");
 const { moneyDeleteLock, moneyEditLock } = await import("../../src/modules/settlement/settlement-edit-lock");
 const { cashInHand } = await import("../../src/modules/banking/cash-in-hand");
 
@@ -199,6 +201,65 @@ test("a refund: named and linked before one deletes its receipt; its words chang
   assert.equal(books(), before);
   assert.throws(() => updateRefund(b, u, "customer", refund.id, { ...words, date: "2036-03-07" } as never), /Only the reference and description can be changed/);
   setFinancialLockDate(b, u, null);
+});
+
+test("a refund that pays nothing back still holds its receipt or payment: the window says before the click what the deletion would", () => {
+  for (const side of SIDES) {
+    const [type, table, refundType, refundTable, path] = side === "customer"
+      ? ["receipt", "receipts", "customer_refund", "customer_refunds", "sales/refunds"] as const : ["supplier_payment", "supplier_payments", "supplier_refund", "supplier_refunds", "purchases/refunds"] as const;
+    const who = party(side, `Idle refund ${side}`);
+    const paid = () => {
+      const id = money(side, who, "2036-05-05", "500.00", "4.10");
+      return { id, number: getCreditState(sqlite, side, "payment", id)!.number };
+    };
+    const payBack = (sourceId: string, amount: string) => {
+      const { id } = createRefund(b, u, side, { partyId: who, date: "2036-05-06", bankAccountId: settings.bank, ...eur("4.10", "2036-05-06"), lines: [{ sourceKind: "payment", sourceId, amount }] } as never);
+      return { id, number: sqlite.prepare(`SELECT refund_number FROM ${refundTable} WHERE id = ?`).pluck().get(id) as string };
+    };
+    const statusOf = (from: string, id: string) => sqlite.prepare(`SELECT document_status FROM ${from} WHERE id = ?`).pluck().get(id) as string;
+    /** The window's words, which the deletion must refuse with as well; null when it may go. */
+    const lockOf = (money: { id: string; number: string }) => {
+      const lock = moneyDeleteLock(sqlite, type, { ...money, date: "2036-05-05", documentStatus: statusOf(table, money.id), currencyCode: "EUR" });
+      if (lock) assert.throws(() => deletePostedDocument(b, u, type, money.id), (error: Error & { links?: unknown }) => error.message === lock.text && JSON.stringify(error.links) === JSON.stringify(lock.links ?? []));
+      return lock && { text: lock.text.replace(/\s/g, " "), links: lock.links?.map((link) => link.path) };
+    };
+    const refundLock = (id: string, number: string) => moneyDeleteLock(sqlite, refundType, { id, number, date: "2036-05-06", documentStatus: statusOf(refundTable, id), currencyCode: "EUR" });
+
+    // Void, a draft, and one that did pay back: each named, each can go.
+    const first = paid();
+    const [gone, draft] = [payBack(first.id, "100.00"), payBack(first.id, "50.00")];
+    for (const refund of [gone, draft]) voidRefund(b, u, side, refund.id);
+    // Only an approver's refusal makes one a draft.
+    sqlite.prepare(`UPDATE ${refundTable} SET document_status = 'draft', voided_at = NULL WHERE id = ?`).run(draft.id);
+    assert.deepEqual(lockOf(first), { text: `${gone.number} (void) and ${draft.number} (draft) still name ${first.number}. Delete the refunds first.`, links: [`${path}/${gone.id}`, `${path}/${draft.id}`] });
+    deleteDraftRefund(b, u, side, draft.id);
+    const real = payBack(first.id, "20.00");
+    assert.deepEqual(lockOf(first), { text: `EUR 20.00 of ${first.number} was paid back with ${real.number}. ${gone.number} (void) still names ${first.number}. Delete the refunds first.`, links: [`${path}/${real.id}`, `${path}/${gone.id}`] });
+    deletePostedDocument(b, u, refundType, real.id);
+    assert.equal(refundLock(gone.id, gone.number), null, "a void refund without entries can be deleted");
+    // Out of the books already, it is held by no closed month; its receipt is.
+    setFinancialLockDate(b, u, "2036-05-31");
+    assert.equal(refundLock(gone.id, gone.number), null);
+    deletePostedDocument(b, u, refundType, gone.id);
+    assert.match(lockOf(first)?.text ?? "", /^Books are closed up to 31 May 2036/);
+    setFinancialLockDate(b, u, null);
+    assert.equal(lockOf(first), null);
+    deletePostedDocument(b, u, type, first.id);
+
+    // Voided the old way, a refund keeps its entries: it stays, and what it names with it. Nothing else is asked for first.
+    const second = paid();
+    const old = payBack(second.id, "100.00"), later = payBack(second.id, "30.00");
+    sqlite.transaction(() => {
+      reverseTransaction(sqlite, { originalSourceType: refundType, originalSourceId: old.id, reversalSourceType: `${refundType}_void`, reversalSourceId: old.id, date: "2036-06-10", description: "Void" } as never);
+      sqlite.prepare(`UPDATE ${refundTable} SET document_status = 'void', voided_at = '2036-06-10' WHERE id = ?`).run(old.id);
+    })();
+    const stays = `${old.number} was voided when a void was still an entry of its own. It stays, so that the months in between keep their figures`;
+    assert.deepEqual(lockOf(second), { text: `${stays}, and ${second.number} stays with it.`, links: [`${path}/${old.id}`] });
+    assert.equal(refundLock(old.id, old.number)!.text, `${stays}.`);
+    assert.throws(() => deletePostedDocument(b, u, refundType, old.id), { message: `${stays}.` });
+    deletePostedDocument(b, u, refundType, later.id);
+    assert.deepEqual(sqlite.pragma("foreign_key_check"), []);
+  }
 });
 
 test("Record receipt with more than is due: the invoice takes what is due, the rest is unused", () => {

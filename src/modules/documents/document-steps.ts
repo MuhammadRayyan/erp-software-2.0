@@ -130,7 +130,7 @@ const PROFORMA_OFFERS = {
   cancelled: ["pdf", "duplicate", "reopen", "delete"],
 } satisfies Record<string, readonly StepName[]>;
 const NOTE_OFFERS = { draft: ["edit", "issue", "email", "pdf", "deleteDraft"], posted: ["edit", "email", "pdf", "void"], void: ["pdf"] } satisfies Record<string, readonly StepName[]>;
-const MONEY_OFFERS = { draft: ["edit", "issue", "pdf", "deleteDraft"], posted: ["edit", "email", "pdf", "delete"], void: ["pdf"] } satisfies Record<string, readonly StepName[]>;
+const MONEY_OFFERS = { draft: ["edit", "issue", "pdf", "deleteDraft"], posted: ["edit", "email", "pdf", "delete"], void: ["pdf", "delete"] } satisfies Record<string, readonly StepName[]>;
 /** Other money can be copied, also when it is void: its form opens filled in. */
 const OTHER_MONEY_OFFERS = { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], posted: ["edit", "pdf", "duplicate", "delete"], void: ["pdf", "duplicate"] } satisfies Record<string, readonly StepName[]>;
 const otherMoney = (noun: string, copy: string): Kind => ({
