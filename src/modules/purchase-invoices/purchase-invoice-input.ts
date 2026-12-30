@@ -10,6 +10,7 @@ import {
 amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
 import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
 import { lineDescriptionShape } from "@/modules/documents/line-description";
+import { knownDocumentsShape } from "@/modules/documents/made-meanwhile";
 import { linePartShape } from "@/modules/documents/line-part";
 
 const purchaseInvoiceLineSchema = z.object({
@@ -30,6 +31,7 @@ const purchaseInvoiceLineSchema = z.object({
 
 export const purchaseInvoiceInputSchema = z.object({
   version: versionInput,
+  ...knownDocumentsShape,
   ...documentHeaderCustomFieldsShape,
   ...exchangeRateInputShape,
   supplierId: z.string().uuid("Choose a supplier"),
@@ -59,5 +61,6 @@ export const purchaseInvoiceInputSchema = z.object({
 });
 
 export type PurchaseInvoiceInput = z.input<typeof purchaseInvoiceInputSchema>;
+export type SavedPurchaseInvoiceInput = z.output<typeof purchaseInvoiceInputSchema>;
 
 

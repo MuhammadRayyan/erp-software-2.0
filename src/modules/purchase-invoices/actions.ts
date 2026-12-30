@@ -33,10 +33,11 @@ import {
 } from "./purchase-invoice-service";
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
-import { cleanPartChoice, type InvoicePartChoice, type InvoiceSourceIds } from "@/modules/documents/invoice-part";
-import { purchaseInvoicePart } from "./bill-start";
+import type { MadeMeanwhile } from "@/modules/documents/made-meanwhile";
+import { cleanPartChoice, type InvoicePartChoice, type InvoicePartOf, type InvoiceSourceIds } from "@/modules/documents/invoice-part";
+import { purchaseInvoiceMeanwhile, purchaseInvoicePart } from "./bill-start";
 
-export type PurchaseInvoiceActionResult = { error?: string; saved?: SavedAnswer; links?: DocumentLink[]; fieldErrors?: Record<string, string[]> };
+export type PurchaseInvoiceActionResult = { error?: string; saved?: SavedAnswer; links?: DocumentLink[]; fieldErrors?: Record<string, string[]>; /** Stopped because its order or pro forma was used while the form was open. */ meanwhile?: MadeMeanwhile<unknown, InvoicePartOf> };
 
 const SECTION = "purchases/invoices";
 
@@ -71,7 +72,13 @@ export async function savePurchaseInvoiceAction(
     if (dates) return dates;
     appliedPrepayment = Boolean(parsed.data.applyAvailablePrepayment);
     before = recordStatus(businessId, user.id, "purchase_invoices", invoiceId);
-    id = savePurchaseInvoice(businessId, user.id, parsed.data, intent, invoiceId ?? undefined);
+    try {
+      id = savePurchaseInvoice(businessId, user.id, parsed.data, intent, invoiceId ?? undefined);
+    } catch (error) {
+      const meanwhile = purchaseInvoiceMeanwhile(businessId, user.id, parsed.data, error);
+      if (meanwhile) return meanwhile;
+      throw error;
+    }
   } catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be saved."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) }; }
   const saved = getPurchaseInvoice(businessId, userId, id);
   const notice = documentNotice("Purchase invoice", before, saved?.invoice.documentStatus, appliedPrepayment ? "posted, prepayment used" : "posted");

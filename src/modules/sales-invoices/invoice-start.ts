@@ -7,7 +7,11 @@ import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { liveOrderOfQuote, SALES_ORDER_SIDE, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import { OrderInvoicingError, type OrderInvoicing } from "@/modules/documents/engine/order-invoicing-math";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
-import { cleanPartChoice, type InvoicePart, type InvoicePartChoice, type InvoiceSourceIds, type InvoiceStart } from "@/modules/documents/invoice-part";
+import { fillFromStart, invoiceJob, knownOf, madeMeanwhile, NothingToFillFrom, orderSince, salesInvoiceLinks } from "@/modules/documents/engine/job-documents";
+import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { cleanPartChoice, type InvoicePart, type InvoicePartChoice, type InvoicePartOf, type InvoiceSourceIds, type InvoiceStart } from "@/modules/documents/invoice-part";
+import type { SavedInvoiceInput } from "./invoice-input";
+import { deliveryNoteInvoiceStart } from "./invoice-from-delivery-note";
 import { getSalesOrder, invoiceInputFromPart } from "@/modules/sales-orders/sales-order-service";
 import { orderInvoiceLinesInput } from "@/modules/sales-orders/order-invoicing";
 import { getSalesProforma, invoiceLinesFromProforma, invoiceLinks, invoiceSource, salesProformaInvoicingBasis } from "@/modules/sales-proformas/proforma-service";
@@ -70,7 +74,7 @@ function basisOf(businessId: string, userId: string, ids: InvoiceSourceIds): Bas
       header: invoiceSource(proforma, order), links: invoiceLinks(proforma, order),
       noun: basis.noun, number: order?.orderNumber ?? proforma.proformaNumber, amounts: basis.amounts, amountsIncludeTax: Boolean(basis.amountsIncludeTax), start: basis.start,
       notice: issued ? basis.notice : `Issue ${proforma.proformaNumber} before you invoice it.`, closed: !issued,
-      made: basis.invoices, madeFrom: basis.copied && basis.invoices.length === 1 ? "pro forma" : "quote",
+      made: basis.invoices, madeFrom: basis.copied && (basis.invoices.length === 1 || !proforma.salesQuoteId) ? "pro forma" : "quote",
       customFieldsFrom: { documentType: "sales-proforma", documentId: proforma.id }, crumb: { label: proforma.proformaNumber, path: `/sales/proformas/${proforma.id}` },
       partOf: (choice) => invoiceLinesFromProforma(businessId, userId, record, choice).part,
     };
@@ -102,7 +106,8 @@ function inputOf(businessId: string, userId: string, basis: Basis, part: Pick<Pa
   const { salesProformaId = "", ...links } = basis.links;
   const input = invoiceInputFromPart(businessId, userId, basis.header, part, links);
   const defaultTax = defaultTaxCodeId(getTaxDefaults(businessId, userId, "sales", getFormDefaults(businessId, userId, "sales-invoice").defaultTaxCodeId), getBusinessTodayIso());
-  return { ...input, salesProformaId, lines: input.lines.map((line) => ({ ...line, taxCodeId: line.taxCodeId || defaultTax })) };
+  const { sqlite } = getBusinessDb(businessId, userId);
+  return { ...input, salesProformaId, known: knownOf(invoiceJob(sqlite, SALES_FULFILMENT, salesInvoiceLinks({ ...links, salesProformaId }))), lines: input.lines.map((line) => ({ ...line, taxCodeId: line.taxCodeId || defaultTax })) };
 }
 
 export type SalesInvoiceStart = InvoiceStart<ReturnType<typeof inputOf>>;
@@ -141,4 +146,19 @@ export function salesInvoicePart(businessId: string, userId: string, ids: Invoic
   if (!basis || basis.closed) throw new Error(basis?.notice || "This document is no longer there.");
   const part = planned(basis, choice);
   return { lines: inputOf(businessId, userId, basis, part).lines, documentDiscountType: part.documentDiscountType, documentDiscountValue: part.documentDiscountValue, preview: part.preview };
+}
+
+/** The way on after a save that was stopped because something was made meanwhile (`madeMeanwhile`). */
+export function salesInvoiceMeanwhile(businessId: string, userId: string, data: SavedInvoiceInput, error: unknown) {
+  type Line = SalesInvoiceStart["initial"]["lines"][number];
+  return madeMeanwhile<Line, InvoicePartOf>(error, "Nothing is left to invoice.", () => {
+    const delivery = data.deliveryNoteId ? deliveryNoteInvoiceStart(businessId, userId, data.deliveryNoteId) : null;
+    const ids = { proformaId: data.salesProformaId, orderId: data.salesOrderId, quoteId: data.quoteId };
+    const start = delivery ? null : salesInvoiceStart(businessId, userId, ids);
+    const initial = delivery?.initial ?? start?.initial;
+    if (!initial || initial.currencyCode !== data.currencyCode) throw new NothingToFillFrom();
+    const order = orderSince(getBusinessDb(businessId, userId).sqlite, SALES_FULFILMENT, initial.salesOrderId, data.salesOrderId);
+    if (delivery) return { order, fill: { lines: delivery.lines as Line[], documentDiscountType: delivery.initial.documentDiscountType, documentDiscountValue: delivery.initial.documentDiscountValue, amountsIncludeTax: delivery.initial.amountsIncludeTax } };
+    return { order, ...fillFromStart<Line, InvoicePartOf>(start, () => salesInvoicePart(businessId, userId, ids, cleanPartChoice({ mode: "remaining" }))) };
+  });
 }

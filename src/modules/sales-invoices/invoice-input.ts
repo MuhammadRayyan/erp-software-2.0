@@ -6,6 +6,7 @@ import { PAYMENT_MEANS_CODE_VALUES } from "@/modules/einvoicing/domain/codelists
 import { emirates } from "@/modules/tax/uae-vat-config";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import { lineDescriptionShape } from "@/modules/documents/line-description";
+import { knownDocumentsShape } from "@/modules/documents/made-meanwhile";
 import { linePartShape } from "@/modules/documents/line-part";
 import {
   itemIdField,
@@ -31,6 +32,7 @@ const invoiceLineSchema = z.object({
 
 export const invoiceInputSchema = z.object({
   version: versionInput,
+  ...knownDocumentsShape,
   ...exchangeRateInputShape,
   customerId: z.string().uuid("Choose a customer"),
   projectId: projectIdField,
@@ -62,5 +64,6 @@ export const invoiceInputSchema = z.object({
 });
 
 export type InvoiceInput = z.input<typeof invoiceInputSchema>;
+export type SavedInvoiceInput = z.output<typeof invoiceInputSchema>;
 
 

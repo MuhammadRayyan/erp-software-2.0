@@ -20,7 +20,7 @@ import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers
 import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
 import { salesInvoiceStart } from "@/modules/sales-invoices/invoice-start";
-import { deliveryNoteInvoiceInput } from "@/modules/sales-invoices/invoice-from-delivery-note";
+import { deliveryNoteInvoiceStart } from "@/modules/sales-invoices/invoice-from-delivery-note";
 import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
 import { InvoiceForm } from "@/modules/sales-invoices/invoice-form";
 import { eInvoiceHintsActive } from "@/modules/einvoicing/einvoice-service";
@@ -30,7 +30,7 @@ import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessDb } from "@/core/db/business";
-import { defaultInvoiceLineAccountId, withLineAccount } from "@/modules/documents/engine/document-action-helpers";
+import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
 
 import { getBusinessTodayIso } from "@/core/format";
 import { defaultTermsSections } from "@/modules/document-sections/terms-options";
@@ -86,14 +86,13 @@ export default async function NewInvoicePage({
   // None when every sales tax code is inactive: the page then says so.
   const taxDefaults = getTaxDefaults(businessId, user.id, "sales", formDefaults.defaultTaxCodeId);
   const defaultTax = defaultTaxCodeId(taxDefaults, today);
-  const defaultTaxCode = taxCodes.find((code) => code.id === defaultTax);
 
   // From a delivery note: what was delivered, at its order's prices.
   let deliveryError = "";
   const fromDelivery = query.deliveryId
     ? (() => {
         try {
-          return deliveryNoteInvoiceInput(businessId, user.id, query.deliveryId!, defaultTaxCode);
+          return deliveryNoteInvoiceStart(businessId, user.id, query.deliveryId!);
         } catch (error) {
           deliveryError = error instanceof Error ? error.message : "The delivery note could not be invoiced.";
           return null;
@@ -204,9 +203,7 @@ export default async function NewInvoicePage({
             ...(fromDelivery
               ? {
                   ...fromDelivery.initial,
-                  lines: fromDelivery.lines.length
-                    ? withLineAccount(fromDelivery.lines, "salesAccountId", defaultSalesAccount).map((line) => ({ ...line, taxCodeId: line.taxCodeId || defaultTax }))
-                    : [blankLine],
+                  lines: fromDelivery.lines.length ? fromDelivery.lines : [blankLine],
                 }
               : {}),
           }}

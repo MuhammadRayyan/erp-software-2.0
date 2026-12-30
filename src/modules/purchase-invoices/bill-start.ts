@@ -7,12 +7,16 @@ import { carryLineFields, type CarriedFrom } from "@/modules/custom-fields/carry
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { defaultInvoiceLineAccountId, withLineAccount } from "@/modules/documents/engine/document-action-helpers";
 import { documentCurrencyMinorUnit, rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
+import { fillFromStart, invoiceJob, knownOf, madeMeanwhile, NothingToFillFrom, orderSince, purchaseInvoiceLinks } from "@/modules/documents/engine/job-documents";
+import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import { OrderInvoicingError, type OrderInvoicing } from "@/modules/documents/engine/order-invoicing-math";
-import { cleanPartChoice, type InvoicePart, type InvoicePartChoice, type InvoiceSourceIds, type InvoiceStart } from "@/modules/documents/invoice-part";
+import { cleanPartChoice, type InvoicePart, type InvoicePartChoice, type InvoicePartOf, type InvoiceSourceIds, type InvoiceStart } from "@/modules/documents/invoice-part";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { dueDateFor, type AgreedTerms } from "@/modules/payment-terms/terms";
+import { goodsReceiptBillStart } from "./bill-from-receipt";
+import type { SavedPurchaseInvoiceInput } from "./purchase-invoice-input";
 import { getPurchaseOrder, purchaseOrderBillInput } from "@/modules/purchase-orders/purchase-order-service";
 import { getPurchaseProforma, purchaseProformaBillInput, purchaseProformaInvoicingBasis } from "@/modules/purchase-proformas/proforma-service";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
@@ -55,7 +59,7 @@ function basisOf(businessId: string, userId: string, ids: InvoiceSourceIds): Bas
       header: proforma, links: { purchaseOrderId: basis.order?.id ?? "", purchaseProformaId: proforma.id },
       noun: basis.noun, number: basis.order?.orderNumber ?? proforma.proformaNumber, amounts: basis.amounts, amountsIncludeTax: Boolean(basis.amountsIncludeTax), start: basis.start,
       notice: recorded ? basis.notice : `Record ${proforma.proformaNumber} before you invoice it.`, closed: !recorded,
-      made: basis.invoices, madeFrom: basis.copied && basis.invoices.length === 1 ? "pro forma" : "quote",
+      made: basis.invoices, madeFrom: basis.copied && (basis.invoices.length === 1 || !proforma.purchaseQuoteId) ? "pro forma" : "quote",
       customFieldsFrom: { documentType: "purchase-proforma", documentId: proforma.id }, crumb: { label: proforma.proformaNumber, path: `/purchases/proformas/${proforma.id}` },
       partOf: (choice) => purchaseProformaBillInput(businessId, userId, proforma.id, choice).part,
     };
@@ -100,6 +104,7 @@ function inputOf(businessId: string, userId: string, basis: Basis, part: Pick<Pa
     // The order is the link; its number is not copied into the reference.
     reference: "",
     ...basis.links,
+    known: knownOf(invoiceJob(sqlite, PURCHASE_FULFILMENT, purchaseInvoiceLinks(basis.links))),
     amountsIncludeTax: basis.amountsIncludeTax,
     documentDiscountType: part.documentDiscountType,
     documentDiscountValue: part.documentDiscountValue,
@@ -143,4 +148,19 @@ export function purchaseInvoicePart(businessId: string, userId: string, ids: Inv
   if (!basis || basis.closed) throw new Error(basis?.notice || "This document is no longer there.");
   const part = planned(basis, choice);
   return { lines: linesOf(businessId, userId, basis, part.lines), documentDiscountType: part.documentDiscountType, documentDiscountValue: part.documentDiscountValue, preview: part.preview };
+}
+
+/** The way on after a save that was stopped because something was made meanwhile (`madeMeanwhile`). */
+export function purchaseInvoiceMeanwhile(businessId: string, userId: string, data: SavedPurchaseInvoiceInput, error: unknown) {
+  type Line = PurchaseInvoiceStart["initial"]["lines"][number];
+  return madeMeanwhile<Line, InvoicePartOf>(error, "Nothing is left to invoice.", () => {
+    const receipt = data.goodsReceiptId ? goodsReceiptBillStart(businessId, userId, data.goodsReceiptId) : null;
+    const ids = { proformaId: data.purchaseProformaId, orderId: data.purchaseOrderId };
+    const start = receipt ? null : purchaseInvoiceStart(businessId, userId, ids);
+    const initial = receipt?.initial ?? start?.initial;
+    if (!initial || initial.currencyCode !== data.currencyCode) throw new NothingToFillFrom();
+    const order = orderSince(getBusinessDb(businessId, userId).sqlite, PURCHASE_FULFILMENT, initial.purchaseOrderId, data.purchaseOrderId);
+    if (receipt) return { order, fill: { lines: receipt.lines as Line[], documentDiscountType: receipt.initial.documentDiscountType, documentDiscountValue: receipt.initial.documentDiscountValue, amountsIncludeTax: receipt.initial.amountsIncludeTax } };
+    return { order, ...fillFromStart<Line, InvoicePartOf>(start, () => purchaseInvoicePart(businessId, userId, ids, cleanPartChoice({ mode: "remaining" }))) };
+  });
 }

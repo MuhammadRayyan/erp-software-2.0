@@ -14,6 +14,7 @@ import {
   validateProjectReferences,
 } from "@/modules/projects/project-validation";
 import { customFieldValuesForEntitiesInDb } from "@/modules/custom-fields/custom-field-service";
+import { assertKnowsJob, deliveryJob, goodsReceiptLinks } from "@/modules/documents/engine/job-documents";
 import { capToOrder, getOrderFulfilment, PURCHASE_FULFILMENT, quoteLinesFulfilment } from "@/modules/documents/engine/order-fulfilment";
 import {
   deleteStockDocument,
@@ -258,6 +259,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
       lineProjectIds: data.lines.map((line) => line.projectId),
       keptProjectIds: kept.projectIds,
     });
+    if (!documentId && data.known) assertKnowsJob(deliveryJob(sqlite, PURCHASE_FULFILMENT, goodsReceiptLinks(data)), data.known, goodsReceiptLinks(data));
   },
   prepareLine: (line, base) => ({
     ...base,

@@ -2,6 +2,8 @@
 
 import { deliveryNoteInputSchema } from "./delivery-note-input";
 import { deleteDeliveryNote, saveDeliveryNote, postDraftDeliveryNote, voidDeliveryNote, type InventoryDocumentIntent } from "./delivery-note-service";
+import { deliveryNoteLinks } from "@/modules/documents/engine/job-documents";
+import { stockDocumentMeanwhile } from "./stock-document-form-data";
 import { saveStockDocumentAction, stockDocumentCommandAction } from "@/modules/documents/engine/document-action-helpers";
 
 const target = (businessId: string) => ({
@@ -17,7 +19,8 @@ export async function saveDeliveryNoteAction(
   input: unknown,
   intent: InventoryDocumentIntent
 ) {
-  return saveStockDocumentAction(target(businessId), businessId, deliveryId, input, intent, (userId, data, id) => saveDeliveryNote(businessId, userId, data, intent, id));
+  return saveStockDocumentAction(target(businessId), businessId, deliveryId, input, intent, (userId, data, id) => saveDeliveryNote(businessId, userId, data, intent, id),
+    (userId, data, error) => stockDocumentMeanwhile("delivery-note", businessId, userId, deliveryNoteLinks(data), error));
 }
 
 /** Posts a draft from its page or its list. */

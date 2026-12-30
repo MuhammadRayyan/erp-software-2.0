@@ -12,12 +12,12 @@ import { requireModule } from "@/core/permissions/require-module";
 import { getPurchaseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
-import { goodsReceiptBillInput } from "@/modules/purchase-invoices/bill-from-receipt";
+import { goodsReceiptBillStart } from "@/modules/purchase-invoices/bill-from-receipt";
 import { PurchaseInvoiceForm } from "@/modules/purchase-invoices/purchase-invoice-form";
 import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service";
 import { purchaseInvoiceStart } from "@/modules/purchase-invoices/bill-start";
 import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
-import { rateInputFrom, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
+import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
 import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
@@ -67,7 +67,7 @@ export default async function NewPurchaseInvoicePage({
   const fromReceipt = query.receiptId
     ? (() => {
         try {
-          return goodsReceiptBillInput(businessId, user.id, query.receiptId!);
+          return goodsReceiptBillStart(businessId, user.id, query.receiptId!);
         } catch (error) {
           receiptError = error instanceof Error ? error.message : "The goods receipt could not be invoiced.";
           return null;
@@ -198,9 +198,7 @@ export default async function NewPurchaseInvoicePage({
           ...(fromReceipt
             ? {
                 ...fromReceipt.initial,
-                lines: fromReceipt.lines.length
-                  ? withLineAccount(fromReceipt.lines, "expenseAccountId", defaultExpenseAccount).map((line) => ({ ...line, taxCodeId: line.taxCodeId || defaultTax }))
-                  : [blankLine],
+                lines: fromReceipt.lines.length ? fromReceipt.lines : [blankLine],
               }
             : {}),
           ...(bill && scan

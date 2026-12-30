@@ -14,11 +14,12 @@ import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/mod
 import { returnChequesOfCopy } from "@/modules/banking/invoice-cheques";
 import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
 import { cancelledWithNotes, notFullyCredited, releaseSalesQuoteIfUnused, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
-import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { assertCanBeInvoiced, assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { keptRecords, type KeptFrom } from "@/modules/documents/engine/kept-records";
 import { buyerOnSave, logBuyerDetails } from "@/modules/documents/engine/buyer-details";
 import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { invoiceLineProjects, moveNotesWithInvoice } from "@/modules/documents/engine/note-project";
+import { assertKnowsJob, invoiceJob, salesInvoiceLinks } from "@/modules/documents/engine/job-documents";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertNoteNotNeeded, assertSettledStillFits, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
@@ -829,6 +830,8 @@ export function createInvoice(
   const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
 
   context.sqlite.transaction(() => {
+    if (data.deliveryNoteId) assertCanBeInvoiced(context.sqlite, SALES_FULFILMENT, data.deliveryNoteId);
+    if (data.known) assertKnowsJob(invoiceJob(context.sqlite, SALES_FULFILMENT, salesInvoiceLinks(data)), data.known, salesInvoiceLinks(data));
     if (effectiveIntent === "post") {
       rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
       assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));

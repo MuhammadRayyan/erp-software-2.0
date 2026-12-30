@@ -11,12 +11,13 @@ import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/mod
 import { returnChequesOfCopy } from "@/modules/banking/invoice-cheques";
 import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links";
 import { syncPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
-import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { assertCanBeInvoiced, assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { billItemAccounts, onDueSide } from "@/modules/inventory/billed-goods";
 import { revalueReceiptsFromBill, type ReceiptRevaluation } from "@/modules/inventory/goods-receipt-service";
 import { keptRecords } from "@/modules/documents/engine/kept-records";
 import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { invoiceLineProjects, moveNotesWithInvoice } from "@/modules/documents/engine/note-project";
+import { assertKnowsJob, invoiceJob, purchaseInvoiceLinks } from "@/modules/documents/engine/job-documents";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { cancelledWithNotes, notFullyCredited, PURCHASE_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { assertNoteNotNeeded, assertSettledStillFits, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
@@ -714,6 +715,8 @@ export function savePurchaseInvoice(
   let returnedReceipts: Delivery[] = [];
   let revaluations: ReceiptRevaluation[] = [];
   runImmediateTransaction(context.sqlite, () => {
+    if (!invoiceId && data.goodsReceiptId) assertCanBeInvoiced(context.sqlite, PURCHASE_FULFILMENT, data.goodsReceiptId);
+    if (!invoiceId && data.known) assertKnowsJob(invoiceJob(context.sqlite, PURCHASE_FULFILMENT, purchaseInvoiceLinks(data)), data.known, purchaseInvoiceLinks(data));
     if (invoiceId) {
       assertUnchanged(context.sqlite, "purchase_invoices", invoiceId, data.version, "purchase invoice");
       keepVersion(context.sqlite, { type: "purchase_invoice", id: invoiceId, action: "edited", userId });

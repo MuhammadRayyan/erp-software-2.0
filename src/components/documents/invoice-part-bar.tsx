@@ -40,7 +40,11 @@ export function InvoicePartBar<Line>({ of, load, onPart, onBusy }: {
   const [above, setAbove] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const asked = useRef(0);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    // An answer that is still under way no longer counts.
+    asked.current += 1;
+  }, []);
 
   function choose(next: { mode: OrderInvoiceMode; value: string; amountIncludesVat: boolean }, wait = 0) {
     clearTimeout(timer.current);

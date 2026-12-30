@@ -41,11 +41,14 @@ export type InvoiceActionResult = {
   links?: DocumentLink[];
   fieldErrors?: Record<string, string[]>;
   documentStatus?: "draft" | "pending_approval" | "posted" | "void";
+  /** Stopped because its order, quote or pro forma was used while the form was open. */
+  meanwhile?: MadeMeanwhile<unknown, InvoicePartOf>;
 };
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
-import { cleanPartChoice, type InvoicePartChoice, type InvoiceSourceIds } from "@/modules/documents/invoice-part";
-import { salesInvoicePart } from "./invoice-start";
+import type { MadeMeanwhile } from "@/modules/documents/made-meanwhile";
+import { cleanPartChoice, type InvoicePartChoice, type InvoicePartOf, type InvoiceSourceIds } from "@/modules/documents/invoice-part";
+import { salesInvoiceMeanwhile, salesInvoicePart } from "./invoice-start";
 const customFieldValuesSchema = z.record(z.string(), z.string()).optional();
 
 const SECTION = "sales/invoices";
@@ -82,7 +85,13 @@ export async function createInvoiceAction(
     const dates = laterDateRefusal(businessId, user.id, "sales_invoices", null, parsed.data);
     if (dates) return dates;
     appliedCredit = Boolean(parsed.data.applyAvailableCredit);
-    invoiceId = createInvoice(businessId, user.id, parsed.data, intent, parsedCustomFields.data);
+    try {
+      invoiceId = createInvoice(businessId, user.id, parsed.data, intent, parsedCustomFields.data);
+    } catch (error) {
+      const meanwhile = salesInvoiceMeanwhile(businessId, user.id, parsed.data, error);
+      if (meanwhile) return meanwhile;
+      throw error;
+    }
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be saved. Your entries are still here."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) };
   }

@@ -204,4 +204,39 @@ test.describe("Partial invoicing of a sales order", () => {
     await openDetails(page);
     await expect(page.getByRole("region", { name: "Related invoices", exact: true })).toHaveCount(0);
   });
+
+  test("two tabs on one order: the second is told, keeps what was typed and fills in what is left", async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const businessId = demoBusinessId();
+    await page.goto(`/b/${businessId}/sales/orders/new`);
+    await selectComboboxByIndex(page, page.getByRole("combobox", { name: "Customer" }), 0);
+    await page.getByLabel("Line 1 description").fill("Two tabs works");
+    await page.getByLabel("Line 1 unit price").fill("50000");
+    const inclusive = page.getByRole("checkbox", { name: "Prices include VAT" });
+    if (await inclusive.isChecked()) await inclusive.click();
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.getByRole("button", { name: "Issue order" }).click();
+    await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
+    const orderUrl = page.url().split("?")[0];
+
+    const second = await context.newPage();
+    await second.goto(orderUrl);
+    await convertTo(second, "invoice");
+    await second.getByLabel("Invoice date").fill("2026-01-15");
+    await convert(page, "Percentage", "30", "15000.00");
+    await saveDraft(page);
+    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-INV-\d+$/);
+    const first = (await page.locator("h1.page-title").textContent())!.trim();
+
+    await saveDraft(second);
+    const told = second.getByText(`${first} was made from this order after you opened this form.`);
+    await expect(second.getByRole("link", { name: first })).toBeVisible();
+    await second.getByRole("button", { name: "Fill in what is left" }).click();
+    await expect(second.getByLabel("Line 1 unit price")).toHaveValue("35000.00");
+    await expect(second.getByLabel("Invoice date")).toHaveValue("2026-01-15");
+    await expect(told).toHaveCount(0);
+    await saveDraft(second);
+    await expect(second.locator("h1.page-title")).toHaveText(/^DRAFT-INV-\d+$/);
+    await second.close();
+  });
 });

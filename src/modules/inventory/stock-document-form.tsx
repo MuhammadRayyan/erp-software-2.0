@@ -8,7 +8,9 @@ import { saveAnswer } from "@/lib/action-result";
 import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch, type Control } from "react-hook-form";
+import type { DocumentLink } from "@/lib/document-links";
 import { useSaveForm } from "@/hooks/use-save-form";
+import { useMadeMeanwhile } from "@/components/documents/use-made-meanwhile";
 import { useFillFrom, type FillSource } from "@/hooks/use-fill-from";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { DocumentLineTable, DocumentWorkspaceLayout, LineColumnsMenu, useDocumentColumnVisibility } from "@/components/documents";
@@ -150,8 +152,12 @@ export function StockDocumentForm({
   const extras = useDocumentFormExtras(formExtras);
   const form = useSaveForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "", updatesStock: stockKept && initial.updatesStock !== false } }, { beside: extras.beside });
   const { register, control, handleSubmit, setError, setValue, getValues, formState: { errors, isSubmitting } } = form;
-  const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
+  const { fields, append, remove, insert, move, replace } = useFieldArray({ control, name: "lines" });
   const fillFrom = useFillFrom(form, initial, !documentId);
+  const [errorLinks, setErrorLinks] = useState<readonly DocumentLink[]>();
+  const meanwhile = useMadeMeanwhile({ setValue, orderField: links.order[0], setLines: replace, onFilled: () => setServerError("") });
+  const { order: orderSince } = meanwhile;
+  const orderList = orderSince && !orders.some((order) => order.id === orderSince.id) ? [...orders, { ...orderSince, date: "" }] : orders;
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const columns = useDocumentColumnVisibility({ lines: initial.lines, discounts: false, lineTaxCodes: false });
   const [pricesShown, setPricesShown] = useState(!price.optional);
@@ -175,6 +181,7 @@ export function StockDocumentForm({
 
   async function save(values: any, intent: "draft" | "post") {
     setServerError("");
+    meanwhile.take(undefined);
     if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
     const missing = extras.missingRequired();
     if (missing) return refuseSave(setError, setServerError, `"${missing}" is required.`);
@@ -182,6 +189,8 @@ export function StockDocumentForm({
     if (!result) return;
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     const message = sectionServerError(result.fieldErrors) ?? result.error;
+    setErrorLinks(result.links);
+    meanwhile.take(result.meanwhile);
     if (message) refuseSave(setError, setServerError, message);
   }
   function onInvalid(formErrors: Parameters<typeof focusFirstInvalidField>[0]) {
@@ -224,6 +233,8 @@ export function StockDocumentForm({
     <DocumentWorkspaceLayout
       banner={<UnfinishedBanner unfinished={form.unfinished} />}
       serverError={serverError}
+      serverErrorLinks={errorLinks}
+      serverErrorAction={meanwhile.button}
       headerTitle={config.title}
       header={
         <div className="grid gap-4 md:grid-cols-3">
@@ -288,7 +299,7 @@ export function StockDocumentForm({
           )}
           </Held>
           {linkField("quoteId", links.quote, quotes)}
-          {linkField("orderId", links.order, orders)}
+          {linkField("orderId", links.order, orderList)}
           {linkField("invoiceId", links.invoice, invoices)}
           <Held when={holds(held, "projects")}><FormRevealField className="md:col-span-3" control={control} setValue={setValue} names={["projectId"]} label="Project" contentClassName={FIELD_WIDTH.md}>
             <Controller
