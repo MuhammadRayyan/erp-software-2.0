@@ -94,3 +94,20 @@ export const goodsMicrosSql = (line: string) =>
   `CASE WHEN ${line}.part_quantity_micros IS NULL OR ${line}.unit_price_minor = ${line}.part_unit_price_minor THEN ${line}.quantity_micros
     WHEN ${line}.part_quantity_micros % 10000 = 0 THEN ${line}.part_quantity_micros
     ELSE MAX(1, CAST(ROUND(1.0 * ${line}.quantity_micros * ${line}.unit_price_minor / ${line}.part_unit_price_minor) AS INTEGER)) END`;
+
+/** SQL: whether an invoice line is a part that names all its whole pieces (the middle case above): each part of them does. */
+export const namesAllPiecesSql = (line: string) =>
+  `COALESCE(${line}.unit_price_minor <> ${line}.part_unit_price_minor AND ${line}.part_quantity_micros % 10000 = 0, 0)`;
+
+/**
+ * How many of the same goods the invoices of one order, quote or pro forma are
+ * about together: the parts of the same pieces count once. `micros`:
+ * `goodsMicrosSql`; `allPieces`: `namesAllPiecesSql`; `agreedMicros`: what the
+ * agreement has of them. Beyond that only pieces invoiced as such count.
+ */
+export function goodsTogether(lines: readonly { invoiceId: string; micros: number; allPieces: number | boolean }[], agreedMicros: number): number {
+  const sum = (rows: typeof lines) => rows.reduce((total, row) => total + row.micros, 0);
+  const pieces = sum(lines.filter((line) => !line.allPieces));
+  const parts = Math.max(0, ...[...Map.groupBy(lines.filter((line) => line.allPieces), (line) => line.invoiceId).values()].map(sum));
+  return Math.max(pieces, parts, Math.min(pieces + parts, agreedMicros));
+}

@@ -248,3 +248,79 @@ test("bank details are on for invoices and pro formas in the built-in design, an
   sqlite.prepare("UPDATE bank_accounts SET iban = 'AE070331234567890123456' WHERE id = ?").run(chosen);
   assert.ok(paper("sales-invoice", invoiceId).data.bank?.iban);
 });
+
+const sq = await import("../../src/modules/sales-quotes/quote-service");
+const spf = await import("../../src/modules/sales-proformas/proforma-service");
+const ppf = await import("../../src/modules/purchase-proformas/proforma-service");
+const { outstandingByItem, PURCHASE_FULFILMENT, SALES_FULFILMENT } = await import("../../src/modules/documents/engine/order-fulfilment");
+const { billedNotReceived } = await import("../../src/modules/inventory/billed-goods");
+const { newGoodsReceiptInput } = await import("../../src/modules/inventory/stock-document-form-data");
+const { saveGoodsReceipt } = await import("../../src/modules/inventory/goods-receipt-service");
+
+const valve = (name: string) => id(saveInventoryItem(b, u, { itemType: "G", name, sku: name, description: "", unitId: "", isActive: true, salesPrice: "100", purchasePrice: "80" } as never));
+const invoicedFrom = (ids: { quoteId?: string; proformaId?: string }, choice: Choice) => {
+  const start = salesInvoiceStart(b, u, ids)!;
+  const { lines, documentDiscountType, documentDiscountValue } = salesInvoicePart(b, u, ids, choice);
+  return si.createInvoice(b, u, { ...start.initial, lines, documentDiscountType, documentDiscountValue } as never, "post");
+};
+const sold = (itemId: string) => getSalesByItem(b, u, { dateFrom: today, dateTo: today }).items.find((row) => row.id === itemId)?.quantityMicros;
+const toDeliver = (itemId: string) => outstandingByItem(sqlite, SALES_FULFILMENT, itemId).get(itemId) ?? 0;
+const deliver = (invoiceId: string, quantity?: string) => {
+  const input = newDeliveryNoteInput(b, u, { invoiceId });
+  return id(saveDeliveryNote(b, u, { ...input, updatesStock: false, lines: input.lines.map((entry) => ({ ...entry, quantity: quantity ?? entry.quantity })) } as never, "post"));
+};
+const offered = (invoiceId: string) => newDeliveryNoteInput(b, u, { invoiceId }).lines.filter((entry) => entry.itemId).map((entry) => entry.quantity);
+
+for (const kind of ["quote", "pro forma"] as const) {
+  test(`parts of a ${kind} without an order are about the same pieces: delivered once, sold once`, () => {
+    const itemId = valve(`Valve ${kind}`);
+    const document = { customerId, date: today, currencyCode: "AED", lines: [line({ itemId, description: "Valve", unitPrice: "100" })] } as never;
+    const ids = kind === "quote" ? { quoteId: id(sq.saveSalesQuote(b, u, document, "issue")) } : { proformaId: id(spf.saveSalesProforma(b, u, document, "issue")) };
+    const first = invoicedFrom(ids, percent("30"));
+    assert.deepEqual([toDeliver(itemId), sold(itemId)], [50_000, 15_000]);
+    const second = invoicedFrom(ids, rest);
+    assert.deepEqual([toDeliver(itemId), sold(itemId), offered(first), offered(second)], [50_000, 50_000, ["5"], ["5"]]);
+    deliver(first, "2");
+    assert.deepEqual([toDeliver(itemId), offered(first), offered(second)], [30_000, ["3"], ["3"]]);
+    deliver(second);
+    assert.deepEqual([toDeliver(itemId), offered(first), offered(second)], [0, [], []], "nothing is offered twice");
+    // Five more on purpose are five more.
+    const more = si.createInvoice(b, u, { ...salesInvoiceStart(b, u, ids)!.initial, lines: [{ ...line({ itemId, description: "Valve", unitPrice: "100" }), salesAccountId: SALES }] } as never, "post");
+    assert.deepEqual([toDeliver(itemId), offered(more), sold(itemId)], [50_000, ["5"], 100_000]);
+  });
+}
+
+test("goods that went out on the quote itself, a void part, and two lines of one item at two prices", () => {
+  const itemId = valve("Valve mixed");
+  const quoteId = id(sq.saveSalesQuote(b, u, { customerId, date: today, currencyCode: "AED", lines: [line({ itemId, description: "Valve", quantity: "10", unitPrice: "100" }), line({ itemId, description: "Valve", quantity: "5", unitPrice: "77.77" })] } as never, "issue"));
+  // 30% is 3 whole pieces of the first line and a part of the second.
+  const first = invoicedFrom({ quoteId }, percent("30"));
+  const second = invoicedFrom({ quoteId }, rest);
+  assert.deepEqual([toDeliver(itemId), sold(itemId)], [150_000, 150_000]);
+  saveDeliveryNote(b, u, { ...newDeliveryNoteInput(b, u, { quoteId }), updatesStock: false } as never, "post");
+  assert.deepEqual([toDeliver(itemId), offered(first), offered(second)], [0, [], []]);
+  const other = valve("Valve void");
+  const again = id(sq.saveSalesQuote(b, u, { customerId, date: today, currencyCode: "AED", lines: [line({ itemId: other, description: "Valve", unitPrice: "100" })] } as never, "issue"));
+  si.voidInvoice(b, u, invoicedFrom({ quoteId: again }, percent("30")), { reason: "Test" });
+  assert.deepEqual([toDeliver(other), sold(other) ?? 0], [0, 0]);
+  invoicedFrom({ quoteId: again }, rest);
+  assert.deepEqual([toDeliver(other), sold(other)], [50_000, 50_000]);
+});
+
+test("a supplier's pro forma billed in parts: the goods come once", () => {
+  const itemId = valve("Valve bought");
+  const proformaId = id(ppf.savePurchaseProforma(b, u, { supplierId, date: today, currencyCode: "AED", lines: [line({ itemId, description: "Valve", unitPrice: "80", taxCodeId: "tax-uae-vat-5-purchases" })] } as never, "issue"));
+  const billOf = (choice: Choice) => {
+    const start = purchaseInvoiceStart(b, u, { proformaId })!;
+    const { lines } = purchaseInvoicePart(b, u, { proformaId }, choice);
+    return id(pi.savePurchaseInvoice(b, u, { ...start.initial, supplierInvoiceNumber: `PF-${++bills}`, lines } as never, "post"));
+  };
+  const [first, second] = [billOf(percent("30")), billOf(rest)];
+  const toReceive = () => outstandingByItem(sqlite, PURCHASE_FULFILMENT, itemId).get(itemId) ?? 0;
+  const stocked = billedNotReceived(sqlite, itemId);
+  assert.equal(toReceive(), stocked ? 50_000 : 0);
+  if (stocked) assert.equal(stocked.leftMicros, 50_000);
+  saveGoodsReceipt(b, u, { ...newGoodsReceiptInput(b, u, { invoiceId: first }) } as never, "post");
+  assert.deepEqual([toReceive(), billedNotReceived(sqlite, itemId)], [0, null]);
+  assert.deepEqual(newGoodsReceiptInput(b, u, { invoiceId: second }).lines.filter((entry) => entry.itemId).length, 0);
+});

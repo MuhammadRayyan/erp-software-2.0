@@ -189,10 +189,12 @@ export function forgetInvoiceOfAnotherParty(sqlite: Sqlite, side: ProformaSide, 
 
 /**
  * A pro forma was copied to an invoice: it remembers that invoice ("copied
- * to", the last copy wins) and nothing else changes; it stays issued.
+ * to", the last copy wins) and nothing else changes; it stays issued. Each
+ * invoice remembers the pro forma, so that its parts are counted together.
  */
 export function linkProformaToInvoice(sqlite: Sqlite, side: ProformaSide, proformaId: string, invoiceId: string) {
   sqlite.prepare(`UPDATE ${side.table} SET ${side.invoice.column} = ?, updated_at = ? WHERE id = ?`).run(invoiceId, new Date().toISOString(), proformaId);
+  sqlite.prepare(`UPDATE ${side.invoice.table} SET ${side.table === "sales_proformas" ? "sales_proforma_id" : "purchase_proforma_id"} = ? WHERE id = ?`).run(proformaId, invoiceId);
 }
 
 /** An invoice is deleted: the pro formas copied to it forget it (they are otherwise untouched). */

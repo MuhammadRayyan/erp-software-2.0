@@ -57,6 +57,8 @@ export type OrderSide = {
   invoices: string;
   invoiceNumber: "invoice_number" | "internal_number";
   invoiceOrder: string;
+  /** The pro forma an invoice was made from; those from before v99 are only named by the pro forma. */
+  invoiceProforma: "sales_proforma_id" | "purchase_proforma_id";
   /** The invoice's direct link to a quote (sales), else null. */
   quoteColumn: "quote_id" | null;
   invoiceLines: string;
@@ -73,14 +75,14 @@ export type OrderSide = {
 export const SALES_ORDER_SIDE: OrderSide = {
   orders: "sales_orders", orderStatus: "document_status", open: "active", done: "completed", doneByInvoicing: "completed_by_invoicing",
   orderLines: "sales_order_lines", orderLineOrder: "order_id", party: "customer_id", quote: { table: "sales_quotes", column: "sales_quote_id" },
-  invoices: "sales_invoices", invoiceNumber: "invoice_number", invoiceOrder: "sales_order_id", quoteColumn: "quote_id", invoiceLines: "sales_invoice_lines", invoiceLineInvoice: "invoice_id",
+  invoices: "sales_invoices", invoiceNumber: "invoice_number", invoiceOrder: "sales_order_id", invoiceProforma: "sales_proforma_id", quoteColumn: "quote_id", invoiceLines: "sales_invoice_lines", invoiceLineInvoice: "invoice_id",
   replaces: "replaces_invoice_id", notes: "sales_credit_notes", noteInvoice: "source_invoice_id", selfAssessable: false,
 };
 
 export const PURCHASE_ORDER_SIDE: OrderSide = {
   orders: "purchase_orders", orderStatus: "status", open: "issued", done: "closed", doneByInvoicing: "closed_by_invoicing",
   orderLines: "purchase_order_lines", orderLineOrder: "purchase_order_id", party: "supplier_id", quote: { table: "purchase_quotes", column: "purchase_quote_id" },
-  invoices: "purchase_invoices", invoiceNumber: "internal_number", invoiceOrder: "purchase_order_id", quoteColumn: null, invoiceLines: "purchase_invoice_lines", invoiceLineInvoice: "purchase_invoice_id",
+  invoices: "purchase_invoices", invoiceNumber: "internal_number", invoiceOrder: "purchase_order_id", invoiceProforma: "purchase_proforma_id", quoteColumn: null, invoiceLines: "purchase_invoice_lines", invoiceLineInvoice: "purchase_invoice_id",
   replaces: "replaces_invoice_id", notes: "debit_notes", noteInvoice: "purchase_invoice_id", selfAssessable: true,
 };
 
@@ -396,7 +398,7 @@ export type DocumentInvoice = InvoiceForOrder & { number: string; /** Only a par
 
 /** How the pro formas of a side name their quote and the invoice they were copied to. */
 type ProformaColumns = { table: string; quoteColumn: string; invoiceColumn: string };
-const PROFORMA_COLUMNS = {
+export const PROFORMA_COLUMNS = {
   customer_id: { table: "sales_proformas", quoteColumn: "sales_quote_id", invoiceColumn: "sales_invoice_id" },
   supplier_id: { table: "purchase_proformas", quoteColumn: "purchase_quote_id", invoiceColumn: "purchase_invoice_id" },
 } as const satisfies Record<OrderSide["party"], ProformaColumns>;
@@ -405,20 +407,23 @@ const PROFORMA_COLUMNS = {
  * What quotes without an order are invoiced: the invoices made straight from
  * each, any revision, and those its pro formas were copied to (the only link a
  * supplier's quote has), without an order. A pro forma (`proformaId`) also
- * counts the invoice it was copied to itself, whatever became of its quote.
+ * counts the invoices it was copied to itself, whatever became of its quote.
  * Counted as on an order: not void, not replaced by a live corrected copy (the
  * copy counts), not credited in full. Oldest first, one read for all quotes;
  * `quote_root` says whose an invoice is. CROSS JOIN makes SQLite start at the
  * quotes: it would read every invoice first.
  */
-function unorderedInvoices(sqlite: Sqlite, side: OrderSide, source: { quoteIds: readonly string[]; proformaId?: string }): UnorderedInvoiceRow[] {
+export function unorderedInvoices(sqlite: Sqlite, side: OrderSide, source: { quoteIds: readonly string[]; proformaId?: string }): UnorderedInvoiceRow[] {
   const pf = PROFORMA_COLUMNS[side.party];
   const { table } = side.quote;
   return sqlite.prepare(`WITH RECURSIVE
       roots(id) AS (SELECT DISTINCT COALESCE(root_quote_id, id) FROM ${table} WHERE id IN (SELECT value FROM json_each(@quotes))),
       family(id, root) AS MATERIALIZED (SELECT q.id, roots.id FROM roots INNER JOIN ${table} q ON q.root_quote_id = roots.id UNION SELECT id, id FROM roots),
-      own(id) AS (SELECT ${pf.invoiceColumn} FROM ${pf.table} WHERE id = @proforma AND ${pf.invoiceColumn} IS NOT NULL UNION SELECT r.id FROM ${side.invoices} r INNER JOIN own ON r.${side.replaces} = own.id),
+      own(id) AS (SELECT ${pf.invoiceColumn} FROM ${pf.table} WHERE id = @proforma AND ${pf.invoiceColumn} IS NOT NULL
+        UNION SELECT i.id FROM ${pf.table} p INNER JOIN ${side.invoices} i ON i.${side.invoiceProforma} = p.id AND i.${side.party} = p.${side.party} WHERE p.id = @proforma
+        UNION SELECT r.id FROM ${side.invoices} r INNER JOIN own ON r.${side.replaces} = own.id),
       copied(id, root) AS (SELECT p.${pf.invoiceColumn}, family.root FROM family CROSS JOIN ${pf.table} p ON p.${pf.quoteColumn} = family.id WHERE p.${pf.invoiceColumn} IS NOT NULL
+        UNION SELECT i.id, family.root FROM family CROSS JOIN ${pf.table} p ON p.${pf.quoteColumn} = family.id CROSS JOIN ${side.invoices} i ON i.${side.invoiceProforma} = p.id AND i.${side.party} = p.${side.party}
         UNION SELECT r.id, copied.root FROM ${side.invoices} r INNER JOIN copied ON r.${side.replaces} = copied.id),
       made(id, root) AS (SELECT id, (SELECT root FROM family) FROM own
         UNION SELECT copied.id, copied.root FROM copied CROSS JOIN ${side.invoices} i ON i.id = copied.id WHERE i.${side.invoiceOrder} IS NULL
@@ -430,7 +435,7 @@ function unorderedInvoices(sqlite: Sqlite, side: OrderSide, source: { quoteIds: 
       AND ${notFullyCredited(side)}
     ORDER BY si.created_at, si.rowid`).all({ quotes: JSON.stringify(source.quoteIds), proforma: source.proformaId ?? null }) as UnorderedInvoiceRow[];
 }
-type UnorderedInvoiceRow = CountedInvoiceRow & { number: string; quote_root: string | null; own: number };
+export type UnorderedInvoiceRow = CountedInvoiceRow & { number: string; quote_root: string | null; own: number };
 
 const documentInvoices = (target: Pick<OrderHeaderRow, "currency_code" | "subtotal_minor" | "base_subtotal_minor">, rows: readonly UnorderedInvoiceRow[]) =>
   invoicesForOrder(target, rows).map((invoice, index) => ({ ...invoice, number: rows[index].number, own: Boolean(rows[index].own) }));
