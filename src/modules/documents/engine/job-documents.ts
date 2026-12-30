@@ -111,7 +111,7 @@ export function madeMeanwhile<Line, PartOf>(error: unknown, nothingLeft: string,
     // It can't be filled in from there any more; what was typed can still be saved.
     if (!(reason instanceof NothingToFillFrom)) logger.warn("What is left could not be filled in", { error: reason });
   }
-  return { error: `${error.message} ${found.order ? `This one goes on ${found.order.number}. ` : ""}${way}`, links: [...error.links], meanwhile: { ...found, known: error.known } };
+  return { error: `${error.message} ${found.order ? "This one goes on that order. " : ""}${way}`, links: [...error.links], meanwhile: { ...found, known: error.known } };
 }
 
 /** An open form that can't be filled in anew: its source was closed, or it is in another currency by now. */

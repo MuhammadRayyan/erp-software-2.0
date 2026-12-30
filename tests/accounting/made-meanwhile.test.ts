@@ -147,7 +147,7 @@ test("a form from a quote goes on the order that was made from it meanwhile", ()
   const orderId = order({ salesQuoteId: quoteId });
   const { error: text, meanwhile } = answer(form, refused(() => save(form)));
   const orderNumber = number("sales_orders", "order_number", orderId);
-  assert.equal(text, `${orderNumber} was made from this quote after you opened this form. This one goes on ${orderNumber}. Fill in what is left, or save again to keep your lines.`);
+  assert.equal(text, `${orderNumber} was made from this quote after you opened this form. This one goes on that order. Fill in what is left, or save again to keep your lines.`);
   assert.deepEqual([meanwhile.order!.id, meanwhile.partOf!.noun], [orderId, "order"]);
   const invoiceId = save(goOn(form, { meanwhile } as never, false));
   assert.deepEqual([number("sales_invoices", "sales_order_id", invoiceId), invoiced(orderId)], [orderId, 1_312_500]);

@@ -239,4 +239,29 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(second.locator("h1.page-title")).toHaveText(/^DRAFT-INV-\d+$/);
     await second.close();
   });
+
+  test("choosing an order in a new invoice keeps the section, the subject and the date that were typed", async ({ page }) => {
+    const businessId = demoBusinessId();
+    await page.goto(`/b/${businessId}/sales/orders/new`);
+    await selectComboboxByIndex(page, page.getByRole("combobox", { name: "Customer" }), 0);
+    await page.getByLabel("Line 1 description").fill("Order to choose");
+    await page.getByLabel("Line 1 unit price").fill("1000");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.getByRole("button", { name: "Issue order" }).click();
+    await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
+
+    await page.goto(`/b/${businessId}/sales/invoices/new`);
+    await page.getByRole("button", { name: "Add section", exact: true }).first().click();
+    await page.getByRole("textbox", { name: "Section title" }).fill("Site access");
+    await page.getByLabel("Invoice date").fill("2026-01-15");
+    await page.getByRole("checkbox", { name: "Subject" }).click();
+    await page.getByRole("textbox", { name: "Subject" }).fill("Second phase");
+    await page.getByRole("combobox", { name: "Sales order" }).click();
+    await page.getByRole("option", { name: /^SO-/ }).first().click();
+    await expect(page).toHaveURL(/orderId=/);
+    await expect(page.getByLabel("Line 1 description")).not.toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "Section title" }).first()).toHaveValue("Site access");
+    await expect(page.getByLabel("Invoice date")).toHaveValue("2026-01-15");
+    await expect(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Second phase");
+  });
 });
