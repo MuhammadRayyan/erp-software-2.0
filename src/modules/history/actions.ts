@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getBusinessDb } from "@/core/db/business";
 import { requirePermission } from "@/core/permissions/require-module";
 import { actionErrorMessage, isRedirectError, type ActionResult } from "@/lib/action-result";
+import { errorLinks, type DocumentLink } from "@/lib/document-links";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import { DELETABLE_TYPES, type DeletableType } from "./deletable";
 import { deletePostedDocument } from "./delete-posted-service";
@@ -14,7 +15,7 @@ function known(type: DeletableType) {
   return HISTORY_DOCUMENTS[type];
 }
 
-export async function deletePostedDocumentAction(businessId: string, type: DeletableType, id: string): Promise<ActionResult> {
+export async function deletePostedDocumentAction(businessId: string, type: DeletableType, id: string): Promise<ActionResult & { links?: DocumentLink[] }> {
   try {
     const { user } = await requirePermission(businessId, known(type).module, "delete");
     deletePostedDocument(businessId, user.id, type, id);
@@ -23,7 +24,7 @@ export async function deletePostedDocumentAction(businessId: string, type: Delet
     return {};
   } catch (error) {
     if (isRedirectError(error)) throw error;
-    return { error: actionErrorMessage(error, "It could not be deleted.") };
+    return { error: actionErrorMessage(error, "It could not be deleted."), links: errorLinks(error) };
   }
 }
 

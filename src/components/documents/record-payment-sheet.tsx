@@ -18,7 +18,9 @@ import { FormError } from "@/components/form-error";
 import { fieldErrorId } from "@/lib/form-errors";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { formatMoney } from "@/core/format";
-import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { CashShort } from "@/modules/banking/cash-short";
+import { safeParseMinorAmount } from "./settlement-allocation-math";
+import { convertToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyFieldsHandle } from "@/modules/currency/document-currency-fields";
 import { createReceiptAction } from "@/modules/receipts/actions";
 import { createSupplierPaymentAction } from "@/modules/supplier-payments/actions";
@@ -140,9 +142,6 @@ export function RecordPaymentSheet({
     try {
       const minor = parseCurrencyAmountToMinor(current.amount, loaded.minorUnit);
       if (minor <= 0) next.amount = "Enter an amount greater than zero.";
-      else if (minor > loaded.balanceMinor) {
-        next.amount = `Cannot exceed the balance due of ${formatMoney(loaded.balanceMinor, loaded.currencyCode, loaded.minorUnit)}.`;
-      }
     } catch {
       next.amount = "Enter a valid amount.";
     }
@@ -152,6 +151,8 @@ export function RecordPaymentSheet({
     return next;
   }
 
+  const amountMinor = context && values ? safeParseMinorAmount(values.amount, context.minorUnit) : 0;
+  const unusedMinor = context ? Math.max(0, amountMinor - context.balanceMinor) : 0;
   const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -175,7 +176,8 @@ export function RecordPaymentSheet({
       exchangeRateToBase: values.exchangeRateToBase,
       exchangeRateDate: values.exchangeRateDate,
       exchangeRateSource: values.exchangeRateSource,
-      allocations: [{ invoiceId: context.documentId, amount: values.amount }],
+      // More than is due stays unused with the customer or supplier.
+      allocations: [{ invoiceId: context.documentId, amount: unusedMinor > 0 ? minorToCurrencyInput(context.balanceMinor, context.minorUnit) : values.amount }],
     };
     try {
       const result = kind === "receipt"
@@ -205,6 +207,10 @@ export function RecordPaymentSheet({
   }
 
   const foreign = context ? context.currencyCode !== context.baseCurrencyCode : false;
+  // A cash box in the document's own foreign currency holds that; one in the business's gives the value at the rate.
+  const account = context?.bankAccounts.find((entry) => entry.id === values?.bankAccountId);
+  const cashMinor = !context || !values ? null : !foreign || account?.currencyCode ? amountMinor
+    : hasRate(values.exchangeRateToBase) ? convertToBase(amountMinor, context.minorUnit, context.baseMinorUnit, values.exchangeRateToBase) : null;
 
   return (
     <SheetRoot open={open} onOpenChange={(next) => !submitting && onOpenChange(next)}>
@@ -251,6 +257,7 @@ export function RecordPaymentSheet({
                     onChange={(event) => update("amount", event.target.value)}
                     autoFocus={!context.cheques[0]?.href}
                   />
+                  {unusedMinor > 0 && <p role="status" className="text-xs text-muted-foreground"><span className="money">{formatMoney(unusedMinor, context.currencyCode, context.minorUnit)}</span> more than is due. It stays unused with {context.partyName}.</p>}
                 </FormField>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <FormField label={copy.dateLabel} htmlFor="record-payment-date" required error={errors.date}>
@@ -269,6 +276,7 @@ export function RecordPaymentSheet({
                         ? [{ value: "", label: "No bank or cash accounts" }]
                         : context.bankAccounts.map((account) => ({ value: account.id, label: account.name }))}
                     />
+                    <CashShort cash={context.cash} accountId={values.bankAccountId} name={account?.name} amountMinor={cashMinor} currency={account?.currencyCode ?? context.baseCurrencyCode} />
                   </FormField>
                 </div>
                 {foreign ? (

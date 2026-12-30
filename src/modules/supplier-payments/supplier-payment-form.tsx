@@ -7,6 +7,7 @@ import { settlementFormInitial, settlementPayloadFields } from "@/components/doc
 import type { MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
+import type { MoneyLock } from "@/modules/settlement/settlement-edit-lock";
 import { createSupplierPaymentAction, updateSupplierPaymentAction } from "./actions";
 import type { SupplierPaymentInput } from "./supplier-payment-input";
 
@@ -33,6 +34,7 @@ export function SupplierPaymentForm({
   suppliers,
   invoices,
   bankAccounts,
+  cash,
   currencies,
   rates,
   initial,
@@ -46,10 +48,11 @@ export function SupplierPaymentForm({
   suppliers: Option[];
   invoices: InvoiceOption[];
   bankAccounts: Option[];
+  cash: Record<string, number>;
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
   initial: SupplierPaymentInput;
-  editing?: { id: string; posted: boolean; version: string; refundedMinor: number; heldByBank: boolean };
+  editing?: { id: string; posted: boolean; version: string; refundedMinor: number; lock: MoneyLock | null };
   formExtras?: DocumentFormExtras;
   choice?: MoneyKindChoice;
   /** The bank statement line it is recorded from. */
@@ -60,8 +63,8 @@ export function SupplierPaymentForm({
     [invoices],
   );
   const formInitial = useMemo(
-    () => settlementFormInitial(initial, { partyId: initial.supplierId, singleDocumentId: initial.purchaseInvoiceId || initial.invoiceId, currency }),
-    [initial, currency],
+    () => settlementFormInitial(initial, { partyId: initial.supplierId, singleDocumentId: initial.purchaseInvoiceId || initial.invoiceId, documents, currency }),
+    [initial, documents, currency],
   );
 
   return (
@@ -73,6 +76,7 @@ export function SupplierPaymentForm({
       counterparties={suppliers}
       documents={documents}
       bankAccounts={bankAccounts}
+      cash={cash}
       currencies={currencies}
       rates={rates}
       cancelHref={`/b/${businessId}/purchases/payments${editing ? `/${editing.id}` : ""}`}

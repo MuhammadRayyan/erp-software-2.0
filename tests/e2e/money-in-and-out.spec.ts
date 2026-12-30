@@ -73,8 +73,8 @@ test.describe("Money in and out", () => {
     await expect(page.getByLabel("Reference", { exact: true })).toHaveValue("TT-778");
 
     await selectComboboxOption(page, page.locator("#supplierId"), supplier.name);
-    const payment = page.getByLabel(/^Amount to refund for PAY-/);
-    const note = page.getByLabel(/^Amount to refund for DN-/);
+    const payment = page.getByLabel(/^Amount to refund: PAY-/);
+    const note = page.getByLabel(/^Amount to refund: DN-/);
     // Oldest first: the 275.00 left of the payment, then the debit note.
     await expect(payment).toHaveValue("275.00");
     await expect(note).toHaveValue("25.00");
@@ -111,7 +111,7 @@ test.describe("Money in and out", () => {
     const base = `/b/${businessId}`;
     await page.goto(`${base}/purchases/payments/new?to=customer`);
     await selectComboboxOption(page, page.locator("#customerId"), customer.name);
-    const line = page.getByLabel(/^Amount to refund for REC-/);
+    const line = page.getByLabel(/^Amount to refund: REC-/);
     await line.fill("250");
     await expect(page.getByLabel(/^Amount paid/)).toHaveValue("250.00");
     await shot(page, "customer-refund-form");
@@ -120,9 +120,9 @@ test.describe("Money in and out", () => {
     const number = (await page.locator("h1.page-title").textContent())!.trim();
 
     await page.getByRole("link", { name: "Edit", exact: true }).click();
-    await expect(page.getByLabel(/^Amount to refund for REC-/)).toHaveValue("250.00");
+    await expect(page.getByLabel(/^Amount to refund: REC-/)).toHaveValue("250.00");
     await page.getByLabel(/^Amount paid/).fill("200");
-    await expect(page.getByLabel(/^Amount to refund for REC-/)).toHaveValue("200.00");
+    await expect(page.getByLabel(/^Amount to refund: REC-/)).toHaveValue("200.00");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(/\/sales\/refunds\/[0-9a-f-]{36}(\?|$)/);
     await expect(page.getByText("AED 200.00").first()).toBeVisible();
@@ -133,7 +133,7 @@ test.describe("Money in and out", () => {
 
     // The customer's page says what is left of the credit.
     await page.goto(`${base}/customers/${customer.id}?tab=credit`);
-    await expect(page.getByRole("region", { name: "Customer credit" })).toContainText("50.00");
+    await expect(page.getByRole("region", { name: "Unused" })).toContainText("50.00");
   });
 
   test("other money carries a name and shows in the list", async ({ page }) => {
@@ -191,11 +191,33 @@ test.describe("Money in and out", () => {
     await page.goto(`${base}/sales/receipts/new?from=employee`);
     await selectComboboxOption(page, page.locator("#employeeId"), name);
     await page.getByLabel(/^Amount received/).fill("250");
-    await expect(page.getByLabel(/^Paid back for /)).toHaveValue("250.00");
+    await expect(page.getByLabel(/^Paid back: /)).toHaveValue("250.00");
     await shot(page, "employee-repayment-form");
     await page.getByRole("button", { name: "Post receipt" }).click();
     await page.waitForURL(/\/payroll\/employees\/[0-9a-f-]{36}\?tab=advances/);
     await expect(page.getByText("AED 350.00").first()).toBeVisible();
     await shot(page, "employee-advances");
+  });
+
+  test("the dollar account is in the list from the start and brings its currency along", async ({ page }) => {
+    const { getBusinessDb } = await import("../../src/core/db/business");
+    const { getSystemSqlite } = await import("../../src/core/db/system");
+    const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
+    const businessId = demoBusinessId();
+    const admin = getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").pluck().get("admin@demo.local") as string;
+    const id = saveBankAccount(businessId, admin, { name: `Dollars ${Date.now()}`, currencyCode: "USD", isActive: true } as never);
+    const dollars = getBusinessDb(businessId, admin).sqlite.prepare("SELECT ledger_account_id FROM bank_accounts WHERE id = ?").pluck().get(id) as string;
+
+    await page.goto(`/b/${businessId}/purchases/payments/new`);
+    const [account, currency] = [page.locator("#bankAccountId"), page.locator("#currencyCode")];
+    const started = (await account.innerText()).trim();
+    await expect(currency).toContainText("AED");
+    await selectComboboxOption(page, account, dollars);
+    await expect(currency).toContainText("USD");
+    await selectComboboxOption(page, account, started);
+    await expect(currency).toContainText("AED");
+
+    await page.goto(`/b/${businessId}/banking/transfers/new`);
+    await expect(page.locator("#toBankAccountId")).toContainText("Choose destination");
   });
 });

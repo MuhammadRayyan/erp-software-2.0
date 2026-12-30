@@ -232,7 +232,7 @@ test("a cancelled invoice stays settled when its own note gets credit back from 
     assert.deepEqual([s.owed(voided.target), left(side, "note", voided.note)], [100_000, 0], "nothing left to cover it with");
     refunds.voidRefund(b, u, side, voided.back);
     assert.deepEqual([s.owed(voided.target), left(side, "note", voided.note)], [0, 0], "the refund voided");
-    assert.match(summaries(voided.note).join("\n"), /Applied AED 1,000\.00 of [CD]N-\d+ credit to (INV|PI)-\d+, which it was issued against/);
+    assert.match(summaries(voided.note).join("\n"), /Used AED 1,000\.00 of [CD]N-\d+ on (INV|PI)-\d+, which it was issued against/);
 
     const reduced = start("700.00");
     assert.equal(s.owed(reduced.target), 70_000);
@@ -306,10 +306,10 @@ test("credit is applied by hand to an invoice the note is on already: the alloca
     const offered = credit.getCreditPanelData(b, u, side, "note", note)!.openDocuments.map((row) => row.id);
     assert.ok(offered.includes(other), "still offered on the note's page");
     assert.ok(credit.getPartyCreditOverview(b, u, side, who).sources.find((row) => row.sourceId === note)!.openDocuments.some((row) => row.id === other), "and on the party's");
-    assert.ok(credit.listPartyCredits(b, u, side, who, { applicableToDocumentId: other }).some((row) => row.sourceId === note), "and on the invoice's");
+    assert.ok(credit.listPartyCredits(b, u, side, who).some((row) => row.sourceId === note), "and on the invoice's");
     assert.equal(apply(side, note, other, "250.00").allocationId, first.allocationId);
     assert.deepEqual([s.owed(other), left(side, "note", note)], [5_000, 15_000]);
-    assert.throws(() => apply(side, note, other, "60.00"), /still open on/);
+    assert.throws(() => apply(side, note, other, "60.00"), /is still due on/);
     credit.removeCreditAllocation(b, u, side, "note", first.allocationId);
     assert.deepEqual([s.owed(other), left(side, "note", note)], [40_000, 50_000]);
   }
@@ -488,7 +488,7 @@ test("a void invoice says why, once; a cancelled one offers nothing more to make
     assert.deepEqual([cancelled.cancelledState, cancelled[p.goods]], ["cancelled", false]);
 
     const note = text(await html(u, await open(p.note, { [p.noteKey]: noteId })));
-    assert.match(note, /Unallocated AED 100\.00/);
+    assert.match(note, /Unused AED 100\.00/);
     assert.ok(!/credit not yet used|Applied to/.test(note), note);
     if (side === "customer") assert.match(note, /For invoice INV-/);
   }

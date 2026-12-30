@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 export const unitIdSchema = z.string().trim().min(1, "Choose a unit.");
-const uneceCodeSchema = z.string().trim().min(1, "Choose the UN/ECE unit code used on e-invoices.").max(10);
+/** The unit's code on e-invoices (UN/ECE). A unit without one is sent as "one". */
+const uneceCodeSchema = z.string().trim().max(10);
 
 export const createUnitInputSchema = z.object({
   code: z.string().trim().min(1, "Unit code is required.").max(32, "Keep the unit code under 32 characters."),

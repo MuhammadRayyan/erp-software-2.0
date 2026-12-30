@@ -364,10 +364,10 @@ test("module off: a queued invoice or credit note may be amended or voided; back
   assert.equal(A.doc(voided)?.status, "Queued", "asking changed nothing");
 
   // Failed (may have reached the provider) and accepted documents keep their locks.
-  assert.throws(() => voidInvoice(businessA, ownerA, failed), /The provider may have it already/);
-  assert.throws(() => A.amend(failed, "130.00"), /The provider may have it already/);
-  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", failed)!, /The provider may have it already/);
-  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", base)!, /delivered as an e-invoice/);
+  assert.throws(() => voidInvoice(businessA, ownerA, failed), /The provider may have this e-invoice already\. To change it: Cancel or correct/);
+  assert.throws(() => A.amend(failed, "130.00"), /The provider may have this e-invoice already\. To change it: Cancel or correct/);
+  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", failed)!, /The provider may have this e-invoice already\. To change it: Cancel or correct/);
+  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", base)!, /Delivered as an e-invoice/);
   assert.equal(A.doc(failed)?.status, "Failed");
   // Deleting is for drafts only, which never have an e-invoice.
   assert.throws(() => deleteInvoice(businessA, ownerA, amended), /Only draft invoices can be deleted/);

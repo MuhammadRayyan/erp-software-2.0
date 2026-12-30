@@ -159,7 +159,7 @@ test("sales, paid in part: credit note only, the money becomes customer credit a
   assert.deepEqual(getCorrectionLinks(b, u, "sales", copyId!).replaces?.id, id);
   assert.equal(getCorrectionLinks(b, u, "sales", id).replacedBy?.id, copyId);
   invoices.postInvoice(b, u, copyId!);
-  const credits = listPartyCredits(b, u, "customer", customerId, { applicableToDocumentId: copyId! } as never).filter((credit) => credit.sourceId === noteId);
+  const credits = listPartyCredits(b, u, "customer", customerId).filter((credit) => credit.sourceId === noteId);
   assert.deepEqual(credits.map((credit) => credit.unallocatedMinor), [4_000]);
   applyPartyCredit(b, u, "customer", { sourceKind: "note", sourceId: noteId!, documentId: copyId!, amount: "40.00" });
   assert.equal(invoices.getInvoice(b, u, copyId!)!.balanceMinor, total - 4_000);
@@ -290,7 +290,7 @@ test("a paid bill is voided: its payments, and credit from another bill, come of
   assert.deepEqual([statusOf(id), pluck("SELECT void_reason FROM purchase_invoices WHERE id = ?", id), vatInput()], ["void", "Sent twice", vat - 500]);
   const left = (sourceId: string) => listPartyCredits(b, u, "supplier", supplierId).find((credit) => credit.sourceId === sourceId)?.unallocatedMinor;
   assert.deepEqual([left(paymentId), left(debitId), left(sourcePayment)], [6_000, 2_100, undefined]);
-  assert.match(activity(paymentId), new RegExp(`^Removed AED 60\\.00 of \\S+ from ${nr(id)}$`));
+  assert.match(activity(paymentId), new RegExp(`^Took AED 60\\.00 of \\S+ off ${nr(id)}$`));
   assert.equal(activity(id), `Voided purchase invoice ${nr(id)} (Sent twice)`);
 });
 

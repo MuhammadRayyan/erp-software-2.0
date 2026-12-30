@@ -16,6 +16,19 @@ export const DOCUMENT_WORDS = {
   amountInclVat: "Amount incl. VAT",
   /** The documents a receipt, payment or credit went to. */
   usedFor: "Used for",
+  /** The other way round, on the invoice: the receipts, payments and credit that settle it. */
+  paidWith: "Paid with",
+  /** Money of a customer or supplier that settles nothing yet: on a receipt, payment, note, their page and the ageing. */
+  unused: "Unused",
+  /** Puts unused money on an invoice, from its receipt, payment or note … */
+  useOnInvoice: "Use on an invoice",
+  /** … and from the invoice itself. */
+  useHere: "Use it here",
+  /** What of a receipt or payment goes to one invoice. */
+  forThisInvoice: "For this invoice",
+  /** What a customer or supplier owes, or is owed, in all. */
+  owesYou: "Owes you",
+  youOwe: "You owe",
   /** The title of a sales quote on paper. */
   quotation: "QUOTATION",
 } as const;

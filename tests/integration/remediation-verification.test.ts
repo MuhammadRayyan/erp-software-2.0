@@ -298,7 +298,7 @@ test("Remediation 7: Settlement service prevents non-positive and over-allocatio
         amount: "150.00",
         reference: "OVER-PAY",
       }),
-    /Payment amount exceeds the selected payable/
+    /is still due on/
   );
 
   // 3. Valid allocation succeeds and reduces balance

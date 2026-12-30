@@ -1,12 +1,12 @@
 "use client";
 
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { Controller, useWatch, type FieldErrors, type FieldValues, type UseFormReturn } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormSelect } from "@/components/ui/select";
 import { FieldError } from "@/components/ui/field-error";
 import { InfoTip } from "@/components/ui/info-tip";
-import { Combobox } from "@/components/ui/combobox";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { fieldErrorId, fieldErrorProps } from "@/lib/form-errors";
 import {
@@ -17,7 +17,9 @@ import {
   UAE_ENDPOINT_SCHEME,
 } from "@/modules/einvoicing/domain/codelists";
 import { ELECTRONIC_ADDRESS_SCHEMES } from "@/modules/einvoicing/domain/codelists/generated/electronic-address-schemes";
-import { UAE_ISSUING_AUTHORITIES } from "@/modules/einvoicing/domain/codelists/issuing-authorities";
+import { emiratePintCode } from "@/modules/einvoicing/domain/codelists/emirates";
+import { trnWarning } from "@/modules/tax/trn-validation";
+import { IssuingAuthorityPicker } from "./issuing-authority-picker";
 
 /** Fields rendered by `PartyEInvoicingFields`; forms open that section when one of them has an error. */
 const PARTY_EINVOICING_FIELDS = [
@@ -45,6 +47,15 @@ type PartyForm = UseFormReturn<any>;
 type AnyPartyForm<T extends FieldValues> = UseFormReturn<T, any, any>;
 const asPartyForm = <T extends FieldValues>(form: AnyPartyForm<T>) => form as unknown as PartyForm;
 
+/** What e-invoices still need, by field: a line under each of them. Empty unless a form fills it (customers, while e-invoicing is on). */
+const NeededContext = createContext<ReadonlyMap<string, ReactNode>>(new Map());
+export const NeededForEInvoices = NeededContext.Provider;
+
+function FieldNote({ form, name }: { form: PartyForm; name: string }) {
+  const note = useContext(NeededContext).get(name);
+  return note && !form.formState.errors[name] ? <p className="text-xs text-warning">{note}</p> : null;
+}
+
 const NOT_SPECIFIED = { value: "", label: "Not specified" };
 const COUNTRY_SELECT_OPTIONS = [NOT_SPECIFIED, ...COUNTRY_OPTIONS.map((country) => ({ value: country.value, label: country.label }))];
 const EMIRATE_SELECT_OPTIONS = [NOT_SPECIFIED, ...EMIRATE_OPTIONS.map((emirate) => ({ value: emirate.value, label: emirate.label }))];
@@ -60,7 +71,7 @@ function messageOf(errors: FieldErrors, name: string) {
   return typeof error?.message === "string" ? error.message : undefined;
 }
 
-function TextField({ form, name, label, info, className, maxLength, inputMode }: { form: PartyForm; name: string; label: React.ReactNode; info?: React.ReactNode; className?: string; maxLength?: number; inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
+function TextField({ form, name, label, info, className, maxLength, inputMode, onChange, note }: { form: PartyForm; name: string; label: React.ReactNode; info?: React.ReactNode; className?: string; maxLength?: number; inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"]; onChange?: (value: string) => void; note?: ReactNode }) {
   const { register, formState: { errors } } = form;
   return (
     <div className={`space-y-1.5 ${className ?? ""}`}>
@@ -69,8 +80,9 @@ function TextField({ form, name, label, info, className, maxLength, inputMode }:
       ) : (
         <Label htmlFor={name}>{label}</Label>
       )}
-      <Input id={name} maxLength={maxLength} inputMode={inputMode} {...register(name)} {...fieldErrorProps(name, errors[name] as any)} />
+      <Input id={name} maxLength={maxLength} inputMode={inputMode} {...register(name, onChange && { onChange: (event) => onChange(event.target.value) })} {...fieldErrorProps(name, errors[name] as any)} />
       <FieldError name={name} message={messageOf(errors, name)} />
+      {note && !errors[name] ? <p className="text-xs text-warning">{note}</p> : <FieldNote form={form} name={name} />}
     </div>
   );
 }
@@ -78,9 +90,9 @@ function TextField({ form, name, label, info, className, maxLength, inputMode }:
 /** TRN (or a foreign tax id): the tax identity shared by customers and suppliers. */
 export function PartyTaxFields<T extends FieldValues>({ form: typedForm }: { form: AnyPartyForm<T> }) {
   const form = asPartyForm(typedForm);
-  const countryCode = useWatch({ control: form.control, name: "countryCode" }) as string | undefined;
+  const [countryCode, trn] = useWatch({ control: form.control, name: ["countryCode", "trn"] }) as (string | undefined)[];
   const isUae = !countryCode || countryCode === "AE";
-  return <TextField form={form} name="trn" label={isUae ? "TRN" : "Tax ID"} />;
+  return <TextField form={form} name="trn" label={isUae ? "TRN" : "Tax ID"} note={isUae ? trnWarning(trn) : null} />;
 }
 
 /** Structured address. The emirate is a picker when the country is the UAE. */
@@ -98,12 +110,14 @@ export function PartyAddressFields<T extends FieldValues>({ form: typedForm }: {
         <Label htmlFor="countryCode">Country</Label>
         <FormSelect searchable control={form.control} name="countryCode" id="countryCode" ariaLabel="Country" options={COUNTRY_SELECT_OPTIONS} ariaDescribedBy={errors.countryCode ? fieldErrorId("countryCode") : undefined} />
         <FieldError name="countryCode" message={messageOf(errors, "countryCode")} />
+        <FieldNote form={form} name="countryCode" />
       </div>
       {isUae ? (
         <div className="space-y-1.5">
           <Label htmlFor="countrySubdivision">Emirate</Label>
           <FormSelect control={form.control} name="countrySubdivision" id="countrySubdivision" ariaLabel="Emirate" options={EMIRATE_SELECT_OPTIONS} ariaDescribedBy={errors.countrySubdivision ? fieldErrorId("countrySubdivision") : undefined} />
           <FieldError name="countrySubdivision" message={messageOf(errors, "countrySubdivision")} />
+          <FieldNote form={form} name="countrySubdivision" />
         </div>
       ) : (
         <TextField form={form} name="countrySubdivision" label="State / region" />
@@ -119,10 +133,16 @@ export function PartyAddressFields<T extends FieldValues>({ form: typedForm }: {
  */
 export function PartyEInvoicingFields<T extends FieldValues>({ form: typedForm, party }: { form: AnyPartyForm<T>; party: "customer" | "supplier" }) {
   const form = asPartyForm(typedForm);
-  const { formState: { errors } } = form;
+  const { formState: { errors }, getValues, setValue } = form;
+  const [countryCode, emirate] = useWatch({ control: form.control, name: ["countryCode", "countrySubdivision"] }) as (string | undefined)[];
+  /** A number is a trade licence until another type is chosen. */
+  const numberTyped = (value: string) => {
+    const type = getValues("legalRegistrationType");
+    if (value.trim() ? !type : type === "TL") setValue("legalRegistrationType", value.trim() ? "TL" : "", { shouldDirty: true });
+  };
   return (
     <div className="grid gap-5 sm:grid-cols-2">
-      <TextField form={form} name="legalRegistrationIdentifier" label="Legal registration number" />
+      <TextField form={form} name="legalRegistrationIdentifier" label="Legal registration number" onChange={numberTyped} />
       <div className="space-y-1.5">
         <Label htmlFor="legalRegistrationType">Registration type</Label>
         <FormSelect
@@ -134,6 +154,7 @@ export function PartyEInvoicingFields<T extends FieldValues>({ form: typedForm, 
           ariaDescribedBy={errors.legalRegistrationType ? fieldErrorId("legalRegistrationType") : undefined}
         />
         <FieldError name="legalRegistrationType" message={messageOf(errors, "legalRegistrationType")} />
+        <FieldNote form={form} name="legalRegistrationType" />
       </div>
       <div className="space-y-1.5">
         <div className="flex items-center gap-1.5">
@@ -143,29 +164,20 @@ export function PartyEInvoicingFields<T extends FieldValues>({ form: typedForm, 
         <Controller
           control={form.control}
           name="legalRegistrationAuthority"
-          render={({ field }) => {
-            const current = (field.value as string | undefined) ?? "";
-            const options = [...(current && !(UAE_ISSUING_AUTHORITIES as readonly string[]).includes(current) ? [current] : []), ...UAE_ISSUING_AUTHORITIES]
-              .map((authority) => ({ value: authority, label: authority }));
-            return (
-              <Combobox
-                id="legalRegistrationAuthority"
-                ref={field.ref}
-                options={options}
-                value={current}
-                onValueChange={(value) => field.onChange(value)}
-                placeholder="Not specified"
-                allowClear
-                clearLabel="Not specified"
-                emptyText="Not in the list."
-                createAction={{ label: "Use", requiresQuery: true, onTrigger: (query) => { if (query) field.onChange(query.slice(0, 80)); } }}
-                ariaInvalid={Boolean(errors.legalRegistrationAuthority)}
-                ariaDescribedBy={errors.legalRegistrationAuthority ? fieldErrorId("legalRegistrationAuthority") : undefined}
-              />
-            );
-          }}
+          render={({ field }) => (
+            <IssuingAuthorityPicker
+              id="legalRegistrationAuthority"
+              ref={field.ref}
+              value={(field.value as string | undefined) ?? ""}
+              onChange={field.onChange}
+              emirate={countryCode === "AE" ? emiratePintCode(emirate) : null}
+              invalid={Boolean(errors.legalRegistrationAuthority)}
+              describedBy={errors.legalRegistrationAuthority ? fieldErrorId("legalRegistrationAuthority") : undefined}
+            />
+          )}
         />
         <FieldError name="legalRegistrationAuthority" message={messageOf(errors, "legalRegistrationAuthority")} />
+        <FieldNote form={form} name="legalRegistrationAuthority" />
       </div>
       {party === "supplier" ? (
         <TextField
@@ -194,6 +206,8 @@ function CustomerTinAndDelivery({ form }: { form: PartyForm }) {
   const countryCode = useWatch({ control: form.control, name: "countryCode" }) as string | undefined;
   const delivery = useWatch({ control: form.control, name: "einvoiceDelivery" }) as string | undefined;
   const isUae = !countryCode || countryCode === "AE";
+  // Abroad there is one number, the Tax ID above. A second one from before stays in sight while it is there.
+  const [ownNumber] = useState(Boolean(form.getValues("tin")));
   return (
     <>
       {isUae ? (
@@ -205,9 +219,9 @@ function CustomerTinAndDelivery({ form }: { form: PartyForm }) {
           maxLength={20}
           info={<InfoTip label="About TIN">Leave empty to use the first 10 digits of the TRN.</InfoTip>}
         />
-      ) : (
+      ) : ownNumber ? (
         <TextField form={form} name="tin" label="Tax number" maxLength={30} />
-      )}
+      ) : null}
       <div className="space-y-1.5">
         <div className="flex items-center gap-1.5">
           <Label htmlFor="einvoiceDelivery">E-invoice delivery</Label>

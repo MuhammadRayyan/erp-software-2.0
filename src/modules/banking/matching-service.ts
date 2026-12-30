@@ -392,6 +392,12 @@ export function notYetOf(sqlite: Sqlite, bankAccountId: string, reconciliationId
  * the bank would no longer be in the books.
  */
 function assertNotCountedAsPaid(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, bankAccountId?: string) {
+  const text = countedAsPaidText(sqlite, sourceType, sourceId, bankAccountId);
+  if (text) throw new Error(text);
+}
+
+/** Why it can't change or go, and what to do instead; null when no reconciliation counts it that way. */
+export function countedAsPaidText(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, bankAccountId?: string): string | null {
   const accounts = sqlite.prepare(`
     SELECT DISTINCT ba.id, ba.ledger_account_id AS ledger, je.date, je.posted_at AS postedAt FROM journal_entries je
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id INNER JOIN bank_accounts ba ON ba.ledger_account_id = jl.account_id
@@ -411,8 +417,9 @@ function assertNotCountedAsPaid(sqlite: Sqlite, sourceType: MatchSourceType, sou
     const firstLine = sqlite.prepare("SELECT MIN(transaction_date) FROM bank_statement_lines WHERE bank_account_id = ? AND created_at <= ?").pluck().get(account, first.completedAt) as string | null;
     if (!firstLine || date >= firstLine || notYetOf(sqlite, account, first.id).includes(sourceId)) continue;
     if (sqlite.prepare("SELECT 1 FROM bank_statement_match_items WHERE bank_account_id = ? AND source_type = ? AND source_id = ?").get(account, sourceType, sourceId)) continue;
-    throw new Error(`The reconciliation to ${formatDate(first.date)} counts this as paid. If the money came back, record that on the day it did. If it never moved, undo the reconciliation first.`);
+    return `The reconciliation to ${formatDate(first.date)} counts this as paid. If the money came back, record that on the day it did. If it never moved, undo the reconciliation first.`;
   }
+  return null;
 }
 
 /** Refuses when the source is in a completed reconciliation; returns the statement lines matched to it. */
@@ -423,6 +430,12 @@ function assertSourceNotReconciled(sqlite: Sqlite, sourceType: MatchSourceType, 
     if (reconciliation) throw new Error(reconciledText(reconciliation.date, held));
   }
   return lines;
+}
+
+/** The completed reconciliation a receipt, payment, refund … is in. */
+export function reconciliationOfSource(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string) {
+  const lines = sqlite.prepare(LINES_OF_SOURCE).all({ type: sourceType, source: sourceId }) as { id: string }[];
+  return lines.map((line) => reconciliationOf(sqlite, line.id)).find(Boolean) ?? null;
 }
 
 /** The completed reconciliation a statement line is in. */

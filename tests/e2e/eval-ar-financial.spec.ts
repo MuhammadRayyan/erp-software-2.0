@@ -42,12 +42,12 @@ test.describe('Evaluation Suite C: AR/AP Financial Integrity', () => {
     // "Record Receipt" opens the quick side sheet; the allocation guard lives on the full form.
     await page.getByRole('button', { name: 'Record Receipt' }).click();
     await page.getByRole('link', { name: 'Open full form' }).click();
-    const allocInput = page.getByLabel(/Allocate amount for INV-/i).first();
+    const allocInput = page.getByLabel(/For this invoice: INV-/i).first();
     const fullAmount = await allocInput.inputValue();
     await page.locator('#amount').fill('600.00');
     await allocInput.fill('600.00');
     await page.getByRole('button', { name: /post receipt/i }).click();
-    await expect(page.getByText(/Receipt allocation cannot exceed the invoice balance/i)).toBeVisible();
+    await expect(page.getByText(/is still due on INV-/i)).toBeVisible();
     
     // C3: Happy Path Settle
     await page.locator('#amount').fill(fullAmount);

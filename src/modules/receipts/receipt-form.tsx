@@ -7,6 +7,7 @@ import { settlementFormInitial, settlementPayloadFields } from "@/components/doc
 import type { MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
+import type { MoneyLock } from "@/modules/settlement/settlement-edit-lock";
 import { createReceiptAction, updateReceiptAction } from "./actions";
 import type { ReceiptInput } from "./receipt-input";
 
@@ -49,7 +50,7 @@ export function ReceiptForm({
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
   initial: ReceiptInput;
-  editing?: { id: string; posted: boolean; version: string; refundedMinor: number; heldByBank: boolean };
+  editing?: { id: string; posted: boolean; version: string; refundedMinor: number; lock: MoneyLock | null };
   formExtras?: DocumentFormExtras;
   choice?: MoneyKindChoice;
   /** The bank statement line it is recorded from. */
@@ -60,8 +61,8 @@ export function ReceiptForm({
     [invoices],
   );
   const formInitial = useMemo(
-    () => settlementFormInitial(initial, { partyId: initial.customerId, singleDocumentId: initial.invoiceId, currency }),
-    [initial, currency],
+    () => settlementFormInitial(initial, { partyId: initial.customerId, singleDocumentId: initial.invoiceId, documents, currency }),
+    [initial, documents, currency],
   );
 
   return (

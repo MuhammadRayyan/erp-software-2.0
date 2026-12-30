@@ -28,7 +28,9 @@ import { getDocumentViewData } from "@/modules/document-templates/document-data-
 import type { PartySide } from "./credit-sources";
 import { creditSourcePath } from "./party-credit-service";
 import { getRefund } from "./refund-service";
-import { RefundViewActions } from "./refund-view-actions";
+import { SettlementDocumentViewActions } from "@/components/documents/settlement-document-actions";
+import { getBusinessDb } from "@/core/db/business";
+import { moneyDeleteLock } from "./settlement-edit-lock";
 import { getSettlementEmailDefaults } from "./settlement-email";
 
 /** What differs between the two: a customer's refund is money out, with the payments; a supplier's is money in, with the receipts. */
@@ -128,16 +130,17 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
           )}
         </>}
       >
-        <RefundViewActions
+        <SettlementDocumentViewActions
+          kind={text.document}
           businessId={businessId}
-          side={side}
-          refundId={refundId}
-          refundNumber={number}
+          documentId={refundId}
+          documentNumber={number}
           status={status}
           journalEntryId={journal?.id}
           listHref={listHref}
-          paysBack={credits.map((credit) => credit.number)}
-          voidNote={voidMatchText(getBankMatch(businessId, userId, text.entity, refundId))}
+          reopensDocuments={credits.map((credit) => credit.number)}
+          bankNote={voidMatchText(getBankMatch(businessId, userId, text.entity, refundId))}
+          deleteLock={moneyDeleteLock(getBusinessDb(businessId, userId).sqlite, text.entity, { id: refundId, number, date: refund.date, documentStatus: status, currencyCode: currency })}
           emailDefaults={emailDefaults}
         />
       </PageHeader>

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cashInHand } from "@/modules/banking/cash-in-hand";
 import { recordVersion } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
@@ -50,6 +51,7 @@ export function advanceFormData(businessId: string, userId: string, options: { a
       employees: employees.map(({ id, name, code, designation, payMethod, leavingDate }) => ({ value: id, label: name, description: [code, designation].filter(Boolean).join(" · ") || undefined, payMethod, leavingDate })),
       usualAccounts, lockDate, closed: advance?.status === "posted" ? closedNote(sqlite, advance.date, "The deductions, reference and notes") : null,
       bankAccounts: accounts.map((account) => ({ value: account.id, label: account.name })),
+      cash: cashInHand(businessId, userId),
     },
   };
 }

@@ -45,7 +45,7 @@ type DocumentViewActionsProps = {
   onEmail?: () => void;
   onDuplicate?: () => Promise<void | { error?: string }>;
   onVoid?: TakeBack;
-  onDelete?: { label: string; description: string; action: () => Promise<void | { error?: string }> };
+  onDelete?: TakeBack;
   onClose?: {
     label: string;
     description: string;
@@ -282,7 +282,7 @@ export function DocumentViewActions({
               )}
 
               {onDelete && (
-                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask({ ...onDelete, keep: keepWord(onDelete.label) })}>
+                <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask({ ...onDelete, keep: onDelete.action ? keepWord(onDelete.label) : "Close" })}>
                   <Trash2 className="size-4" /> {onDelete.label}
                 </DropdownMenuItem>
               )}

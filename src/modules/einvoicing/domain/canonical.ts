@@ -91,7 +91,7 @@ export type CanonicalLine = {
   sourceLineId: string;
   /** IBT-129 */
   quantity: string;
-  /** IBT-130 UN/ECE unit code; null when the line's unit has no code (readiness issue). */
+  /** IBT-130 UN/ECE unit code; C62 ("one") when the line's unit has no code. Null in older snapshots only (readiness issue). */
   unitCode: string | null;
   unitLabel: string | null;
   /** IBT-131 line net amount (tax exclusive, after the line allowance). */
@@ -111,7 +111,7 @@ export type CanonicalLine = {
     description: string;
     /** IBT-155 seller item id (SKU). */
     sellerItemId: string | null;
-    /** BTAE-13: G goods, S services, B both; null for free-text lines. */
+    /** BTAE-13: G goods, S services, B both; null for free-text lines. Goods without an HS code go out without it (the kind would ask for the code). */
     type: "G" | "S" | "B" | null;
     /** IBT-158, listID HS. */
     hsCode: string | null;
@@ -120,6 +120,8 @@ export type CanonicalLine = {
     itemId: string | null;
   };
   vat: CanonicalVat;
+  /** The tax code the line carries, to name and open it (never emitted). Absent in older snapshots. */
+  taxCode?: { id: string; name: string } | null;
   /** BTAE-08: line VAT in AED (omitted from the XML for category E). */
   lineVatAed: string;
   /** BTAE-10: line amount in AED **including** VAT. On foreign-currency documents the lines add up to the ledger's AED total. */

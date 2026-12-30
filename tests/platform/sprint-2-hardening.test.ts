@@ -390,9 +390,9 @@ test("Sprint 2 hardening verification suite", async (t) => {
     });
     assert.ok(suppPage1.total > 60);
     assert.strictEqual(suppPage1.rows.length, 25);
-    assert.ok(suppPage1.summary.totalOutstandingMinor > 0);
-    const outstandingOf = (s: { total_purchased_minor: number; total_paid_minor: number }) =>
-      Math.max(0, s.total_purchased_minor - s.total_paid_minor);
+    assert.ok(suppPage1.summary.totalOwedMinor > 0);
+    const outstandingOf = (s: { balance_minor: number }) =>
+      Math.max(0, s.balance_minor);
     for (let i = 1; i < suppPage1.rows.length; i++) {
       assert.ok(outstandingOf(suppPage1.rows[i - 1]) >= outstandingOf(suppPage1.rows[i]));
     }

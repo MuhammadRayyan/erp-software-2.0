@@ -26,6 +26,7 @@ import { saveAdvanceAction } from "../actions/payroll-actions";
 import { deductionPlan, latestPeriod } from "../advance-plan";
 import type { PayMethod } from "../payroll-input";
 import { closedDateText } from "../payroll-periods";
+import { CashShort } from "@/modules/banking/cash-short";
 import { amountOf, readAmount } from "./money-text";
 
 export type AdvanceFormValues = {
@@ -39,7 +40,7 @@ export type AdvanceFormValues = {
 /** The "account" of an advance given before the books started here. */
 const OPENING = "opening";
 
-export function AdvanceForm({ businessId, advanceId, status = "draft", initial, deductFrom, recoveredMinor, nextSalary, employees: people, bankAccounts, usualAccounts, lockDate, closed, currency, minorUnit, approvalLimit, statementLineId }: {
+export function AdvanceForm({ businessId, advanceId, status = "draft", initial, deductFrom, recoveredMinor, nextSalary, employees: people, bankAccounts, cash, usualAccounts, lockDate, closed, currency, minorUnit, approvalLimit, statementLineId }: {
   businessId: string;
   advanceId?: string;
   status?: "draft" | "posted";
@@ -52,6 +53,8 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
   nextSalary: Record<string, string>;
   employees: { value: string; label: string; description?: string; payMethod: PayMethod; leavingDate: string | null }[];
   bankAccounts: { value: string; label: string }[];
+  /** What is in each cash box (`cashInHand`). */
+  cash: Record<string, number>;
   /** What an advance starts with, by how the employee is paid. */
   usualAccounts: Record<PayMethod, string>;
   /** The books are closed up to this day. */
@@ -134,6 +137,7 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
       </div>
       <FormField label="Paid from" htmlFor="bankAccountId" required error={errors.bankAccountId?.message}>
         <FormSelect control={control} name="bankAccountId" id="bankAccountId" options={[...bankAccounts, { value: OPENING, label: "Given earlier" }]} placeholder="Choose an account" />
+        <CashShort cash={cash} accountId={account} name={bankAccounts.find((entry) => entry.value === account)?.label} amountMinor={amountOf(amount, minorUnit)} ownMinor={posted && account === initial.bankAccountId ? amountOf(initial.amount, minorUnit) : 0} currency={currency} />
       </FormField>
       <div className="space-y-2">
         <div className="grid gap-5 sm:grid-cols-2">

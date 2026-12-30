@@ -14,10 +14,13 @@ export const creditSourceKindSchema = z.enum(["payment", "note"]);
 
 export const applyPartyCreditInputSchema = z.object({
   sourceKind: creditSourceKindSchema,
-  sourceId: z.string().trim().min(1, "Choose the credit to apply"),
+  sourceId: z.string().trim().min(1, "Choose the money to use"),
   documentId: z.string().trim().min(1, "Choose an invoice"),
   amount: positiveMoneySchema,
 });
+
+/** What one click put on an invoice, to take exactly that off again. */
+export const usedCreditSchema = z.array(z.object({ kind: creditSourceKindSchema, allocationId: z.string().min(1), amountMinor: z.number().int().positive() })).min(1).max(500);
 
 export type ApplyPartyCreditInput = z.input<typeof applyPartyCreditInputSchema>;
 

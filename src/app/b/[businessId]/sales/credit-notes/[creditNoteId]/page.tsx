@@ -24,10 +24,11 @@ import { DocumentDetails } from "@/components/documents/document-details";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getNoteCreditPanelData } from "@/modules/settlement/party-credit-service";
-import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
+import { UnusedMoney, UsedFor } from "@/modules/settlement/party-credit-panel";
 import { getBusinessTodayIso } from "@/core/format";
 import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
-import { eInvoiceSourceLock, getEInvoicePanel } from "@/modules/einvoicing/einvoice-service";
+import { eInvoiceSourceLock, getEInvoicePanel, missingOnDraft } from "@/modules/einvoicing/einvoice-service";
+import { MissingDetailsLine } from "@/modules/einvoicing/ui/missing-details";
 
 export default async function CreditNoteViewPage({ params }: { params: Promise<{ businessId: string; creditNoteId: string }> }) {
   const { businessId, creditNoteId } = await params;
@@ -81,7 +82,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
 
   const eInvoice = getEInvoicePanel(businessId, user.id, "sales_credit_note", note.id);
   const eInvoiceLock = eInvoiceSourceLock(businessId, user.id, "sales_credit_note", note.id);
-  const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_credit_note", sourceId: note.id, editHref: `/b/${businessId}/sales/credit-notes/${note.id}/edit` });
+  const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_credit_note", sourceId: note.id, number: note.creditNoteNumber, editHref: `/b/${businessId}/sales/credit-notes/${note.id}/edit` });
   return (
     <div className="page-container">
       <Breadcrumbs
@@ -114,11 +115,8 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
       </PageHeader>
       {customerDetailsChanged(businessId, user.id, "sales_credit_note", creditNoteId) && <CustomerChangedNotice businessId={businessId} source="sales_credit_note" documentId={creditNoteId} />}
       <EInvoiceAttentionNotice panel={eInvoice} />
-      {creditPanel && (
-        <div className="no-print">
-          <PartyCreditPanel businessId={businessId} side="customer" today={getBusinessTodayIso()} {...creditPanel} />
-        </div>
-      )}
+      <MissingDetailsLine businessId={businessId} missing={missingOnDraft(businessId, user.id, "sales_credit_note", creditNoteId)} editHref={`/b/${businessId}/sales/credit-notes/${creditNoteId}/edit`} className="no-print mb-4" />
+      {creditPanel && <UnusedMoney businessId={businessId} side="customer" today={getBusinessTodayIso()} {...creditPanel} />}
 
       <DocumentViewLayout
         data={viewBundle.data}
@@ -130,6 +128,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
         extraTabs={[...(eInvoiceTab ? [eInvoiceTab] : []), ...attachmentsTab(businessId, user.id, access, "sales_credit_note", creditNoteId)]}
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
+          {creditPanel && <UsedFor businessId={businessId} side="customer" {...creditPanel} />}
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "sales_credit_note", id: creditNoteId }]} />
           <DocumentHistory businessId={businessId} userId={user.id} type="sales_credit_note" id={creditNoteId} />
         </DocumentDetails>

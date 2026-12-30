@@ -15,7 +15,6 @@ import { Label } from "@/components/ui/label";
 import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { cn } from "@/lib/cn";
-import { InfoTip } from "@/components/ui/info-tip";
 import { Textarea } from "@/components/ui/textarea";
 import { FormSelect } from "@/components/ui/select";
 import { saveInventoryItemAction } from "./actions";
@@ -25,7 +24,6 @@ import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { saveAnswer } from "@/lib/action-result";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
-import { ItemReadinessHints } from "@/modules/einvoicing/ui/readiness-hints";
 
 type AccountOption = { id: string; name: string };
 
@@ -39,7 +37,7 @@ const ITEM_TYPE_OPTIONS = [
   { value: "B", label: "Goods and services" },
 ];
 
-export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAccounts, expenseAccounts, units, openingLocations, offersOpeningStock = false, stock, initial }: { businessId: string; itemId?: string; salesAccounts: AccountOption[]; assetAccounts: AccountOption[]; expenseAccounts: AccountOption[]; units: UnitOption[]; /** The active locations, default first; empty while the business has only one. */ openingLocations?: LocationOption[]; /** Inventory is in the business's menu. */ offersOpeningStock?: boolean; /** What an item that has moved has in stock, "4 pcs": a new unit is asked about. */ stock?: { quantity: string; unit: string }; initial: InventoryItemInput }) {
+export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAccounts, expenseAccounts, units, openingLocations, offersOpeningStock = false, stock, eInvoicing, initial }: { businessId: string; itemId?: string; salesAccounts: AccountOption[]; assetAccounts: AccountOption[]; expenseAccounts: AccountOption[]; units: UnitOption[]; /** The active locations, default first; empty while the business has only one. */ openingLocations?: LocationOption[]; /** Inventory is in the business's menu. */ offersOpeningStock?: boolean; /** What an item that has moved has in stock, "4 pcs": a new unit is asked about. */ stock?: { quantity: string; unit: string }; /** Shows the codes that only e-invoices carry. */ eInvoicing: boolean; initial: InventoryItemInput }) {
   const [serverError, setServerError] = useState("");
   const form = useSaveForm<InventoryItemInput>({
     resolver: zodResolver(inventoryItemInputSchema),
@@ -100,11 +98,12 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
       <FormRevealField control={control} setValue={setValue} names={["description"]} label="Description" contentClassName={FIELD_WIDTH.lg}>
         <Textarea id="description" aria-label="Description" rows={3} {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} />
       </FormRevealField>
-    </div></section>
-    <section className="border-b border-border pb-7"><div className="flex items-center gap-1.5"><h2 className="text-base font-semibold">E-invoicing</h2><InfoTip label="About e-invoicing codes">Used on UAE e-invoices. Goods need an HS code; services can add a service accounting code.</InfoTip></div><div className="mt-5 grid gap-5 md:grid-cols-3">
-      {itemType !== "S" && <div className="space-y-1.5 erp-reveal"><Label htmlFor="hsCode">HS code</Label><Input id="hsCode" inputMode="numeric" {...register("hsCode")} {...fieldErrorProps("hsCode", errors.hsCode)} /><FieldError name="hsCode" message={errors.hsCode?.message} /></div>}
-      {itemType !== "G" && <div className="space-y-1.5 erp-reveal"><Label htmlFor="serviceAccountingCode">Service accounting code</Label><Input id="serviceAccountingCode" {...register("serviceAccountingCode")} {...fieldErrorProps("serviceAccountingCode", errors.serviceAccountingCode)} /><FieldError name="serviceAccountingCode" message={errors.serviceAccountingCode?.message} /></div>}
-      <div className="md:col-span-3"><ItemReadinessHints control={control} /></div>
+      {eInvoicing && itemType !== "S" && <FormRevealField control={control} setValue={setValue} names={["hsCode"]} label="HS code" contentClassName={FIELD_WIDTH.sm}>
+        <Input id="hsCode" aria-label="HS code" inputMode="numeric" {...register("hsCode")} {...fieldErrorProps("hsCode", errors.hsCode)} /><FieldError name="hsCode" message={errors.hsCode?.message} />
+      </FormRevealField>}
+      {eInvoicing && itemType !== "G" && <FormRevealField control={control} setValue={setValue} names={["serviceAccountingCode"]} label="Service accounting code" contentClassName={FIELD_WIDTH.sm}>
+        <Input id="serviceAccountingCode" aria-label="Service accounting code" {...register("serviceAccountingCode")} {...fieldErrorProps("serviceAccountingCode", errors.serviceAccountingCode)} /><FieldError name="serviceAccountingCode" message={errors.serviceAccountingCode?.message} />
+      </FormRevealField>}
     </div></section>
     <section className="form-section"><h2 className="text-base font-semibold">Accounting</h2><div className="mt-4 grid gap-4 md:grid-cols-3">
       <div className="space-y-1.5">

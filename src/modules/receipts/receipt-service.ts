@@ -1,3 +1,4 @@
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { countEdits } from "@/modules/history/history-service";
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
@@ -287,7 +288,7 @@ export function listReceiptsForCustomer(
         FROM receipt_allocations ra
         INNER JOIN sales_invoices i ON i.id = ra.sales_invoice_id
         WHERE ra.receipt_id = r.id
-      ), 'Unallocated') AS invoice_number,
+      ), '${DOCUMENT_WORDS.unused}') AS invoice_number,
       (
         SELECT ra.sales_invoice_id
         FROM receipt_allocations ra
