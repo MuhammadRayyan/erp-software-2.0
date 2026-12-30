@@ -106,6 +106,7 @@ export const IMPORT_DEFINITIONS: Record<ImportType, ImportDefinition> = {
       // Not "end date" (of a contract) or "resignation date" (the day notice was given).
       { key: "leavingDate", label: "Leaving date", kind: "date", headings: ["last working day", "last working date", "date of leaving", "leaving", "left on", "termination date"] },
       { key: "annualLeaveLeft", label: "Annual leave left", kind: "leaveDays", headings: ["annual leave left days", "annual leave balance", "leave balance", "leave left", "remaining leave", "remaining annual leave", "annual leave days left"] },
+      { key: "annualLeaveOn", label: "Annual leave left on", kind: "date", headings: ["annual leave left as of", "leave balance date", "leave balance on", "leave balance as of"] },
       // Not "gratuity" alone: that is mostly an amount.
       { key: "gratuityEligible", label: "Gets gratuity", kind: "yesNo", headings: ["gratuity eligible", "eligible for gratuity", "entitled to gratuity", "gets end of service gratuity"] },
       { key: "phone", label: "Phone", kind: "text", headings: PHONE_HEADINGS },
