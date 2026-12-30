@@ -3,7 +3,7 @@ import { listHeldCheques } from "@/modules/banking/invoice-cheques";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
-import { getSettlementFormOptions, ownShares, settleableDocuments, settlementEditing } from "@/modules/settlement/settlement-form-data";
+import { getSettlementFormOptions, ownShares, settleableDocuments, moneyEditing } from "@/modules/settlement/settlement-form-data";
 import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { supplierPaymentConfig, type getSupplierPayment } from "./supplier-payment-service";
 
@@ -20,7 +20,7 @@ export function getSupplierPaymentFormData(businessId: string, userId: string, b
   return {
     ...options,
     minorUnitOf,
-    editing: payment && settlementEditing(businessId, userId, supplierPaymentConfig, { ...payment, number: payment.payment_number }),
+    editing: payment && moneyEditing(businessId, userId, supplierPaymentConfig, { ...payment, number: payment.payment_number }),
     // An inactive one can still be paid or pay what is open (`partyOptions`).
     suppliers: listAllSuppliers(businessId, userId).map(({ id, name, isActive }) => ({ id, name, isActive })),
     invoices: invoices.map((invoice) => ({

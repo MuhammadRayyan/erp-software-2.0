@@ -45,7 +45,7 @@ export const ownShares = (status: string, allocations: readonly { invoice_id: st
   new Map(allocations.map((row) => [row.invoice_id, status === "posted" ? row.amount_minor : 0]));
 
 /** What the edit form is told about the document it edits. */
-export function settlementEditing(businessId: string, userId: string, config: SettlementConfig, record: { id: string; number: string; date: string; currency_code: string; bank_account_id: string; amount_minor: number; document_status: string; refunded_amount_minor: number }) {
+export function moneyEditing(businessId: string, userId: string, config: SettlementConfig, record: { id: string; number: string; date: string; currency_code: string; bank_account_id: string; amount_minor: number; document_status: string; refunded_amount_minor: number }) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const posted = record.document_status === "posted";
   return {

@@ -342,7 +342,7 @@ test("Cybersecurity Audit & Chaos Edge-Case Verification Suite", async (suite) =
           allocations: [{ invoiceId: invId, amount: "1000" }],
         });
       },
-      (err: Error) => err.message.includes("exceed"),
+      (err: Error) => /Only AED\s525\.00 is still due on INV-/.test(err.message),
       "Must reject over-allocation beyond the invoice balance.",
     );
 

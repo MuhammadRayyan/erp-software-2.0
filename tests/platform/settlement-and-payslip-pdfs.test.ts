@@ -94,7 +94,7 @@ test("a receipt prints what it settled, the refund and the credit left, as amoun
   const lines = amounts("sales-receipt", settled);
   assert.equal(lines[0], `Invoice ${number} AED 600.00`);
   assert.match(lines[1], /^Refunded .* AED 150\.00$/);
-  assert.equal(lines[2], "Customer credit AED 250.00");
+  assert.equal(lines[2], "Unused AED 250.00");
   assert.deepEqual(headers(html), ["#", "Description", "Amount"], "no quantity, unit price or VAT");
   const printed = text(html);
   for (const expected of ["RECEIPT", "RECEIVED FROM", "Fit-out works", "Account :", "Reference : TT-1", "Total received AED 1,000.00", "Part payment", "ar@sons.example"]) assert.ok(printed.includes(expected), expected);
