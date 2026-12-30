@@ -146,7 +146,7 @@ test("bank accounts keep a currency that is locked once used, on a dedicated led
   assert.equal(account.book_balance_minor, 0);
   assert.throws(
     () => saveOpeningBalances(businessId, adminId, "2035-12-31", [{ accountId: usdBank.ledgerAccountId, debitMinor: 100, creditMinor: 0 }]),
-    /bank transaction in USD/i,
+    /on the account itself, in USD/,
   );
 });
 

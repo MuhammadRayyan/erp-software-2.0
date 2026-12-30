@@ -124,14 +124,6 @@ test("settings registry entries define metadata and enforce RBAC/module visibili
     );
   }
 });
-  const nonVatGroups = getVisibleSettingsGroups({ businessId: "biz-1", vatRegistered: false });
-  const vatTaxItem = vatGroups.flatMap((g) => g.items).find((i) => i.id === "tax");
-  const nonVatTaxItem = nonVatGroups.flatMap((g) => g.items).find((i) => i.id === "tax");
-  assert.equal(vatTaxItem?.badge, "VAT registered");
-  assert.equal(vatTaxItem?.tone, "success");
-  assert.equal(nonVatTaxItem?.badge, "Non-VAT");
-  assert.equal(nonVatTaxItem?.tone, "neutral");
-});
 
 test("zero native browser confirm/alert/prompt calls exist under src/", () => {
   const srcRoot = path.join(process.cwd(), "src");

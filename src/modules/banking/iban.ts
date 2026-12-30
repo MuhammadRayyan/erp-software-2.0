@@ -20,7 +20,8 @@ export function isValidIban(raw: string | null | undefined): boolean {
   return remainder === 1;
 }
 
-/** Groups an IBAN in fours for display ("AE07 0331 2345 …"). */
+/** Groups an IBAN in fours for display ("AE07 0331 2345 …"); a plain account number stays as it is. */
 export function formatIban(raw: string | null | undefined): string {
-  return normalizeIban(raw).replace(/(.{4})(?=.)/g, "$1 ");
+  const iban = normalizeIban(raw);
+  return !/^[A-Z]{2}\d{2}/.test(iban) ? iban : iban.replace(/(.{4})(?=.)/g, "$1 ");
 }

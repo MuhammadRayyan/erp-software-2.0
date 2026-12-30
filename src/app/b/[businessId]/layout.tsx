@@ -30,7 +30,7 @@ import { getPendingApprovalCount } from "@/modules/approvals/approval-service";
 import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { countEInvoicesToDo } from "@/modules/einvoicing/einvoice-service";
 import { pageTitle } from "@/modules/shared/page-title";
-import { getNavCustomization, switchedOffNavPaths } from "@/modules/preferences/nav-customization-service";
+import { readNavCustomization, switchedOffNavPaths } from "@/modules/preferences/nav-customization-service";
 
 /** Every page of a business has its name in the browser's tab; one with a `metadata` title of its own keeps that. */
 export async function generateMetadata({ params }: { params: Promise<{ businessId: string }> }): Promise<Metadata> {
@@ -95,7 +95,7 @@ export default async function BusinessLayout({ children, params }: { children: R
   const unreadNotificationsCount = getUnreadNotificationCount(businessId, user.id);
   const pendingApprovalsCount = getPendingApprovalCount(businessId, user.id);
   const navCounts = { "/einvoicing": countEInvoicesToDo(businessId, user.id) };
-  const navCustomization = getNavCustomization(businessId, user.id);
+  const navCustomization = readNavCustomization(businessId, user.id);
 
   return (
     <AppShell
@@ -104,6 +104,7 @@ export default async function BusinessLayout({ children, params }: { children: R
       features={access.features}
       capabilities={access.capabilities}
       hiddenNavPaths={[...navCustomization.hiddenPaths, ...switchedOffNavPaths(businessId, user.id)]}
+      waitingNavPaths={navCustomization.waiting}
       navCounts={navCounts}
       navLayout={navCustomization.groups}
       user={{

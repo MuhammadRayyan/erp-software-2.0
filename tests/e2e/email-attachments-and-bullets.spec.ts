@@ -9,7 +9,7 @@ test.describe("Bullet styles and email attachments", () => {
 
   test("the section editor turns a list into arrow, square or dash bullets", async ({ page }) => {
     const businessId = demoBusinessId();
-    await page.goto(`/b/${businessId}/settings/form-defaults?tab=terms`);
+    await page.goto(`/b/${businessId}/settings/terms`);
     await page.getByRole("tab", { name: "Terms & conditions" }).click();
     await page.getByRole("button", { name: "Add section" }).click();
     const dialog = page.getByRole("dialog");

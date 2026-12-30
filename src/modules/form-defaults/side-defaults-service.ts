@@ -26,6 +26,8 @@ const FORMS: Record<DefaultsSide, { priced: FormType[]; withAccount: FormType[];
   },
 };
 
+export const PURCHASES_WITH_PRICES: readonly FormType[] = FORMS.purchases.priced;
+
 export type SideDefaults = Required<SideDefaultsInput> & {
   /** Older setting: a number of days instead of a payment term. */
   paymentTermDays: number | null;

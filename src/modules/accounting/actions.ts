@@ -197,7 +197,7 @@ export async function saveOpeningBalancesAction(
       return { error: "Please choose a valid opening balance date (YYYY-MM-DD)." };
     }
     const { saveOpeningBalances } = await import("./services/opening-balances-service");
-    saveOpeningBalances(businessId, user.id, date, balances);
+    saveOpeningBalances(businessId, user.id, date, balances.map(({ accountId, debitMinor, creditMinor }) => ({ accountId, debitMinor, creditMinor })));
     revalidatePath(`/b/${businessId}/settings/opening-balances`);
     revalidatePath(`/b/${businessId}/accounting/chart-of-accounts`);
     revalidatePath(`/b/${businessId}/reports`);

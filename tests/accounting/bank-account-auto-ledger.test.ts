@@ -38,9 +38,11 @@ test("bank and cash accounts get their own ledgers without a GL field", async ()
   assert.equal(ledgerOf(bankId).name, "Mashreq Main");
   assert.equal(getBankAccount(businessId, userId, bankId)?.is_cash_account, 0);
 
-  // The Accounts screen requires an IBAN on bank accounts (enforced on the stored type).
-  assert.throws(() => saveBankAccount(businessId, userId, { ...blank, name: "No IBAN Bank", isCashAccount: false }, undefined, { requireIban: true }), /IBAN/);
-  assert.throws(() => saveBankAccount(businessId, userId, { ...blank, name: "Mashreq Main", isCashAccount: true }, bankId, { requireIban: true }), /IBAN/);
+  // Only the name is needed; an IBAN is checked when it starts with a country.
+  const numberOf = (id: string) => getBankAccount(businessId, userId, id)?.iban;
+  assert.equal(numberOf(saveBankAccount(businessId, userId, { ...blank, name: "Company card", isCashAccount: false })), null);
+  assert.equal(numberOf(saveBankAccount(businessId, userId, { ...blank, name: "Account in India", iban: "5010 0234 567891", isCashAccount: false })), "50100234567891");
+  assert.throws(() => saveBankAccount(businessId, userId, { ...blank, name: "Typing mistake", iban: "AE070331234567890123457", isCashAccount: false }), /valid IBAN/);
 
   // A rejected save adds no ledger to the chart of accounts.
   const before = countAccounts();

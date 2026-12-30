@@ -190,15 +190,19 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await rail.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings$`));
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
-    await expect(page.getByRole("link", { name: /Error log/i })).toBeVisible();
-    await page.getByRole("link", { name: /^My account/i }).click();
+    // Neither stands on the page any more; the search finds both.
+    await expect(page.locator("main").getByRole("link", { name: /Error log|My account/ })).toHaveCount(0);
+    await page.getByPlaceholder("Search settings", { exact: true }).fill("error log");
+    await expect(page.locator("main").getByRole("link", { name: "Error log", exact: true })).toBeVisible();
+    await page.getByPlaceholder("Search settings", { exact: true }).fill("my account");
+    await page.locator("main").getByRole("link", { name: "My account", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/profile`));
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
     await page.locator("main").getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings$`));
 
     // 4b. Customize navigation toggles via Settings Hub (hide EOSB Calculator, then hide HR group, then restore)
-    await page.getByRole("link", { name: /Customize menu/i }).click();
+    await page.locator("main").getByRole("link", { name: "Menu", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/customize`));
     await page.getByLabel("End of service", { exact: true }).uncheck();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
@@ -438,7 +442,7 @@ test.describe("Phase 3 UX Unification", () => {
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
     await expect(page.getByText("Legal name, tax number and registration")).toHaveCount(0);
     await page.getByPlaceholder("Search settings", { exact: true }).fill("logo");
-    await page.locator("main").getByRole("link", { name: /Business profile › Branding/ }).click();
+    await page.locator("main").getByRole("link", { name: /Business details › Branding/ }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/business-profile\\?tab=branding$`));
     await expect(page.getByLabel("Jump to setting", { exact: true })).toHaveCount(0);
 
