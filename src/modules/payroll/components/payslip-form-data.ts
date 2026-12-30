@@ -24,7 +24,7 @@ function shared(businessId: string, userId: string, employeeId: string | null, u
     businessId, currency: currency.code, minorUnit: currency.minor_unit, lockDate: getClosedUpTo(businessId, userId),
     accounts: listPayslipAccounts(sqlite),
     // An inactive item stays on the payslip that already has it.
-    items: listPayslipItems(businessId, userId).filter((item) => item.isActive || usedItems.has(item.id)).map(({ id, name, type, accountId, kind }) => ({ id, name, type, accountId, kind })),
+    items: listPayslipItems(businessId, userId).filter((item) => item.isActive || usedItems.has(item.id)).map(({ id, name, type, accountId, kind, rateBasisPoints }) => ({ id, name, type, accountId, kind, rateBasisPoints })),
     employees: listEmployeeOptions(businessId, userId, employeeId).map((row) => ({ value: row.id, label: row.name, description: [row.code, row.designation].filter(Boolean).join(" · ") || undefined })),
   };
 }

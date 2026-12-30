@@ -1,5 +1,6 @@
 import { formatDate } from "@/core/format";
 import { addMinor, roundMinorRatio } from "@/modules/accounting/calculations/money";
+import { hoursText, overtimeMinor } from "../overtime";
 import type { PayslipItemKind } from "../payroll-input";
 import { MAX_DEDUCTION_SHARE, unpaidLeaveMinor, wageOf, type LeavePay } from "../payroll-rules";
 import { daysEmployed, daysInPeriod, periodLabel } from "../payroll-periods";
@@ -20,7 +21,7 @@ export type PayslipDraftLine = {
   description: string;
   accountId: string;
   amountMinor: number;
-  /** Days: of unpaid leave, or of unused leave paid out. */
+  /** Days of unpaid leave or of unused leave paid out; hours of overtime. */
   quantityMicros: number | null;
   advanceId: string | null;
   /** The posted month this line corrects (corrections.ts); null for the payslip's own month. */
@@ -37,8 +38,8 @@ export const basicOf = (items: readonly SalaryItem[]) => addMinor(items.filter((
 
 /** What was typed for one employee and month. */
 export type MonthEntries = {
-  /** Payslip item → amount in place of what the salary says. */
-  items: ReadonlyMap<string, { amountMinor: number; note: string | null }>;
+  /** Payslip item → amount in place of what the salary says. Hours of overtime without an amount are worked out. */
+  items: ReadonlyMap<string, { amountMinor: number; hoursMicros?: number | null; note: string | null }>;
   unpaidDaysMicros: number | null;
   /** Advance → deduction in place of the agreed one. */
   advances: ReadonlyMap<string, number>;
@@ -197,10 +198,12 @@ export function payLines({ employee, period, items, entries, leaveMicros, paidAp
   const replaced = new Set(typed.map(([itemId]) => itemId));
   const lines = [
     ...salaryLines(employee, period).filter((line) => !replaced.has(line.itemId!) && !paidApart?.has(line.itemId!)),
-    ...typed.filter(([, entry]) => entry.amountMinor > 0).map(([itemId, { amountMinor, note }]): PayslipDraftLine => {
+    ...typed.map(([itemId, { amountMinor, hoursMicros, note }]): PayslipDraftLine => {
       const item = itemOf.get(itemId)!;
-      return { itemId, itemKind: item.kind, type: item.type, description: note ? `${item.name}: ${note}` : item.name, accountId: item.accountId, amountMinor, quantityMicros: null, advanceId: null };
-    }),
+      const name = hoursMicros ? `${item.name}, ${hoursText(hoursMicros)}` : item.name;
+      const worth = amountMinor || (hoursMicros && item.rateBasisPoints ? overtimeMinor(basicOf(employee.payItems), hoursMicros, item.rateBasisPoints) : 0);
+      return { itemId, itemKind: item.kind, type: item.type, description: note ? `${name}: ${note}` : name, accountId: item.accountId, amountMinor: worth, quantityMicros: hoursMicros || null, advanceId: null };
+    }).filter((line) => line.amountMinor > 0),
   ];
   lines.push(...differenceLine(items, difference).filter((line) => !replaced.has(line.itemId!) && !paidApart?.has(line.itemId!)));
   const daysMicros = entries?.unpaidDaysMicros ?? recordedDays(leaveMicros, employee, period);

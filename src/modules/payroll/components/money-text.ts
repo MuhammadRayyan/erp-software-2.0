@@ -26,8 +26,15 @@ export function readAmount(text: string, minorUnit: number, label: string) {
   return parseCurrencyAmountToMinor(plain, minorUnit, label);
 }
 
-/** Days as typed ("1.5"), in millionths; 0 while empty or not a number. */
+/** Days or hours as typed ("1.5"), in millionths; 0 while empty or not a number. */
 export const daysOf = (text: string) => (/^\d{1,3}(\.\d{1,2})?$/.test(text.trim()) ? Math.round(Number(text) * 1_000_000) : 0);
+
+/** The same for saving: throws, naming the field, when it is not a number. */
+export function readDays(text: string, label: string) {
+  const micros = daysOf(text);
+  if (text.trim() && !micros && Number(text) !== 0) throw new Error(`${label}: enter a number like 2 or 1.5`);
+  return micros;
+}
 
 /** A leave balance as people say it: to the tenth of a day. */
 export const leaveDays = (micros: number) => String(Math.round(micros / 100_000) / 10);

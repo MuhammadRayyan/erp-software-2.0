@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { hoursText } from "../overtime";
 import { raiseInputSchema, salaryInputSchema, type RaiseInput, type SalaryInput } from "../payroll-input";
 import { periodLabel, shiftPeriod } from "../payroll-periods";
 import { previewDifference, readCorrections, type PostedDifference } from "./corrections";
@@ -184,23 +185,23 @@ export function listEmployeeAdjustments(businessId: string, userId: string, empl
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
   const rows = sqlite.prepare(`
-    SELECT l.id, p.period, COALESCE(i.name, l.description) AS item, l.description, l.type, l.amount_minor AS amountMinor, NULL AS plannedMicros, p.id AS payslipId, p.payslip_number AS payslipNumber, p.document_status AS status
+    SELECT l.id, p.period, COALESCE(i.name, l.description) AS item, l.description, l.type, l.amount_minor AS amountMinor, NULL AS plannedMicros, i.kind, p.id AS payslipId, p.payslip_number AS payslipNumber, p.document_status AS status
     FROM payslips p INNER JOIN payslip_lines l ON l.payslip_id = p.id LEFT JOIN payslip_items i ON i.id = l.item_id
     WHERE p.employee_id = @id AND p.document_status <> 'void' AND l.advance_id IS NULL AND COALESCE(i.kind, '') NOT IN ('basic', 'advance') AND l.amount_minor > 0
       AND (l.item_id IS NULL OR i.is_variable = 1 OR NOT EXISTS (SELECT 1 FROM employee_salaries s INNER JOIN employee_salary_items x ON x.salary_id = s.id WHERE s.employee_id = @id AND x.item_id = l.item_id))
     UNION ALL
-    SELECT x.id, x.period, i.name, COALESCE(i.name || ': ' || x.note, i.name), i.type, x.amount_minor, x.quantity_micros, NULL, NULL, 'planned'
+    SELECT x.id, x.period, i.name, COALESCE(i.name || ': ' || x.note, i.name), i.type, x.amount_minor, x.quantity_micros, i.kind, NULL, NULL, 'planned'
     FROM payroll_entries x INNER JOIN payslip_items i ON i.id = x.item_id
     WHERE x.employee_id = @id AND (x.amount_minor > 0 OR x.quantity_micros > 0)
       AND NOT EXISTS (SELECT 1 FROM payslips p INNER JOIN payslip_lines l ON l.payslip_id = p.id WHERE p.employee_id = @id AND p.period = x.period AND p.document_status <> 'void'
         AND (l.item_id = x.item_id OR (p.document_status = 'posted' AND l.item_id IN (SELECT y.item_id FROM employee_salaries s INNER JOIN employee_salary_items y ON y.salary_id = s.id WHERE s.employee_id = @id))))
     ORDER BY period DESC, type DESC
-  `).all({ id: employeeId }) as (Omit<PayAdjustment, "description"> & { description: string; plannedMicros: number | null })[];
-  const own = rows.map(({ plannedMicros, ...row }): PayAdjustment => ({
+  `).all({ id: employeeId }) as (Omit<PayAdjustment, "description"> & { description: string; plannedMicros: number | null; kind: string | null })[];
+  const own = rows.map(({ plannedMicros, kind, ...row }): PayAdjustment => ({
     ...row,
-    // Days are worth something once the month is worked out.
-    amountMinor: plannedMicros ? null : row.amountMinor,
-    description: plannedMicros ? `(${daysText(plannedMicros)})` : row.description.startsWith(row.item) ? row.description.slice(row.item.length).replace(/^: /, "").trim() || null : row.description,
+    // Days and hours are worth something once the month is worked out.
+    amountMinor: plannedMicros ? row.amountMinor || null : row.amountMinor,
+    description: plannedMicros ? `(${kind === "overtime" ? hoursText(plannedMicros) : daysText(plannedMicros)})` : row.description.startsWith(row.item) ? row.description.slice(row.item.length).replace(/^[:,] /, "").trim() || null : row.description,
   }));
   const last = sqlite.prepare("SELECT MAX(period) FROM payslips WHERE employee_id = ? AND document_status = 'posted'").pluck().get(employeeId) as string | null;
   // What the next payslip makes up for by itself.

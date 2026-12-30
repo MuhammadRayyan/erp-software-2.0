@@ -14,7 +14,7 @@ import { postTransaction, type JournalLineInput } from "@/modules/accounting/ser
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
-import { payslipInputSchema, type PayslipInput } from "../payroll-input";
+import { MOST_HOURS, payslipInputSchema, type PayslipInput } from "../payroll-input";
 import { daysEmployed, daysInPeriod, periodLabel } from "../payroll-periods";
 import { ledgerText, NEXT_PAYSLIP } from "../payroll-text";
 import { assertAdvanceDeduction, openAdvances } from "./advance-service";
@@ -220,7 +220,7 @@ export function getPayslipDefaults(businessId: string, userId: string, employeeI
   const pay = [...salary, ...(final?.lines ?? [])].sort((a, b) => Number(a.type === "deduction") - Number(b.type === "deduction"));
   const lines = [...pay, ...advanceLines(advances, pay, itemOfKind(items, "advance")?.id ?? null, final ? { all: true } : { typed: readEntries(sqlite, period, employeeId).get(employeeId)?.advances })];
   // Switched off, but still part of this employee's pay.
-  const inactiveItems = items.filter((entry) => !entry.isActive && lines.some((line) => line.itemId === entry.id)).map(({ id, name, type, accountId, kind }) => ({ id, name, type, accountId, kind }));
+  const inactiveItems = items.filter((entry) => !entry.isActive && lines.some((line) => line.itemId === entry.id)).map(({ id, name, type, accountId, kind, rateBasisPoints }) => ({ id, name, type, accountId, kind, rateBasisPoints }));
   /** The month's salary is on this draft, and so not among the lines of a final payslip. */
   const salaryDraft = salaryDone?.status === "draft" ? salaryDone.number : null;
   return { lines, inactiveItems, advances, existing, salaryDraft, payMethod: employee.payMethod, basicMinor: employee.basicSalaryMinor, leave: leavePayOf(paid, period), leaveNote: leaveNotesOf(sqlite, period, employeeId)(employeeId), leavingDate: final?.lastDay ?? null };
@@ -475,7 +475,9 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
     const final = !current && data.leavingDate ? readFinalPayslip(sqlite, data.employeeId) : null;
     if (settlesLeaving(final, data.leavingDate ?? "")) throw new Error(`${final!.number} is the final payslip already${final!.status === "draft" ? ", still a draft. Open that one, or delete it first." : ". Open that one, or void it first."}`);
     const kindOf = new Map(readPayslipItems(sqlite).map((item) => [item.id, item.kind]));
-    if (data.lines.some((line) => (line.quantityMicros ?? 0) > 31_000_000 && kindOf.get(line.itemId ?? "") !== "leave_salary")) throw new Error("A month has at most 31 days.");
+    const quantityOf = (kind: "overtime" | null) => Math.max(0, ...data.lines.filter((line) => (kindOf.get(line.itemId ?? "") === "overtime" ? "overtime" : null) === kind && kindOf.get(line.itemId ?? "") !== "leave_salary").map((line) => line.quantityMicros ?? 0));
+    if (quantityOf(null) > 31_000_000) throw new Error("A month has at most 31 days.");
+    if (quantityOf("overtime") > MOST_HOURS) throw new Error("A month has at most 744 hours.");
     // A posted one meets the lock only when its entry changes (below): its notes can always be corrected.
     if (!posted) assertDateNotLocked(sqlite, data.date, "Payslip");
     if (data.payslipNumber && data.payslipNumber !== current?.payslipNumber

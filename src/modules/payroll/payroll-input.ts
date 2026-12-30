@@ -3,6 +3,9 @@ import { z } from "zod";
 import { validIsoDate } from "@/core/dates";
 import { isPeriod } from "./payroll-periods";
 
+/** The hours of 31 days, in millionths. */
+export const MOST_HOURS = 744_000_000;
+
 /** What the app itself uses a payslip item for; any other item is ordinary. */
 export type PayslipItemKind = "basic" | "overtime" | "bonus" | "gratuity" | "leave_salary" | "salary_difference" | "advance" | "unpaid_leave";
 /** Whether "Changes monthly" is the owner's choice: payroll counts on what the other built-in items are. */
@@ -121,6 +124,8 @@ export const payslipItemInputSchema = z.object({
   description: optionalText(500),
   isVariable: z.boolean().optional(),
   isActive: z.boolean().optional(),
+  /** Of overtime: 12500 for 1.25 times the basic hour. */
+  rateBasisPoints: z.number().int().max(99_999, "Enter a rate below 10").optional(),
 });
 export type PayslipItemInput = z.input<typeof payslipItemInputSchema>;
 
@@ -139,7 +144,7 @@ export const payslipInputSchema = z.object({
     /** Ignored on a line that takes back an advance: it clears the advance's own account. */
     accountId: z.string().min(1, "Choose an account on every line"),
     amountMinor: z.number().int().safe().min(0, "Line amounts must be non-negative."),
-    /** Days: of unpaid leave (31 at most), or of unused leave paid out. */
+    /** Days of unpaid leave (31 at most) or of unused leave paid out; hours of overtime. */
     quantityMicros: z.number().int().min(0).max(9_999_000_000, "Enter fewer days").nullish(),
     advanceId: z.string().nullish(),
     /** The posted month the line corrects. */
@@ -208,8 +213,8 @@ export const payrollEntriesInputSchema = z.object({
   period,
   rows: z.array(z.object({
     employeeId: z.string().min(1),
-    /** Payslip item → amount for the month, with a few words for the payslip. */
-    items: z.record(z.string(), z.object({ amountMinor: z.number().int().safe().min(0), note: optionalText(120) })).default({}),
+    /** Payslip item → amount for the month, with a few words for the payslip. Hours of overtime, in millionths, without an amount are worked out. */
+    items: z.record(z.string(), z.object({ amountMinor: z.number().int().safe().min(0), hoursMicros: z.number().int().min(0).max(MOST_HOURS, "A month has at most 744 hours").nullish(), note: optionalText(120) })).default({}),
     /** Days of unpaid leave, in millionths: the pay of those days is taken off. */
     unpaidDaysMicros: z.number().int().min(0).max(31_000_000, "A month has at most 31 days").nullish(),
     /** Advance → amount deducted; 0 skips the month. */

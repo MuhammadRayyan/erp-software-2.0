@@ -72,12 +72,14 @@ test("a month of payroll: employee, advance, payslips, payment and WPS file", as
   await panel.getByRole("button", { name: "Save", exact: true }).click();
   await expect(row("Tariq Mahmood")).toContainText("4,400.00");
 
-  // Overtime for both in one go.
+  // Eight hours of overtime for both in one go: 5,000 / 240 x 1.25 x 8, and 62.50 of 1,500.
   await page.getByRole("button", { name: "Enter amounts", exact: true }).click();
-  await page.getByLabel("Same amount for all").fill("100");
+  await page.getByLabel("Same hours for all").fill("8");
   await page.getByRole("button", { name: "Fill", exact: true }).click();
+  await expect(page.getByLabel("Overtime, Tariq Mahmood", { exact: true })).toHaveValue("208.33");
+  await expect(page.getByLabel("Overtime, Cash Worker", { exact: true })).toHaveValue("62.50");
   await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
-  await expect(row("Tariq Mahmood")).toContainText("4,500.00");
+  await expect(row("Tariq Mahmood")).toContainText("4,608.33");
 
   await page.getByRole("button", { name: "Post payslips (2)", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Post", exact: true }).click();
@@ -87,9 +89,9 @@ test("a month of payroll: employee, advance, payslips, payment and WPS file", as
   await page.getByRole("button", { name: "Pay (2)", exact: true }).click();
   await page.getByLabel("Date").fill("2026-10-31");
   await page.getByRole("checkbox", { name: "Pay by Cash" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: /^Pay\s*AED 4,500\.00$/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Pay\s*AED 4,608\.33$/ }).click();
   await expect(page).toHaveURL(/\/payroll\/payments\/[a-f0-9-]{36}/);
-  await expect(page.locator("main")).toContainText("4,500.00");
+  await expect(page.locator("main")).toContainText("4,608.33");
 
   await page.getByRole("button", { name: "WPS file", exact: true }).click();
   const dialog = page.getByRole("dialog");

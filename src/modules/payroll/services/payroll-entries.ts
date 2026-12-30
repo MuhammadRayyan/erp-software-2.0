@@ -14,7 +14,7 @@ export function groupByEmployee<T extends { employeeId: string }>(rows: readonly
 type Row = { employeeId: string; itemId: string | null; kind: string | null; advanceId: string | null; amountMinor: number; quantityMicros: number | null; note: string | null };
 const COLUMNS = "x.employee_id AS employeeId, x.item_id AS itemId, i.kind, x.advance_id AS advanceId, x.amount_minor AS amountMinor, x.quantity_micros AS quantityMicros, x.note";
 const perEmployee = (rows: readonly Row[]) => new Map([...groupByEmployee(rows)].map(([id, own]): [string, MonthEntries] => [id, {
-  items: new Map(own.filter((row) => row.itemId && row.kind !== "unpaid_leave").map((row) => [row.itemId!, { amountMinor: row.amountMinor, note: row.note }])),
+  items: new Map(own.filter((row) => row.itemId && row.kind !== "unpaid_leave").map((row) => [row.itemId!, { amountMinor: row.amountMinor, hoursMicros: row.quantityMicros, note: row.note }])),
   unpaidDaysMicros: own.find((row) => row.kind === "unpaid_leave")?.quantityMicros ?? null,
   advances: new Map(own.filter((row) => row.advanceId).map((row) => [row.advanceId!, row.amountMinor])),
 }]));

@@ -1138,6 +1138,12 @@ export function finishWalkthrough(sqlite: Database.Database) {
 /**
  * Employees (2026-12-30). No figure of a payslip changes.
  *  - employee_leave takes maternity, parental, bereavement and study leave.
+ *  - payslip_items.rate_basis_points: what an hour of overtime is worth, times
+ *    the hour of the basic salary (12500 is 1.25). "Overtime Pay" is called
+ *    Overtime, unless it was renamed, and night and rest day or holiday
+ *    overtime stand beside it, on the same account. Hours go into the
+ *    quantity_micros that month entries and payslip lines have already; an
+ *    amount typed before stays an amount.
  */
 export function finishEmployees(sqlite: Database.Database) {
   const leave = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'employee_leave'").pluck().get() as string;
@@ -1163,6 +1169,24 @@ export function finishEmployees(sqlite: Database.Database) {
       CREATE INDEX "employee_leave_employee_idx" ON "employee_leave" ("employee_id", "from_date");
       CREATE INDEX "employee_leave_type_date_idx" ON "employee_leave" ("type", "to_date");
     `);
+  }
+
+  addColumnIfMissing(sqlite, "payslip_items", "rate_basis_points", "INTEGER");
+  const now = new Date().toISOString();
+  const overtime = sqlite.prepare("SELECT id, name, position FROM payslip_items WHERE kind = 'overtime' ORDER BY id = 'item-overtime-pay' DESC, rowid LIMIT 1").get() as { id: string; name: string; position: number } | undefined;
+  if (overtime) {
+    const isTaken = sqlite.prepare("SELECT 1 FROM payslip_items WHERE type = 'earnings' AND lower(name) = lower(?)").pluck();
+    if (overtime.name === "Overtime Pay" && !isTaken.get("Overtime")) sqlite.prepare("UPDATE payslip_items SET name = 'Overtime' WHERE id = ?").run(overtime.id);
+    const more = [["item-overtime-night", "Night Overtime"], ["item-overtime-rest-day", "Rest Day / Holiday Overtime"]] as const;
+    const exists = sqlite.prepare("SELECT 1 FROM payslip_items WHERE id = ?").pluck();
+    const missing = more.filter(([id]) => !exists.get(id));
+    if (missing.length) sqlite.prepare("UPDATE payslip_items SET position = position + ? WHERE type = 'earnings' AND position > ?").run(missing.length, overtime.position);
+    for (const [index, [id, name]] of missing.entries()) {
+      sqlite.prepare(`INSERT INTO payslip_items (id, name, type, account_id, kind, is_variable, is_active, position, created_at, updated_at)
+        SELECT ?, ?, 'earnings', account_id, 'overtime', 1, is_active, ?, ?, ? FROM payslip_items WHERE id = ?`).run(id, isTaken.get(name) ? `${name} (hours)` : name, overtime.position + index + 1, now, now, overtime.id);
+    }
+    sqlite.exec("UPDATE payslip_items SET kind = 'overtime', is_variable = 1 WHERE id IN ('item-overtime-night', 'item-overtime-rest-day') AND kind IS NULL");
+    sqlite.exec("UPDATE payslip_items SET rate_basis_points = CASE WHEN id IN ('item-overtime-night', 'item-overtime-rest-day') THEN 15000 ELSE 12500 END WHERE kind = 'overtime' AND rate_basis_points IS NULL");
   }
 }
 

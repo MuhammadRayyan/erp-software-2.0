@@ -3116,6 +3116,8 @@ export const payslipItems = sqliteTable(
     position: integer("position").notNull().default(0),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    /** Overtime: an hour of it against the hour of the basic salary, 12500 for 1.25. */
+    rateBasisPoints: integer("rate_basis_points"),
   },
   (table) => [
     index("payslip_items_type_idx").on(table.type, table.isActive),
