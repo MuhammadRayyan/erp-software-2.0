@@ -60,11 +60,11 @@ test("anything above the order (extra work) is shown, never negative remaining",
 
 test("50% of a lump sum: one unit at half the price, not half a unit", () => {
   const plan = planOrderInvoice(oneLine, order, computeOrderInvoicing(order, []), { mode: "percentage", percentage: 50 }, AED);
-  assert.deepEqual(plan.lines, [{ orderLineId: "L1", quantityMicros: Q, unitPriceMinor: 2_500_000, discountValue: "0" }]);
+  assert.deepEqual(plan.lines, [{ orderLineId: "L1", quantityMicros: Q, unitPriceMinor: 2_500_000, discountValue: "0", part: { quantityMicros: Q, unitPriceMinor: 5_000_000 } }]);
   assert.deepEqual([plan.subtotalMinor, plan.totalMinor], [2_500_000, 2_625_000]);
 });
 
-test("whole units stay whole: 40% of 10 units is 4 units; 50% of 3 units is 3 at half the price; fractional quantities scale", () => {
+test("whole units stay whole: 40% of 10 units is 4 units; 50% of 3 units, or of 2.5 kg, is one unit at its amount", () => {
   const ten = [line("L1", 10, 100_000)];
   const tenOrder = { subtotalMinor: 1_000_000, taxMinor: 50_000, totalMinor: 1_050_000 };
   let plan = planOrderInvoice(ten, tenOrder, computeOrderInvoicing(tenOrder, []), { mode: "percentage", percentage: 40 }, AED);
@@ -72,11 +72,11 @@ test("whole units stay whole: 40% of 10 units is 4 units; 50% of 3 units is 3 at
   const three = [line("L1", 3, 100_000)];
   const threeOrder = { subtotalMinor: 300_000, taxMinor: 15_000, totalMinor: 315_000 };
   plan = planOrderInvoice(three, threeOrder, computeOrderInvoicing(threeOrder, []), { mode: "percentage", percentage: 50 }, AED);
-  assert.deepEqual([plan.lines[0].quantityMicros, plan.lines[0].unitPriceMinor, plan.subtotalMinor], [3 * Q, 50_000, 150_000]);
+  assert.deepEqual([plan.lines[0].quantityMicros, plan.lines[0].unitPriceMinor, plan.subtotalMinor], [Q, 150_000, 150_000]);
   const kilos = [line("L1", 2.5, 100_000)];
   const kiloOrder = { subtotalMinor: 250_000, taxMinor: 12_500, totalMinor: 262_500 };
   plan = planOrderInvoice(kilos, kiloOrder, computeOrderInvoicing(kiloOrder, []), { mode: "percentage", percentage: 50 }, AED);
-  assert.deepEqual([plan.lines[0].quantityMicros, plan.lines[0].unitPriceMinor], [1.25 * Q, 100_000]);
+  assert.deepEqual([plan.lines[0].quantityMicros, plan.lines[0].unitPriceMinor, plan.lines[0].part], [Q, 125_000, { quantityMicros: 2.5 * Q, unitPriceMinor: 100_000 }]);
 });
 
 test("remaining is the order less posted and draft invoices", () => {
@@ -254,24 +254,25 @@ test("prices including VAT: uneven parts and the rest add up to the order's tota
   }
 });
 
-test("goods received after an advance: the received quantity at a lower price, never by more than the advance; a changed price is no advance", () => {
+test("goods received after an advance: the ordered price, less what was invoiced, never more than the advance; a changed price is no advance", () => {
   const ten = line("L1", 10, 1_000, { matchKey: "item:a" }); // 100.00
   const plan = (quantity: number, earlier: EarlierGoods["lines"], invoicedMinor: number) => {
     const invoicing = computeOrderInvoicing({ subtotalMinor: 10_000 }, invoicedMinor ? [posted("I", invoicedMinor)] : []);
     const { lines, advanceMinor } = planInvoiceForQuantities([ten], { subtotalMinor: 10_000, totalMinor: 10_500 }, invoicing, [{ orderLineId: "L1", quantityMicros: quantity * Q }],
       { ...AED, leftPerLine: null, earlier: earlier.map((goods) => ({ key: "item:a", lines: [goods], worthMinor: (goods.receivedMicros / Q) * 1_000 })) });
+    assert.equal(lines[0].alreadyInvoicedMinor ?? 0, advanceMinor);
     return [lines[0].quantityMicros / Q, lines[0].unitPriceMinor, advanceMinor];
   };
   // Received and invoiced at another price: the rest stays at the ordered price.
   for (const price of [1_050, 1_200, 1_700, 800]) assert.deepEqual(plan(4, [{ quantityMicros: 6 * Q, amountMinor: 6 * price, receivedMicros: 6 * Q }], 6 * price), [4, 1_000, 0], String(price));
   // 50% in advance, as 5 of 10 or as 10 at half the price; then in parts, the advance comes off the last goods.
   const half = { quantityMicros: 5 * Q, amountMinor: 5_000, receivedMicros: 0 };
-  assert.deepEqual(plan(10, [half], 5_000), [10, 500, 5_000]);
-  assert.deepEqual(plan(10, [{ ...half, quantityMicros: 10 * Q }], 5_000), [10, 500, 5_000]);
+  assert.deepEqual(plan(10, [half], 5_000), [10, 1_000, 5_000]);
+  assert.deepEqual(plan(10, [{ ...half, quantityMicros: 10 * Q }], 5_000), [10, 1_000, 5_000]);
   assert.deepEqual(plan(4, [half], 5_000), [4, 1_000, 0]);
   const four = { quantityMicros: 4 * Q, amountMinor: 4_000, receivedMicros: 4 * Q };
   const rest = plan(6, [half, four], 9_000);
-  assert.deepEqual([rest[0], rest[2]], [6, 5_000]);
+  assert.deepEqual(rest, [6, 1_000, 5_000]);
   // The advance is used up: goods above the order are invoiced in full.
   assert.deepEqual(plan(2, [half, four, { quantityMicros: 6 * Q, amountMinor: 1_000, receivedMicros: 6 * Q }], 10_000), [2, 1_000, 0]);
   // Invoiced beyond what came, at a higher price: it covers those goods, no more.

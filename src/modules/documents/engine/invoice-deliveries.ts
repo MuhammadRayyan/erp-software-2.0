@@ -9,6 +9,7 @@ import { postedDeliveries, shareSourceLines } from "@/modules/documents/engine/d
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT, type FulfilmentSide } from "@/modules/documents/engine/order-fulfilment";
 import { debitNoteStockBlock, liveCopyOf } from "@/modules/documents/engine/invoice-notes";
 import { countedInvoiceWhere, notFullyCredited } from "@/modules/documents/engine/order-invoicing";
+import { goodsMicrosSql } from "@/modules/documents/line-part";
 import { goodsInvoiced, lineMatchKey, shareMinor, type EarlierGoods } from "@/modules/documents/engine/order-invoicing-math";
 
 /**
@@ -149,7 +150,7 @@ export function putOnInvoice(sqlite: Sqlite, side: FulfilmentSide, deliveryId: s
 
 /** The invoice's lines that its deliveries cover already. */
 function fullLines(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string): Set<string> {
-  const lines = sqlite.prepare(`SELECT id, item_id, quantity_micros FROM ${side.order.invoiceLines} WHERE ${side.order.invoiceLineInvoice} = ? ORDER BY position`).all(invoiceId) as { id: string; item_id: string | null; quantity_micros: number }[];
+  const lines = sqlite.prepare(`SELECT l.id, l.item_id, ${goodsMicrosSql("l")} AS quantity_micros FROM ${side.order.invoiceLines} l WHERE l.${side.order.invoiceLineInvoice} = ? ORDER BY l.position`).all(invoiceId) as { id: string; item_id: string | null; quantity_micros: number }[];
   const supplied = suppliedOnInvoice(sqlite, side, invoiceId, lines);
   return new Set(lines.filter((line) => (supplied.get(line.id) ?? 0) >= line.quantity_micros).map((line) => line.id));
 }
@@ -180,9 +181,9 @@ export function earlierGoodsOnOrder(sqlite: Sqlite, side: FulfilmentSide, orderI
   const shares = shareSourceLines(ordered, deliveries.map(({ lines }) => lines));
   const brought = Map.groupBy(deliveries.flatMap(({ invoiceId }, index) => shares[index].flat().map((part) => ({ ...part, invoiceId }))), (part) => `${part.invoiceId} ${part.source.key}`);
   const worthOf = (parts: readonly { source: (typeof ordered)[number]; quantityMicros: number }[]) => addMinor(parts.map((part) => shareMinor(part.source.baseMinor, part.quantityMicros, part.source.quantityMicros)));
-  const linesOf = sqlite.prepare(`SELECT id, item_id, description, quantity_micros,
-      CASE WHEN @includesTax THEN gross_amount_minor + document_discount_gross_minor ELSE net_amount_minor + document_discount_net_minor END AS amount_minor
-    FROM ${o.invoiceLines} WHERE ${o.invoiceLineInvoice} = @invoice ORDER BY position`);
+  const linesOf = sqlite.prepare(`SELECT l.id, l.item_id, l.description, ${goodsMicrosSql("l")} AS quantity_micros,
+      CASE WHEN @includesTax THEN l.gross_amount_minor + l.document_discount_gross_minor ELSE l.net_amount_minor + l.document_discount_net_minor END AS amount_minor
+    FROM ${o.invoiceLines} l WHERE l.${o.invoiceLineInvoice} = @invoice ORDER BY l.position`);
   return invoices.flatMap((invoice) => {
     const rows = linesOf.all({ invoice: invoice.id, includesTax: invoice.order_includes_tax }) as InvoicedLine[];
     const supplied = suppliedOnInvoice(sqlite, side, invoice.id, rows);

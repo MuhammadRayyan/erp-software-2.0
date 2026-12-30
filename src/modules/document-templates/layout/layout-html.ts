@@ -91,7 +91,7 @@ const textAlign = (value: unknown) => (value === "auto" ? "var(--l-align,left)" 
 const justify = (value: unknown) => (value === "auto" ? "var(--l-justify,flex-start)" : align(value) === "right" ? "flex-end" : align(value) === "center" ? "center" : "flex-start");
 
 /** Show switches a block prints off when they were never set; every other show switch prints on. */
-const FLAGS_OFF_UNLESS_SET: Record<string, readonly string[]> = { LineItems: ["showProject"], DocumentDetails: ["showSellerTrn", "showDeliveryNotes"] };
+const FLAGS_OFF_UNLESS_SET: Record<string, readonly string[]> = { LineItems: ["showProject"], DocumentDetails: ["showSellerTrn", "showDeliveryNotes", "showOwnNumbers"] };
 
 /**
  * Whether a block's show switch is on: its stored value, else what the block
@@ -286,7 +286,7 @@ const documentDetails: BlockRenderer = (props, ctx) => {
     ...(on("showSupplyEmirate") && data.supplyEmirate ? ([["Place of supply", data.supplyEmirate]] as [string, string][]) : []),
     ...(on("showRevised") && data.revisedDate ? ([[str(props.revisedLabel, "Revised"), data.revisedDate]] as [string, string][]) : []),
     ...(on("showDue") && due ? ([[dueLabel, due]] as [string, string][]) : []),
-    ...(on("showReferences") ? ((data.references ?? []).map((entry) => [entry.label, entry.value]) as [string, string][]) : []),
+    ...(data.references ?? []).filter((entry) => on(entry.own ? "showOwnNumbers" : "showReferences")).map((entry): [string, string] => [entry.label, entry.value]),
     ...(on("showDeliveryNotes") && data.deliveryNotes ? ([["Delivery notes", data.deliveryNotes]] as [string, string][]) : []),
     ...(on("showSellerTrn") && data.sellerTrn ? ([["TRN", data.sellerTrn]] as [string, string][]) : []),
   ];
@@ -509,7 +509,7 @@ function totalRows(props: Record<string, unknown>, ctx: LayoutContext): [string,
       ...(variant.showTax ? ([[str(props.taxLabel).trim() || DOCUMENT_WORDS.vat, data.tax, false]] as [string, string, boolean][]) : []),
       [str(props.totalLabel).trim() || variant.totalLabel, data.total, true],
     ] as [string, string | undefined, boolean][])),
-    ...(data.extraTotals ?? []).map((row) => [row.label, row.value, Boolean(row.strong)] as [string, string, boolean]),
+    ...(data.extraTotals ?? []).filter((row) => !row.paid || shownFlag("Totals", props, "showPaid")).map((row) => [row.label, row.value, Boolean(row.strong)] as [string, string, boolean]),
   ];
   return rows.filter((row): row is [string, string, boolean] => Boolean(row[1]));
 }

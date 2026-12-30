@@ -2,6 +2,7 @@ import { minorToDecimalString } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import type { RichDoc } from "@/modules/document-sections/rich-text";
 import { formattedDescription } from "@/modules/documents/line-description";
+import type { LinePartInput } from "@/modules/documents/line-part";
 
 /**
  * Stored lines of one document → form input lines of the document made from
@@ -40,7 +41,7 @@ export type PricedLineInput = {
   taxCodeId: string;
   projectId: string;
   customFields?: Record<string, string>;
-};
+} & LinePartInput;
 
 /**
  * Stored quote/order lines → form input lines for another document.
@@ -69,16 +70,4 @@ export function pricedLinesToInput(
 /** Lines of an order made from a quote (sales or purchase); a line without a tax code takes the default. */
 export function orderLinesFromQuote(lines: readonly StoredPricedLine[], currencyCode: string, minorUnit: number, defaultTaxCodeId: string) {
   return pricedLinesToInput(lines, currencyCode, { minorUnit }).map((line) => ({ ...line, taxCodeId: line.taxCodeId || defaultTaxCodeId }));
-}
-
-/** Lines of an invoice or bill made from an order or quote: each starts on `accountId` (item lines post to the item's account). */
-export function invoiceLinesFromOrder<Field extends "salesAccountId" | "expenseAccountId">(
-  lines: readonly StoredPricedLine[],
-  currencyCode: string,
-  minorUnit: number,
-  account: { field: Field; id: string },
-  defaultTaxCodeId: string,
-) {
-  return orderLinesFromQuote(lines, currencyCode, minorUnit, defaultTaxCodeId)
-    .map((line) => ({ ...line, [account.field]: account.id }) as PricedLineInput & Record<Field, string>);
 }

@@ -2,11 +2,13 @@
  * How many of an order's goods each of its invoices sold.
  *
  * An invoice line says how many it sold, unless it is a part of the ordered
- * amount. Such a part keeps the ordered quantity at a lower price, or is one
- * unit at any price (`priceLine` in order-invoicing-math.ts): 5 pieces at 30%,
- * then 5 at the rest. The last goods after an advance are at a price without
- * it (`planInvoiceForQuantities`). Counted as they stand they would come to
- * more goods than there are.
+ * amount: it then says which part (line-part.ts), 1 at 30% of 5 pieces sold
+ * 1.5. Goods that were invoiced in part before count without that part.
+ * Counted as they stand they would come to more goods than there are.
+ *
+ * Lines from before business schema v98 don't say it. There a part has the
+ * ordered quantity at a lower price, or one unit at any price: 5 pieces at 30%,
+ * then 5 at the rest.
  */
 import { addMinor, multiplyMoneyByQuantity, roundMinorRatio } from "@/modules/accounting/calculations/money";
 
@@ -18,6 +20,10 @@ export type InvoicedGoods = OrderedGoods & {
   invoiceId: string;
   /** Not void, credited in full or replaced: what it has is no longer left on the order. */
   counts: boolean;
+  /** It says that it is a part, or that some of its goods were invoiced before. */
+  saysPart?: boolean;
+  /** The agreed price of what it is a part of. */
+  agreedPriceMinor?: number | null;
 };
 
 /** Whether the ordered quantity at some unit price comes to this amount. */
@@ -32,7 +38,7 @@ const comesOut = (amountMinor: number, quantityMicros: number) =>
  * of an order come to the ordered quantity when it is invoiced in full, and an
  * invoice never changes what the ones before it sold.
  *
- * Nothing stored says that a line is a part. So the ordered quantity at a price
+ * Where a line doesn't say that it is a part, the ordered quantity at a price
  * that somebody lowered by hand is taken for one, and so is one unit at a price
  * by hand that the ordered quantity can't be divided by.
  */
@@ -47,11 +53,12 @@ export function soldQuantities(ordered: readonly OrderedGoods[], invoiced: reado
     const before = left.map((goods) => ({ ...goods }));
     lines.forEach((line, index) => {
       const { quantityMicros, unitPriceMinor, netMinor } = line;
-      const samePrice = left.find((goods) => goods.unitPriceMinor === unitPriceMinor && goods.leftMicros >= quantityMicros);
+      const agreed = line.agreedPriceMinor ? left.find((goods) => goods.unitPriceMinor === line.agreedPriceMinor && goods.leftMinor > 0) ?? left.find((goods) => goods.unitPriceMinor === line.agreedPriceMinor) : undefined;
+      const samePrice = line.saysPart ? undefined : left.find((goods) => goods.unitPriceMinor === unitPriceMinor && goods.leftMicros >= quantityMicros);
       // An invoice for a part of the whole order has its lines in the order's order.
-      const own = lines.length === left.length ? left[index] : left.find((goods) => goods.unitPriceMinor === unitPriceMinor) ?? left[0];
-      // One unit is made only when the ordered quantity can't come to the amount.
-      const lump = !samePrice && quantityMicros === ONE_UNIT && several.length > 0 && several.every((goods) => !comesOut(unitPriceMinor, goods.quantityMicros));
+      const own = agreed ?? (lines.length === left.length ? left[index] : left.find((goods) => goods.unitPriceMinor === unitPriceMinor) ?? left[0]);
+      // Of a line that says it, the amount decides. Before: one unit was made only when the ordered quantity can't come to the amount.
+      const lump = line.saysPart || (!samePrice && quantityMicros === ONE_UNIT && several.length > 0 && several.every((goods) => !comesOut(unitPriceMinor, goods.quantityMicros)));
       const part = lump || (!samePrice && (
         left.some((goods) => goods.quantityMicros === quantityMicros && unitPriceMinor < goods.unitPriceMinor)
         // More than is left, and cheaper: the last goods, without the advance that has them already.

@@ -1,4 +1,5 @@
 import "server-only";
+import { goodsMicrosSql } from "@/modules/documents/line-part";
 
 import type Database from "better-sqlite3";
 import { convertToBase } from "@/modules/currency/conversion";
@@ -19,7 +20,7 @@ export type BillLine = { id: string; itemId: string | null; quantityMicros: numb
 export function postedBillLines(sqlite: Database.Database, billId: string): BillLine[] {
   const baseMinorUnit = getBaseCurrency(sqlite).minor_unit;
   const rows = sqlite.prepare(`
-    SELECT pil.id, pil.item_id, pil.quantity_micros, pil.net_amount_minor, pil.tax_amount_minor,
+    SELECT pil.id, pil.item_id, ${goodsMicrosSql("pil")} AS quantity_micros, pil.net_amount_minor, pil.tax_amount_minor,
       pi.exchange_rate_to_base, c.minor_unit AS currency_minor_unit,
       COALESCE(tc.is_recoverable, 1) AS is_recoverable
     FROM purchase_invoice_lines pil

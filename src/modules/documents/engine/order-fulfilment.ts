@@ -1,4 +1,5 @@
 import "server-only";
+import { goodsMicrosSql } from "@/modules/documents/line-part";
 
 import type Database from "better-sqlite3";
 import { quoteFamilySql } from "@/modules/documents/engine/document-sql";
@@ -259,7 +260,7 @@ export function itemOrderLinesFulfilment(sqlite: Sqlite, side: FulfilmentSide, i
 function supplyInvoices(sqlite: Sqlite, side: FulfilmentSide, invoiceWhere: string, itemId?: string) {
   const o = side.order;
   const itemParams = itemId ? [itemId] : [];
-  const lines = (sqlite.prepare(`SELECT il.id, il.${o.invoiceLineInvoice} AS parent_id, il.item_id, il.quantity_micros,
+  const lines = (sqlite.prepare(`SELECT il.id, il.${o.invoiceLineInvoice} AS parent_id, il.item_id, ${goodsMicrosSql("il")} AS quantity_micros,
         ${side.documents === "goods_receipts" ? "(SELECT a.type = 'expense' FROM accounts a WHERE a.id = il.expense_account_id)" : "0"} AS as_cost
       FROM ${o.invoiceLines} il INNER JOIN ${o.invoices} si ON si.id = il.${o.invoiceLineInvoice}
       WHERE ${invoiceWhere} AND il.item_id IS NOT NULL ${itemId ? "AND il.item_id = ?" : ""}

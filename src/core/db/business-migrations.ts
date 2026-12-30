@@ -555,6 +555,12 @@ export const businessMigrations = [
     name: "document_history_and_books_openings",
     up: migrateDocumentHistory,
   },
+  {
+    // What the owner decided after the walk-through: one version, one function for each part.
+    version: 98,
+    name: "finish_walkthrough",
+    up: finishWalkthrough,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -648,6 +654,25 @@ export function migrateDocumentHistory(sqlite: Database.Database) {
   `);
   moveOldVersionsToHistory(sqlite);
   fillEmiratesOnce(sqlite);
+}
+
+/** v98: what the owner decided after the walk-through, each part in a function of its own. */
+export function finishWalkthrough(sqlite: Database.Database) {
+  finishSalesDocuments(sqlite);
+}
+
+/**
+ * A line of an invoice or purchase invoice keeps what part of the agreement it
+ * is (src/modules/documents/line-part.ts). Lines from before say nothing: they
+ * stay and print as they were issued. Only columns are added, so submitted
+ * e-invoices are not touched.
+ */
+function finishSalesDocuments(sqlite: Database.Database) {
+  for (const table of ["sales_invoice_lines", "purchase_invoice_lines"]) {
+    addColumnIfMissing(sqlite, table, "part_quantity_micros", "INTEGER");
+    addColumnIfMissing(sqlite, table, "part_unit_price_minor", "INTEGER");
+    addColumnIfMissing(sqlite, table, "already_invoiced_minor", "INTEGER NOT NULL DEFAULT 0");
+  }
 }
 
 function moveOldVersionsToHistory(sqlite: Database.Database) {

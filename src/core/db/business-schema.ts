@@ -22,6 +22,14 @@ const documentDiscountHeaderColumns = () => ({
   documentDiscountMinor: integer("document_discount_minor").notNull().default(0),
 });
 
+/** Invoice lines: what part of the agreement the line is (src/modules/documents/line-part.ts). */
+const linePartColumns = () => ({
+  partQuantityMicros: integer("part_quantity_micros"),
+  partUnitPriceMinor: integer("part_unit_price_minor"),
+  /** Of the line's discount in money: what an earlier invoice asked for already. */
+  alreadyInvoicedMinor: integer("already_invoiced_minor").notNull().default(0),
+});
+
 /** How much the document discount took off this line (before − after). */
 const documentDiscountLineColumns = () => ({
   documentDiscountNetMinor: integer("document_discount_net_minor").notNull().default(0),
@@ -693,6 +701,7 @@ export const salesInvoiceLines = sqliteTable(
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
     ...documentDiscountLineColumns(),
+    ...linePartColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
@@ -1120,6 +1129,7 @@ export const purchaseInvoiceLines = sqliteTable(
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
     ...documentDiscountLineColumns(),
+    ...linePartColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),

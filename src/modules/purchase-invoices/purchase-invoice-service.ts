@@ -119,6 +119,7 @@ import * as businessSchema from "@/core/db/business-schema";
 import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { linePartInput } from "@/modules/documents/line-part";
 
 function insertLines(
   dbOrSqlite: ReturnType<typeof getBusinessDb>["db"] | ReturnType<typeof getBusinessDb>["sqlite"],
@@ -144,6 +145,7 @@ function insertLines(
     taxAmountMinor: line.taxAmountMinor,
     grossAmountMinor: line.grossAmountMinor,
     ...documentDiscountLineFields(line),
+    ...line.linePart,
     position: line.lineIndex,
   }));
   db.insert(purchaseInvoiceLines).values(linesArray).run();
@@ -1054,6 +1056,7 @@ export function duplicatePurchaseInvoice(
       itemId: line.itemId ?? "",
       description: line.description,
       ...formattedDescription(line),
+      ...linePartInput(line, minorUnit),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
       discountType: ((line as any).discountType as any) || "none",
@@ -1170,6 +1173,7 @@ function buildPurchaseInvoiceInputFromRecord(
       itemId: line.itemId ?? "",
       description: line.description,
       ...formattedDescription(line),
+      ...linePartInput(line, minorUnit),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
       discountType: (line.discountType ?? "none") as any,

@@ -199,7 +199,8 @@ function soldOnOrders(businessId: string, userId: string, lines: readonly TradeL
   const ordered = sqlite.prepare(`SELECT l.order_id AS orderId, ${columns} FROM sales_order_lines l
     WHERE l.order_id IN (SELECT value FROM json_each(?)) ORDER BY l.order_id, l.position`).all(orderIds) as Goods[];
   // Another currency than the order's can't be compared with it, so those lines count as they stand.
-  const invoiced = sqlite.prepare(`SELECT l.id, si.id AS invoiceId, si.sales_order_id AS orderId, ${countedInvoiceWhere(SALES_ORDER_SIDE, "IS NOT NULL")} AS counts, ${columns}
+  const invoiced = sqlite.prepare(`SELECT l.id, si.id AS invoiceId, si.sales_order_id AS orderId, ${countedInvoiceWhere(SALES_ORDER_SIDE, "IS NOT NULL")} AS counts, ${columns},
+      l.part_unit_price_minor AS agreedPriceMinor, l.part_unit_price_minor IS NOT NULL OR l.already_invoiced_minor > 0 AS saysPart
     FROM sales_invoices si INNER JOIN sales_orders o ON o.id = si.sales_order_id INNER JOIN sales_invoice_lines l ON l.invoice_id = si.id
     WHERE si.sales_order_id IN (SELECT value FROM json_each(?)) AND si.document_status IN ('posted', 'void') AND si.currency_code = o.currency_code
     ORDER BY si.created_at, si.rowid, l.position`).all(orderIds) as (Goods & InvoicedGoods)[];

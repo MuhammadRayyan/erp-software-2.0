@@ -5,6 +5,7 @@ import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { minorToDecimalString } from "@/core/format";
 import { normalizeDocumentDiscount } from "@/modules/accounting/calculations/document-pricing";
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
+import { linePartInput } from "@/modules/documents/line-part";
 import { pricedLinesToInput, type PricedLineInput, type StoredPricedLine } from "@/modules/documents/engine/document-prefill";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
 import { inForceSql, quoteFamilySql } from "@/modules/documents/engine/document-sql";
@@ -209,25 +210,29 @@ function invoicesForOrder(order: Pick<OrderHeaderRow, "currency_code" | "subtota
 
 const discountKind = (type: string | null) => (type === "percentage" || type === "fixed" ? type : "none");
 
+type LinesLeft = Pick<InvoicingContext, "leftPerLine" | "inParts">;
+
 /**
  * What is left on each order line, matching the counted invoices' lines to the
  * order's; null when they cannot be matched (another currency or VAT basis,
  * renamed lines, extra work), and an invoice is then shared over all lines.
+ * `inParts`: those invoices say that their lines are parts.
  */
-function linesLeftOnOrder(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow, orderLines: readonly (StoredPricedLine & { id: string })[], minorUnit: number, counted: readonly { id: string }[]) {
+function linesLeftOnOrder(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow, orderLines: readonly (StoredPricedLine & { id: string })[], minorUnit: number, counted: readonly { id: string }[]): LinesLeft {
   const invoices = sqlite.prepare(`SELECT si.id, si.currency_code, si.amounts_include_tax FROM ${side.invoices} si WHERE si.id IN (SELECT value FROM json_each(?))`)
     .all(JSON.stringify(counted.map((invoice) => invoice.id))) as { id: string; currency_code: string; amounts_include_tax: number }[];
-  if (invoices.some((invoice) => invoice.currency_code !== order.currency_code || Boolean(invoice.amounts_include_tax) !== Boolean(order.amounts_include_tax))) return null;
+  if (invoices.some((invoice) => invoice.currency_code !== order.currency_code || Boolean(invoice.amounts_include_tax) !== Boolean(order.amounts_include_tax))) return { leftPerLine: null, inParts: true };
   const invoiceLines = invoices.length
-    ? (sqlite.prepare(`SELECT item_id, description, quantity_micros, unit_price_minor, discount_type, discount_value FROM ${side.invoiceLines}
+    ? (sqlite.prepare(`SELECT item_id, description, quantity_micros, unit_price_minor, discount_type, discount_value, part_quantity_micros FROM ${side.invoiceLines}
         WHERE ${side.invoiceLineInvoice} IN (${invoices.map(() => "?").join(", ")})`).all(...invoices.map((invoice) => invoice.id)) as {
-        item_id: string | null; description: string; quantity_micros: number; unit_price_minor: number; discount_type: string | null; discount_value: string | null;
+        item_id: string | null; description: string; quantity_micros: number; unit_price_minor: number; discount_type: string | null; discount_value: string | null; part_quantity_micros: number | null;
       }[])
     : [];
-  return orderLinesLeft(
+  const leftPerLine = orderLinesLeft(
     orderLines.map((line) => ({ key: lineMatchKey(line.itemId, line.description), baseMinor: lineBaseMinor(line.quantityMicros, line.unitPriceMinor, discountKind(line.discountType), line.discountValue ?? "0", minorUnit) })),
     invoiceLines.map((line) => ({ key: lineMatchKey(line.item_id, line.description), baseMinor: lineBaseMinor(line.quantity_micros, line.unit_price_minor, discountKind(line.discount_type), line.discount_value ?? "0", minorUnit) })),
   );
+  return { leftPerLine, inParts: invoiceLines.some((line) => line.part_quantity_micros !== null) };
 }
 
 const amountsOf = (header: Pick<OrderHeaderRow, "subtotal_minor" | "total_minor" | "amounts_include_tax">) =>
@@ -369,13 +374,13 @@ export function orderInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, source: 
   return plannedInvoiceLinesInput(sqlite, { lineTable: side.orderLines, lineParent: side.orderLineOrder, selfAssessable: side.selfAssessable }, order, source, choice, {
     invoicing,
     minorUnit,
-    leftPerLine: linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit, invoices),
+    ...linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit, invoices),
   });
 }
 
 /** A document that is not an order: its tables, and that its purchase lines can be self-assessed. */
 type OtherDocument = { table: string; lineTable: string; lineParent: string; selfAssessable: boolean };
-type InvoicingContext = { invoicing: OrderInvoicing; minorUnit: number; leftPerLine: readonly number[] | null };
+type InvoicingContext = { invoicing: OrderInvoicing; minorUnit: number; leftPerLine: readonly number[] | null; inParts?: boolean };
 
 /** Its header, read as an order. */
 function loadDocument(sqlite: Sqlite, document: Pick<OtherDocument, "table">, id: string): OrderHeaderRow {
@@ -499,7 +504,7 @@ export function documentInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, docum
   return plannedInvoiceLinesInput(sqlite, document, header, source, choice, {
     invoicing: counted.invoicing,
     minorUnit,
-    leftPerLine: counted.invoices.some((invoice) => invoice.part) ? null : linesLeftOnOrder(sqlite, side, header, source.lines, minorUnit, counted.invoices),
+    ...(counted.invoices.some((invoice) => invoice.part) ? { leftPerLine: null, inParts: true } : linesLeftOnOrder(sqlite, side, header, source.lines, minorUnit, counted.invoices)),
   });
 }
 
@@ -516,7 +521,7 @@ export function receivedInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, sourc
   return receivedLinesInput(sqlite, { lineTable: side.orderLines, lineParent: side.orderLineOrder, selfAssessable: side.selfAssessable }, order, source, parts, earlier, {
     invoicing,
     minorUnit,
-    leftPerLine: linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit, invoices),
+    ...linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit, invoices),
   });
 }
 
@@ -532,11 +537,12 @@ function receivedLinesInput(sqlite: Sqlite, document: { lineTable: string; lineP
     amountsIncludeTax: Boolean(order.amounts_include_tax),
     documentDiscount: normalizeDocumentDiscount(order.document_discount_type, order.document_discount_value),
     leftPerLine: context.leftPerLine,
+    inParts: context.inParts,
     earlier,
   });
   const inputs = new Map(pricedLinesToInput(source.lines, source.order.currencyCode, { minorUnit: context.minorUnit }).map((input, index) => [source.lines[index].id, input]));
   return {
-    lines: plan.lines.map((line) => ({ part: line.part, input: withPlannedAmounts({ ...inputs.get(line.orderLineId)!, discountType: line.discountType }, line, source.order.currencyCode, context.minorUnit) })),
+    lines: plan.lines.map((line) => ({ part: line.part, input: withPlannedAmounts({ ...inputs.get(line.orderLineId)!, discountType: line.discountType }, { ...line, part: undefined }, source.order.currencyCode, context.minorUnit) })),
     ...discountInput(plan.documentDiscount),
     /** What an advance took off, and what the lines come to before VAT. */
     advanceMinor: plan.advanceMinor,
@@ -549,8 +555,9 @@ const discountInput = (discount: { type: "none" | "percentage" | "fixed"; value:
   documentDiscountValue: discount.type === "none" ? "" : discount.value,
 });
 
-const withPlannedAmounts = (input: PricedLineInput, planned: PlannedInvoiceLine, currencyCode: string, minorUnit: number): PricedLineInput => ({
+const withPlannedAmounts = (input: PricedLineInput, planned: PlannedInvoiceLine & { alreadyInvoicedMinor?: number }, currencyCode: string, minorUnit: number): PricedLineInput => ({
   ...input,
+  ...linePartInput({ partQuantityMicros: planned.part?.quantityMicros, partUnitPriceMinor: planned.part?.unitPriceMinor, alreadyInvoicedMinor: planned.alreadyInvoicedMinor }, minorUnit),
   quantity: quantityMicrosToInput(planned.quantityMicros),
   unitPrice: minorToDecimalString(planned.unitPriceMinor, currencyCode, minorUnit),
   discountValue: input.discountType === "none" ? "0" : planned.discountValue,
@@ -597,7 +604,7 @@ function plannedInvoiceLinesInput(
     percentage: choice.mode === "percentage" ? number : undefined,
     amountMinor: choice.mode === "amount" ? (Number.isFinite(number) ? Math.round(number * 10 ** minorUnit) : 0) : undefined,
     amountIncludesVat: Boolean(choice.amountIncludesVat),
-  }, { minorUnit, amountsIncludeTax: Boolean(order.amounts_include_tax), documentDiscount: discount, leftPerLine: context.leftPerLine });
+  }, { minorUnit, amountsIncludeTax: Boolean(order.amounts_include_tax), documentDiscount: discount, leftPerLine: context.leftPerLine, inParts: context.inParts });
 
   const planned = new Map(plan.lines.map((line) => [line.orderLineId, line]));
   const inputs = pricedLinesToInput(source.lines, source.order.currencyCode, { minorUnit });

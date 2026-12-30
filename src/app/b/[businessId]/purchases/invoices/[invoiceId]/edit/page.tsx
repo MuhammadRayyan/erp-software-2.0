@@ -23,6 +23,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { linePartInput } from "@/modules/documents/line-part";
 import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 
 export default async function EditPurchaseInvoicePage({ params }: { params: Promise<{ businessId: string; invoiceId: string }> }) {
@@ -103,7 +104,8 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
             itemId: line.itemId ?? "",
             description: line.description,
             ...formattedDescription(line),
-            quantity: quantityMicrosToInput(line.quantityMicros),
+            ...linePartInput(line, minorUnit),
+          quantity: quantityMicrosToInput(line.quantityMicros),
             unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
             discountType: line.discountType ?? "none",
             discountValue: line.discountValue ?? "0",

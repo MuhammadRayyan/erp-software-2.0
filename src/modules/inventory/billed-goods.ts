@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { goodsMicrosSql } from "@/modules/documents/line-part";
 import { FieldInputError } from "@/lib/action-result";
 import { ITEM_PURCHASE_ACCOUNT_SQL } from "@/modules/accounting/services/document-line-calculator";
 import { PURCHASE_FULFILMENT, postedDocumentsOf } from "@/modules/documents/engine/order-fulfilment";
@@ -26,7 +27,7 @@ const MOVED = "EXISTS (SELECT 1 FROM inventory_movements m WHERE m.source_type =
 
 /** Quantities per item on a purchase order: on its posted bills (not debited in full) as goods and as a cost, and on its posted receipts into stock and on paper. */
 function orderQuantities(sqlite: Sqlite, orderId: string, except: { billIds?: readonly string[]; receiptId?: string }) {
-  const billed = sqlite.prepare(`SELECT pil.item_id AS itemId, ${onInventorySql("pil")} AS counts, SUM(pil.quantity_micros) AS micros, MIN(si.internal_number) AS number
+  const billed = sqlite.prepare(`SELECT pil.item_id AS itemId, ${onInventorySql("pil")} AS counts, SUM(${goodsMicrosSql("pil")}) AS micros, MIN(si.internal_number) AS number
       FROM purchase_invoice_lines pil INNER JOIN purchase_invoices si ON si.id = pil.purchase_invoice_id
       WHERE si.purchase_order_id = ? AND si.document_status = 'posted' AND ${notFullyCredited(PURCHASE_ORDER_SIDE)} AND pil.item_id IS NOT NULL AND si.id NOT IN (SELECT value FROM json_each(?))
       GROUP BY 1, 2`).all(orderId, JSON.stringify(except.billIds ?? [])) as { itemId: string; counts: number; micros: number; number: string }[];
@@ -136,7 +137,7 @@ export function notStockedNotice(sqlite: Sqlite, receiptId: string): string | nu
 
 /** Goods on posted bills that no receipt brought yet, on the bill or its order: their cost waits on the inventory account. */
 export function billedNotReceived(sqlite: Sqlite, itemId: string): { number: string; leftMicros: number } | null {
-  const bills = sqlite.prepare(`SELECT si.id, si.internal_number AS number, si.purchase_order_id AS orderId, SUM(pil.quantity_micros) AS micros
+  const bills = sqlite.prepare(`SELECT si.id, si.internal_number AS number, si.purchase_order_id AS orderId, SUM(${goodsMicrosSql("pil")}) AS micros
       FROM purchase_invoice_lines pil INNER JOIN purchase_invoices si ON si.id = pil.purchase_invoice_id
       WHERE pil.item_id = ? AND ${onInventorySql("pil")} AND si.document_status = 'posted' AND ${notFullyCredited(PURCHASE_ORDER_SIDE)}
       GROUP BY si.id ORDER BY si.invoice_date, si.created_at`).all(itemId) as { id: string; number: string; orderId: string | null; micros: number }[];

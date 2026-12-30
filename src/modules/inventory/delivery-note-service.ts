@@ -1,5 +1,6 @@
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
+import { goodsMicrosSql } from "@/modules/documents/line-part";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import type { BaseStoredLine } from "@/modules/documents/document-types";
 import { getBusinessDb } from "@/core/db/business";
@@ -365,7 +366,7 @@ export function getDeliverySourceLines(
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const lines = sqlite.prepare(`
-    SELECT sil.id AS source_line_id, sil.item_id, sil.description, sil.description_rich, sil.quantity_micros, sil.net_amount_minor,
+    SELECT sil.id AS source_line_id, sil.item_id, sil.description, sil.description_rich, ${goodsMicrosSql("sil")} AS quantity_micros, sil.net_amount_minor,
       sil.project_id, si.customer_id, si.project_id AS header_project_id
     FROM sales_invoice_lines sil
     INNER JOIN sales_invoices si ON si.id = sil.invoice_id

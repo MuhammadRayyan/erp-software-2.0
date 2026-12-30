@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatMoney } from "@/core/format";
 import Decimal from "decimal.js";
+import { typedLinePartText } from "@/modules/documents/line-part";
 import { itemLineText } from "@/modules/inventory/item-line-text";
 import { projectOptions } from "@/modules/projects/project-options";
 import { currencyDecimalsError, itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
@@ -591,6 +592,8 @@ export function DocumentLineTable({
                 setValue(`lines.${index}.itemId`, itemId, { shouldDirty: true, shouldTouch: true });
                 // The item brings its own description: formatting of the one it replaces must not come back.
                 if (itemId && onItemSelect) setValue(`lines.${index}.descriptionRich`, null, { shouldDirty: true });
+                // Another item is no part of what was agreed.
+                if (line?.partQuantity) for (const field of ["partQuantity", "partUnitPrice"]) setValue(`lines.${index}.${field}`, "", { shouldDirty: true });
                 onItemSelect?.(index, itemId);
               }}
               ariaLabel={`Line ${index + 1} inventory item`}
@@ -610,8 +613,9 @@ export function DocumentLineTable({
       resizable: true,
       isVisible: showDescription,
       isEditable: true,
-      renderCell: ({ index, line, errors: rowErrors, handleKeyDown }) => {
+      renderCell: ({ index, line, errors: rowErrors, handleKeyDown, minorUnit: cellMinorUnit, currencyCode: cellCurrencyCode }) => {
         const lineError = (rowErrors?.lines as any)?.[index];
+        const partText = typedLinePartText(line, cellMinorUnit, (minor) => formatMoney(minor, cellCurrencyCode, cellMinorUnit));
         return (
           <div className="min-w-0">
             <LineDescriptionField
@@ -626,6 +630,7 @@ export function DocumentLineTable({
               }}
               onKeyDown={(e) => handleKeyDown(e, "description")}
             />
+            {partText && <p className="px-1.5 text-xs text-muted-foreground">{partText}</p>}
             {lineError?.description && (
               <p className="field-error">{lineError.description.message}</p>
             )}

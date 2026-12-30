@@ -211,15 +211,16 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     assert.deepEqual(Object.entries(partial ?? {}).filter(([, value]) => value !== undefined).map(([key]) => key).sort(), ["accountName", "iban"]);
     await pdfOk();
 
-    // The invoice's payment bank account has no IBAN: the next account with one prints.
+    // The invoice's payment bank account has no IBAN: nothing prints, and no other account is taken instead.
     const noIbanId = saveBankAccount(businessId, userId, { name: "No IBAN account", bankName: "Some Bank", currencyCode: "AED" });
     sqlite.prepare("UPDATE sales_invoices SET payment_bank_account_id = ? WHERE id = ?").run(noIbanId, invoiceId);
-    assert.equal(bankOf()?.iban, MAIN_SHOWN, "an account without an IBAN is skipped");
+    assert.equal(bankOf(), undefined, "only the chosen account prints");
 
     // A cash account never prints as bank details.
     sqlite.prepare("UPDATE bank_accounts SET iban = 'AE070331234567890123456', is_cash_account = 1 WHERE id = ?").run(noIbanId);
-    assert.equal(bankOf()?.iban, MAIN_SHOWN, "a cash account is skipped");
+    assert.equal(bankOf(), undefined, "a cash account never prints");
     sqlite.prepare("UPDATE bank_accounts SET is_cash_account = 0, iban = NULL WHERE id = ?").run(noIbanId);
+    sqlite.prepare("UPDATE sales_invoices SET payment_bank_account_id = NULL WHERE id = ?").run(invoiceId);
 
     // No bank account with an IBAN anywhere: no bank details, and the PDF still prints.
     sqlite.prepare("UPDATE bank_accounts SET iban = NULL WHERE id = ?").run(mainId);
