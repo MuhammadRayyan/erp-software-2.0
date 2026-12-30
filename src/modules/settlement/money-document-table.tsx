@@ -5,7 +5,7 @@ import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { BatchDocumentActions } from "@/components/batch/batch-document-actions";
 import { selectionColumn } from "@/components/batch/selection-column";
 import { useColumns } from "@/components/columns-dropdown";
-import { MONEY_KINDS, MONEY_LISTS, type MoneyListName } from "@/components/documents/settlement-document-config";
+import { MONEY_KINDS, MONEY_LISTS, moneyKindLabel, type MoneyListName } from "@/components/documents/settlement-document-config";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -30,7 +30,8 @@ import { totalIn } from "@/modules/documents/document-words";
 
 type Cell = { row: { original: MoneyDocumentRow } };
 const STATUSES = ["posted", "pending_approval", "draft", "void"].map((value) => ({ value, label: statusLabel(value) }));
-const kindOf = (row: MoneyDocumentRow) => MONEY_KINDS.find((kind) => kind.value === row.kind)!.label;
+const kindLabel = (list: MoneyListName) => (row: MoneyDocumentRow) => moneyKindLabel(list, MONEY_KINDS.find((kind) => kind.value === row.kind)!);
+const pluralOf = (list: MoneyListName, kind: (typeof MONEY_KINDS)[number]) => (kind.value === "other" ? (list === "payments" ? "Expenses" : MONEY_LISTS[list].other) : kind.plural);
 
 /** What each kind of row is, for its menu (`document-steps.ts`). */
 const ROW_KINDS = {
@@ -57,6 +58,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
   serverSnapshot?: ColumnVisibility;
 }) {
   const config = MONEY_LISTS[list];
+  const kindOf = useMemo(() => kindLabel(list), [list]);
   const { density } = useTableDensity();
   const statusOptions = useStatusOptions(STATUSES);
   const canView = { sales: useActionPermission("view", "sales"), purchases: useActionPermission("view", "purchases"), banking: useActionPermission("view", "banking") };
@@ -159,7 +161,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
             value={type}
             onChange={(value) => setFilter("type", value)}
             ariaLabel="Filter by type"
-            options={[{ value: "", label: "All types" }, ...kinds.map((kind) => ({ value: kind.value, label: kind.plural }))]}
+            options={[{ value: "", label: "All types" }, ...kinds.map((kind) => ({ value: kind.value, label: pluralOf(list, kind) }))]}
           />
         )}
         <DateRangeFilter
@@ -190,7 +192,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
       </ListToolbar>
       {hasActiveFilter && (
         <ActiveFiltersRow onClearAll={resetFilters}>
-          {type && <FilterChip onRemove={() => setFilter("type", "")}>Type: {MONEY_KINDS.find((kind) => kind.value === type)?.plural ?? type}</FilterChip>}
+          {type && <FilterChip onRemove={() => setFilter("type", "")}>Type: {MONEY_KINDS.filter((kind) => kind.value === type).map((kind) => pluralOf(list, kind))[0] ?? type}</FilterChip>}
           {fromDate && <FilterChip onRemove={() => setFilter("from", "")}>From: {formatDate(fromDate)}</FilterChip>}
           {toDate && <FilterChip onRemove={() => setFilter("to", "")}>To: {formatDate(toDate)}</FilterChip>}
           {status && <FilterChip onRemove={() => setFilter("status", "")}>Status: {statusLabel(status)}</FilterChip>}

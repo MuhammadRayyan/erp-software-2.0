@@ -122,11 +122,6 @@ export function StatementLineActions({ businessId, accountId, ledgerAccountId, c
           <DropdownMenuItem onSelect={() => setFinding(true)}>
             <Search className="size-4" /> Find other{others ? ` (${others})` : ""}
           </DropdownMenuItem>
-          <DropdownMenuItem permission="create" asChild>
-            <DetourLink href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}&statementLineId=${lineId}`}>
-              <Plus className="size-4" /> Bank transaction
-            </DetourLink>
-          </DropdownMenuItem>
           <DropdownMenuItem permission="edit" permissionModule="settings" asChild>
             <DetourLink href={`/b/${businessId}/settings/bank-rules?create=1&matchText=${encodeURIComponent(line.description)}&direction=${isMoneyIn ? "money_in" : "money_out"}&bankAccountId=${accountId}`}>
               <Sparkles className="size-4" /> Create bank rule

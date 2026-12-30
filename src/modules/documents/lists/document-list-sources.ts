@@ -345,7 +345,7 @@ function moneyList({ customer, supplier, other, entity, ids }: {
     joins: `INNER JOIN accounts a ON a.id = d.ledger_id LEFT JOIN bank_accounts ba ON ba.ledger_account_id = d.ledger_id ${CURRENCY_JOIN}`,
     columns: {
       id: "d.id", kind: "d.kind", number: "d.number", partyId: "d.party_id", partyName: "d.party_name", description: "d.description", date: "d.date",
-      bankAccountId: "ba.id", bankAccountName: account, reference: "d.reference", amountMinor: "d.amount_minor", baseMinor: "d.base_amount_minor",
+      bankAccountId: "CASE WHEN ba.is_owner = 0 THEN ba.id END", bankAccountName: account, reference: "d.reference", amountMinor: "d.amount_minor", baseMinor: "d.base_amount_minor",
       currencyCode: "d.currency_code", currencyMinorUnit: "cur.minor_unit", status: "d.document_status",
     },
     search: ["d.number", "d.party_name", "d.description", account, "d.reference"],

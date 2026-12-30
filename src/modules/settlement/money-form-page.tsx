@@ -116,11 +116,11 @@ const other = (type: "money_in" | "money_out") => (context: Context): Loaded => 
   const { businessId, userId, baseCurrency, query, bank, choice, listHref } = context;
   const form = getBankTransactionFormData(businessId, userId);
   const copy = query.copyOf ? copiedBankTransactionInput(businessId, userId, form, query.copyOf, type) : null;
-  if (copy) return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={copy} other={{ cancelHref: listHref }} /> };
+  if (copy) return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={copy} cancelHref={listHref} /> };
   const currency = form.bankAccounts.find((account) => account.id === bank?.id)?.currencyCode ?? baseCurrency;
   const initial = newBankTransactionInput(businessId, userId, form, { ...query, amount: amountIn(currency, query), type, bankAccountId: bank?.id });
   Object.assign(initial, typedRate(currency, initial.date, context));
-  return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={initial} other={{ choice, cancelHref: listHref }} /> };
+  return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={initial} choice={choice} cancelHref={listHref} /> };
 };
 
 /** What employees are owed: their unpaid payslips, saved as a salary payment. */

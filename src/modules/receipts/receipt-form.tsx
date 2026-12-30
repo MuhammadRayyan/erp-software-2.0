@@ -61,8 +61,8 @@ export function ReceiptForm({
     [invoices],
   );
   const formInitial = useMemo(
-    () => settlementFormInitial(initial, { partyId: initial.customerId, singleDocumentId: initial.invoiceId, documents, currency }),
-    [initial, documents, currency],
+    () => settlementFormInitial(initial, { partyId: initial.customerId, singleDocumentId: initial.invoiceId, documents, currency, spread: !editing }),
+    [initial, documents, currency, editing],
   );
 
   return (

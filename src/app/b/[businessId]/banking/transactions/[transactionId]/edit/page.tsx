@@ -25,7 +25,7 @@ export default async function EditBankTransactionPage({ params }: { params: Prom
       <Breadcrumbs businessId={businessId} items={[{ label: `${list.numberHeader}s`, href: `/b/${businessId}${list.basePath}` }, { label: number, href: `/b/${businessId}/banking/transactions/${transactionId}` }, { label: "Edit" }]} />
       <PageHeader title={`Edit ${list.noun} ${number}`} />
       <BankMatchNote businessId={businessId} userId={user.id} type="bank_transaction" id={transactionId} />
-      <BankTransactionForm businessId={businessId} transactionId={transactionId} posted={posted} editLock={editLock} currency={access.business.currency} {...form} initial={{ ...(posted ? input : offeredInput(input, form)), version: recordVersion(businessId, user.id, "bank_transactions", transactionId) }} />
+      <BankTransactionForm businessId={businessId} transactionId={transactionId} cancelHref={`/b/${businessId}/banking/transactions/${transactionId}`} posted={posted} editLock={editLock} currency={access.business.currency} {...form} initial={{ ...(posted ? input : offeredInput(input, form)), version: recordVersion(businessId, user.id, "bank_transactions", transactionId) }} />
     </div>
   );
 }

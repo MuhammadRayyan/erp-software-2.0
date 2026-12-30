@@ -79,7 +79,7 @@ export async function getRecordPaymentContextAction(
     const currency = settings.currencies.find((row) => row.code === document.currencyCode);
     // A foreign-currency bank account can only settle documents in its own currency.
     const { sqlite } = getBusinessDb(businessId, user.id);
-    const bankAccounts = settlementAccounts(sqlite)
+    const bankAccounts = settlementAccounts(sqlite, null, true)
       .filter((row) => takesCurrency(row, document.currencyCode))
       .map(({ id, name, currencyCode }) => ({ id, currencyCode, name: currencyCode ? `${name} · ${currencyCode}` : name }));
 

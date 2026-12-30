@@ -85,7 +85,7 @@ function readSides(sqlite: Sqlite, data: ReturnType<typeof bankTransferInputSche
   const accounts = sqlite.prepare(`
     SELECT ba.id, ba.ledger_account_id, ba.is_active AND a.is_active AS active
     FROM bank_accounts ba INNER JOIN accounts a ON a.id = ba.ledger_account_id
-    WHERE ba.id IN (?, ?)
+    WHERE ba.id IN (?, ?) AND ba.is_owner = 0
   `).all(data.fromBankAccountId, data.toBankAccountId) as { id: string; ledger_account_id: string; active: number }[];
   const kept = [current?.from_bank_account_id, current?.to_bank_account_id];
   if (accounts.length !== 2 || accounts.some((account) => !account.active && !kept.includes(account.id))) throw new Error("Choose two active bank or cash accounts.");

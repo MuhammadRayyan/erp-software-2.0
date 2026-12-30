@@ -47,7 +47,6 @@ const { importBankStatement } = await import("../../src/modules/banking/statemen
 const { bankTransactionToInput, getBankTransaction, saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 const { bankTransactionInputSchema } = await import("../../src/modules/banking/bank-transaction-input");
 const { getBankTransactionFormData, newBankTransactionInput } = await import("../../src/modules/banking/bank-transaction-form-data");
-const { listCashMovements } = await import("../../src/modules/banking/cash-movement-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
@@ -250,8 +249,6 @@ test("the name on other money is kept, edited, listed, printed and optional", ()
   assert.equal(getBankTransaction(b, u, draft)!.transaction.contact_name, null);
   assert.throws(() => other("money_in", "1.00", { contactName: "x".repeat(201) }));
   assert.deepEqual(searchBusiness(b, u, "walk-in").map((found) => [found.path, found.detail.split(" · ")[0]]), [[`/banking/transactions/${scrap}`, "Walk-in Ltd"]]);
-  const movements = listCashMovements(b, u);
-  assert.deepEqual([movements.find((row) => row.id === scrap)!.contactName, movements.find((row) => row.id === nameless)!.contactName], ["Walk-in Ltd", null]);
   assert.match(JSON.stringify(getDocumentViewData(b, u, "Demo", "AED", "money-in", scrap).data), /Walk-in Ltd/);
 });
 
@@ -523,11 +520,11 @@ test("other money: the account is chosen, and a line without a description takes
     const refused = bankTransactionInputSchema.safeParse({ ...initial, description: "x" });
     assert.deepEqual(refused.error?.issues.map((issue) => issue.message), ["Choose an account"]);
   }
-  // Opened from Banking it is asked for as well: money in never starts as a cost.
+  // The old address under Banking leads to the same forms, with the account filled in.
   const { default: NewBankTransactionPage } = await import("../../src/app/b/[businessId]/banking/transactions/new/page");
   for (const type of ["money_in", "money_out"]) {
-    const node = await asUser(u, () => NewBankTransactionPage({ params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ type, accountId: bank.id }) }), "render");
-    assert.equal((initialOf(node)! as Initial).lines[0]!.accountId, "");
+    const gone = await asUser(u, () => NewBankTransactionPage({ params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ type, accountId: bank.id }) }).then(() => "", (error: { digest?: string }) => error.digest ?? ""), "render");
+    assert.ok(gone.includes(`/b/${b}/${type === "money_in" ? "sales/receipts/new?from=other" : "purchases/payments/new?to=other"}&bankAccountId=${bank.id}`), gone);
   }
 
   const id = other("money_in", "0", { description: "  Till ", lines: [

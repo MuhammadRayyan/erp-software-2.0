@@ -198,10 +198,13 @@ function buildCommands(
   // Both forms take money of customers, suppliers and others: any one of the three is enough to open them.
   if (canCreate("banking") || (["sales", "purchases"] as const).some((mod) => canCreate(mod) && (requiresApproval || canPost(mod)))) {
     if (isNavPathVisible("/sales/receipts", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "Record receipt", hint: "Create", icon: Receipt, keywords: "new create add record customer receipt payment collection supplier refund money in", onSelect: go("/sales/receipts/new") });
+      actions.push({ group: "Create", label: "Record receipt", hint: "Create", icon: Receipt, keywords: "new create add record customer receipt payment collection supplier refund money in other income interest bank transaction", onSelect: go("/sales/receipts/new") });
     }
     if (isNavPathVisible("/purchases/payments", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "Record payment", hint: "Create", icon: HandCoins, keywords: "new create add record supplier vendor payment disbursement customer refund money out", onSelect: go("/purchases/payments/new") });
+      actions.push({ group: "Create", label: "Record payment", hint: "Create", icon: HandCoins, keywords: "new create add record supplier vendor payment disbursement customer refund money out bank transaction", onSelect: go("/purchases/payments/new") });
+      if (canCreate("banking")) {
+        actions.push({ group: "Create", label: "Record expense", hint: "Create", icon: HandCoins, keywords: "new create add expenses petrol fuel salik toll parking petty cash rent bank fee charges till receipt", onSelect: go("/purchases/payments/new?to=other") });
+      }
     }
   }
   if ((canCreate("sales") || canCreate("inventory")) && isNavPathVisible("/sales/delivery-notes", hiddenNavPaths)) {
@@ -222,7 +225,6 @@ function buildCommands(
     actions.push(
       { group: "Create", label: "New bank account", hint: "Create", icon: Banknote, keywords: "new create add bank account", onSelect: go("/banking/accounts/new?type=bank") },
       { group: "Create", label: "New cash account", hint: "Create", icon: Banknote, keywords: "new create add cash account petty", onSelect: go("/banking/accounts/new?type=cash") },
-      { group: "Create", label: "New bank transaction", hint: "Create", icon: Banknote, keywords: "new create add bank transaction money in out", onSelect: go("/banking/transactions/new") },
     );
     if (canPost("banking")) {
       actions.push({ group: "Create", label: "New transfer", hint: "Create", icon: ArrowRightLeft, keywords: "new create add bank transfer inter account", onSelect: go("/banking/transfers/new") });

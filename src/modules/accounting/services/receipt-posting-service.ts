@@ -26,7 +26,7 @@ export function postReceipt(
     throw new Error("Cannot post receipt because accounts receivable is not configured.");
   }
   const bankAccount = sqlite.prepare(`
-    SELECT id FROM accounts WHERE id = ? AND is_active = 1 AND subtype IN ('bank', 'cash')
+    SELECT id FROM accounts WHERE id = ? AND is_active = 1 AND (subtype IN ('bank', 'cash') OR id IN (SELECT ledger_account_id FROM bank_accounts WHERE is_owner = 1))
   `).get(receipt.bankAccountId);
   if (!bankAccount) throw new Error("Choose an active Bank or Cash account.");
   if (receipt.realizedFxAmountMinor !== 0

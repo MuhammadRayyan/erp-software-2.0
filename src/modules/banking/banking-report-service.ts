@@ -52,7 +52,7 @@ export function getSourceBankingStatus(
       bsl.id AS statement_line_id, bsl.transaction_date AS statement_date,
       br.id AS reconciliation_id, br.statement_date AS reconciliation_date, br.id IS NOT NULL AS reconciled
     FROM ${sourceTable} r
-    LEFT JOIN bank_accounts ba ON ba.${bankColumn} = r.bank_account_id
+    LEFT JOIN bank_accounts ba ON ba.${bankColumn} = r.bank_account_id AND ba.is_owner = 0
     LEFT JOIN bank_statement_match_items mi ON mi.source_type = ?
       AND mi.source_id = r.id AND mi.bank_account_id = ba.id
     LEFT JOIN bank_statement_lines bsl ON bsl.id = mi.statement_line_id

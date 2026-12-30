@@ -31,7 +31,7 @@ export const bankEntriesSql = (where: string) => `
   FROM bank_accounts ba
   INNER JOIN journal_lines jl ON jl.account_id = ba.ledger_account_id
   INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
-  WHERE je.status = 'posted' AND ${where}
+  WHERE je.status = 'posted' AND ba.is_owner = 0 AND ${where}
   GROUP BY ba.id, je.id`;
 
 /** The documents behind entries `e`. */

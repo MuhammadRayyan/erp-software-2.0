@@ -1,6 +1,6 @@
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import type { SettlementSubmitPayload } from "./settlement-allocation-form";
-import { safeParseMinorAmount, type SettlementOpenDocument } from "./settlement-allocation-math";
+import { allocateFifo, safeParseMinorAmount, type SettlementOpenDocument } from "./settlement-allocation-math";
 
 /** The fields a receipt or supplier-payment input shares (party id aside). */
 type SettlementInputLike = {
@@ -18,18 +18,21 @@ type SettlementInputLike = {
 
 /**
  * A receipt / supplier-payment input → the allocation form's starting values.
- * With no allocation list, a single prefilled document (`singleDocumentId`,
- * e.g. from "Record payment" on an invoice) gets it, as far as something is due on it (`documents`).
+ * A new one (`spread`) fills the party's open documents with its amount, the
+ * one it was opened from (`singleDocumentId`) first, then the oldest.
  */
 export function settlementFormInitial(
   initial: SettlementInputLike,
-  { partyId, singleDocumentId, documents = [], currency }: { partyId?: string | null; singleDocumentId?: string | null; documents?: readonly SettlementOpenDocument[]; currency: string },
+  { partyId, singleDocumentId, documents = [], currency, spread = false }: { partyId?: string | null; singleDocumentId?: string | null; documents?: readonly SettlementOpenDocument[]; currency: string; spread?: boolean },
 ) {
   const allocations: Record<string, string> = {};
+  const theirs = spread && partyId ? documents.filter((document) => document.counterpartyId === partyId && document.currencyCode === (initial.currencyCode || currency)) : [];
   if (initial.allocations?.length) {
     for (const allocation of initial.allocations) {
       if (allocation.invoiceId && allocation.amount) allocations[allocation.invoiceId] = allocation.amount;
     }
+  } else if (theirs.length) {
+    Object.assign(allocations, allocateFifo(theirs, safeParseMinorAmount(initial.amount, theirs[0].minorUnit), undefined, singleDocumentId ?? undefined));
   } else if (singleDocumentId && initial.amount) {
     const due = documents.find((document) => document.id === singleDocumentId);
     allocations[singleDocumentId] = due && safeParseMinorAmount(initial.amount, due.minorUnit) > due.balanceMinor ? minorToCurrencyInput(due.balanceMinor, due.minorUnit) : initial.amount;
@@ -46,6 +49,7 @@ export function settlementFormInitial(
     exchangeRateDate: initial.exchangeRateDate ?? "",
     exchangeRateSource: initial.exchangeRateSource ?? "",
     allocations,
+    firstDocumentId: singleDocumentId || undefined,
   };
 }
 

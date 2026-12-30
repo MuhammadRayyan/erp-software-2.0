@@ -71,7 +71,7 @@ const ACCOUNT_SELECT = `
       WHERE br.bank_account_id = ba.id AND br.status = 'completed'
       ORDER BY br.statement_date DESC, br.completed_at DESC LIMIT 1
     )
-    WHERE (@id IS NULL OR ba.id = @id)
+    WHERE ba.is_owner = 0 AND (@id IS NULL OR ba.id = @id)
   `;
 
 export const listBankAccounts = cache((businessId: string, userId: string, includeInactive = true) => {
@@ -207,7 +207,7 @@ export function saveBankAccount(
   const bankAccountId = editedId ?? (data.isCashAccount || data.currencyCode !== base.code ? undefined : untouchedReadyMadeBank(context.sqlite, data.ledgerAccountId)?.id);
   const id = bankAccountId ?? randomUUID();
   const current = bankAccountId
-    ? context.sqlite.prepare("SELECT id, name, iban, ledger_account_id, currency_code, is_cash_account FROM bank_accounts WHERE id = ?").get(bankAccountId) as { id: string; name: string; iban: string | null; ledger_account_id: string; currency_code: string; is_cash_account: number } | undefined
+    ? context.sqlite.prepare("SELECT id, name, iban, ledger_account_id, currency_code, is_cash_account FROM bank_accounts WHERE id = ? AND is_owner = 0").get(bankAccountId) as { id: string; name: string; iban: string | null; ledger_account_id: string; currency_code: string; is_cash_account: number } | undefined
     : undefined;
   if (bankAccountId && !current) throw new Error("Bank account not found.");
   if (editedId) assertUnchanged(context.sqlite, "bank_accounts", editedId, data.version, "account");

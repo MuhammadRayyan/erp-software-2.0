@@ -833,6 +833,12 @@ export const receipts = sqliteTable(
     baseAmountMinor: integer("base_amount_minor").notNull(),
     releasedCarryingAmountMinor: integer("released_carrying_amount_minor").notNull(),
     realizedFxAmountMinor: integer("realized_fx_amount_minor").notNull(),
+    /** The rest of `closedDocumentId` closed without money: a bank charge, or not worth chasing. Part of what the invoice counts as settled, never of `amountMinor`. */
+    closedMinor: integer("closed_minor").notNull().default(0),
+    baseClosedMinor: integer("base_closed_minor").notNull().default(0),
+    closedAs: text("closed_as", { enum: ["bank_charge", "write_off"] }),
+    closedAccountId: text("closed_account_id").references(() => accounts.id),
+    closedDocumentId: text("closed_document_id"),
     reference: text("reference"),
     description: text("description"),
     documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] })
@@ -1152,6 +1158,12 @@ export const supplierPayments = sqliteTable(
     baseAmountMinor: integer("base_amount_minor").notNull(),
     releasedCarryingAmountMinor: integer("released_carrying_amount_minor").notNull(),
     realizedFxAmountMinor: integer("realized_fx_amount_minor").notNull(),
+    /** The rest of `closedDocumentId` closed without money: a bank charge, or not worth chasing. Part of what the invoice counts as settled, never of `amountMinor`. */
+    closedMinor: integer("closed_minor").notNull().default(0),
+    baseClosedMinor: integer("base_closed_minor").notNull().default(0),
+    closedAs: text("closed_as", { enum: ["bank_charge", "write_off"] }),
+    closedAccountId: text("closed_account_id").references(() => accounts.id),
+    closedDocumentId: text("closed_document_id"),
     reference: text("reference"),
     description: text("description"),
     documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] }).notNull().default("posted"),
@@ -1503,6 +1515,8 @@ export const bankAccounts = sqliteTable(
     ledgerAccountId: text("ledger_account_id").notNull().references(() => accounts.id),
     isCashAccount: integer("is_cash_account", { mode: "boolean" }).notNull().default(false),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+    /** The one row that stands for the owner's own money (`OWNER_MONEY_ACCOUNT_ID`): on no list of accounts. */
+    isOwner: integer("is_owner", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -1592,6 +1606,8 @@ export const bankTransactions = sqliteTable(
     type: text("type", { enum: ["money_in", "money_out"] }).notNull(),
     /** Who the money is from or for, as typed. */
     contactName: text("contact_name"),
+    /** Of an expense with VAT: the supplier's TRN. */
+    contactTrn: text("contact_trn"),
     reference: text("reference"),
     description: text("description").notNull(),
     totalMinor: integer("total_minor").notNull(),
@@ -1698,7 +1714,8 @@ export const bankReconciliationItems = sqliteTable(
   {
     id: text("id").primaryKey(),
     reconciliationId: text("reconciliation_id").notNull().references(() => bankReconciliations.id, { onDelete: "cascade" }),
-    statementLineId: text("statement_line_id").notNull().references(() => bankStatementLines.id),
+    /** Empty: the entry was ticked by hand, without a bank file. */
+    statementLineId: text("statement_line_id").references(() => bankStatementLines.id),
     journalEntryId: text("journal_entry_id").notNull().references(() => journalEntries.id),
     createdAt: text("created_at").notNull(),
   },
@@ -1707,6 +1724,7 @@ export const bankReconciliationItems = sqliteTable(
     index("bank_reconciliation_statement_line_idx2").on(table.statementLineId),
     index("bank_reconciliation_item_reconciliation_idx").on(table.reconciliationId),
     index("bank_reconciliation_item_journal_idx").on(table.journalEntryId),
+    uniqueIndex("bank_reconciliation_ticked_idx").on(table.reconciliationId, table.journalEntryId).where(sql`${table.statementLineId} IS NULL`),
   ],
 );
 
@@ -3083,6 +3101,8 @@ export const payslips = sqliteTable(
     leaveMicros: integer("leave_micros"),
     /** Final payslip: the last working day. */
     lastDay: text("last_day"),
+    /** The employee's when it was posted, and again when it was edited. */
+    joiningDate: text("joining_date"),
     journalEntryId: text("journal_entry_id").references(() => journalEntries.id),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),

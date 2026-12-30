@@ -24,7 +24,7 @@ export function postSupplierPayment(
   } | undefined;
   if (!settings?.accounts_payable_account_id) throw new Error("Accounts payable account is not configured.");
   const bank = sqlite.prepare(`
-    SELECT id FROM accounts WHERE id = ? AND is_active = 1 AND subtype IN ('bank', 'cash')
+    SELECT id FROM accounts WHERE id = ? AND is_active = 1 AND (subtype IN ('bank', 'cash') OR id IN (SELECT ledger_account_id FROM bank_accounts WHERE is_owner = 1))
   `).get(payment.bankAccountId);
   if (!bank) throw new Error("Choose an active Bank or Cash account.");
   if (payment.realizedFxAmountMinor !== 0

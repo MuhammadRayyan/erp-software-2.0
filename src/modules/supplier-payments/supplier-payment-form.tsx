@@ -63,8 +63,8 @@ export function SupplierPaymentForm({
     [invoices],
   );
   const formInitial = useMemo(
-    () => settlementFormInitial(initial, { partyId: initial.supplierId, singleDocumentId: initial.purchaseInvoiceId || initial.invoiceId, documents, currency }),
-    [initial, documents, currency],
+    () => settlementFormInitial(initial, { partyId: initial.supplierId, singleDocumentId: initial.purchaseInvoiceId || initial.invoiceId, documents, currency, spread: !editing }),
+    [initial, documents, currency, editing],
   );
 
   return (

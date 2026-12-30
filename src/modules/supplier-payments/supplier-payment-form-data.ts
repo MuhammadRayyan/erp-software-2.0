@@ -12,7 +12,7 @@ type PaymentRecord = NonNullable<ReturnType<typeof getSupplierPayment>>;
 /** Everything the payment form chooses from; `record` when one is edited. */
 export function getSupplierPaymentFormData(businessId: string, userId: string, baseCurrency: string, record?: PaymentRecord) {
   const payment = record?.payment;
-  const { minorUnitOf, ...options } = getSettlementFormOptions(businessId, userId, baseCurrency, payment);
+  const { minorUnitOf, ...options } = getSettlementFormOptions(businessId, userId, baseCurrency, payment, true);
   const open = listPurchaseInvoices(businessId, userId, { status: "payment:open" }).filter((invoice) => invoice.document_status === "posted" && invoice.balanceMinor > 0);
   const own = payment ? ownShares(payment.document_status, record.allocations) : new Map<string, number>();
   const invoices = settleableDocuments(open, () => listPurchaseInvoices(businessId, userId, { supplierId: payment!.supplier_id }), own);

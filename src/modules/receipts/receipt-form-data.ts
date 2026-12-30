@@ -12,7 +12,7 @@ type ReceiptRecord = NonNullable<ReturnType<typeof getReceipt>>;
 /** Everything the receipt form chooses from; `record` when one is edited. */
 export function getReceiptFormData(businessId: string, userId: string, baseCurrency: string, record?: ReceiptRecord) {
   const receipt = record?.receipt;
-  const { minorUnitOf, ...options } = getSettlementFormOptions(businessId, userId, baseCurrency, receipt);
+  const { minorUnitOf, ...options } = getSettlementFormOptions(businessId, userId, baseCurrency, receipt, true);
   const open = listInvoices(businessId, userId, { status: "payment:open" }).filter((invoice) => invoice.documentStatus === "posted" && invoice.balanceMinor > 0);
   const own = receipt ? ownShares(receipt.document_status, record.allocations) : new Map<string, number>();
   const invoices = settleableDocuments(open, () => listInvoicesForCustomer(businessId, userId, receipt!.customer_id), own);

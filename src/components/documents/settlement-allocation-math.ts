@@ -18,24 +18,25 @@ export type SettlementOpenDocument = {
   cheques?: HeldCheque[];
 };
 
-/** Oldest first: by due date, then the document's date, then its number. The form lists them the way "Pay oldest first" fills them. */
+/** Oldest first: by due date, then the document's date, then its number. The form lists them the way a typed amount fills them. */
 export function compareOldestFirst(a: SettlementOpenDocument, b: SettlementOpenDocument): number {
   return (a.dueDate || a.invoiceDate).localeCompare(b.dueDate || b.invoiceDate)
     || a.invoiceDate.localeCompare(b.invoiceDate)
     || compareNamesNumeric(a.documentNumber, b.documentNumber);
 }
 
-/** Spreads up to `totalAmountMinor` over the open balances in the active currency, oldest first. */
+/** Spreads up to `totalAmountMinor` over the open balances in the active currency, `firstId` first, then the oldest. */
 export function allocateFifo(
   documents: SettlementOpenDocument[],
   totalAmountMinor: number,
   currencyCode?: string,
+  firstId?: string,
 ): Record<string, string> {
   if (totalAmountMinor <= 0) return {};
 
   const eligible = documents
     .filter((doc) => doc.balanceMinor > 0 && (!currencyCode || doc.currencyCode === currencyCode))
-    .sort(compareOldestFirst);
+    .sort((a, b) => Number(b.id === firstId) - Number(a.id === firstId) || compareOldestFirst(a, b));
 
   let remainingMinor = totalAmountMinor;
   const nextAllocations: Record<string, string> = {};

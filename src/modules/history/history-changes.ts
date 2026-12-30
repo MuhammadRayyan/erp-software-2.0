@@ -12,11 +12,11 @@ type Kind = "text" | "date" | "money" | "name" | "quantity" | "emirate" | "yesno
 type Field = readonly [column: string, label: string, kind: Kind];
 
 const HEADER_FIELDS: readonly Field[] = [
-  ["customer_id", "Customer", "name"], ["supplier_id", "Supplier", "name"], ["employee_id", "Employee", "name"], ["contact_name", "Name", "text"],
+  ["customer_id", "Customer", "name"], ["supplier_id", "Supplier", "name"], ["employee_id", "Employee", "name"], ["contact_name", "Name", "text"], ["contact_trn", "TRN", "text"],
   ["supplier_invoice_number", "Supplier's number", "text"], ["payslip_number", "Number", "text"],
   ["invoice_date", "Date", "date"], ["debit_note_date", "Date", "date"], ["date", "Date", "date"], ["tax_date", "Tax date", "date"], ["due_date", "Due date", "date"], ["period", "Month", "text"], ["last_day", "Last working day", "date"],
   ["bank_account_id", "Account", "name"], ["from_bank_account_id", "From account", "name"], ["to_bank_account_id", "To account", "name"], ["account_id", "Account", "name"], ["location_id", "Location", "name"], ["item_id", "Item", "name"],
-  ["amount_minor", "Amount", "money"], ["to_amount_minor", "Amount received", "money"], ["total_minor", "Total", "money"], ["net_amount_minor", "Net pay", "money"], ["monthly_deduction_minor", "Monthly deduction", "money"], ["deduct_from", "Deducted from", "text"], ["quantity_delta_micros", "Quantity", "quantity"], ["unit_cost_minor", "Unit cost", "money"],
+  ["amount_minor", "Amount", "money"], ["closed_minor", "Closed without money", "money"], ["to_amount_minor", "Amount received", "money"], ["total_minor", "Total", "money"], ["net_amount_minor", "Net pay", "money"], ["monthly_deduction_minor", "Monthly deduction", "money"], ["deduct_from", "Deducted from", "text"], ["quantity_delta_micros", "Quantity", "quantity"], ["unit_cost_minor", "Unit cost", "money"],
   ["currency_code", "Currency", "text"], ["exchange_rate_to_base", "Exchange rate", "text"], ["supply_emirate", "VAT emirate", "emirate"], ["amounts_include_tax", "Amounts include VAT", "yesno"], ["document_discount_value", "Discount on the total", "text"],
   ["project_id", "Project", "name"], ["sales_order_id", "Sales order", "name"], ["purchase_order_id", "Purchase order", "name"], ["quote_id", "Quote", "name"], ["sales_invoice_id", "Invoice", "name"], ["purchase_invoice_id", "Purchase invoice", "name"],
   ["reference", "Reference", "text"], ["subject", "Subject", "text"], ["reason", "Reason", "text"], ["narration", "Description", "text"], ["description", "Description", "text"], ["notes", "Notes", "text"], ["terms", "Terms", "text"],
