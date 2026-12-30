@@ -176,10 +176,11 @@ export function getEmptyCapabilities(): ModuleCapabilities {
  * those on stock with Inventory ("stock-files" are their CSV and PDF),
  * "financials" (profit, ledger, trial balance, VAT) with Accounting; the right
  * to Financial reports opens all but those on stock. "any-report" is the page
- * that lists them.
+ * that lists them. "costs" is what goods were bought for: whoever keeps stock
+ * or sells without a right to purchases or the books sees quantities only.
  */
 export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts" | "payments" | "documents" | "emails"
-  | "sales-reports" | "purchase-reports" | "stock-files" | "bank-reports" | "financials" | "any-report";
+  | "sales-reports" | "purchase-reports" | "stock-files" | "bank-reports" | "financials" | "any-report" | "costs";
 const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
   "delivery-notes": ["sales", "inventory"],
   "goods-receipts": ["purchases", "inventory"],
@@ -191,6 +192,7 @@ const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
   "stock-files": ["inventory", "reports"],
   "bank-reports": ["banking", "reports"],
   financials: ["accounting", "reports"],
+  costs: ["purchases", "accounting", "reports"],
   "any-report": ["reports", "accounting", "sales", "purchases", "banking", "inventory"],
 };
 /** The modules of a scope; a right in any one of them is enough. */

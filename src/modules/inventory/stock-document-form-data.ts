@@ -21,6 +21,7 @@ import { getDeliverySourceLines } from "./delivery-note-service";
 import type { GoodsReceiptInput } from "./goods-receipt-input";
 import { goodsReceiptLinesFromSource } from "./goods-receipt-service";
 import { listInventoryItemOptions } from "./inventory-item-service";
+import { maySeeCosts, withoutCosts } from "./item-costs";
 import { hasMovedStock } from "@/modules/documents/engine/stock-document-engine";
 import { itemLineText } from "./item-line-text";
 import { keepsStock } from "./stock-use";
@@ -193,7 +194,7 @@ export function newGoodsReceiptInput(businessId: string, userId: string, source:
   const lines = header ? goodsReceiptLinesFromSource(businessId, userId, source.invoiceId ? { invoiceId: source.invoiceId } : source.orderId ? { orderId: source.orderId } : { quoteId: source.quoteId }) : [];
   const item = source.itemId ? listInventoryItemOptions(businessId, userId).find((entry) => entry.id === source.itemId) : undefined;
   const minorUnit = getBaseCurrency(sqlite).minor_unit;
-  return {
+  const input: GoodsReceiptInput = {
     ...newDocument("goods-receipt", businessId, userId),
     supplierId: header?.party_id ?? source.partyId ?? "",
     purchaseQuoteId: source.quoteId ?? header?.purchase_quote_id ?? "",
@@ -207,5 +208,6 @@ export function newGoodsReceiptInput(businessId: string, userId: string, source:
       ? lines
       : [{ itemId: item?.id ?? "", description: item ? itemLineText(item) : "", quantity: "1", unitCost: minorToCurrencyInput(item?.purchasePriceMinor ?? 0, minorUnit), projectId: "", purchaseOrderLineId: "", purchaseInvoiceLineId: "" }],
   };
+  return maySeeCosts(businessId, userId) ? input : withoutCosts(input);
 }
 

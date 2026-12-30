@@ -2,6 +2,7 @@ import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
 import { getBaseCurrency } from "@/modules/currency/currency";
+import { maySeeCosts } from "@/modules/inventory/item-costs";
 import { changesBetween, type HistoryChange } from "./history-changes";
 import { contentHash, readHistory, readVersion, type DocumentVersion, type HistoryAction, type HistoryType } from "./history-service";
 
@@ -13,11 +14,13 @@ export function getDocumentHistory(businessId: string, userId: string, type: His
   const kept = readHistory(sqlite, type, id);
   if (!kept.length) return [];
   const now = readVersion(sqlite, type, id);
+  // What stock cost isn't for everybody who counts it.
+  const seen = (version: DocumentVersion) => (type !== "stock_adjustment" || maySeeCosts(businessId, userId) ? version : { ...version, header: version.header && { ...version.header, unit_cost_minor: null }, entries: [] });
   const base = getBaseCurrency(sqlite).code;
   return kept.flatMap(({ version, contentHash: hash, ...step }, index) => {
     const next = kept[index + 1]?.version ?? now;
     if (step.action === "edited" && next && contentHash(next) === hash) return [];
-    return [{ ...step, before: version, changes: step.action === "edited" && next ? changesBetween(version, next, base) : [] }];
+    return [{ ...step, before: seen(version), changes: step.action === "edited" && next ? changesBetween(seen(version), seen(next), base) : [] }];
   }).reverse();
 }
 

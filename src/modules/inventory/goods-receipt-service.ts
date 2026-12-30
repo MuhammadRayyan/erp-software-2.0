@@ -1,4 +1,5 @@
 import { assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
+import { maySeeCosts, withKnownCosts } from "./item-costs";
 import { carryLineFields, lineFieldsOf } from "@/modules/custom-fields/carry-custom-fields";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import type { BaseStoredLine } from "@/modules/documents/document-types";
@@ -365,7 +366,19 @@ export function saveGoodsReceipt(
   intent: InventoryDocumentIntent,
   receiptId?: string,
 ) {
-  return saveStockDocument(goodsReceiptDocument, businessId, userId, input, intent, receiptId);
+  return saveStockDocument(goodsReceiptDocument, businessId, userId, maySeeCosts(businessId, userId) ? input : costsKept(businessId, userId, input, receiptId), intent, receiptId);
+}
+
+/** Saved by somebody who may not see what it costs: the costs come from the receipt itself, its order, bill or quote, or the item. */
+function costsKept(businessId: string, userId: string, input: GoodsReceiptInput, receiptId?: string) {
+  const record = receiptId ? getGoodsReceipt(businessId, userId, receiptId) : null;
+  const { purchaseInvoiceId: invoiceId, purchaseOrderId: orderId, purchaseQuoteId: quoteId } = input;
+  const minorUnit = getBaseCurrency(getBusinessDb(businessId, userId).sqlite).minor_unit;
+  const linked = [...(invoiceId ? getReceiptSourceLines(businessId, userId, { invoiceId }) : []), ...(orderId ? getReceiptSourceLines(businessId, userId, { orderId }) : []), ...(quoteId ? getReceiptSourceLines(businessId, userId, { quoteId }) : [])];
+  return withKnownCosts(businessId, userId, input, record ? goodsReceiptToInput(record).lines : [], linked.map((row) => ({
+    itemId: String(row.item_id ?? ""), description: "", quantity: "", purchaseOrderLineId: String(row.source_line_id), purchaseInvoiceLineId: String(row.source_line_id),
+    unitCost: minorToInput(receiptSourceUnitCostMinor(row as unknown as ReceiptSourceRow, minorUnit), minorUnit),
+  })) as GoodsReceiptInput["lines"]);
 }
 
 /** Posts a draft as it was saved (from its page or its list). */
