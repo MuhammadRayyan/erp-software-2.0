@@ -63,6 +63,7 @@ export function journalSourceLabel(sourceType: string): string {
     opening_balance: "Opening balances",
     fx_revaluation: "FX revaluation",
     fx_revaluation_reversal: "FX revaluation reversal",
+    fx_revaluation_bank: "FX revaluation of bank accounts",
     fx_revaluation_void: "FX revaluation void",
     fx_revaluation_reversal_void: "FX revaluation reversal void",
   };
