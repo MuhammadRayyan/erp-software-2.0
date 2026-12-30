@@ -237,7 +237,7 @@ export async function handleSubmitJob(sqlite: Database.Database, businessId: str
     sqlite.prepare(`
       UPDATE einvoice_documents SET status = 'Failed', lease_until = NULL, next_attempt_at = ?, last_error = ?, updated_at = ?
       WHERE id = ? AND status = 'Submitting'
-    `).run(nextAt, finalAttempt ? `${message} — automatic retries exhausted; retry manually.` : message, nowIso, row.id);
+    `).run(nextAt, message, nowIso, row.id);
     logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "failed", `attempt ${attemptNumber} failed (${message})${finalAttempt ? "; automatic retries exhausted" : `; retrying at ${nextAt}`}`, { attempt: attemptNumber, transport: error instanceof ProviderTransportError });
     if (finalAttempt) return;
     throw error;

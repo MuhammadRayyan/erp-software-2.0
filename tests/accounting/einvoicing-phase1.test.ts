@@ -433,7 +433,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     for (let minutes = 0; minutes <= 600; minutes += 61) await drain(later(minutes));
     assert.equal(doc(down).status, "Failed");
     assert.equal(doc(down).next_attempt_at, null);
-    assert.match(doc(down).last_error!, /retries exhausted/);
+    assert.doesNotMatch(doc(down).last_error!, /retr/i, "the reason alone: the tab says that it isn't tried again");
     assert.equal(doc(down).attempt_count, 8);
     enable({ mockScenario: "accepted" });
     retryEInvoice(businessId, adminId, doc(down).id);

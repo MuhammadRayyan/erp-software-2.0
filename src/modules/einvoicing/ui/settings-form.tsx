@@ -149,7 +149,7 @@ export function EInvoiceSettingsForm({
         </dl>
         {elsewhere.length > 0 && (
           <ul className="divide-y divide-border rounded-md border border-border text-sm">
-            {elsewhere.map(({ fix, ruleId, sentences }) => <Missing key={fix.target} sentences={sentences} href={canConfigure ? fixHref(businessId, fix, "", ruleId) : undefined} />)}
+            {elsewhere.map(({ key, fix, ruleId, sentences }) => <Missing key={key} sentences={sentences} href={canConfigure ? fixHref(businessId, fix, "", ruleId) : undefined} />)}
           </ul>
         )}
         <div className="grid gap-4 md:grid-cols-2">

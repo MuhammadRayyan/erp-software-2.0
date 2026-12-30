@@ -5,6 +5,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { kickBackgroundRunner } from "@/core/jobs/runner";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { eInvoicingAllowedForAccount } from "@/modules/einvoicing/account-module";
 import { PAYMENT_MEANS_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
 import { SELLER_REGISTRATION_TYPE_CODES } from "@/modules/einvoicing/domain/codelists/registration-types";
 import { queueRefresh } from "@/modules/einvoicing/outbox/queue-refresh";
@@ -94,9 +95,9 @@ export function eInvoicingActive(settings: EInvoiceSettings) {
   return settings.enabled && settings.aspEnvironment !== "disabled";
 }
 
-/** The same for a page: while it is off, no form, list or setting outside of E-invoicing mentions it. */
+/** The same for a page: while it is off, here or for the whole account, no form, list or setting outside of E-invoicing mentions it. */
 export function eInvoicingOn(businessId: string, userId: string): boolean {
-  return eInvoicingActive(getEInvoiceSettings(businessId, userId));
+  return eInvoicingActive(getEInvoiceSettings(businessId, userId)) && eInvoicingAllowedForAccount(businessId);
 }
 
 export function getEInvoiceSettings(businessId: string, userId: string): EInvoiceSettings {

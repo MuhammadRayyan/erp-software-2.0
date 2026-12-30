@@ -54,10 +54,10 @@ export function MissingDetailsLine({ businessId, missing, editHref = "", back = 
   return (
     <p role="status" className={cn("text-xs text-muted-foreground", className)}>
       {label}
-      {missing.map(({ fix, ruleId, sentences, mayBePrivate }, index) => {
+      {missing.map(({ key, fix, ruleId, sentences, mayBePrivate }, index) => {
         const href = fixHref(businessId, fix, editHref, ruleId);
         return (
-          <span key={`${fix.target}:${fix.id ?? ""}`} className={index ? "block" : undefined}>
+          <span key={key} className={index ? "block" : undefined}>
             {sentences.join(" ")}{" "}
             {href && mayOpen(href) ? <><DetourLink back={back} href={href} className={LINK}>{FIX_ACTION[fix.target]}</DetourLink>{" "}</> : null}
             {mayBePrivate && fix.id ? <>{"· "}<PrivatePerson businessId={businessId} customerId={fix.id} source={source} onDone={onPrivate} />{" "}</> : null}
@@ -73,10 +73,10 @@ export function MissingDetailsList({ businessId, missing, editHref, source }: { 
   const mayOpen = useMayOpen();
   return (
     <ul className="divide-y divide-border">
-      {missing.map(({ fix, ruleId, sentences, mayBePrivate }) => {
+      {missing.map(({ key, fix, ruleId, sentences, mayBePrivate }) => {
         const href = fixHref(businessId, fix, editHref, ruleId);
         return (
-          <li key={`${fix.target}:${fix.id ?? ""}`} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+          <li key={key} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
             <div className="min-w-0 flex-1 text-sm">
               {sentences.map((sentence) => <p key={sentence}>{sentence}</p>)}
               {mayBePrivate && <p className="text-xs text-muted-foreground">Not registered for VAT? The TIN is enough.</p>}

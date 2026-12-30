@@ -69,7 +69,7 @@ export function lockMessage(sourceType: keyof typeof SOURCE_LABEL, status: EInvo
     case "Submitting":
     case "Submitted": return `Sent as an e-invoice.${change}`;
     case "Accepted": return `Delivered as an e-invoice.${change}`;
-    case "Failed": return "Locked while the e-invoice is being sent again.";
+    case "Failed": return `The provider may have this e-invoice already.${change}`;
     case "Held": return `This ${label}'s e-invoice is on hold. Release it in E-invoicing first.`;
     case "Rejected": return `Its e-invoice was rejected after it was sent.${change}`;
     default: return null;

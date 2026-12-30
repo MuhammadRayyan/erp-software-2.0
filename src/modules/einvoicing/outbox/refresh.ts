@@ -11,26 +11,35 @@ import { queueRefresh } from "./queue-refresh";
 /** How long one pass may take before the rest waits for the next one (it blocks other requests). */
 const PASS_MS = 500;
 
+/** The customer of a document. */
+const CUSTOMER = `SELECT 1 FROM customers c WHERE c.id = COALESCE(
+  (SELECT customer_id FROM sales_invoices WHERE d.source_type = 'sales_invoice' AND id = d.source_id),
+  (SELECT customer_id FROM sales_credit_notes WHERE d.source_type = 'sales_credit_note' AND id = d.source_id))`;
+const PRIVATE = "COALESCE(c.einvoice_party_kind, 'business') = 'consumer'";
+const SAME_TAX_GROUP = "COALESCE(c.einvoice_same_tax_group, 0) = 1";
+/** Nothing of it can be at a provider. */
+const NEVER_TRIED = "d.attempt_count = 0 AND NOT EXISTS (SELECT 1 FROM einvoice_submissions e WHERE e.document_id = d.id)";
+
 /**
  * What changed facts can change: e-invoices waiting for details, those this app
  * could not make (a later release may be able to), those that needed none
- * because e-invoicing was off, and those that needed none because of a customer
- * who is no private person, or not in the same tax group, any more.
+ * because e-invoicing was off, and both ways round those of a customer who
+ * became a private person or joined the same tax group, or is that no more.
+ * One that was asked to be sent (Queued) is left to go: that takes seconds, and
+ * "Cancel sending" is there.
  */
 const MAY_HAVE_CHANGED = `(
   d.status = 'NeedsData'
   OR ${statusSql("d").unsupported}
   OR (d.status = 'NotApplicable' AND d.not_applicable_code = 'off')
-  OR (d.status = 'NotApplicable' AND d.not_applicable_code IN ('consumer', 'excluded') AND EXISTS (
-    SELECT 1 FROM customers c
-    WHERE c.id = COALESCE((SELECT customer_id FROM sales_invoices WHERE d.source_type = 'sales_invoice' AND id = d.source_id), (SELECT customer_id FROM sales_credit_notes WHERE d.source_type = 'sales_credit_note' AND id = d.source_id))
-      AND CASE d.not_applicable_code WHEN 'consumer' THEN COALESCE(c.einvoice_party_kind, 'business') <> 'consumer' ELSE COALESCE(c.einvoice_same_tax_group, 0) = 0 END
-  ))
+  OR (d.status = 'NotApplicable' AND d.not_applicable_code IN ('consumer', 'excluded')
+    AND EXISTS (${CUSTOMER} AND NOT CASE d.not_applicable_code WHEN 'consumer' THEN ${PRIVATE} ELSE ${SAME_TAX_GROUP} END))
+  OR (d.status = 'Ready' AND ${NEVER_TRIED} AND EXISTS (${CUSTOMER} AND (${PRIVATE} OR ${SAME_TAX_GROUP})))
 )`;
 
 /**
  * After a customer, item, tax code, unit, bank account or business detail is
- * saved: e-invoices waiting for details are checked again in the background.
+ * saved: the e-invoices this may change are checked again in the background.
  * Never throws: saving a customer must not fail because of e-invoicing.
  */
 export function checkEInvoicesAgain(businessId: string, userId: string) {
@@ -68,7 +77,7 @@ export function handleRefreshJob(sqlite: Database.Database, businessId: string, 
       ${MAY_HAVE_CHANGED}
       OR (d.id IS NULL AND @start IS NOT NULL AND s.date >= @start)
       OR (d.status = 'NotApplicable' AND d.not_applicable_code = 'before_start' AND (@start IS NULL OR s.date >= @start))
-      OR (d.status = 'Ready' AND s.date < @start AND d.attempt_count = 0 AND NOT EXISTS (SELECT 1 FROM einvoice_submissions e WHERE e.document_id = d.id))
+      OR (d.status = 'Ready' AND s.date < @start AND ${NEVER_TRIED})
     )
     ORDER BY key
   `).all({ start: settings.startDate, after: (job?.payload as { after?: string } | undefined)?.after ?? "" }) as { source_type: EInvoiceSourceType; source_id: string; key: string }[];

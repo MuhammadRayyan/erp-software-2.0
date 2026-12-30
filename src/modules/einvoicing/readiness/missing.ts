@@ -3,10 +3,12 @@ import type { ReadinessFixTarget, ReadinessIssue } from "./rules";
 /**
  * What a document lacks, by the record that has it: one sentence that names
  * everything at once ("The customer's TRN and address are missing."), and the
- * one place to fill it in. Used by the invoice form, the draft, the E-invoice
+ * one place to fill it in: a page with two tabs is two places. Used by the invoice form, the draft, the E-invoice
  * tab, the register and the settings.
  */
 export type MissingFrom = {
+  /** Tells the entries of one list apart. */
+  key: string;
   fix: ReadinessIssue["fix"];
   sentences: string[];
   /** The rule of the first detail: the field to start in (ui/fix-href.ts). */
@@ -53,10 +55,11 @@ export function whatIsMissing(issues: readonly ReadinessIssue[]): MissingFrom[] 
   const groups = new Map<string, ReadinessIssue[]>();
   for (const issue of issues) {
     if (issue.severity !== "error") continue;
-    const key = `${issue.fix.target}:${issue.fix.id ?? ""}`;
+    const key = `${issue.fix.target}:${issue.fix.id ?? issue.fix.tab ?? ""}`;
     groups.set(key, [...(groups.get(key) ?? []), issue]);
   }
-  return [...groups.values()].map((group) => ({
+  return [...groups].map(([key, group]) => ({
+    key,
     fix: group[0].fix,
     ruleId: group[0].ruleId,
     sentences: sentencesOf(group),

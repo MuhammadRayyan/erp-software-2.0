@@ -7,7 +7,7 @@ import test from "node:test";
 // behind when it is switched off. One company name. Payloads are checked against the official PINT AE 1.0.5 Schematron.
 
 const { seedDemoData } = await import("../../src/core/db/seed");
-const { businesses } = await import("../../src/core/db/system-schema");
+const { businesses, users } = await import("../../src/core/db/system-schema");
 const { getSystemDb } = await import("../../src/core/db/system");
 const { eq } = await import("drizzle-orm");
 const { getBusinessDb } = await import("../../src/core/db/business");
@@ -85,8 +85,9 @@ test("everything missing is named at once: the business, its customer and the ta
   const bare = customer("Bare Buyer", { countryCode: "AE" });
   // The legal name is there from the start; number and authority come together, before a number was typed.
   assert.deepEqual(hint(bare), [
-    "Your company's trade licence number and address are missing.",
+    "Your company's trade licence number is missing.",
     "Your company's issuing authority is missing.",
+    "Your company's address is missing.",
     "The customer's TRN and address are missing.",
     "The payment method is missing.",
   ]);
@@ -165,6 +166,40 @@ test("a private customer needs no e-invoice; and becoming a business again bring
   assert.equal(getCustomer(b, u, person)!.einvoicePartyKind, "business");
 });
 
+test("a customer who becomes a private person, or joins the tax group, takes his unsent e-invoices off the list", () => {
+  const make = (name: string) => { const id = customer(name, { ...address, trn: "100234567800003" }); return { id, invoice: post(id), tried: post(id), queued: post(id) }; };
+  const palm = make("Palm Good LLC");
+  const group = make("Group Sister LLC");
+  for (const { invoice, tried, queued } of [palm, group]) {
+    assert.deepEqual([doc(invoice).status, doc(tried).status], ["Ready", "Ready"]);
+    // Tried once: the provider may have it, so nothing changes it by itself.
+    sqlite.prepare("UPDATE einvoice_documents SET attempt_count = 1 WHERE id = ?").run(doc(tried).id);
+    service.submitEInvoice(b, u, doc(queued).id);
+  }
+  service.customerIsPrivate(b, u, palm.id, null);
+  sqlite.prepare("UPDATE customers SET einvoice_same_tax_group = 1 WHERE id = ?").run(group.id);
+  const others = one<{ n: number }>("SELECT COUNT(*) AS n FROM einvoice_documents WHERE status = 'Ready'").n;
+  handleRefreshJob(sqlite, b);
+  assert.deepEqual([doc(palm.invoice).status, doc(palm.invoice).not_applicable_code], ["NotApplicable", "consumer"]);
+  assert.deepEqual([doc(group.invoice).status, doc(group.invoice).not_applicable_code], ["NotApplicable", "excluded"]);
+  assert.throws(() => service.submitEInvoice(b, u, doc(palm.invoice).id), /can't be sent/);
+  for (const { tried, queued } of [palm, group]) assert.deepEqual([doc(tried).status, doc(queued).status], ["Ready", "Queued"], "one tried before, and one on its way, are left alone");
+  assert.equal(one<{ n: number }>("SELECT COUNT(*) AS n FROM einvoice_documents WHERE status = 'Ready'").n, others - 2, "nobody else's");
+  for (const { queued } of [palm, group]) service.cancelQueuedEInvoice(b, u, doc(queued).id);
+  handleRefreshJob(sqlite, b);
+  assert.equal(doc(palm.queued).not_applicable_code, "consumer", "taken off the queue, it follows too");
+});
+
+test("\"Private person\" settles no document of another customer", () => {
+  const person = customer("Somebody Else", { countryCode: "AE" });
+  const theirs = post(buyer);
+  mark(theirs, "Rejected", "provider");
+  service.customerIsPrivate(b, u, person, { type: "sales_invoice", id: theirs });
+  assert.equal(getCustomer(b, u, person)!.einvoicePartyKind, "consumer");
+  assert.equal(doc(theirs).status, "Rejected");
+  mark(theirs, "Ready", null);
+});
+
 test("a refused invoice that was cancelled is done with, whatever refused it", () => {
   const count = () => service.countEInvoicesToDo(b, u);
   const id = post(buyer);
@@ -238,7 +273,13 @@ test("one company name: renaming reaches the papers, posted ones keep theirs, an
   assert.equal(getInvoice(b, u, before)!.invoice.sellerLegalName, "Marina Cooling LLC");
   assert.equal(sellerOf(before), "Marina Cooling LLC", "paper and e-invoice name the seller they were posted with");
   assertOfficiallyValid(before);
-  assert.equal(sellerOf(post(buyer)), "Marina Climate LLC");
+  assert.deepEqual(panel(before).document!.nameChanged, { on: "Marina Cooling LLC", now: "Marina Climate LLC" }, "the tab says so while it isn't sent");
+  mark(before, "Accepted", null);
+  assert.equal(panel(before).document!.nameChanged, null);
+  mark(before, "Ready", null);
+  const renamed = post(buyer);
+  assert.equal(sellerOf(renamed), "Marina Climate LLC");
+  assert.equal(panel(renamed).document!.nameChanged, null);
 
   // A legal name of its own stays; the trading name in the profile reaches the list of businesses.
   updateBusinessProfile(b, u, { ...getBusinessProfile(b, u), legalName: "Marina Climate Trading LLC", tradingName: "Marina Climate" } as never);
@@ -256,6 +297,17 @@ test("one company name: renaming reaches the papers, posted ones keep theirs, an
   const nameless = post(buyer);
   assert.equal(sellerOf(nameless), "Marina Air (Imported)");
   assertOfficiallyValid(nameless);
+});
+
+test("switched off for the whole account by the platform, no form asks for e-invoice details", () => {
+  assert.equal(eInvoicingOn(b, u), true);
+  const owner = getSystemDb().select().from(businesses).where(eq(businesses.id, b)).get()!.ownerUserId;
+  // The platform admin's own businesses always keep it: another owner, whose account lacks the module.
+  getSystemDb().update(users).set({ allowedModulesJson: JSON.stringify(["sales", "settings"]) }).where(eq(users.id, standard.id)).run();
+  getSystemDb().update(businesses).set({ ownerUserId: standard.id }).where(eq(businesses.id, b)).run();
+  assert.equal(eInvoicingOn(b, u), false);
+  getSystemDb().update(businesses).set({ ownerUserId: owner }).where(eq(businesses.id, b)).run();
+  assert.equal(eInvoicingOn(b, u), true);
 });
 
 test("a TRN the e-invoice refuses is marked, not refused; the settings list the tab only to those who have it", () => {

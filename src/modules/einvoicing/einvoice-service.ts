@@ -188,11 +188,14 @@ export function recheckEInvoice(businessId: string, userId: string, sourceType: 
 /**
  * "Private person" beside a missing TRN: the customer gets no e-invoices.
  * `source`: the posted document it was said on, settled at once; his others
- * follow in the background.
+ * follow in the background. A document of another customer is left alone.
  */
 export function customerIsPrivate(businessId: string, userId: string, customerId: string, source: { type: EInvoiceSourceType; id: string } | null) {
   markCustomerPrivate(businessId, userId, customerId);
-  if (source) recordEInvoiceAtPosting(context(businessId, userId), { businessId, userId, sourceType: source.type, sourceId: source.id, reason: "recheck", background: true });
+  if (!source) return;
+  const sqlite = context(businessId, userId);
+  const owner = sqlite.prepare(`SELECT customer_id FROM ${source.type === "sales_invoice" ? "sales_invoices" : "sales_credit_notes"} WHERE id = ?`).pluck().get(source.id);
+  if (owner === customerId) recordEInvoiceAtPosting(sqlite, { businessId, userId, sourceType: source.type, sourceId: source.id, reason: "recheck", background: true });
 }
 
 /** Re-check the NeedsData documents among `documentIds` (those the register shows). Never sends. */
@@ -284,6 +287,8 @@ export type EInvoicePanelData = {
     notApplicableCode: NotApplicableCode | null;
     /** The buyer is on a predefined address (not on the network): the e-invoice only reaches the FTA, so the PDF still has to be sent. */
     buyerOffNetwork: boolean;
+    /** Not sent yet, and the business has another legal name now than the document was posted with. */
+    nameChanged: { on: string; now: string } | null;
     /** Nothing reaches the customer or the FTA, and there is no deadline. */
     practice: boolean;
     /** A refused invoice that these credit notes cancel in full: it is done with. */
@@ -348,10 +353,13 @@ export function getEInvoicePanel(businessId: string, userId: string, sourceType:
   const validation = parseValidation(row.validation_json);
   let typeCode: string | null = null;
   let buyerOffNetwork = false;
+  let nameChanged: { on: string; now: string } | null = null;
   try {
     const canonical = parseCanonical(row.canonical_json);
     typeCode = canonical?.typeCode ?? null;
     buyerOffNetwork = isPredefinedEndpoint(canonical?.buyer.endpoint?.id);
+    const present = readSellerParty(sqlite, settings, null, getBusinessName(businessId)).legalName;
+    if (canonical && isRebuildable(row) && canonical.seller.legalName !== present) nameChanged = { on: canonical.seller.legalName, now: present };
   } catch { typeCode = null; }
   const attempts = (sqlite.prepare(`
     SELECT attempt_number, status, provider_key, provider_environment, submitted_at, responded_at, response_code, error_message, exchange_status, reporting_status
@@ -384,6 +392,7 @@ export function getEInvoicePanel(businessId: string, userId: string, sourceType:
       notApplicableReason: row.not_applicable_reason,
       notApplicableCode: row.not_applicable_code,
       buyerOffNetwork,
+      nameChanged,
       practice: isPractice(row.environment),
       cancelledBy: cancelledBy.map(({ id, number }) => ({ id, number })),
       missing: whatIsMissing(validation.readiness),
