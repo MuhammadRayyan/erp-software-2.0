@@ -214,7 +214,8 @@ test("the PDF prints what is on the note: its lines and links, never what the st
   const { quote_number: quoteNumber, order_number: orderNumber } = deliveries.getDeliveryNote(businessId, userId, id)!.delivery as Record<string, string>;
 
   const plain = text("delivery-note", id);
-  for (const expected of ["DELIVERY NOTE", "Site Customer", "LPO-77", quoteNumber, orderNumber, "Block C", "Level 2 plant room", "Handed to the guard", "Pump overhaul", "Valve as typed"]) assert.ok(plain.text.includes(expected), `${expected} printed`);
+  for (const expected of ["DELIVERY NOTE", "Site Customer", "LPO-77", "Block C", "Level 2 plant room", "Handed to the guard", "Pump overhaul", "Valve as typed"]) assert.ok(plain.text.includes(expected), `${expected} printed`);
+  for (const own of [quoteNumber, orderNumber]) assert.ok(!plain.text.includes(own), `${own} is ours, printed only when ticked`);
   assert.doesNotMatch(plain.text, /1,000\.00|250\.00|80\.00|Unit price|Amount/, "no amounts unless asked for");
   assert.deepEqual(plain.data.lines.map((row) => row.amount.replace(/[^\d.,]/g, "")), ["1,000.00", "80.00", ""]);
   assert.match(plain.data.total, /1,080\.00/, "prices as typed, not the stock's cost");
