@@ -57,7 +57,7 @@ type PostedMonth = {
   takenMicros: number;
   takenMinor: number;
 };
-type SalaryLine = { employeeId: string; period: string; itemId: string | null; kind: string | null; amountMinor: number };
+type SalaryLine = { employeeId: string; period: string; itemId: string | null; kind: string | null; /** Not every month the same: no part of a salary. */ isVariable: number; amountMinor: number };
 type Corrected = { employeeId: string; period: string; amountMinor: number; micros: number };
 type Sources = {
   months: readonly PostedMonth[];
@@ -122,7 +122,7 @@ function readSources(sqlite: Sqlite, period: string, { employeeId, employeeIds, 
 
 /** The salary lines of posted months: only for the few people whose raise or dates make them matter. */
 const readSalaryLines = (sqlite: Sqlite, employeeIds: readonly string[], exceptPayslipId = "") => (employeeIds.length ? sqlite.prepare(`
-  SELECT p.employee_id AS employeeId, p.period, l.item_id AS itemId, i.kind, SUM(l.amount_minor) AS amountMinor
+  SELECT p.employee_id AS employeeId, p.period, l.item_id AS itemId, i.kind, COALESCE(i.is_variable, 0) AS isVariable, SUM(l.amount_minor) AS amountMinor
   FROM payslips p INNER JOIN payslip_lines l ON l.payslip_id = p.id AND l.type = 'earnings' AND l.corrects_period IS NULL LEFT JOIN payslip_items i ON i.id = l.item_id
   WHERE p.document_status = 'posted' AND p.id <> ? AND p.employee_id IN (SELECT value FROM json_each(?)) GROUP BY p.employee_id, p.period, l.item_id
 `).all(exceptPayslipId, JSON.stringify(employeeIds)) as SalaryLine[] : []);
@@ -178,8 +178,10 @@ function correctionsOf(person: Person, salaries: readonly Salary[], sources: Sou
   /** What a month was made for above the salary that is valid in it now, for days of it: never beyond what its payslip, perhaps corrected by hand, really paid. */
   const overOf = (month: PostedMonth, days: number, unpaid: number) => {
     const target = earned(salaryFor(salaries, month.period)?.items ?? []);
+    // Also an allowance that is no part of any salary now.
+    const paid = addMinor(sources.lines.filter((line) => line.period === month.period && !line.isVariable && (line.kind === null || line.kind === "basic")).map((line) => line.amountMinor));
     const paidDays = month.paidDays ?? employedDays(month.period, person.joiningDate, person.leavingDate);
-    return month.salaryMinor <= target ? 0 : Math.min(partOfMonth(month.salaryMinor - target, month.period, days, unpaid), Math.max(0, paidFor(month) - partOfMonth(target, month.period, paidDays, 0)));
+    return month.salaryMinor <= target ? 0 : Math.min(partOfMonth(month.salaryMinor - target, month.period, days, unpaid), Math.max(0, paid - partOfMonth(target, month.period, paidDays, 0)));
   };
   // The other way round, for whoever is told before a salary is corrected: made for more than the salary now says, and differences paid beyond what was short.
   const touched = options.above === undefined ? [] : worked.filter((month) => month.period >= options.above! && month.days > 0);

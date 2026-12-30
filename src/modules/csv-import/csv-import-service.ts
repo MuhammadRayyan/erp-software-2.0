@@ -319,7 +319,8 @@ function importEmployees(businessId: string, userId: string, sqlite: Sqlite, fie
           documents: DOCUMENT_COLUMNS.map(({ type, number, expiryDate }) => ({ type, number: text(number), expiryDate: text(expiryDate) })),
         } as EmployeeInput);
         // The days left now, or on the day the file says: from then on the balance is worked out.
-        if (annualLeaveLeft) saveLeave(businessId, userId, { employeeId, type: "balance", fromDate: text("annualLeaveOn") ?? balanceDay(text("joiningDate"), text("leavingDate")), toDate: text("annualLeaveOn") ?? today, daysMicros: Math.round(Number(annualLeaveLeft) * 1_000_000) });
+        const day = (annualLeaveOn as string | undefined) ?? balanceDay(text("joiningDate"), text("leavingDate"));
+        if (annualLeaveLeft) saveLeave(businessId, userId, { employeeId, type: "balance", fromDate: day, toDate: day, daysMicros: Math.round(Number(annualLeaveLeft) * 1_000_000) });
       } catch (error) {
         throw error instanceof ZodError ? new ZodError(error.issues.map((issue) => ({ ...issue, path: [employeeColumn(issue.path)] }))) : error;
       }

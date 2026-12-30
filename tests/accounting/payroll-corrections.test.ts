@@ -416,6 +416,12 @@ test("what is taken back of a lowered salary goes by the days and the leave, and
   byHand(ben, JAN, [line(BASIC, 870_000)], { id: post(ben, JAN)[0] });
   lower(ben, 870_000);
   assert.equal(row(FEB, ben).netMinor, 870_000);
+  // An allowance that is gone from the salary counts as paid, one paid once beside it doesn't.
+  const dan = employee(900_000, { payItems: [{ itemId: BASIC, amountMinor: 700_000 }, { itemId: HOUSING, amountMinor: 200_000 }] });
+  post(dan, JAN);
+  byHand(dan, JAN, [line(BONUS, 50_000)]);
+  lower(dan, 800_000);
+  assert.equal(row(FEB, dan).netMinor, 700_000);
   // A final payslip takes it all.
   const cid = employee(900_000);
   post(cid, JAN);

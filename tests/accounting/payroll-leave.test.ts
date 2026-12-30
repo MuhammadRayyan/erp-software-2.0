@@ -94,13 +94,14 @@ test("a balance within the first year still brings the rest of that year's thirt
   assert.deepEqual(["2025-07-31", "2025-12-31"].map((day) => balance(ann, day)!.leftMicros / DAY), [14, 30]);
 });
 
-test("without a joining date a balance goes on by the day; leave other than annual takes nothing off it", () => {
+test("without a joining date a balance goes on by the day; sick and other leave take nothing off it, an unpaid day is no service", () => {
   const { employee, leave, balance } = books("Undated LLC");
   const ann = employee("Ann", { joiningDate: null, annualLeaveDays: 22 });
   assert.equal(balance(ann, "2026-06-30"), undefined);
   leave(ann, "balance", "2026-06-30", "2026-06-30", 10);
   for (const [type, day] of [["sick", "2026-07-01"], ["unpaid", "2026-07-02"], ["other", "2026-07-03"]]) leave(ann, type, day, day, 1);
-  assert.equal(balance(ann, "2027-06-30")!.leftMicros, 32 * DAY);
+  // A year brings 22, less one day of it.
+  assert.equal(balance(ann, "2027-06-30")!.leftMicros, 31_939_726);
 });
 
 test("taken until today, booked after it; leave from the day of the balance on comes off it", () => {
