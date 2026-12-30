@@ -15,6 +15,7 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 - **VAT return:** *Documents* counts documents, not their lines, and sales without an emirate have a row of their own, so the emirates add up to the total.
 - **Payslips:** a deduction that stands under Earnings (or the other way round) is no longer posted; the message says where to put it.
 - **Bank reconciliation:** a payment that a completed reconciliation counts as paid can't be deleted or changed; if the money came back, record that on its day.
+- **Fixed:** a page could load itself a second time just after it opened and undo a click made meanwhile, and a list opened while a new form was still starting closed again.
 
 ## 2026-12-28 (One form for receipts and payments, refunds, delivery notes linked from the invoice, Cancel or correct; business schema v95)
 
