@@ -1,16 +1,18 @@
 import { vatAnswered } from "@/modules/tax/vat-answer";
 import { getBusinessDb } from "@/core/db/business";
+import { getBusinessName } from "@/core/db/access-rows";
 import { enqueueOrExpediteJob } from "@/core/jobs/job-queue";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { getBusinessTodayIso } from "@/core/format";
 import { validIsoDate } from "@/core/dates";
 import { buildLikePattern, clampPositiveInt, DEFAULT_LIST_PAGE_SIZE, MAX_LIST_PAGE_SIZE } from "@/modules/shared/list-query-helpers";
-import { displayStatus, isOverdue, statusSql, type EInvoiceDisplayStatus, type NotApplicableCode } from "./domain/status";
+import { displayStatus, isOverdue, isPractice, shownWhileOff, statusSql, type EInvoiceDisplayStatus, type NotApplicableCode } from "./domain/status";
 import { refusal } from "./domain/status-words";
 import { logger } from "@/core/logger";
 import { parseCanonical } from "./domain/canonical";
 import type { EInvoiceSourceType } from "./mapping/build-canonical";
+import { JOB_REFRESH } from "./outbox/job-kinds";
 import {
   getEInvoiceDocument,
   getEInvoiceDocumentBySource,
@@ -33,8 +35,12 @@ import { fatalIssues, validatorAvailable } from "./outbox/validation";
 import { readBuyerParty, readSellerParty } from "./mapping/parties";
 import { draftLineFacts } from "./mapping/build-canonical";
 import { documentTypeCode, isOutOfScopeType } from "./domain/document-type";
-import { buyerIssues, lineIssues, paymentMeansIssue, sellerIssues, unmarkedExportIssue, type ReadinessIssue } from "./readiness/rules";
+import { whatIsMissing, type MissingFrom } from "./readiness/missing";
+import { buyerIssues, lineIssues, paymentAccountIssue, paymentMeansIssue, sellerIssues, unmarkedExportIssue, type ReadinessIssue } from "./readiness/rules";
+import { printedBankDetails } from "@/modules/document-templates/bank-details";
+import { listInvoiceNotes, notesCancelling, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { notApplicable } from "./mapping/applicability";
+import { markCustomerPrivate } from "@/modules/customers/customer-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { eInvoicingActive, readEInvoiceSettings } from "./settings-service";
 import { sourceLockReason } from "@/modules/documents/source-mutability";
@@ -60,7 +66,7 @@ function requireDocument(businessId: string, userId: string, documentId: string)
 
 function requireActive(sqlite: ReturnType<typeof context>) {
   const settings = readEInvoiceSettings(sqlite);
-  if (!eInvoicingActive(settings)) throw new Error("E-invoicing is turned off. Enable it in Settings › E-invoicing.");
+  if (!eInvoicingActive(settings)) throw new Error("E-invoicing is turned off. Turn it on in Settings › Tax › E-invoicing.");
   return settings;
 }
 
@@ -75,10 +81,10 @@ export function submitEInvoice(businessId: string, userId: string, documentId: s
   // Built under an older PINT AE release and never sent: regenerate it under the current one first.
   const row = isStaleSpecification(sqlite, found) ? upgradeStaleSpecification(sqlite, businessId, found.id) ?? found : found;
   if (row.status === "Rejected" && row.rejection_stage !== "provider") {
-    throw new EInvoiceRefusal("This e-invoice was rejected after it was transmitted and cannot be sent again. Correct it with a credit note.");
+    throw new EInvoiceRefusal("This e-invoice was rejected after it was sent, so it can't be sent again.");
   }
   if (row.status !== "Ready" && row.status !== "Rejected") {
-    throw new EInvoiceRefusal(row.status === "NeedsData" ? "Fix the listed issues first, then check again." : refusal("send", displayStatus(row.status, row.not_applicable_code)));
+    throw new EInvoiceRefusal(row.status === "NeedsData" ? "Some details are still missing." : refusal("send", displayStatus(row.status, row.not_applicable_code)));
   }
   if (!row.xml_payload) throw new EInvoiceRefusal("Click \"Check again\" to build the e-invoice first.");
   // Built before v79 with the registration number as the buyer identifier, and this payload never transmitted: "Check again" first.
@@ -179,6 +185,16 @@ export function recheckEInvoice(businessId: string, userId: string, sourceType: 
   return result;
 }
 
+/**
+ * "Private person" beside a missing TRN: the customer gets no e-invoices.
+ * `source`: the posted document it was said on, settled at once; his others
+ * follow in the background.
+ */
+export function customerIsPrivate(businessId: string, userId: string, customerId: string, source: { type: EInvoiceSourceType; id: string } | null) {
+  markCustomerPrivate(businessId, userId, customerId);
+  if (source) recordEInvoiceAtPosting(context(businessId, userId), { businessId, userId, sourceType: source.type, sourceId: source.id, reason: "recheck", background: true });
+}
+
 /** Re-check the NeedsData documents among `documentIds` (those the register shows). Never sends. */
 export function recheckNeedsData(businessId: string, userId: string, documentIds: readonly string[]) {
   assertMutationPermission(businessId, userId, "einvoicing", "submit");
@@ -220,20 +236,22 @@ export function eInvoiceSourceLock(businessId: string, userId: string, sourceTyp
 
 /**
  * E-invoice status per document for a list page, or null when the column should not show
- * (no View permission, or e-invoicing is off and was never used in this business).
+ * (no View permission, or e-invoicing is off and no provider ever had one). A document
+ * that needs no e-invoice has none here.
  */
 export function eInvoiceStatusesForList(businessId: string, userId: string, sourceType: EInvoiceSourceType, sourceIds: string[]): Record<string, EInvoiceDisplayStatus> | null {
   if (!hasActionPermission(businessId, userId, "einvoicing", "view")) return null;
   const sqlite = context(businessId, userId);
-  const used = eInvoicingActive(readEInvoiceSettings(sqlite)) || Boolean(sqlite.prepare("SELECT 1 FROM einvoice_documents LIMIT 1").get());
-  if (!used) return null;
+  const rules = statusSql("d");
+  const active = eInvoicingActive(readEInvoiceSettings(sqlite));
+  if (!active && !sqlite.prepare(`SELECT 1 FROM einvoice_documents d WHERE ${rules.shownWhileOff} LIMIT 1`).get()) return null;
   const result: Record<string, EInvoiceDisplayStatus> = {};
   if (!sourceIds.length) return result;
   const rows = sqlite.prepare(`
-    SELECT source_id, status, not_applicable_code FROM einvoice_documents
-    WHERE source_type = ? AND source_id IN (SELECT value FROM json_each(?))
-  `).all(sourceType, JSON.stringify(sourceIds)) as { source_id: string; status: EInvoiceStatus; not_applicable_code: string | null }[];
-  for (const row of rows) result[row.source_id] = displayStatus(row.status, row.not_applicable_code);
+    SELECT d.source_id, d.status, d.not_applicable_code, ${rules.cancelled} AS cancelled FROM einvoice_documents d
+    WHERE d.source_type = ? AND d.source_id IN (SELECT value FROM json_each(?)) AND NOT ${rules.notNeeded}${active ? "" : ` AND ${rules.shownWhileOff}`}
+  `).all(sourceType, JSON.stringify(sourceIds)) as { source_id: string; status: EInvoiceStatus; not_applicable_code: string | null; cancelled: number }[];
+  for (const row of rows) result[row.source_id] = displayStatus(row.status, row.not_applicable_code, Boolean(row.cancelled));
   return result;
 }
 
@@ -266,6 +284,12 @@ export type EInvoicePanelData = {
     notApplicableCode: NotApplicableCode | null;
     /** The buyer is on a predefined address (not on the network): the e-invoice only reaches the FTA, so the PDF still has to be sent. */
     buyerOffNetwork: boolean;
+    /** Nothing reaches the customer or the FTA, and there is no deadline. */
+    practice: boolean;
+    /** A refused invoice that these credit notes cancel in full: it is done with. */
+    cancelledBy: { id: string; number: string }[];
+    /** What it lacks, by the record that has it. */
+    missing: MissingFrom[];
     lastError: string | null;
     reportDueDate: string | null;
     overdue: boolean;
@@ -288,16 +312,19 @@ export type EInvoicePanelData = {
     legacyBuyerIdentifier: boolean;
   } | null;
   attempts: EInvoiceAttempt[];
+  /** It is being checked in the background: a detail was just filled in. */
+  checking: boolean;
   can: { view: boolean; submit: boolean; configure: boolean };
   sourcePosted: boolean;
 };
 
-/** Counts per status as the screens show them: "Can't be made here" apart from "Not needed". */
-function statusCounts(sqlite: ReturnType<typeof context>): Partial<Record<EInvoiceDisplayStatus, number>> {
-  const rows = sqlite.prepare("SELECT status, not_applicable_code AS code, COUNT(*) AS n FROM einvoice_documents GROUP BY status, not_applicable_code = 'unsupported'").all() as { status: EInvoiceStatus; code: string | null; n: number }[];
+/** Counts per status as the screens show them: "Can't be made here" apart from "Not needed", a refused invoice that was cancelled apart from "Rejected". */
+function statusCounts(sqlite: ReturnType<typeof context>, where: string): Partial<Record<EInvoiceDisplayStatus, number>> {
+  const rules = statusSql("d");
+  const rows = sqlite.prepare(`SELECT d.status, d.not_applicable_code AS code, ${rules.cancelled} AS cancelled, COUNT(*) AS n FROM einvoice_documents d WHERE ${where} GROUP BY d.status, d.not_applicable_code = 'unsupported', cancelled`).all() as { status: EInvoiceStatus; code: string | null; cancelled: number; n: number }[];
   const counts: Partial<Record<EInvoiceDisplayStatus, number>> = {};
   for (const row of rows) {
-    const key = displayStatus(row.status, row.code);
+    const key = displayStatus(row.status, row.code, Boolean(row.cancelled));
     counts[key] = (counts[key] ?? 0) + row.n;
   }
   return counts;
@@ -314,7 +341,10 @@ export function getEInvoicePanel(businessId: string, userId: string, sourceType:
     configure: hasActionPermission(businessId, userId, "einvoicing", "configure"),
   };
   const base = { active: eInvoicingActive(settings), environment: settings.aspEnvironment, submissionMode: settings.submissionMode, can, sourcePosted: source?.document_status === "posted" };
-  if (!row) return { ...base, document: null, attempts: [] };
+  if (!row || (!base.active && !shownWhileOff({ status: row.status, environment: row.environment }))) return { ...base, document: null, attempts: [], checking: false };
+  const cancelledBy = row.status === "Rejected" && sourceType === "sales_invoice"
+    ? notesCancelling(listInvoiceNotes(sqlite, SALES_NOTES, sourceId), (sqlite.prepare("SELECT total_minor AS total FROM sales_invoices WHERE id = ?").get(sourceId) as { total: number }).total)
+    : [];
   const validation = parseValidation(row.validation_json);
   let typeCode: string | null = null;
   let buyerOffNetwork = false;
@@ -341,6 +371,9 @@ export function getEInvoicePanel(businessId: string, userId: string, sourceType:
   return {
     ...base,
     attempts,
+    checking: ["NeedsData", "Ready"].includes(row.status) && Boolean(sqlite.prepare(`
+      SELECT 1 FROM background_jobs WHERE status IN ('pending', 'running') AND run_at <= ? AND (kind = ? OR (kind = ? AND dedupe_key = ?)) LIMIT 1
+    `).get(new Date().toISOString(), JOB_REFRESH, JOB_VALIDATE, row.id)),
     document: {
       id: row.id,
       status: row.status,
@@ -351,9 +384,12 @@ export function getEInvoicePanel(businessId: string, userId: string, sourceType:
       notApplicableReason: row.not_applicable_reason,
       notApplicableCode: row.not_applicable_code,
       buyerOffNetwork,
+      practice: isPractice(row.environment),
+      cancelledBy: cancelledBy.map(({ id, number }) => ({ id, number })),
+      missing: whatIsMissing(validation.readiness),
       lastError: row.last_error,
       reportDueDate: row.report_due_date,
-      overdue: isOverdue({ status: row.status, reportDueDate: row.report_due_date }, getBusinessTodayIso()),
+      overdue: isOverdue({ status: displayStatus(row.status, row.not_applicable_code, cancelledBy.length > 0), reportDueDate: row.report_due_date, environment: row.environment }, getBusinessTodayIso()),
       rejectionStage: row.rejection_stage,
       providerDocumentId: row.provider_document_id,
       attemptCount: row.attempt_count,
@@ -382,7 +418,7 @@ export function getEInvoiceXml(businessId: string, userId: string, documentId: s
 }
 
 /** `unsupported`: documents that need an e-invoice this app cannot make ("Can't be made here"). `NotApplicable` leaves them out. */
-export type RegisterFilter = "open" | "attention" | "in_progress" | "all" | "NeedsData" | "Ready" | "Queued" | "Submitted" | "Accepted" | "Rejected" | "Failed" | "Held" | "NotApplicable" | "unsupported" | "overdue";
+export type RegisterFilter = "open" | "attention" | "in_progress" | "all" | "NeedsData" | "Ready" | "Queued" | "Submitted" | "Accepted" | "Rejected" | "Failed" | "Held" | "NotApplicable" | "unsupported" | "cancelled" | "overdue";
 
 export type RegisterQuery = {
   /** Empty or missing: all statuses. */
@@ -417,7 +453,11 @@ export type RegisterRow = {
   environment: string;
   reportDueDate: string | null;
   overdue: boolean;
+  /** A refused invoice that credit notes cancel in full: shown as "Cancelled". */
+  cancelled: boolean;
   issue: string | null;
+  /** What it lacks, by the record that has it. */
+  missing: MissingFrom[];
   updatedAt: string;
 };
 
@@ -446,7 +486,9 @@ export function listEInvoiceRegister(businessId: string, userId: string, query: 
   const sqlite = context(businessId, userId);
   const today = getBusinessTodayIso();
   const rules = statusSql("d");
-  const where: string[] = [];
+  // While e-invoicing is off, practice e-invoices are not listed.
+  const listed = eInvoicingActive(readEInvoiceSettings(sqlite)) ? "1" : rules.shownWhileOff;
+  const where: string[] = [listed];
   const params: (string | number)[] = [];
   const filter = query.status || "all";
   if (filter === "open") where.push(rules.open);
@@ -454,6 +496,8 @@ export function listEInvoiceRegister(businessId: string, userId: string, query: 
   else if (filter === "attention") { where.push(rules.attention("?")); params.push(today); }
   else if (filter === "in_progress") where.push(rules.inProgress);
   else if (filter === "unsupported") where.push(rules.unsupported);
+  else if (filter === "cancelled") where.push(rules.cancelled);
+  else if (filter === "Rejected") where.push(`d.status = 'Rejected' AND NOT ${rules.cancelled}`);
   else if (filter === "NotApplicable") where.push(rules.notNeeded);
   else if (filter === "Submitted") where.push("d.status IN ('Submitting', 'Submitted')");
   else if (filter !== "all") { where.push("d.status = ?"); params.push(filter); }
@@ -471,7 +515,7 @@ export function listEInvoiceRegister(businessId: string, userId: string, query: 
     FROM einvoice_documents d
     JOIN src ON src.source_type = d.source_type AND src.id = d.source_id
     LEFT JOIN customers c ON c.id = src.customer_id
-    ${where.length ? `WHERE ${where.join(" AND ")}` : ""}`;
+    WHERE ${where.join(" AND ")}`;
   const total = (sqlite.prepare(`${REGISTER_SOURCE_SQL} SELECT COUNT(*) AS n ${fromSql}`).get(...params) as { n: number }).n;
   const pageSize = clampPositiveInt(query.pageSize, DEFAULT_LIST_PAGE_SIZE, MAX_LIST_PAGE_SIZE);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -482,18 +526,20 @@ export function listEInvoiceRegister(businessId: string, userId: string, query: 
   const orderBy = sortColumn ? `${sortColumn} IS NULL, ${sortColumn} ${direction}, src.doc_date DESC, d.id` : `${REGISTER_DEFAULT_ORDER}, d.id`;
   const rows = sqlite.prepare(`${REGISTER_SOURCE_SQL}
     SELECT d.id, d.source_type, d.source_id, d.status, d.not_applicable_code, d.environment, d.report_due_date, d.updated_at, d.not_applicable_reason,
-      d.last_error, d.validation_json, src.number, src.doc_date, src.total_minor, src.currency_code, src.customer_id, c.name AS customer_name,
+      d.last_error, d.validation_json, ${rules.cancelled} AS cancelled,
+      CASE WHEN ${rules.cancelled} THEN (SELECT group_concat(credit_note_number, ', ') FROM sales_credit_notes WHERE source_invoice_id = d.source_id AND document_status = 'posted') END AS cancelled_by, src.number, src.doc_date, src.total_minor, src.currency_code, src.customer_id, c.name AS customer_name,
       COALESCE((SELECT minor_unit FROM currencies WHERE code = src.currency_code), 2) AS currency_minor_unit
     ${fromSql}
     ORDER BY ${orderBy}
     LIMIT ? OFFSET ?
   `).all(...params, pageSize, (page - 1) * pageSize) as Record<string, string | number | null>[];
-  const counts = statusCounts(sqlite);
-  const count = (condition: string, ...values: string[]) => (sqlite.prepare(`SELECT COUNT(*) AS n FROM einvoice_documents d WHERE ${condition}`).get(...values) as { n: number }).n;
+  const counts = statusCounts(sqlite, listed);
+  const count = (condition: string, ...values: string[]) => (sqlite.prepare(`SELECT COUNT(*) AS n FROM einvoice_documents d WHERE ${listed} AND (${condition})`).get(...values) as { n: number }).n;
   return {
     counts: {
       ...counts,
       unsupported: counts.Unsupported ?? 0,
+      cancelled: counts.Cancelled ?? 0,
       overdue: count(rules.overdue("?"), today),
       attention: count(rules.attention("?"), today),
       in_progress: count(rules.inProgress),
@@ -506,7 +552,9 @@ export function listEInvoiceRegister(businessId: string, userId: string, query: 
     totalPages,
     rows: rows.map((row): RegisterRow => {
       const validation = parseValidation(row.validation_json as string | null);
-      const firstIssue = validation.readiness.find((entry) => entry.severity === "error")?.message
+      const missing = whatIsMissing(validation.readiness);
+      const issue = (row.cancelled ? `Cancelled with credit note ${row.cancelled_by}` : null)
+        ?? (missing.length ? missing.flatMap((entry) => entry.sentences).join(" ") : null)
         ?? fatalIssues(validation.schematron)[0]?.message
         ?? (row.status === "NotApplicable" ? row.not_applicable_reason as string | null : null)
         ?? (row.last_error as string | null);
@@ -525,8 +573,10 @@ export function listEInvoiceRegister(businessId: string, userId: string, query: 
         notApplicableCode: (row.not_applicable_code as string | null) ?? null,
         environment: String(row.environment),
         reportDueDate: (row.report_due_date as string | null) ?? null,
-        overdue: isOverdue({ status: row.status as EInvoiceStatus, reportDueDate: row.report_due_date as string | null }, today),
-        issue: firstIssue,
+        overdue: isOverdue({ status: displayStatus(row.status as EInvoiceStatus, row.not_applicable_code as string | null, Boolean(row.cancelled)), reportDueDate: row.report_due_date as string | null, environment: String(row.environment) }, today),
+        cancelled: Boolean(row.cancelled),
+        issue,
+        missing,
         updatedAt: String(row.updated_at),
       };
     }),
@@ -536,10 +586,12 @@ export function listEInvoiceRegister(businessId: string, userId: string, query: 
 /** Customers that have e-invoice documents, by name, for the register's customer filter. */
 export function listEInvoiceRegisterCustomers(businessId: string, userId: string): { id: string; name: string }[] {
   assertMutationPermission(businessId, userId, "einvoicing", "view");
-  return context(businessId, userId).prepare(`${REGISTER_SOURCE_SQL}
+  const sqlite = context(businessId, userId);
+  return sqlite.prepare(`${REGISTER_SOURCE_SQL}
     SELECT DISTINCT c.id, c.name FROM einvoice_documents d
     JOIN src ON src.source_type = d.source_type AND src.id = d.source_id
     JOIN customers c ON c.id = src.customer_id
+    ${eInvoicingActive(readEInvoiceSettings(sqlite)) ? "" : `WHERE ${statusSql("d").shownWhileOff}`}
     ORDER BY c.name COLLATE NOCASE, c.id
   `).all() as { id: string; name: string }[];
 }
@@ -550,6 +602,8 @@ export function eInvoiceHintsActive(businessId: string, userId: string): boolean
 }
 
 export type DraftEInvoiceInput = {
+  /** A credit note names no payment method. */
+  kind?: "invoice" | "credit_note";
   customerId: string;
   invoiceDate?: string;
   currencyCode?: string;
@@ -565,14 +619,14 @@ export type DraftEInvoiceInput = {
  * e-invoicing is off or hidden from the user, and when the invoice will need
  * no e-invoice (consumer, same tax group, dated before the start).
  */
-export function draftEInvoiceIssues(businessId: string, userId: string, input: DraftEInvoiceInput): ReadinessIssue[] {
+export function draftEInvoiceIssues(businessId: string, userId: string, input: DraftEInvoiceInput, /** A saved invoice, for the bank account it names. */ savedInvoiceId: string | null = null): ReadinessIssue[] {
   if (!input.customerId || !hasActionPermission(businessId, userId, "einvoicing", "view")) return [];
   const sqlite = context(businessId, userId);
   const settings = readEInvoiceSettings(sqlite);
   if (!eInvoicingActive(settings)) return [];
   const invoiceDate = validIsoDate(input.invoiceDate ?? "") ?? getBusinessTodayIso();
   if (settings.startDate && invoiceDate < settings.startDate) return [];
-  const { vatRegistered, ...seller } = readSellerParty(sqlite, settings, invoiceDate);
+  const { vatRegistered, ...seller } = readSellerParty(sqlite, settings, invoiceDate, getBusinessName(businessId));
   const lines = draftLineFacts(sqlite, input.lines.slice(0, 500), vatRegistered);
   const isExport = lines.some((line) => line.isExport);
   const buyerRead = readBuyerParty(sqlite, input.customerId, { export: isExport });
@@ -587,7 +641,7 @@ export function draftEInvoiceIssues(businessId: string, userId: string, input: D
   );
   if (why) return why.code === "unsupported" ? [{ ruleId: "UNSUPPORTED", field: "document", severity: "error", message: `Can't be made here: ${why.reason}`, specRules: [], fix: { target: "document" } }] : [];
   const categories = lines.map((line) => line.vat.category);
-  const outOfScope = isOutOfScopeType(documentTypeCode("invoice", categories));
+  const outOfScope = isOutOfScopeType(documentTypeCode(input.kind ?? "invoice", categories));
   const unmarkedExport = unmarkedExportIssue({ buyerCountryCode: buyer.address.countryCode, export: isExport, categories });
   const found = [
     ...sellerIssues(seller, { vatRegistered }),
@@ -595,9 +649,9 @@ export function draftEInvoiceIssues(businessId: string, userId: string, input: D
     ...(unmarkedExport ? [unmarkedExport] : []),
     // A line without a description yet is still being typed: the form itself asks for it.
     ...lines.flatMap((line, index) => lineIssues(line, index)).filter((issue) => issue.ruleId !== "LINE_DESCRIPTION"),
-    ...(input.paymentMeansCode || settings.defaultPaymentMeansCode ? [] : [paymentMeansIssue()]),
+    ...(input.kind === "credit_note" ? [] : paymentIssues(sqlite, input.paymentMeansCode || settings.defaultPaymentMeansCode, savedInvoiceId)),
   ].filter((issue) => issue.severity === "error");
-  // One mention per missing fact: ten lines with the same item ask for its HS code once.
+  // One mention per missing fact: ten lines with the same tax code ask once why it is exempt.
   const seen = new Set<string>();
   return found.filter((issue) => {
     const key = `${issue.ruleId}:${issue.fix.target}:${issue.fix.id ?? ""}`;
@@ -605,6 +659,27 @@ export function draftEInvoiceIssues(businessId: string, userId: string, input: D
     seen.add(key);
     return true;
   });
+}
+
+function paymentIssues(sqlite: ReturnType<typeof context>, meansCode: string | null, savedInvoiceId: string | null): ReadinessIssue[] {
+  if (!meansCode) return [paymentMeansIssue()];
+  return meansCode === "30" && !printedBankDetails(sqlite, "sales-invoice", savedInvoiceId, "") ? [paymentAccountIssue()] : [];
+}
+
+/** The same for an invoice or credit note saved as a draft, for the line above its Post button. */
+export function savedDraftMissing(businessId: string, userId: string, sourceType: EInvoiceSourceType, sourceId: string): MissingFrom[] {
+  const sqlite = context(businessId, userId);
+  const [table, lines, parent, date, means] = sourceType === "sales_invoice"
+    ? ["sales_invoices", "sales_invoice_lines", "invoice_id", "invoice_date", "payment_means_code"]
+    : ["sales_credit_notes", "sales_credit_note_lines", "credit_note_id", "date", "NULL"];
+  const draft = sqlite.prepare(`SELECT customer_id, ${date} AS date, currency_code, ${means} AS means, document_status AS status FROM ${table} WHERE id = ?`).get(sourceId) as
+    { customer_id: string; date: string; currency_code: string; means: string | null; status: string } | undefined;
+  if (!draft || !["draft", "pending_approval"].includes(draft.status)) return [];
+  return whatIsMissing(draftEInvoiceIssues(businessId, userId, {
+    kind: sourceType === "sales_invoice" ? "invoice" : "credit_note",
+    customerId: draft.customer_id, invoiceDate: draft.date, currencyCode: draft.currency_code, paymentMeansCode: draft.means ?? "",
+    lines: sqlite.prepare(`SELECT item_id AS itemId, tax_code_id AS taxCodeId, description FROM ${lines} WHERE ${parent} = ? ORDER BY position, id`).all(sourceId) as DraftEInvoiceInput["lines"],
+  }, sourceType === "sales_invoice" ? sourceId : null));
 }
 
 /** E-invoices with something to do (needs attention, or ready to send), for the sidebar; 0 while e-invoicing is off or hidden. */
@@ -621,8 +696,7 @@ export function getEInvoiceSettingsOverview(businessId: string, userId: string) 
   const sqlite = context(businessId, userId);
   const settings = readEInvoiceSettings(sqlite);
   // As the business is today: what the next invoice will be sent with.
-  const { vatRegistered, ...seller } = readSellerParty(sqlite, settings, getBusinessTodayIso());
-  const counts = statusCounts(sqlite);
+  const { vatRegistered, ...seller } = readSellerParty(sqlite, settings, getBusinessTodayIso(), getBusinessName(businessId));
   return {
     settings,
     seller,
@@ -630,7 +704,8 @@ export function getEInvoiceSettingsOverview(businessId: string, userId: string) 
     vatAnswered: vatAnswered(sqlite),
     sellerIssues: sellerIssues(seller, { vatRegistered, vatAnswered: vatAnswered(sqlite) }),
     validatorInstalled: validatorAvailable(settings.specificationVersion),
-    counts,
+    /** A bank transfer without an account of its own is paid into the main bank account. */
+    mainBankHasIban: Boolean(printedBankDetails(sqlite, "sales-invoice", null, "")),
     canConfigure: hasActionPermission(businessId, userId, "einvoicing", "configure"),
   };
 }

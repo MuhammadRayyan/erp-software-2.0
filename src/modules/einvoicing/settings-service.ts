@@ -89,9 +89,14 @@ export function readEInvoiceSettings(sqlite: Database.Database): EInvoiceSetting
   };
 }
 
-/** True when posting creates e-invoice documents. */
+/** The one answer to "is e-invoicing on?": posting makes e-invoices, and the app shows them and asks for their details. */
 export function eInvoicingActive(settings: EInvoiceSettings) {
   return settings.enabled && settings.aspEnvironment !== "disabled";
+}
+
+/** The same for a page: while it is off, no form, list or setting outside of E-invoicing mentions it. */
+export function eInvoicingOn(businessId: string, userId: string): boolean {
+  return eInvoicingActive(getEInvoiceSettings(businessId, userId));
 }
 
 export function getEInvoiceSettings(businessId: string, userId: string): EInvoiceSettings {
@@ -139,9 +144,9 @@ function resetDocumentsForEnvironmentChange(sqlite: Database.Database, from: EIn
       SET status = 'Ready', environment = ?, attempt_count = 0, next_attempt_at = NULL, lease_until = NULL,
         provider_key = NULL, provider_environment = NULL, provider_document_id = NULL, exchange_status = NULL, reporting_status = NULL,
         rejection_stage = NULL, submitted_at = NULL, accepted_at = NULL, rejected_at = NULL,
-        last_error = ?, updated_at = ?
-      WHERE environment = ? AND status IN ('Queued', 'Submitting', 'Submitted', 'Accepted', 'Rejected', 'Failed')
-    `).run(to, `Reset after switching from the ${from} environment; earlier attempts are kept in the log.`, nowIso, from).changes;
+        last_error = NULL, updated_at = ?
+      WHERE environment = ? AND status IN ('Queued', 'Submitting', 'Submitted', 'Accepted', 'Rejected', 'Failed', 'Held')
+    `).run(to, nowIso, from).changes;
     sqlite.prepare(`
       UPDATE background_jobs SET status = 'dead', last_error = 'Cancelled: e-invoicing environment changed', updated_at = ?, finished_at = ?
       WHERE kind LIKE 'einvoice.%' AND status IN ('pending', 'running', 'failed')

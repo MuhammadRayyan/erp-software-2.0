@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { InfoTip } from "@/components/ui/info-tip";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { useUnfinished } from "@/hooks/use-unfinished";
+import { useAskedField } from "@/hooks/use-asked-field";
 import { useSavedHere } from "@/hooks/use-way-back";
 import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { saveTaxSettingsAction } from "./actions";
@@ -15,7 +16,7 @@ import type { TaxSettingsInput } from "./tax-settings-input";
 import { emirateLabels, emirates, type Emirate } from "./uae-vat-config";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { normalizeTrnInput, validateUaeTrn } from "./trn-validation";
+import { normalizeTrnInput, trnWarning, validateUaeTrn } from "./trn-validation";
 import { Callout } from "@/components/ui/callout";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
@@ -54,6 +55,8 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
   }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the page was read again
 
   const trnCheck = validateUaeTrn(values.trn);
+  const refusedLater = trnWarning(values.trn);
+  useAskedField();
   const set = (patch: Partial<TaxSettingsInput>) => {
     setValues((current) => ({ ...current, ...patch }));
     setFieldErrors((current) => ({ ...current, ...Object.fromEntries(Object.keys(patch).map((key) => [key, undefined])) }));
@@ -89,10 +92,10 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor="trn" required={values.vatRegistered}>TRN (15 digits)</Label>
           {!trnCheck.isEmpty && (
-            <Badge tone={trnCheck.status === "verified" ? "success" : trnCheck.status === "format_only" ? "warning" : "danger"}>
-              {trnCheck.status === "verified"
+            <Badge tone={trnCheck.status === "invalid" ? "danger" : trnCheck.status === "verified" && !refusedLater ? "success" : "warning"}>
+              {trnCheck.status === "verified" && !refusedLater
                 ? "Valid TRN"
-                : trnCheck.status === "format_only"
+                : trnCheck.status !== "invalid"
                   ? "Check this TRN"
                   : "Invalid TRN"}
             </Badge>
@@ -107,11 +110,11 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
           {...fieldErrorProps("trn", errorOf("trn"))}
         />
         <FieldError name="trn" message={errorOf("trn")} />
-        {!errorOf("trn") && (trnCheck.status === "invalid" || trnCheck.status === "format_only") ? (
+        {!errorOf("trn") && (refusedLater || trnCheck.status === "invalid" || trnCheck.status === "format_only") ? (
           <p className="text-xs text-muted-foreground">
             {trnCheck.status === "invalid"
               ? "A UAE TRN is 15 digits starting with 1."
-              : "The last digit doesn’t match. Compare it with your VAT certificate."}
+              : refusedLater ?? "The last digit doesn’t match. Compare it with your VAT certificate."}
           </p>
         ) : null}
       </div>

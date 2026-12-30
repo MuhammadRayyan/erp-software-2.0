@@ -34,5 +34,5 @@ export function eInvoiceLockReason(
     .get(sourceType, sourceId) as { status: EInvoiceStatus; rejection_stage: string | null } | undefined;
   if (!row || !locksSource({ status: row.status, rejectionStage: row.rejection_stage })) return null;
   if (row.status === "Queued" && !moduleOn()) return null;
-  return lockMessage(sourceType, row.status, row.rejection_stage);
+  return lockMessage(sourceType, row.status);
 }

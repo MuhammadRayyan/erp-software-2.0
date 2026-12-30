@@ -29,10 +29,10 @@ const CONFIRM = {
  * offers, and every sentence about what will happen, is worked out on the
  * server when it opens (`getCancelPlan`). Mount it when it opens.
  */
-export function CancelOrCorrectDialog({ businessId, side, invoiceId, invoiceNumber, onClose }: { businessId: string; side: InvoiceSide; invoiceId: string; invoiceNumber: string; onClose: () => void }) {
+export function CancelOrCorrectDialog({ businessId, side, invoiceId, invoiceNumber, start = "cancel", onClose }: { businessId: string; side: InvoiceSide; invoiceId: string; invoiceNumber: string; /** What is chosen when it opens. */ start?: CancelChoice; onClose: () => void }) {
   const router = useRouter();
   const [plan, setPlan] = useState<CancelPlan | null>(null);
-  const [choice, setChoice] = useState<CancelChoice>("cancel");
+  const [choice, setChoice] = useState<CancelChoice>(start);
   const [customerHasIt, setCustomerHasIt] = useState(true);
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState("");

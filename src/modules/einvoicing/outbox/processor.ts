@@ -142,8 +142,8 @@ function applyOutcome(sqlite: Database.Database, businessId: string, row: EInvoi
       UPDATE einvoice_documents SET status = 'Rejected', rejection_stage = ?, provider_document_id = COALESCE(?, provider_document_id),
         exchange_status = ?, reporting_status = ?, rejected_at = ?, lease_until = NULL, next_attempt_at = NULL, last_error = ?, updated_at = ?
       WHERE id = ? AND status IN ('Submitting', 'Submitted')
-    `).run(outcome.stage, outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, `${outcome.responseCode}: ${outcome.message}`, nowIso, row.id).changes;
-    if (changed) logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "rejected", `rejected at the ${outcome.stage} stage (${outcome.responseCode}: ${outcome.message})`, { stage: outcome.stage, code: outcome.responseCode });
+    `).run(outcome.stage, outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, outcome.message || outcome.responseCode, nowIso, row.id).changes;
+    if (changed) logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "rejected", `rejected: ${outcome.message || outcome.responseCode}`, { stage: outcome.stage, code: outcome.responseCode });
   }
 }
 

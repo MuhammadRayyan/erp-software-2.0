@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ChevronDown, Plus } from "lucide-react";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +30,7 @@ import { fieldErrorProps } from "@/lib/form-errors";
 import { saveAnswer } from "@/lib/action-result";
 import { recordNotice } from "@/lib/saved-notice";
 import { useSavedHere } from "@/hooks/use-way-back";
+import { ASKED_FIELD } from "@/lib/way-back";
 
 type TaxCodeRow = {
   id: string;
@@ -93,10 +95,13 @@ function TaxAccount({ accounts, id }: { accounts: AccountChoice[]; id: string | 
 
 export function TaxCodeManager({
   businessId,
+  eInvoicing,
   taxCodes,
   accounts,
 }: {
   businessId: string;
+  /** Asks for what only e-invoices need. */
+  eInvoicing: boolean;
   taxCodes: TaxCodeRow[];
   accounts: ReturnType<typeof getTaxCodeAccounts>;
 }) {
@@ -112,6 +117,16 @@ export function TaxCodeManager({
   const [pending, setPending] = useState(false);
 
   const canEdit = useActionPermission("edit");
+  // A link that names one code opens it, at the field it asks about.
+  const search = useSearchParams();
+  const askedCode = search.get("code");
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    const code = canEdit && askedCode ? taxCodes.find((entry) => entry.id === askedCode) : undefined;
+    if (!code) return;
+    setAsked(true);
+    open(code);
+  }, [askedCode, canEdit]); // eslint-disable-line react-hooks/exhaustive-deps -- once for the link, not again when the list was read again
 
   function open(code?: TaxCodeRow) {
     setEditing(code ?? null);
@@ -193,13 +208,22 @@ export function TaxCodeManager({
         </table>
       </div>
       <DialogRoot open={editing !== undefined} onOpenChange={(isOpen) => !isOpen && setEditing(undefined)}>
-        <DialogContent aria-describedby={undefined}>
+        <DialogContent
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            const field = asked ? document.getElementById(search.get(ASKED_FIELD) ?? "") : null;
+            setAsked(false);
+            if (!field) return;
+            event.preventDefault();
+            field.focus();
+          }}
+        >
           <DialogTitle>{editing ? "Edit tax code" : "New tax code"}</DialogTitle>
           <div className="mt-5 space-y-4">
             <div className="space-y-1.5"><Label htmlFor="tax-name" required>Name</Label><Input id="tax-name" value={values.name} onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))} {...fieldErrorProps("name", errors.name)} />{errors.name && <p className="field-error">{errors.name[0]}</p>}</div>
             <div className="space-y-1.5"><Label htmlFor="tax-rate" required>Rate %</Label><Input id="tax-rate" type="number" value={values.rate} onChange={(event) => setValues((current) => ({ ...current, rate: event.target.value }))} {...fieldErrorProps("rate", errors.rate)} />{errors.rate && <p className="field-error">{errors.rate[0]}</p>}</div>
             <div className="grid gap-4 sm:grid-cols-2"><div className="space-y-1.5"><Label htmlFor="tax-direction">Used for</Label><Select id="tax-direction" ariaLabel="Used for" value={values.direction} onValueChange={(value) => setValues((current) => ({ ...current, direction: value as TaxDirection }))} options={DIRECTION_OPTIONS} /></div><div className="space-y-1.5"><Label htmlFor="vat-category" required>VAT category</Label><Select id="vat-category" ariaLabel="VAT category" value={values.vatCategory} onValueChange={(value) => setValues((current) => ({ ...current, vatCategory: value as VatCategory, ...(value === "reverse_charge" || value === "import" ? { direction: "purchases" as TaxDirection } : {}) }))} options={VAT_CATEGORY_OPTIONS} /></div></div>
-            {values.vatCategory === "exempt" && <div className="space-y-1.5"><Label htmlFor="exemption-reason">Exemption reason <span className="font-normal text-muted-foreground">(for e-invoices)</span></Label><Select id="exemption-reason" ariaLabel="Exemption reason (for e-invoices)" value={values.exemptionReasonCode ?? ""} onValueChange={(value) => setValues((current) => ({ ...current, exemptionReasonCode: value as TaxCodeInput["exemptionReasonCode"] }))} options={EXEMPTION_REASON_OPTIONS} />{!values.exemptionReasonCode && <p className="text-xs text-warning">Needed for e-invoices: sales with this code are held as “Needs data” until a reason is set.</p>}</div>}
+            {values.vatCategory === "exempt" && eInvoicing && <div className="space-y-1.5"><Label htmlFor="exemption-reason">Why it is exempt</Label><Select id="exemption-reason" ariaLabel="Why it is exempt" value={values.exemptionReasonCode ?? ""} onValueChange={(value) => setValues((current) => ({ ...current, exemptionReasonCode: value as TaxCodeInput["exemptionReasonCode"] }))} options={EXEMPTION_REASON_OPTIONS} />{!values.exemptionReasonCode && <p className="text-xs text-warning">Needed for e-invoices.</p>}</div>}
             {values.vatCategory === "zero_rated" && values.direction !== "purchases" && (
               <CheckboxField
                 className="min-h-9 items-center"

@@ -23,8 +23,11 @@ export const MADE = "made";
 /** With a message on another page: the record it is about. */
 export const SEE = "see";
 
+/** On a link to a form: the field to start in (`useAskedField`). */
+export const ASKED_FIELD = "field";
+
 /** Parameters that say how a page was reached, not which page it is. */
-const PASSING = [RESUME, MADE, "notice", SEE, "fresh", "composeEmail", "convert"];
+const PASSING = [RESUME, MADE, "notice", SEE, ASKED_FIELD, "fresh", "composeEmail", "convert"];
 
 export type WayBack = {
   /** The whole path, with the business. */

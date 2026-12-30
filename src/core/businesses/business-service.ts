@@ -391,6 +391,8 @@ export function createBusiness(
       userId,
       { action: options?.auditAction ?? "business.created", ip: options?.ip },
     );
+    // The profile starts with the name too: papers, e-invoices and the list of businesses say the same one.
+    context.sqlite.prepare("UPDATE business_profile SET legal_name = ?, trading_name = ?, updated_at = ? WHERE id = 'default'").run(data.name, data.name, now);
     synchronizeBusinessBaseCurrency(context.sqlite, data.currency);
   } catch (error) {
     closeBusinessConnection(directoryKey);
@@ -431,10 +433,16 @@ export function touchBusiness(businessId: string, userId: string) {
   touchCache.set(businessId, now);
 }
 
+/**
+ * One name: the trading name of the business profile goes with it, and the
+ * legal name where it was the same (or never written). Posted documents keep
+ * the name they were posted with.
+ */
 export function renameBusiness(businessId: string, userId: string, name: string) {
   const access = requireBusinessAdministratorAccess(businessId, userId);
   const nextName = z.string().trim().min(2).max(100).parse(name);
   if (nextName === access.business.name) return;
+  const { sqlite } = openBusinessDatabase(access.business.directoryKey);
   withAuditEvent(
     { action: "business.renamed", actorUserId: userId, businessId, targetType: "business", targetId: businessId, metadata: { from: access.business.name, to: nextName, businessName: nextName } },
     () => {
@@ -443,6 +451,17 @@ export function renameBusiness(businessId: string, userId: string, name: string)
         .set({ name: nextName, updatedAt: new Date().toISOString() })
         .where(eq(businesses.id, businessId))
         .run();
+      sqlite.transaction(() => {
+        const before = sqlite.prepare("SELECT legal_name AS legal, trading_name AS trading FROM business_profile WHERE id = 'default'").get() as { legal: string | null; trading: string | null } | undefined;
+        const oldNames = [access.business.name, before?.trading, null, ""];
+        const legalFollows = oldNames.includes(before?.legal ?? null);
+        sqlite.prepare("UPDATE business_profile SET trading_name = ?, legal_name = CASE WHEN ? THEN ? ELSE legal_name END, updated_at = ? WHERE id = 'default'")
+          .run(nextName, legalFollows ? 1 : 0, nextName, new Date().toISOString());
+        recordActivity(businessId, {
+          userId, action: "settings_changed", entityType: "business_profile", entityId: "default",
+          summary: `Renamed the business: ${access.business.name} → ${nextName}${legalFollows ? " (trading and legal name)" : " (trading name)"}`, sqlite,
+        });
+      }).immediate();
     },
   );
 }

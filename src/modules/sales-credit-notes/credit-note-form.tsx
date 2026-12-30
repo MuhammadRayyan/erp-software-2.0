@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps } from "@/lib/form-errors";
+import { EInvoiceDraftHint } from "@/modules/einvoicing/ui/draft-hint";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
@@ -73,6 +74,7 @@ export function CreditNoteForm({
   businessId,
   noteId,
   documentStatus = "draft",
+  eInvoicingActive = false,
   showSupplyEmirate = false,
   customers,
   invoices,
@@ -104,6 +106,8 @@ export function CreditNoteForm({
   projects: ProjectOption[];
   currency: string;
   approvalLimit: number | null;
+  /** E-invoicing is on and this person may see it: the form says what the e-invoice lacks. */
+  eInvoicingActive?: boolean;
   initial: CreditNoteInput;
 }) {
   return (
@@ -137,6 +141,7 @@ export function CreditNoteForm({
             <Label htmlFor="reason">Reason in detail</Label>
             <Input id="reason" {...register("reason")} />
           </div>
+          <EInvoiceDraftHint businessId={businessId} control={control} active={eInvoicingActive} kind="credit_note" className="md:col-span-3" />
         </>
       )}
       extraBottomFields={({ control }) => showSupplyEmirate && <Held when={holds(held, "lines")}><SupplyEmirateField control={control} /></Held>}
