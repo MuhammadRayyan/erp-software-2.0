@@ -250,7 +250,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
                         />
                         {unitOf(line.itemId) === "hours" && !defaults?.basicMinor ? defaults && <p className="text-xs text-muted-foreground">{NO_BASIC}</p> : unitOf(line.itemId) && !line.correctsPeriod && (
                           <label className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                            <Input aria-label={unitOf(line.itemId) === "hours" ? `Hours, ${line.description}` : kindOf(line.itemId) === "leave_salary" ? "Days of unused leave" : "Days of unpaid leave"} inputMode="decimal" className="tabular h-8 w-16 text-right" value={line.days} onChange={(event) => typeDays(line, event.target.value)} /> {unitOf(line.itemId)}
+                            <Input aria-label={unitOf(line.itemId) === "hours" ? `Hours, ${items.find((item) => item.id === line.itemId)?.name}` : kindOf(line.itemId) === "leave_salary" ? "Days of unused leave" : "Days of unpaid leave"} inputMode="decimal" className="tabular h-8 w-16 text-right" value={line.days} onChange={(event) => typeDays(line, event.target.value)} /> {unitOf(line.itemId)}
                             {unitOf(line.itemId) === "hours" && daysOf(line.days) > 0 && <span className="tabular">{overtimeSum(defaults!.basicMinor, daysOf(line.days), rateOf(line.itemId)!, amountOf(line.amount, minorUnit), (minor) => formatAmount(minor, currency, minorUnit))}</span>}
                           </label>
                         )}
