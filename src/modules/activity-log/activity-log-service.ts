@@ -8,7 +8,6 @@ import { users } from "@/core/db/system-schema";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { listBusinessUsers } from "@/core/permissions/membership-service";
 import { recordAuditEvent, reportAuditWriteFailure } from "@/core/admin/audit-service";
-import { whatChanged } from "./what-changed";
 import type { ListSortDir } from "@/lib/list-query-params";
 import { buildLikePattern, pushDayRangeConditions, resolvePage, resolveSortSql } from "@/modules/shared/list-query-helpers";
 
@@ -360,15 +359,11 @@ const CLEANED_TYPES = [
 ];
 
 export interface ActivityLogSettings {
-  retentionEnabled: boolean;
-  retentionDays: number;
   lastCleanupAt: string | null;
   lastCleanupCount: number;
 }
 
-/**
- * Fetches activity log retention policy settings.
- */
+/** When old activity was last deleted, and how much. Nothing is ever deleted by itself. */
 export function getActivityLogSettings(
   businessId: string,
   requestingUserId: string,
@@ -379,106 +374,40 @@ export function getActivityLogSettings(
   const sqlite = getBusinessDb(businessId, requestingUserId).sqlite;
   const row = sqlite
     .prepare(`
-      SELECT retention_enabled, retention_days, last_cleanup_at, last_cleanup_count
+      SELECT last_cleanup_at, last_cleanup_count
       FROM activity_log_settings
       WHERE business_id = ?
       LIMIT 1
     `)
     .get(businessId) as {
-      retention_enabled: number;
-      retention_days: number;
       last_cleanup_at: string | null;
       last_cleanup_count: number;
     } | undefined;
 
   if (!row) {
     return {
-      retentionEnabled: false,
-      retentionDays: DEFAULT_RETENTION_DAYS,
       lastCleanupAt: null,
       lastCleanupCount: 0,
     };
   }
 
   return {
-    retentionEnabled: Boolean(row.retention_enabled),
-    retentionDays: row.retention_days ?? DEFAULT_RETENTION_DAYS,
     lastCleanupAt: row.last_cleanup_at ?? null,
     lastCleanupCount: row.last_cleanup_count ?? 0,
   };
 }
 
-/**
- * Updates activity log retention policy settings (Admin only).
- */
-export function updateActivityLogSettings(
-  businessId: string,
-  requestingUserId: string,
-  input: { retentionEnabled: boolean; retentionDays: number },
-): ActivityLogSettings {
-  assertBusinessAdministrator(businessId, requestingUserId);
-
-  const days = Math.min(Math.max(Number(input.retentionDays) || DEFAULT_RETENTION_DAYS, 7), 3650);
-  const enabled = Boolean(input.retentionEnabled);
-  const now = new Date().toISOString();
-  const before = getActivityLogSettings(businessId, requestingUserId);
-
-  const sqlite = getBusinessDb(businessId, requestingUserId).sqlite;
-
-  const existing = sqlite
-    .prepare("SELECT id FROM activity_log_settings WHERE business_id = ?")
-    .get(businessId) as { id: string } | undefined;
-
-  if (existing) {
-    sqlite
-      .prepare(`
-        UPDATE activity_log_settings
-        SET retention_enabled = ?, retention_days = ?, updated_at = ?
-        WHERE business_id = ?
-      `)
-      .run(enabled ? 1 : 0, days, now, businessId);
-  } else {
-    sqlite
-      .prepare(`
-        INSERT INTO activity_log_settings (
-          id, business_id, retention_enabled, retention_days,
-          last_cleanup_at, last_cleanup_count, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, NULL, 0, ?, ?)
-      `)
-      .run(randomUUID(), businessId, enabled ? 1 : 0, days, now, now);
-  }
-
-  recordActivity(businessId, {
-    userId: requestingUserId,
-    action: "settings_changed",
-    entityType: "activity_log_retention",
-    entityId: "retention-policy",
-    summary: `Changed how long activity is kept: ${whatChanged([
-      { label: "Delete old activity automatically", from: before.retentionEnabled, to: enabled },
-      { label: "Keep activity for", from: `${before.retentionDays} days`, to: `${days} days` },
-    ]) || "nothing changed"}`,
-    details: { retentionEnabled: enabled, retentionDays: days },
-    sqlite,
-  });
-
-  return getActivityLogSettings(businessId, requestingUserId);
-}
-
-/**
- * Executes log retention pruning, deleting logs older than specified retention days.
- */
+/** Deletes activity older than `olderThanDays` (administrators only). */
 export function runActivityLogCleanup(
   businessId: string,
   requestingUserId: string,
-  overrideDays?: number,
+  olderThanDays: number,
 ): { deletedCount: number; cutoffDate: string; lastCleanupAt: string } {
   assertBusinessAdministrator(businessId, requestingUserId);
 
   const sqlite = getBusinessDb(businessId, requestingUserId).sqlite;
-  const currentSettings = getActivityLogSettings(businessId, requestingUserId);
 
-  const rawDays = overrideDays ?? currentSettings.retentionDays;
-  const days = Math.min(3650, Math.max(7, Number.isFinite(rawDays) ? Math.trunc(rawDays) : DEFAULT_RETENTION_DAYS));
+  const days = Math.min(3650, Math.max(7, Number.isFinite(olderThanDays) ? Math.trunc(olderThanDays) : DEFAULT_RETENTION_DAYS));
   const cutoffTime = Date.now() - days * 24 * 60 * 60 * 1000;
   const cutoffDate = new Date(cutoffTime).toISOString();
   const now = new Date().toISOString();
@@ -525,7 +454,7 @@ export function runActivityLogCleanup(
       targetType: "activity_log",
       targetId: businessId,
       at: now,
-      metadata: { deletedCount: removed, cutoffDate, retentionDays: days, overrideDays: overrideDays ?? null },
+      metadata: { deletedCount: removed, cutoffDate, retentionDays: days },
     });
     return removed;
   }).immediate();

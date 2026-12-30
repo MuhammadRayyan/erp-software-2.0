@@ -84,7 +84,7 @@ const ACTIVITY_ENTITIES: Record<string, ActivityEntity> = {
   settings: { label: "Settings", group: OPERATIONS, path: () => "settings" },
   business: { label: "Business", group: OPERATIONS },
   custom_field: { label: "Custom field", filter: "Custom fields", group: OPERATIONS, path: () => "settings/custom-fields" },
-  activity_log_retention: { label: "Retention policy", filter: "Retention policy", group: OPERATIONS, path: () => "settings/activity-log" },
+  activity_log_retention: { label: "Old activity", filter: "Old activity", group: OPERATIONS, path: () => "settings/activity-log" },
   platform_admin_access: { label: "Platform admin", filter: "Platform admin", group: OPERATIONS },
 };
 

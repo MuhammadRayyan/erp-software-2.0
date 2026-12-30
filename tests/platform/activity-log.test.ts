@@ -20,7 +20,6 @@ const {
   listActivityLogs,
   getActivityLogUsers,
   getActivityLogSettings,
-  updateActivityLogSettings,
   runActivityLogCleanup,
 } = await import("../../src/modules/activity-log/activity-log-service");
 const { createInvoice, voidInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
@@ -231,43 +230,10 @@ test("Activity & Audit Logging Suite", async (suite) => {
     assert.ok(voidedOnly.logs.every((l) => l.action === "voided"));
   });
 
-  await suite.test("9. Automated log retention settings configuration & security isolation", () => {
-    // Default settings
-    const initialSettings = getActivityLogSettings(businessId, adminId);
-    assert.equal(initialSettings.retentionEnabled, false);
-    assert.equal(initialSettings.retentionDays, 2555);
-    assert.equal(initialSettings.lastCleanupAt, null);
-
-    // Standard user attempting to modify retention settings is blocked
-    assert.throws(
-      () => {
-        updateActivityLogSettings(businessId, standardUserId, {
-          retentionEnabled: true,
-          retentionDays: 180,
-        });
-      },
-      /PERMISSION_DENIED/,
-    );
-
-    // Admin updates retention settings
-    const updated = updateActivityLogSettings(businessId, adminId, {
-      retentionEnabled: true,
-      retentionDays: 180,
-    });
-    assert.equal(updated.retentionEnabled, true);
-    assert.equal(updated.retentionDays, 180);
-
-    const reFetched = getActivityLogSettings(businessId, adminId);
-    assert.equal(reFetched.retentionEnabled, true);
-    assert.equal(reFetched.retentionDays, 180);
-
-    // Activity log must capture this settings change
-    const settingsLogs = listActivityLogs(businessId, adminId, {
-      entityType: "activity_log_retention",
-    });
-    const policyLog = settingsLogs.logs.find((l) => l.action === "settings_changed");
-    assert.ok(policyLog, "Updating retention policy should record settings_changed audit log");
-    assert.match(policyLog.summary, /Keep activity for: 2555 days → 180 days/);
+  await suite.test("9. nothing is deleted by itself, and only an administrator can", () => {
+    assert.deepEqual(getActivityLogSettings(businessId, adminId), { lastCleanupAt: null, lastCleanupCount: 0 });
+    assert.throws(() => runActivityLogCleanup(businessId, standardUserId, 90), /PERMISSION_DENIED/);
+    assert.equal(getActivityLogSettings(businessId, adminId).lastCleanupAt, null);
   });
 
   await suite.test("9b. a clean-up leaves everything about posted papers and the books", () => {
@@ -285,7 +251,7 @@ test("Activity & Audit Logging Suite", async (suite) => {
     sqlite.prepare("DELETE FROM activity_logs WHERE created_at = ?").run(old);
   });
 
-  await suite.test("10. Automated log retention pruning execution", () => {
+  await suite.test("10. deleting old activity by hand", () => {
     // Non-admin cannot run cleanup
     assert.throws(
       () => {
