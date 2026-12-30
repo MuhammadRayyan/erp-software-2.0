@@ -6,7 +6,7 @@ import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { redirect } from "next/navigation";
 import { actionFieldErrors } from "@/lib/action-result";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
-import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
+import { requirePermission, requireSavePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
@@ -60,7 +60,7 @@ export async function savePurchaseProformaAction(
 
 async function runStatusAction(businessId: string, proformaId: string, action: "reopen" | "cancel" | "delete") {
   try {
-    const { user } = await requirePermission(businessId, "purchases", action === "reopen" ? "edit" : "delete");
+    const { user } = action === "delete" ? await requireDeleteDraftPermission(businessId, "purchases", proformaId) : await requirePermission(businessId, "purchases", action === "reopen" ? "edit" : "delete");
     if (action === "reopen") reopenPurchaseProforma(businessId, user.id, proformaId);
     else if (action === "cancel") cancelPurchaseProforma(businessId, user.id, proformaId);
     else deletePurchaseProforma(businessId, user.id, proformaId);

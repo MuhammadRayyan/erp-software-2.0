@@ -178,9 +178,11 @@ export function getEmptyCapabilities(): ModuleCapabilities {
  * to Financial reports opens all but those on stock. "any-report" is the page
  * that lists them. "costs" is what goods were bought for: whoever keeps stock
  * or sells without a right to purchases or the books sees quantities only.
+ * "expenses" is other money paid out: Banking's, and who buys may enter one
+ * and see the ones entered by oneself (`otherMoneyScope`).
  */
 export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts" | "payments" | "documents" | "emails"
-  | "sales-reports" | "purchase-reports" | "stock-files" | "bank-reports" | "financials" | "any-report" | "costs";
+  | "sales-reports" | "purchase-reports" | "stock-files" | "bank-reports" | "financials" | "any-report" | "costs" | "expenses";
 const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
   "delivery-notes": ["sales", "inventory"],
   "goods-receipts": ["purchases", "inventory"],
@@ -193,6 +195,7 @@ const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
   "bank-reports": ["banking", "reports"],
   financials: ["accounting", "reports"],
   costs: ["purchases", "accounting", "reports"],
+  expenses: ["banking", "purchases"],
   "any-report": ["reports", "accounting", "sales", "purchases", "banking", "inventory"],
 };
 /** The modules of a scope; a right in any one of them is enough. */
@@ -257,6 +260,8 @@ export function moduleForBusinessPath(pathname: string): { businessId: string; m
     return { businessId, module: subsection?.startsWith("employee_") ? "payroll" : /^(customer|receipt|sales)_/.test(subsection ?? "") ? "sales" : "purchases" };
   }
   if (section === "payroll") return { businessId, module: "payroll" };
+  // Other money's own page; it says itself whose it is.
+  if (section === "banking" && subsection === "transactions" && page && page !== "new") return { businessId, module: "expenses" };
   if (
     section === "banking" ||
     section === "projects" ||
@@ -461,8 +466,14 @@ export function hasPermission(
   return false;
 }
 
-/** Whether somebody with these rights may open the page `href` leads to. */
-export function mayOpen(capabilities: ModuleCapabilities, href: string): boolean {
+/** Whether an address is the page or form of one of these documents. */
+export const isPageOf = (href: string, documents: ReadonlySet<string> | undefined) => Boolean(documents?.size && href.split(/[?#]/, 1)[0].split("/").some((part) => documents.has(part)));
+
+/** Whether somebody with these rights may open the page `href` leads to. `ownDrafts`: whoever made a draft may change it with the right to create. */
+export function mayOpen(capabilities: ModuleCapabilities, href: string, ownDrafts?: ReadonlySet<string>): boolean {
   const needed = rightsToOpen(href);
-  return !needed || (needed.scopes.every((scope) => hasPermission(capabilities, scope, "view")) && needed.actions.every((action) => hasPermission(capabilities, needed.scopes[0], action)));
+  if (!needed) return true;
+  const own = isPageOf(href, ownDrafts);
+  return needed.scopes.every((scope) => hasPermission(capabilities, scope, "view"))
+    && needed.actions.every((action) => hasPermission(capabilities, needed.scopes[0], action) || (own && action === "edit" && hasPermission(capabilities, needed.scopes[0], "create")));
 }

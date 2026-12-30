@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
-import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
+import { requirePermission, requireSavePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import type { InventoryDocumentIntent } from "@/modules/inventory/inventory-document";
 import { SourceAlreadyUsedError } from "@/modules/documents/engine/trade-document-engine";
 import { openSaved } from "@/lib/open-saved";
@@ -155,7 +155,7 @@ export async function stockDocumentCommandAction(
   command: "post" | "void" | "delete",
   run: (userId: string) => void,
 ) {
-  const { user } = await requirePermission(businessId, target.scope, command === "post" ? "post" : "delete");
+  const { user } = command === "delete" ? await requireDeleteDraftPermission(businessId, target.scope, documentId) : await requirePermission(businessId, target.scope, command === "post" ? "post" : "delete");
   try {
     run(user.id);
     if (command !== "delete") revalidateDocumentPaths(target.basePath, documentId);

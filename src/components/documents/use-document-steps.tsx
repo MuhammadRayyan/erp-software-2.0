@@ -29,15 +29,16 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
   const submits = useSubmitsForApproval(may(steps.issue?.permission, module)) && Boolean(steps.issue?.approvable);
   const page = (id: string) => `/b/${businessId}${path}/${id}`;
 
-  function offered(name: StepName, status: string): boolean {
+  /** `id`: in a list, whose own page says nothing about the row. */
+  function offered(name: StepName, status: string, id?: string): boolean {
     const step = steps[name];
     if (!step || !offersOf(kind, status).includes(name)) return false;
-    if (name === "edit") return mayEdit(status, module);
+    if (name === "edit") return mayEdit(status, module, id);
     if (name === "pay") return canRecordPayment;
     if (name === "correct") return may("delete", module) || may("post", module);
     if (name === "issue" && submits) return may("edit", module);
     if (name === "email" && !emailOn) return false;
-    return may(step.permission, step.module ?? module);
+    return may(step.permission, step.module ?? module, id);
   }
   const stepOf = (name: StepName): Step => (name === "issue" && submits ? { ...steps.issue!, label: "Submit for approval", permission: "edit" } : steps[name]!);
 
@@ -150,7 +151,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, on
   const menu = (row: Row) => {
     if (only && !only(row)) return around(row as never);
     const left = without?.(row) ?? [];
-    const groups = STEP_GROUPS.map((names) => names.filter((name) => !left.includes(name) && offered(name, row.status)));
+    const groups = STEP_GROUPS.map((names) => names.filter((name) => !left.includes(name) && offered(name, row.status, row.id)));
     const own = more && may("create") ? more(row) : [];
     if (!own.length && groups.every((names) => !names.length)) return null;
     const entries = () => groups.map((names, index) => [

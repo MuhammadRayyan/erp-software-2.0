@@ -2,7 +2,7 @@ import { removePosting } from "@/modules/accounting/services/posting-amendment-s
 import { keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { assertPostDraftPermission, assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { assertPostDraftPermission, assertSavePermission, assertMutationPermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import {
@@ -535,7 +535,7 @@ export function deleteStockAdjustment(
   userId: string,
   adjustmentId: string,
 ) {
-  assertMutationPermission(businessId, userId, "inventory", "delete");
+  assertDeleteDraftPermission(businessId, userId, "inventory", adjustmentId);
   const { sqlite } = getBusinessDb(businessId, userId);
   const adjustment = sqlite
     .prepare("SELECT adjustment_number, document_status, date FROM stock_adjustments WHERE id = ?")

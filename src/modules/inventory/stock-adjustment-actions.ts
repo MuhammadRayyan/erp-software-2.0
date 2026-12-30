@@ -5,7 +5,7 @@ import { documentNotice } from "@/lib/saved-notice";
 import { recordStatus } from "@/modules/documents/engine/document-action-helpers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
+import { requireSavePermission, requirePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import { stockAdjustmentInputSchema } from "./stock-adjustment-input";
 import { deleteStockAdjustment, postDraftStockAdjustment, saveStockAdjustment, voidStockAdjustment, type InventoryDocumentIntent } from "./stock-adjustment-service";
 import { inventoryErrorMessage } from "./inventory-error";
@@ -62,7 +62,7 @@ export async function voidStockAdjustmentAction(businessId: string, adjustmentId
 
 export async function deleteStockAdjustmentAction(businessId: string, adjustmentId: string) {
   try {
-    const { user } = await requirePermission(businessId, "inventory", "delete");
+    const { user } = await requireDeleteDraftPermission(businessId, "inventory", adjustmentId);
     deleteStockAdjustment(businessId, user.id, adjustmentId);
     revalidatePath(`/b/${businessId}/inventory/adjustments`);
     return {};

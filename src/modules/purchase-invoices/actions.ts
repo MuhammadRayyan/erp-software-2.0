@@ -9,7 +9,7 @@ import { actionFieldErrors } from "@/lib/action-result";
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
-import { requireSavePermission, requirePermission, requirePostDraftPermission } from "@/core/permissions/require-module";
+import { requireSavePermission, requirePermission, requirePostDraftPermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import {
   APPROVALS_AND_OVERVIEW,
   actionErrorMessage,
@@ -90,7 +90,7 @@ export async function duplicatePurchaseInvoiceAction(businessId: string, invoice
 
 export async function deletePurchaseInvoiceAction(businessId: string, invoiceId: string) {
   try {
-    const { user } = await requirePermission(businessId, "purchases", "delete");
+    const { user } = await requireDeleteDraftPermission(businessId, "purchases", invoiceId);
     deletePurchaseInvoice(businessId, user.id, invoiceId);
     revalidateBusinessDocument(businessId, SECTION);
     return {};

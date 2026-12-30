@@ -9,7 +9,7 @@ import { actionFieldErrors } from "@/lib/action-result";
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
-import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
+import { requireSavePermission, requirePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import { purchaseQuoteInputSchema } from "./purchase-quote-input";
 import {
   cancelPurchaseQuote,
@@ -77,7 +77,7 @@ export async function savePurchaseQuoteAction(
 async function runStatusAction(businessId: string, quoteId: string, action: "close" | "decline" | "reopen" | "cancel" | "delete") {
   let currentId: string | undefined;
   try {
-    const { user } = await requirePermission(businessId, "purchases", action === "cancel" || action === "delete" ? "delete" : "edit");
+    const { user } = action === "delete" ? await requireDeleteDraftPermission(businessId, "purchases", quoteId) : await requirePermission(businessId, "purchases", action === "cancel" ? "delete" : "edit");
     if (action === "close") closePurchaseQuote(businessId, user.id, quoteId);
     else if (action === "decline") declinePurchaseQuote(businessId, user.id, quoteId);
     else if (action === "reopen") reopenPurchaseQuote(businessId, user.id, quoteId);

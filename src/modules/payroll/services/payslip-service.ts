@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate } from "@/core/format";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
@@ -592,7 +592,7 @@ export function voidPayslip(businessId: string, userId: string, payslipId: strin
 
 /** Deletes a draft; a posted payslip is voided instead. */
 export function deleteDraftPayslip(businessId: string, userId: string, payslipId: string): void {
-  assertMutationPermission(businessId, userId, "payroll", "delete");
+  assertDeleteDraftPermission(businessId, userId, "payroll", payslipId);
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   let files: string[] = [];
   sqlite.transaction(() => {

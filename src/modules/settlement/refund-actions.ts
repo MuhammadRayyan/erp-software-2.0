@@ -61,7 +61,7 @@ export async function submitOrPostDraftRefundAction(
 }
 
 export async function deleteDraftRefundAction(businessId: string, side: PartySide, refundId: string): Promise<ActionResult> {
-  return deleteDraftSettlementDocumentAction(targetOf(side), businessId, (userId) => deleteDraftRefund(businessId, userId, side, refundId));
+  return deleteDraftSettlementDocumentAction(targetOf(side), businessId, refundId, (userId) => deleteDraftRefund(businessId, userId, side, refundId));
 }
 
 export async function batchDeleteDraftRefundsAction(businessId: string, side: PartySide, ids: string[]): Promise<BatchActionResult> {

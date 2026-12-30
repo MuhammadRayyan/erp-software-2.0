@@ -7,7 +7,7 @@ import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertBillStillHoldsNumber, getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { syncPurchaseOrderOfBill } from "@/modules/purchase-orders/order-billing";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
@@ -540,7 +540,7 @@ export function keepDebitedGoods(businessId: string, userId: string, noteId: str
 }
 
 export function deleteDebitNote(businessId: string, userId: string, noteId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "delete");
+  assertDeleteDraftPermission(businessId, userId, "purchases", noteId);
   const context = getBusinessDb(businessId, userId); 
   const note = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
   if (!note) throw new Error("Debit note not found."); 

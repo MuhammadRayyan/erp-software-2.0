@@ -2,7 +2,7 @@ import { errorLinks, type DocumentLink } from "@/lib/document-links";
 import { openSaved } from "@/lib/open-saved";
 import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { z } from "zod";
-import { requirePermission, requirePostDraftPermission } from "@/core/permissions/require-module";
+import { requireDeleteDraftPermission, requirePermission, requirePostDraftPermission, requireSavePermission } from "@/core/permissions/require-module";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import { getBusinessDb } from "@/core/db/business";
 import { matchRecordedLine, watchBankMatch } from "@/modules/banking/matching-service";
@@ -60,9 +60,9 @@ export type SettlementActionResult = {
 };
 
 /** A refused permission (or a read-only account) is an answer to the form or dialog, not a crash. */
-async function permitted(businessId: string, module: SettlementActionTarget["module"], action: "create" | "edit" | "delete") {
+async function permitted(check: ReturnType<typeof requirePermission>) {
   try {
-    return { ...(await requirePermission(businessId, module, action)), error: undefined };
+    return { ...(await check), error: undefined };
   } catch (error) {
     if (isRedirectError(error)) throw error;
     return { error: actionErrorMessage(error, "You don't have access to do this.") };
@@ -78,7 +78,7 @@ export async function createSettlementDocumentAction<Data>(
   afterSave: "view" | "stay",
   create: (userId: string, data: Data) => CreatedSettlement,
 ): Promise<SettlementActionResult> {
-  const permission = await permitted(businessId, target.module, "create");
+  const permission = await permitted(requirePermission(businessId, target.module, "create"));
   if (permission.error !== undefined) return { error: permission.error };
   const { user } = permission;
   const parsed = target.schema.safeParse(input);
@@ -114,7 +114,7 @@ export async function updateSettlementDocumentAction<Data>(
   input: unknown,
   update: (userId: string, data: Data) => void,
 ): Promise<SettlementActionResult> {
-  const permission = await permitted(businessId, target.module, "edit");
+  const permission = await permitted(requireSavePermission(businessId, target.module, documentId));
   if (permission.error !== undefined) return { error: permission.error };
   const { user } = permission;
   const parsed = target.schema.safeParse(input);
@@ -153,9 +153,10 @@ export async function submitOrPostDraftSettlementDocumentAction(
 export async function deleteDraftSettlementDocumentAction(
   target: SettlementActionTarget,
   businessId: string,
+  documentId: string,
   run: (userId: string) => void,
 ): Promise<ActionResult> {
-  const permission = await permitted(businessId, target.module, "delete");
+  const permission = await permitted(requireDeleteDraftPermission(businessId, target.module, documentId));
   if (permission.error !== undefined) return { error: permission.error };
   const { user } = permission;
   try {

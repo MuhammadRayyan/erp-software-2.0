@@ -175,7 +175,7 @@ export function InventoryItemTable({
         ),
       },
     ],
-    [businessId, currency, showStock],
+    [businessId, currency, showStock, costs],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);

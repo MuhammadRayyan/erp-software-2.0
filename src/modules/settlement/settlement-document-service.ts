@@ -1,4 +1,4 @@
-import { assertMutationPermission, assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
+import { assertDeleteDraftPermission, assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { typedRateNote } from "@/modules/currency/rates";
 import { rememberTypedRate, storedRateSnapshot } from "@/modules/currency/validation";
 import { applySettlementCredit, type SettlementConfig } from "./settlement-service";
@@ -176,7 +176,7 @@ export function updateSettlementDocument<Input, Line extends SettledLine>(
   paymentId: string,
   input: Input,
 ) {
-  assertMutationPermission(businessId, userId, definition.module, "edit");
+  assertSavePermission(businessId, userId, definition.module, paymentId);
   const data = definition.parseInput(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   const { engine } = definition;
@@ -277,7 +277,7 @@ export function deleteDraftSettlementDocument<Input, Line extends SettledLine>(
   definition: SettlementDocumentDefinition<Input, Line>,
   paymentId: string,
 ) {
-  assertMutationPermission(businessId, userId, definition.module, "delete");
+  assertDeleteDraftPermission(businessId, userId, definition.module, paymentId);
   const context = getBusinessDb(businessId, userId);
   let filesToRemove: string[] = [];
   const deleted = runImmediateTransaction(context.sqlite, () => {

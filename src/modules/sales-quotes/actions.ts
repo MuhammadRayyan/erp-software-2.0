@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
-import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
+import { requirePermission, requireSavePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import { salesQuoteInputSchema } from "./quote-input";
 import { cancelSalesQuote, closeSalesQuote, declineSalesQuote, reopenSalesQuote, makeSalesQuoteRevisionCurrent, createSalesQuoteRevision, deleteSalesQuote, getSalesQuote, issueSalesQuote, saveSalesQuote, type SalesQuoteIntent } from "./quote-service";
 import { createInvoiceFromSalesQuote, quoteInvoicePart } from "./quote-invoicing";
@@ -63,7 +63,7 @@ export async function saveSalesQuoteAction(
 async function runStatusAction(businessId: string, quoteId: string, action: "close" | "decline" | "reopen" | "cancel" | "delete") {
   let currentId: string | undefined;
   try {
-    const { user } = await requirePermission(businessId, "sales", action === "cancel" || action === "delete" ? "delete" : "edit");
+    const { user } = action === "delete" ? await requireDeleteDraftPermission(businessId, "sales", quoteId) : await requirePermission(businessId, "sales", action === "cancel" ? "delete" : "edit");
     if (action === "close") closeSalesQuote(businessId, user.id, quoteId);
     else if (action === "decline") declineSalesQuote(businessId, user.id, quoteId);
     else if (action === "reopen") reopenSalesQuote(businessId, user.id, quoteId);

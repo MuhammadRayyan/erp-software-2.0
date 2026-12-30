@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { redirect } from "next/navigation";
-import { requireSavePermission, requirePermission, requirePostDraftPermission } from "@/core/permissions/require-module";
+import { requireSavePermission, requirePermission, requirePostDraftPermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import { purchaseOrderInputSchema } from "./purchase-order-input";
 import { cancelPurchaseOrder, closePurchaseOrder, reopenPurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, purchaseOrderStatus, previewBillFromPurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
 import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
@@ -54,7 +54,7 @@ export async function savePurchaseOrderAction(businessId: string, orderId: strin
 async function runStatusAction(businessId: string, orderId: string, action: "close" | "reopen" | "cancel" | "delete") {
   let currentId: string | undefined;
   try {
-    const { user } = await requirePermission(businessId, "purchases", action === "close" || action === "reopen" ? "edit" : "delete");
+    const { user } = action === "delete" ? await requireDeleteDraftPermission(businessId, "purchases", orderId) : await requirePermission(businessId, "purchases", action === "close" || action === "reopen" ? "edit" : "delete");
     if (action === "close") closePurchaseOrder(businessId, user.id, orderId);
     else if (action === "reopen") reopenPurchaseOrder(businessId, user.id, orderId);
     else if (action === "cancel") cancelPurchaseOrder(businessId, user.id, orderId);
