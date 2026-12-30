@@ -192,6 +192,7 @@ export function EmployeeLeave({ businessId, employee, rows, typed, balance, paid
           <Button permission="create" size="sm" onClick={() => open(newLeave)}><CalendarPlus className="size-4" /> Add leave</Button>
         </div>
       </div>
+      {employee.leavingDate && rows.some((row) => row.fromDate > employee.leavingDate!) && <p className="text-sm">The last working day is {formatDate(employee.leavingDate)}. Leave and balances after it don&apos;t count.</p>}
       {notes.map((note) => <p key={note} className="text-sm">{note}</p>)}
       {listed.length > 0 && <SimpleList storageKey="employee-leave" businessId={businessId} serverSnapshot={serverSnapshot} rows={listed} columns={columns} noun="leave" searchText={searchText} filters={TYPE_FILTER} dateOf={dateOf} minWidth="min-w-table-md"
         csv={[{ header: "Leave", accessorFn: (row) => LEAVE_TYPE_LABELS[row.type] }, { header: "From", accessorKey: "fromDate" }, { header: "To", accessorKey: "toDate" }, { header: "Days", accessorFn: (row) => String(row.daysMicros / 1_000_000) }, { header: "Notes", accessorFn: (row) => row.notes ?? "" }]} />}
