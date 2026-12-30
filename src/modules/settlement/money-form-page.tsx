@@ -24,7 +24,6 @@ import { ReceiptForm } from "@/modules/receipts/receipt-form";
 import { getReceiptFormData } from "@/modules/receipts/receipt-form-data";
 import { SupplierPaymentForm } from "@/modules/supplier-payments/supplier-payment-form";
 import { getSupplierPaymentFormData } from "@/modules/supplier-payments/supplier-payment-form-data";
-import { andList } from "@/lib/and-list";
 import { withMade } from "@/lib/way-back";
 import { missingMoneyRight, moneyKinds } from "./money-rights";
 import { RefundForm } from "./refund-form";
@@ -177,10 +176,9 @@ export async function MoneyFormPage({ list, params, searchParams }: {
     ? getBusinessDb(businessId, user.id).sqlite.prepare("SELECT id, ledger_account_id FROM bank_accounts WHERE ? IN (id, ledger_account_id)").get(query.bankAccountId) as Context["bank"]
     : undefined;
   const listHref = `/b/${businessId}${config.basePath}`;
-  const greyed = shown.filter((entry) => entry.greyed).map((entry) => entry.label);
   const choice: MoneyKindChoice | undefined = shown.length > 1 ? {
     label, param, value: kind?.value ?? null, options: shown.map((entry) => ({ value: entry.value, label: entry.label, disabled: entry.greyed })),
-    hint: greyed.length ? `${andList(greyed)}: needs the right to post` : undefined,
+    hint: shown.some((entry) => entry.greyed) ? "Needs the right to post" : undefined,
   } : undefined;
   const { form, invoice }: Loaded = !kind ? { form: choice && <MoneyKindSwitch choice={choice} /> } : kinds[kind.value]({
     businessId,

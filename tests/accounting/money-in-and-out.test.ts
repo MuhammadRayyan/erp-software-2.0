@@ -336,7 +336,7 @@ approvalTest("a kind the person may not record is not offered; with one left the
   const undecided = await form("payments", {}, teller);
   assert.deepEqual(kindsOf(undecided), ["Supplier", "Other"], "purchases without post can't pay: the supplier is shown, and nothing is chosen for them");
   assert.match(undecided, /<button[^>]*disabled=""[^>]*>Supplier</);
-  assert.ok(undecided.includes("Supplier: needs the right to post") && !undecided.includes("Save draft"), "nobody is led to Other");
+  assert.ok(undecided.includes("Needs the right to post") && !undecided.includes("Save draft"), "nobody is led to Other");
   const page = await form("payments", { to: "other" }, teller);
   assert.deepEqual(kindsOf(page), ["Supplier", "Other*"]);
   assert.ok(/<label[^>]*>Name</.test(page) && page.includes("Save draft") && !page.includes("Post payment"), "other money can be kept as a draft");
