@@ -41,7 +41,7 @@ export function DocumentAttachmentsPanel({
   canAttach?: boolean;
 }) {
   const { label } = attachmentDocument(documentType);
-  const module = documentType === "bank_transaction" ? "expenses" : attachmentDocument(documentType).module;
+  const scope = documentType === "bank_transaction" ? "expenses" : attachmentDocument(documentType).module;
   const limit = ATTACHMENT_LIMITS.perDocument;
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -111,7 +111,7 @@ export function DocumentAttachmentsPanel({
                 if (files.length) void upload(files);
               }}
             />
-            <Button size="sm" variant="secondary" permission="edit" permissionModule={module} loading={uploading} disabled={full} onClick={() => inputRef.current?.click()}>
+            <Button size="sm" variant="secondary" permission="edit" permissionModule={scope} loading={uploading} disabled={full} onClick={() => inputRef.current?.click()}>
               <Paperclip className="size-4" /> Attach file
             </Button>
           </>
@@ -135,13 +135,13 @@ export function DocumentAttachmentsPanel({
                 </p>
               </div>
               {attachment.kind === "bill" && <Badge tone="neutral">Uploaded bill</Badge>}
-              <Button variant="ghost" size="icon" permission="edit" permissionModule={module} aria-label={`Rename ${attachment.name}`} onClick={() => { setRenameError(""); setNewName(attachment.name); setRenaming(attachment); }}>
+              <Button variant="ghost" size="icon" permission="edit" permissionModule={scope} aria-label={`Rename ${attachment.name}`} onClick={() => { setRenameError(""); setNewName(attachment.name); setRenaming(attachment); }}>
                 <Pencil className="size-4" />
               </Button>
               <Button variant="ghost" size="icon" asChild aria-label={`Download ${attachment.name}`}>
                 <a href={`${base}/${attachment.id}?download=1`}><Download className="size-4" /></a>
               </Button>
-              <Button variant="ghost" size="icon" permission="edit" permissionModule={module} aria-label={`Remove ${attachment.name}`} onClick={() => { setRemoveError(""); setRemoving(attachment); }}>
+              <Button variant="ghost" size="icon" permission="edit" permissionModule={scope} aria-label={`Remove ${attachment.name}`} onClick={() => { setRemoveError(""); setRemoving(attachment); }}>
                 <Trash2 className="size-4" />
               </Button>
             </li>

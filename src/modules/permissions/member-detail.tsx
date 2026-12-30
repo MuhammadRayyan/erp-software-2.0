@@ -23,9 +23,9 @@ import {
 } from "@/core/permissions/module-access";
 import { updateMembershipAction } from "./actions";
 import { MemberActionsMenu } from "./member-actions-menu";
-import { PermissionEditor, SelectAllClear, StartFromSelect, type CopySource } from "./permission-editor";
+import { RoleField, type CopySource } from "./permission-editor";
 import { sameRights } from "./permission-matrix";
-import { APPROVAL_OPTIONS, ROLE_OPTIONS } from "./users-list";
+import { APPROVAL_OPTIONS } from "./users-list";
 import { saveAnswer } from "@/lib/action-result";
 
 type Member = {
@@ -92,7 +92,7 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
 
   async function save() {
     if (role === "standard" && !modules.some((m) => (capabilities[m]?.length ?? 0) > 0)) {
-      return toast.error("Turn on at least one module.");
+      return toast.error("Choose a role.");
     }
     setSaving(true);
     const result = await saveAnswer(updateMembershipAction(
@@ -113,37 +113,16 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
   const isAdmin = role === "administrator";
 
   const permissionsTab = (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <FormField label="Role" htmlFor="member-role" className="w-full sm:w-56">
-            <Select
-              id="member-role"
-              ariaLabel="Role"
-              value={role}
-              disabled={locked}
-              onValueChange={(v) => setRole(v as typeof role)}
-              options={ROLE_OPTIONS}
-            />
-          </FormField>
-          {!isAdmin && !locked && (
-            <FormField label="Start from" htmlFor="member-start">
-              <StartFromSelect id="member-start" allowedModules={allowedModules} copySources={copySources} value={capabilities} onApply={setCapabilities} />
-            </FormField>
-          )}
-        </div>
-        {!isAdmin && !locked && <SelectAllClear modules={modules} onChange={setCapabilities} />}
-      </div>
-
-      {isAdmin ? (
-        <p className="rounded-[8px] border border-border bg-surface-raised px-4 py-3 text-[13px] text-muted-foreground">
-          Administrators can do everything in this business, including managing users.
-          {!locked && " Their standard permissions are kept if you switch them back."}
-        </p>
-      ) : (
-        <PermissionEditor value={capabilities} onChange={setCapabilities} modules={modules} disabled={locked} />
-      )}
-    </div>
+    <RoleField
+      id="member-role"
+      className="w-full sm:w-80"
+      role={role}
+      capabilities={capabilities}
+      allowedModules={allowedModules}
+      copySources={copySources}
+      disabled={locked}
+      onChange={(next, rights) => { setRole(next); if (rights) setCapabilities(rights); }}
+    />
   );
 
   const effectiveCaps = isAdmin ? null : capabilities;

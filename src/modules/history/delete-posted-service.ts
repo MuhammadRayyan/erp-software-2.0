@@ -36,8 +36,8 @@ const isMoney = (type: DeletableType): type is MoneyType => ["receipt", "supplie
 
 export function deletePostedDocument(businessId: string, userId: string, type: DeletableType, id: string) {
   const { label, table, number: numberColumn } = HISTORY_DOCUMENTS[type];
-  const module = type === "bank_transaction" ? scopeOfOtherMoney(businessId, userId, id) : HISTORY_DOCUMENTS[type].module;
-  assertMutationPermission(businessId, userId, module, "delete");
+  const scope = type === "bank_transaction" ? scopeOfOtherMoney(businessId, userId, id) : HISTORY_DOCUMENTS[type].module;
+  assertMutationPermission(businessId, userId, scope, "delete");
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   let files: string[] = [];
   sqlite.transaction(() => {

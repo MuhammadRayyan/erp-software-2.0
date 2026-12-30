@@ -39,7 +39,7 @@ const EXTRA_ACTION_DEFINITIONS: Record<string, { label: string; description: str
 
 export const ACTION_DEFINITIONS: Record<StandardAction, ActionDefinition> = {
   view: { key: "view", label: "View", description: "Read and browse records" },
-  create: { key: "create", label: "Create", description: "Create new records & drafts" },
+  create: { key: "create", label: "Create", description: "Create records, and change or delete your own drafts" },
   edit: { key: "edit", label: "Edit", description: "Modify existing records" },
   delete: { key: "delete", label: "Delete", description: "Void, delete, or cancel records" },
   post: { key: "post", label: "Post", description: "Post to general ledger or lock entries" },
@@ -99,7 +99,7 @@ export const MODULE_DEFINITIONS: Record<ModuleKey, ModuleDefinition> = {
   accounting: {
     key: "accounting",
     label: "General ledger & accounting",
-    description: "Chart of accounts, manual journal entries, period locks, and recoding",
+    description: "Chart of accounts, journal entries, ledger, profit, the VAT return, and recoding",
     actions: ["view", "create", "edit", "delete", "post", "export"],
   },
   reports: {
