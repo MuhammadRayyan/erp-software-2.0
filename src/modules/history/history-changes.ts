@@ -54,7 +54,8 @@ function shown(version: DocumentVersion, row: Row | undefined, [column, , kind]:
 export function versionFacts(version: DocumentVersion, baseCurrency: string) {
   return HEADER_FIELDS.filter(([column]) => version.header && column in version.header)
     .map((field) => ({ what: field[1], value: shown(version, version.header, field, baseCurrency) }))
-    .filter((fact) => fact.value !== EMPTY);
+    // An invoice in dirhams has no exchange rate to speak of, and no discount is none.
+    .filter((fact) => fact.value !== EMPTY && !(fact.what === "Exchange rate" && Number(fact.value) === 1) && !(fact.what === "Discount on the total" && Number(fact.value) === 0));
 }
 
 /** Its lines (or what it settled) as they were, one text each. */
@@ -65,7 +66,7 @@ export function versionLines(version: DocumentVersion, baseCurrency: string): st
       return `${version.names[id] ?? "A document"}: ${formatMoney(Number(row.foreign_amount_allocated || row.amount_minor || 0), currencyOf(version, baseCurrency))}`;
     }
     return [...LINE_FIELDS, ...LINE_TOTALS].filter(([column]) => column in row && row[column] !== 0)
-      .map((field) => [field[1], shown(version, row, field, baseCurrency)] as const).filter(([, value]) => value !== EMPTY && value !== "0")
+      .map((field) => [field[1], shown(version, row, field, baseCurrency)] as const).filter(([what, value]) => value !== EMPTY && value !== "0" && !(what === "Item" && value === row.description))
       .map(([what, value]) => (what === "Description" ? value : `${what} ${value}`)).join(" · ");
   }));
 }

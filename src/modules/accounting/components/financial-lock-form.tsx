@@ -40,7 +40,7 @@ export function FinancialLockForm({
 
   /** Why months open: for a while ("open"), or for good because the lock date moves back or goes ("release"). */
   const [asking, setAsking] = useState<{ kind: "open" } | { kind: "release"; date: string | null } | null>(null);
-  const [from, setFrom] = useState(currentLockDate ? `${currentLockDate.slice(0, 7)}-01` : "");
+  const [from, setFrom] = useState("");
   const [reason, setReason] = useState("");
   const [forWhom, setForWhom] = useState("me");
   const [days, setDays] = useState("0");
@@ -138,7 +138,7 @@ export function FinancialLockForm({
               </Button>
 
               {isLocked && openings && !active && (
-                <Button variant="secondary" disabled={pending} onClick={() => { setError(""); setAsking({ kind: "open" }); }}>
+                <Button variant="secondary" disabled={pending} onClick={() => { setError(""); setFrom(`${currentLockDate!.slice(0, 7)}-01`); setAsking({ kind: "open" }); }}>
                   <Unlock className="size-4" /> Open for a while
                 </Button>
               )}
