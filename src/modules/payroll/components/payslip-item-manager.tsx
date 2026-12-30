@@ -99,8 +99,8 @@ export function PayslipItemManager({ businessId, items, accounts, suggestedAccou
                 options={accounts.map((account) => ({ value: account.id, label: account.name }))} />
             </FormField>
             {draft.kind === "overtime" && (
-              <FormField label="Times the basic hour" htmlFor="payslip-item-rate" required hint={`Labour Law, Article 19: at least ${rateText(leastOvertimeRate(draft.id))}`} width="xs">
-                <Input id="payslip-item-rate" inputMode="decimal" className="tabular" value={draft.rate} onChange={(event) => setDraft((current) => ({ ...current, rate: event.target.value }))} />
+              <FormField label="Times the basic hour" htmlFor="payslip-item-rate" required hint={`Labour Law, Article 19: at least ${rateText(leastOvertimeRate(draft.id))}`} className="max-w-xs">
+                <Input id="payslip-item-rate" inputMode="decimal" className="tabular w-24" value={draft.rate} onChange={(event) => setDraft((current) => ({ ...current, rate: event.target.value }))} />
               </FormField>
             )}
             {canChangeMonthly(draft.kind) && (
