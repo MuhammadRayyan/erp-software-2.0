@@ -101,7 +101,7 @@ export function generateFtaAuditFile(
   userId: string,
   options: FafAuditOptions = {},
 ): FafAuditReport {
-  assertMutationPermission(businessId, userId, "reports", "export");
+  assertMutationPermission(businessId, userId, "financials", "export");
   const { sqlite } = getBusinessDb(businessId, userId);
   const sysAccess = getBusinessForUser(businessId, userId);
   const profile = getBusinessProfile(businessId, userId);

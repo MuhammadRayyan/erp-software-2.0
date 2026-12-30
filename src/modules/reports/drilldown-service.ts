@@ -4,6 +4,7 @@ import { maySeePay, onePayrollRow, PAYROLL_DAY, PAYROLL_DAY_WORDS } from "@/modu
 import { openableLinks } from "@/modules/accounting/services/source-links";
 import { describeEntries, getGeneralLedger, ledgerWords } from "./report-service";
 import { hasActionPermission } from "@/core/permissions/permissions";
+import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getProjectLedgerLines } from "@/modules/projects/project-view-service";
 import { getVatTransactionDetail } from "@/modules/tax/vat-report-service";
 import { emirateLabels, vatReportBuckets, type Emirate } from "@/modules/tax/uae-vat-config";
@@ -70,6 +71,7 @@ export type DrilldownParams = {
 
 /** What an amount in a report is made of. Whoever may not see what each person earns gets the payroll of a day in one row. */
 export function getReportDrilldown(businessId: string, userId: string, params: DrilldownParams): DrilldownResult {
+  assertMutationPermission(businessId, userId, params.kind === "sales" ? "sales-reports" : params.kind === "purchases" ? "purchase-reports" : "financials", "view");
   const result = drilldown(businessId, userId, params);
   if (maySeePay(businessId, userId)) return result;
   return {

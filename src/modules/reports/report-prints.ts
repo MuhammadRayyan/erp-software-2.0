@@ -5,7 +5,6 @@
  */
 import { formatAmount, formatMoney, getBusinessDateIso, getBusinessTodayIso } from "@/core/format";
 import { validIsoDate } from "@/core/dates";
-import type { ModuleKey } from "@/core/permissions/module-access";
 import type { PrintedReport } from "@/modules/document-templates/types";
 import { sortByChart } from "@/modules/accounting/chart-layout";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
@@ -616,7 +615,7 @@ function stockFilters(businessId: string, userId: string, query: Query) {
   ];
 }
 
-/** Every report that prints, by its page's name; `module`: also needed, beside Reports. */
+/** Every report that prints, by its page's name, which also says who may have it (`reportFileScope`). */
 export const REPORT_PRINTS = {
   "profit-loss": { build: profitAndLoss },
   "balance-sheet": { build: balanceSheet },
@@ -630,15 +629,15 @@ export const REPORT_PRINTS = {
   "sales-by-item": { build: salesByItem },
   "purchases-by-supplier": { build: (context) => partyTrade("purchases-by-supplier", context) },
   "project-profitability": { build: projectProfitability },
-  "stock-on-hand": { build: stockOnHand, module: "inventory" },
-  "inventory-movement": { build: inventoryMovement, module: "inventory" },
-  "items-to-deliver": { build: ({ businessId, userId, day }) => outstandingItems("ITEMS TO DELIVER", "Customer", "Delivered", getItemsToDeliverReport(businessId, userId), day), module: "inventory" },
-  "items-to-receive": { build: ({ businessId, userId, day }) => outstandingItems("ITEMS TO RECEIVE", "Supplier", "Received", getItemsToReceiveReport(businessId, userId), day), module: "inventory" },
-  "bank-transactions": { build: bankTransactions, module: "banking" },
-  "reconciliation-summary": { build: reconciliationSummary, module: "banking" },
+  "stock-on-hand": { build: stockOnHand },
+  "inventory-movement": { build: inventoryMovement },
+  "items-to-deliver": { build: ({ businessId, userId, day }) => outstandingItems("ITEMS TO DELIVER", "Customer", "Delivered", getItemsToDeliverReport(businessId, userId), day) },
+  "items-to-receive": { build: ({ businessId, userId, day }) => outstandingItems("ITEMS TO RECEIVE", "Supplier", "Received", getItemsToReceiveReport(businessId, userId), day) },
+  "bank-transactions": { build: bankTransactions },
+  "reconciliation-summary": { build: reconciliationSummary },
   "vat-transactions": { build: vatTransactions },
   "vat-return": { build: vatReturn },
-} satisfies Record<string, { build: (context: Context) => ReportPrint; module?: ModuleKey }>;
+} satisfies Record<string, { build: (context: Context) => ReportPrint }>;
 
 export type ReportPrintKey = keyof typeof REPORT_PRINTS;
 export const isReportPrint = (value: string): value is ReportPrintKey => Object.hasOwn(REPORT_PRINTS, value);

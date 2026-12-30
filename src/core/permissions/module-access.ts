@@ -171,15 +171,27 @@ export function getEmptyCapabilities(): ModuleCapabilities {
  * (purchases) and other money (banking), where each person sees and records
  * what their own modules allow. "documents" is any document: what every one
  * can have, such as the pictures in its sections. "emails" is the page with
- * the email settings and the sent emails.
+ * the email settings and the sent emails. Reports open with the right of their
+ * own module: "sales-reports" with Sales, "purchase-reports" with Purchases,
+ * those on stock with Inventory ("stock-files" are their CSV and PDF),
+ * "financials" (profit, ledger, trial balance, VAT) with Accounting; the right
+ * to Financial reports opens all but those on stock. "any-report" is the page
+ * that lists them.
  */
-export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts" | "payments" | "documents" | "emails";
+export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts" | "payments" | "documents" | "emails"
+  | "sales-reports" | "purchase-reports" | "stock-files" | "bank-reports" | "financials" | "any-report";
 const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
   "delivery-notes": ["sales", "inventory"],
   "goods-receipts": ["purchases", "inventory"],
   payments: ["sales", "purchases", "banking"],
   documents: ["sales", "purchases", "inventory"],
   emails: ["settings", "sales", "purchases"],
+  "sales-reports": ["sales", "reports"],
+  "purchase-reports": ["purchases", "reports"],
+  "stock-files": ["inventory", "reports"],
+  "bank-reports": ["banking", "reports"],
+  financials: ["accounting", "reports"],
+  "any-report": ["reports", "accounting", "sales", "purchases", "banking", "inventory"],
 };
 /** The modules of a scope; a right in any one of them is enough. */
 export const scopeModules = (scope: PermissionScope): readonly ModuleKey[] => SHARED_SCOPES[scope] ?? [scope as ModuleKey];
@@ -247,17 +259,25 @@ export function moduleForBusinessPath(pathname: string): { businessId: string; m
     section === "banking" ||
     section === "projects" ||
     section === "inventory" ||
-    section === "accounting" ||
-    section === "reports"
+    section === "accounting"
   ) {
     return { businessId, module: section };
   }
-  if (section === "tax") return { businessId, module: "reports" };
+  if (section === "reports") return { businessId, module: subsection ? reportScope(subsection) : "any-report" };
+  if (section === "tax") return { businessId, module: "financials" };
   return null;
 }
 
-/** Reports about stock: they take the right to Inventory besides the one to Reports. */
-const STOCK_REPORTS = ["items-to-deliver", "items-to-receive", "inventory-movement", "stock-on-hand"];
+const REPORT_SCOPES: Record<string, PermissionScope> = {
+  "sales-by-customer": "sales-reports", "sales-by-item": "sales-reports", "customer-statement": "sales-reports", "accounts-receivable": "sales-reports",
+  "purchases-by-supplier": "purchase-reports", "supplier-statement": "purchase-reports", "accounts-payable": "purchase-reports",
+  "stock-on-hand": "inventory", "inventory-movement": "inventory", "items-to-deliver": "inventory", "items-to-receive": "inventory",
+  "bank-transactions": "bank-reports", "reconciliation-summary": "bank-reports",
+};
+/** Whose view right opens a report, by the name of its page. */
+export const reportScope = (page: string): PermissionScope => REPORT_SCOPES[page] ?? "financials";
+/** Whose export right gives its CSV and PDF, besides the right to open it. */
+export const reportFileScope = (page: string): PermissionScope => (reportScope(page) === "inventory" ? "stock-files" : reportScope(page));
 
 /**
  * What it takes to open a page of a business: each of `scopes`, with each of
@@ -277,7 +297,7 @@ export function rightsToOpen(href: string): { businessId: string; scopes: Permis
   const form = parts.includes("edit") ? "edit" : parts.includes("new") ? "create" : null;
   return {
     businessId: found.businessId,
-    scopes: section === "reports" && STOCK_REPORTS.includes(page) ? ["reports", "inventory"] : [found.module],
+    scopes: [found.module],
     actions: !form ? ["view"] : [found.module === "settings" ? "edit" : form, ...(section === "banking" && page === "transfers" && form === "create" ? ["post"] : [])],
   };
 }

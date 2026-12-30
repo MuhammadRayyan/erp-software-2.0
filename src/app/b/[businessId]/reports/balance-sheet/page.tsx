@@ -37,7 +37,7 @@ export default async function BalanceSheetReportPage({
   const { businessId } = await params;
   const filters = await searchParams;
   const compareMode = filters.compareMode || "none";
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "financials");
 
   const dates = resolveComparativeBalanceDates({
     throughDate: filters.throughDate,

@@ -14,7 +14,7 @@ export default async function CashFlowStatementPage({ params, searchParams }: { 
   const { businessId } = await params;
   const query = await searchParams;
   const { dateFrom, dateTo } = query;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "financials");
   const { currency } = access.business;
   const statement = getCashFlowStatement(businessId, user.id, { dateFrom, dateTo });
   const period = new URLSearchParams(Object.entries({ dateFrom, dateTo }).filter((entry): entry is [string, string] => Boolean(entry[1])));

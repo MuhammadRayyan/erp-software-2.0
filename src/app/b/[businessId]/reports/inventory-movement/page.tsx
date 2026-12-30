@@ -20,7 +20,7 @@ function sourceHref(businessId: string, sourceType: string, sourceId: string) { 
 
 export default async function InventoryMovementPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<{ dateFrom?: string; dateTo?: string; itemId?: string; locationId?: string; movementType?: string; projectId?: string }> }) {
   const { businessId } = await params; const filters = await searchParams;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "inventory");
   if (!access.modules.includes("inventory")) redirect(`/b/${businessId}/forbidden?module=inventory`);
   const items = listInventoryItems(businessId, user.id, { withOutstanding: false }); const locations = listInventoryLocations(businessId, user.id); const usesLocations = locations.length > 1; const projects = listProjects(businessId, user.id);
   const rows = getInventoryMovementReport(businessId, user.id, filters);

@@ -135,8 +135,8 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
   {
     label: "Reports",
     items: [
-      { label: "Reports", path: "/reports", icon: FileText, module: "reports" },
-      { label: "UAE VAT return", path: "/tax/vat", icon: ReceiptText, module: "reports", keywords: "vat tax fta form 201 accounting reports return" },
+      { label: "Reports", path: "/reports", icon: FileText, modules: scopeModules("any-report") },
+      { label: "UAE VAT return", path: "/tax/vat", icon: ReceiptText, modules: scopeModules("financials"), keywords: "vat tax fta form 201 accounting reports return" },
     ],
   },
 ];

@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
 import { assertAccountWritable, assertMutationPermission } from "@/core/permissions/mutation-permissions";
-import { getBusinessAccess } from "@/core/permissions/permissions";
+import { reportScope } from "@/core/permissions/module-access";
+import { getBusinessAccess, hasActionPermission } from "@/core/permissions/permissions";
 
 const savedReportTypes = [
   "profit_loss",
@@ -54,6 +55,9 @@ const REPORT_TYPE_PATHS: Record<SavedReportType, string> = {
   purchases_by_supplier: "/reports/purchases-by-supplier",
 };
 
+/** Whose right opens the report a view is of. */
+const scopeOf = (type: SavedReportType) => reportScope(REPORT_TYPE_PATHS[type].slice("/reports/".length));
+
 export function buildSavedReportHref(businessId: string, report: SavedReportRecord): string {
   const base = `/b/${businessId}${REPORT_TYPE_PATHS[report.reportType]}`;
   const qs = new URLSearchParams();
@@ -99,6 +103,7 @@ function mapSavedReportRow(row: {
   };
 }
 
+/** The saved views of the reports this person may open. */
 export function listSavedReports(
   businessId: string,
   userId: string,
@@ -120,7 +125,7 @@ export function listSavedReports(
           ORDER BY report_type ASC, updated_at DESC, name ASC
         `)
         .all(userId);
-  return (rows as Parameters<typeof mapSavedReportRow>[0][]).map(mapSavedReportRow);
+  return (rows as Parameters<typeof mapSavedReportRow>[0][]).map(mapSavedReportRow).filter((view) => hasActionPermission(businessId, userId, scopeOf(view.reportType), "view"));
 }
 
 function getSavedReport(
@@ -143,9 +148,9 @@ export function saveCustomReportView(
   input: SavedReportInput,
   existingId?: string,
 ): SavedReportRecord {
-  assertMutationPermission(businessId, userId, "reports", "view");
-  assertAccountWritable(businessId, userId);
   const data = savedReportInputSchema.parse(input);
+  assertMutationPermission(businessId, userId, scopeOf(data.reportType), "view");
+  assertAccountWritable(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
 
@@ -201,7 +206,7 @@ export function deleteCustomReportView(
   userId: string,
   id: string,
 ): void {
-  assertMutationPermission(businessId, userId, "reports", "view");
+  assertMutationPermission(businessId, userId, "any-report", "view");
   assertAccountWritable(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
   const existing = sqlite

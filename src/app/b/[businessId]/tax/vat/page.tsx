@@ -14,7 +14,7 @@ import { Callout } from "@/components/ui/callout";
 
 export default async function VatPeriodsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "financials");
   const settings = getTaxSettings(businessId, user.id);
   const periods = listVatPeriods(businessId, user.id);
   const trnCheck = validateUaeTrn(settings.trn);

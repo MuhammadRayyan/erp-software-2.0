@@ -29,7 +29,7 @@ const STEP_WORDS: Record<string, string> = {
 
 export default async function VatWorkingPaperPage({ params }: { params: Promise<{ businessId: string; periodId: string }> }) {
   const { businessId, periodId } = await params;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "financials");
   const record = getVatPeriod(businessId, user.id, periodId);
   if (!record) notFound();
   const report = getVatWorkingPaper(businessId, user.id, periodId);
@@ -44,7 +44,7 @@ export default async function VatWorkingPaperPage({ params }: { params: Promise<
   const locked = ["finalized", "filed_externally"].includes(status);
   const money = (minor: number) => formatMoney(minor, access.business.currency);
   const filedPdf = (snapshotId: string) => <a className="font-medium text-primary hover:underline" target="_blank" rel="noreferrer" href={`/api/businesses/${businessId}/reports/vat-return/pdf?periodId=${periodId}&snapshotId=${snapshotId}`}>PDF</a>;
-  const canExport = hasActionPermission(businessId, user.id, "reports", "export");
+  const canExport = hasActionPermission(businessId, user.id, "financials", "export");
   const says = (row: VatPeriodStep) => row.filing
     ? <> {formatDate(row.filing.filedAt)}{row.filing.reference ? ` · ${row.filing.reference}` : ""} · net VAT {money(row.filing.netVatMinor)}{canExport && row.filing.printable && <> · {filedPdf(row.filing.snapshotId)}</>}</>
     : row.note ? ` · ${row.note}` : "";

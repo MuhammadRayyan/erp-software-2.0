@@ -17,7 +17,7 @@ import { EmptyState } from "@/components/empty-state";
 
 export default async function StockOnHandPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<{ itemId?: string; locationId?: string; active?: string }> }) {
   const { businessId } = await params; const filters = await searchParams;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "inventory");
   if (!access.modules.includes("inventory")) redirect(`/b/${businessId}/forbidden?module=inventory`);
   const items = listInventoryItems(businessId, user.id, { withOutstanding: false }); const locations = listInventoryLocations(businessId, user.id); const usesLocations = locations.length > 1;
   const rows = getStockOnHandReport(businessId, user.id, { itemId: filters.itemId, locationId: filters.locationId, activeOnly: filters.active === "1" });
