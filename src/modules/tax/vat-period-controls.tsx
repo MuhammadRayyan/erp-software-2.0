@@ -172,7 +172,7 @@ export function RemoveVatAdjustment({ businessId, periodId, adjustment }: { busi
   return <><ListRowActions name={adjustment.reason} onDelete={remove} deletePermission="view" />{dialog}</>;
 }
 
-export function VatWorkflowControls({ businessId, periodId, status, endDate, isAdmin }: { businessId: string; periodId: string; status: string; endDate: string; isAdmin: boolean }) {
+export function VatWorkflowControls({ businessId, periodId, status, endDate, isAdmin, mayPrepare }: { businessId: string; periodId: string; status: string; endDate: string; isAdmin: boolean; mayPrepare: boolean }) {
   const router = useRouter();
   const refusal = useRefusal();
   const [reason, setReason] = useState("");
@@ -202,10 +202,10 @@ export function VatWorkflowControls({ businessId, periodId, status, endDate, isA
     <h2 className="font-semibold">Period status</h2>
     <p className="mt-1 text-sm text-muted-foreground">Finalizing locks VAT transactions in this period.</p>
     <div className="mt-4 flex flex-wrap gap-2">
-      {(["open", "reopened"].includes(status)) && isAdmin && <Button press type="button" variant="secondary" disabled={pending} onClick={() => run(() => prepareVatPeriodAction(businessId, periodId), "Period marked prepared")}>Mark prepared</Button>}
-      {(["open", "prepared", "reopened"].includes(status)) && isAdmin && <Button type="button" disabled={pending} onClick={finalize}>Finalize period</Button>}
+      {(["open", "reopened"].includes(status)) && mayPrepare && <Button press type="button" variant="secondary" disabled={pending} onClick={() => run(() => prepareVatPeriodAction(businessId, periodId), "Period marked prepared")}>Mark prepared</Button>}
+      {(["open", "prepared", "reopened"].includes(status)) && mayPrepare && <Button type="button" disabled={pending} onClick={finalize}>Finalize period</Button>}
     </div>
-    {!isAdmin && <p className="mt-3 text-xs text-muted-foreground">Only administrators can change, finalize, reopen or mark a period as filed, or add adjustments.</p>}
+    {!isAdmin && <p className="mt-3 text-xs text-muted-foreground">{mayPrepare ? "An administrator marks the return as filed." : "Someone with the right to post in General ledger & accounting prepares the return."}</p>}
     {(["finalized", "filed_externally"].includes(status)) && isAdmin && <>
       <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto] md:items-start">
         <FormField label="Reason for reopening" htmlFor="vat-reopen-reason" required error={refusal.of("reason")}><Input id="vat-reopen-reason" value={reason} onChange={(event) => setReason(event.target.value)} /></FormField>
