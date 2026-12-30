@@ -5,8 +5,10 @@ import { formDefaults } from "@/core/db/business-schema";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
+import { eInvoicingOn } from "@/modules/einvoicing/settings-service";
 import {
   APPROVAL_QUEUE_PATH,
+  EINVOICING_PATH,
   NAV_CUSTOMIZATION_FORM_TYPE,
   normalizeHiddenNavPaths,
   normalizeNavGroups,
@@ -32,12 +34,17 @@ export function getNavCustomization(businessId: string, userId: string): NavCust
   }
 }
 
-/** What the sidebar leaves out: what the business hid, and the approval queue while approvals are off. */
-export const hiddenNavPathsOf = ({ hiddenPaths }: NavCustomization): string[] => (approvalsEnabled() ? hiddenPaths : [...hiddenPaths, APPROVAL_QUEUE_PATH]);
+/** Pages of something that is switched off: they are neither in the menu nor in its setup. */
+export function switchedOffNavPaths(businessId: string, userId: string): string[] {
+  return [
+    ...(approvalsEnabled() ? [] : [APPROVAL_QUEUE_PATH]),
+    ...(eInvoicingOn(businessId, userId) ? [] : [EINVOICING_PATH]),
+  ];
+}
 
-/** The hidden sidebar module/sub-module paths of a business. */
+/** What the sidebar leaves out: what the business hid, and what is switched off. */
 export function getHiddenNavPaths(businessId: string, userId: string): string[] {
-  return hiddenNavPathsOf(getNavCustomization(businessId, userId));
+  return [...getNavCustomization(businessId, userId).hiddenPaths, ...switchedOffNavPaths(businessId, userId)];
 }
 
 /** Save the sidebar setup of a business in `form_defaults` without modifying user `FORM_TYPES`. */

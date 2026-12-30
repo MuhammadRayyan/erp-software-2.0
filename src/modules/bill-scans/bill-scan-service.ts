@@ -55,7 +55,7 @@ export async function uploadAndReadBill(businessId: string, userId: string, file
   assertAccountFeature(businessId, userId, "purchases.bill_scanning");
   const settings = getBillReadingSettings(businessId, userId);
   if (!settings.configured) throw new Error("Bill reading isn't set up on this server.");
-  if (!settings.enabled) throw new Error("Reading bills with AI is turned off in Settings → Document defaults.");
+  if (!settings.enabled) throw new Error("Reading bills with AI is turned off in Settings → Defaults.");
   const name = cleanFileName(file?.name ?? "");
   if (!name || file.size <= 0) throw new Error("Choose a file to upload.");
   if (file.size > MAX_BILL_BYTES) throw new Error("The file must be 10 MB or smaller.");

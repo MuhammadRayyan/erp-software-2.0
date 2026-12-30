@@ -2,7 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 
-/** Settings → Business profile → Regional formats: the month the financial year begins (1 to 12). "This year" and "Last year" go by it. */
+/** Settings → Business details → Regional formats: the month the financial year begins (1 to 12). "This year" and "Last year" go by it. */
 const FinancialYearContext = createContext(1);
 
 export function FinancialYearProvider({ startMonth, children }: { startMonth: number; children: ReactNode }) {

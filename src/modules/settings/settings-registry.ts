@@ -1,16 +1,24 @@
 import {
+  Banknote,
   Bug,
   Building2,
+  CalendarClock,
   Coins,
   DatabaseBackup,
+  FileCode2,
   FileInput,
+  FileSpreadsheet,
   FileText,
+  Hash,
   History,
   ListChecks,
   ListPlus,
+  LockKeyhole,
   Mail,
   ReceiptText,
+  Ruler,
   Scale,
+  ScrollText,
   ShieldCheck,
   SlidersHorizontal,
   UserRound,
@@ -20,8 +28,6 @@ import {
 } from "lucide-react";
 import type { AccountFeatureKey, AccountFeatures } from "@/core/permissions/account-features";
 import type { ModuleKey } from "@/core/permissions/module-access";
-
-type SettingBadgeTone = "info" | "success" | "neutral" | "warning";
 
 interface SettingAccess {
   requiresAdmin?: boolean;
@@ -36,6 +42,8 @@ interface SettingAccess {
   requiresApprovals?: boolean;
   /** A page of this module rather than of Settings: whoever has the module sees it, with or without the settings module. */
   module?: ModuleKey;
+  /** With `module`: takes the settings module as well. */
+  requiresSettings?: boolean;
 }
 
 /** A tab of a settings page, reached with `?tab=<tab>`. Listed so search can jump straight to it. */
@@ -47,7 +55,7 @@ interface SettingTabEntry extends SettingAccess {
 }
 
 /**
- * One settings page: one card on the hub. A page's first tab is the page
+ * One settings page: one row on the Settings page. A page's first tab is the page
  * itself; its other tabs show up in search and the command palette only.
  */
 interface SettingPageEntry extends SettingAccess {
@@ -57,30 +65,33 @@ interface SettingPageEntry extends SettingAccess {
   path: string;
   icon: LucideIcon;
   keywords: string;
+  /** `path` is a page outside the business. */
+  outside?: boolean;
   tabs?: readonly SettingTabEntry[];
 }
 
 export interface SettingGroupDef {
   id: string;
   category: string;
-  shortLabel: string;
   icon: LucideIcon;
+  /** Not on the Settings page: the search finds it, and it is opened from somewhere else. */
+  elsewhere?: boolean;
   items: readonly SettingPageEntry[];
 }
 
+/** The Settings page, in its order. The keywords hold the names pages had before, and what people call them. */
 export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   {
     id: "business",
     category: "Business",
-    shortLabel: "Business",
     icon: Building2,
     items: [
       {
         id: "business-profile",
-        title: "Business profile",
+        title: "Business details",
         path: "/settings/business-profile",
         icon: Building2,
-        keywords: "profile company name trading legal registration trn tax mol wps business details",
+        keywords: "business profile company name trading legal registration trade licence license trn",
         tabs: [
           { id: "business-details", title: "Details", tab: "details", keywords: "company name trading legal registration" },
           {
@@ -100,10 +111,10 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
       },
       {
         id: "users",
-        title: "Users & permissions",
+        title: "Users",
         path: "/settings/users",
         icon: ShieldCheck,
-        keywords: "users members access roles permissions admin security invite",
+        keywords: "users & permissions members access roles rights admin security invite team",
         requiresAdmin: true,
         tabs: [
           { id: "users-list", title: "Users", tab: "users", keywords: "users members invite" },
@@ -118,107 +129,45 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
       },
       {
         id: "customize",
-        title: "Customize menu",
+        title: "Menu",
         path: "/settings/customize",
         icon: SlidersHorizontal,
-        keywords: "customize modules tabs hide show sidebar navigation menu",
+        keywords: "customize menu modules tabs hide show sidebar navigation",
       },
-    ],
-  },
-  {
-    id: "accounting",
-    category: "Accounting & tax",
-    shortLabel: "Accounting",
-    icon: Scale,
-    items: [
       {
-        id: "tax",
-        title: "Tax",
-        path: "/settings/tax",
-        icon: ReceiptText,
-        keywords: "vat tax uae trn registration emirate compliance fta",
+        id: "backups",
+        title: "Backups",
+        path: "/settings/backups",
+        icon: DatabaseBackup,
+        keywords: "backup restore point undo download copy recover earlier version",
+        requiresBackup: true,
+      },
+      {
+        id: "activity-log",
+        title: "Activity log",
+        path: "/settings/activity-log",
+        icon: History,
+        keywords: "activity audit log history user trail tracking actions",
+        isPersonal: true,
         tabs: [
-          { id: "vat", title: "VAT registration", tab: "vat", keywords: "vat trn registration emirate" },
+          { id: "activity-log-entries", title: "Activity", tab: "log", keywords: "activity audit", isPersonal: true },
           {
-            id: "tax-codes",
-            title: "Tax codes",
-            tab: "codes",
-            keywords: "tax codes rate percent vat output input standard zero exempt reverse charge",
-          },
-          {
-            id: "einvoicing",
-            title: "E-invoicing",
-            tab: "einvoicing",
-            keywords: "einvoicing e-invoicing einvoice peppol pint asp provider fta submission electronic invoice",
-            module: "einvoicing",
-          },
-        ],
-      },
-      {
-        id: "currencies",
-        title: "Currencies",
-        path: "/settings/currencies",
-        icon: Coins,
-        keywords: "currency currencies exchange rate fx foreign base rate aed usd eur cbuae gain loss",
-      },
-      {
-        id: "opening-balances",
-        title: "Books setup",
-        path: "/settings/opening-balances",
-        icon: Scale,
-        keywords: "opening balances suspense equity ledger setup onboarding lock date closing",
-        tabs: [
-          { id: "opening", title: "Opening balances", tab: "opening", keywords: "opening balances suspense equity" },
-          {
-            id: "lock-date",
-            title: "Lock date",
-            tab: "lock-date",
-            keywords: "lock date period closing financial lock prevent edits freeze period",
+            id: "activity-log-retention",
+            title: "Delete old activity",
+            tab: "retention",
+            keywords: "retention cleanup prune purge audit history keep days",
+            isPersonal: true,
             requiresAdmin: true,
           },
         ],
-      },
-      {
-        id: "bank-rules",
-        title: "Bank rules",
-        path: "/settings/bank-rules",
-        icon: Wand2,
-        keywords: "bank rules auto categorization matching automatic statement line reconciliation import",
       },
     ],
   },
   {
     id: "documents",
-    category: "Documents & email",
-    shortLabel: "Documents",
+    category: "Documents",
     icon: FileText,
     items: [
-      {
-        id: "form-defaults",
-        title: "Document defaults",
-        path: "/settings/form-defaults",
-        icon: FileInput,
-        keywords: "form defaults document fields notes numbering payment terms units",
-        tabs: [
-          { id: "forms", title: "Form defaults", tab: "forms", keywords: "form defaults line toggles tax code notes discounts" },
-          {
-            id: "numbering",
-            title: "Document numbering",
-            tab: "numbering",
-            keywords: "numbering prefix padding sequence next number invoice quote order bill receipt payment",
-          },
-          { id: "payment-terms", title: "Payment terms", tab: "payment-terms", keywords: "payment terms net 30 due date credit terms" },
-          { id: "terms", title: "Terms & conditions", tab: "terms", keywords: "terms conditions standard wording footer" },
-          { id: "units-of-measure", title: "Units of measure", tab: "units", keywords: "units of measure uom pcs kg hours boxes" },
-          {
-            id: "bill-reading",
-            title: "Bill reading",
-            tab: "bill-reading",
-            keywords: "ai upload bill scan ocr read supplier invoice pdf gemini automatic",
-            feature: "purchases.bill_scanning",
-          },
-        ],
-      },
       {
         id: "document-templates",
         title: "PDF templates",
@@ -227,18 +176,11 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         keywords: "template pdf invoice print layout colour color design paper letterhead fields columns show hide",
       },
       {
-        id: "custom-fields",
-        title: "Custom fields",
-        path: "/settings/custom-fields",
-        icon: ListPlus,
-        keywords: "custom fields attributes metadata extra columns",
-      },
-      {
         id: "email",
         title: "Email",
         path: "/settings/email",
         icon: Mail,
-        keywords: "email mail send sent emails log history",
+        keywords: "email mail send sent emails log history gmail outlook",
         // Listed even while emailing is off for the account: Sent emails keeps the history readable.
         tabs: [
           {
@@ -260,12 +202,123 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
           { id: "sent-emails", title: "Sent emails", tab: "sent-emails", keywords: "sent emails log history delivery failed bounced" },
         ],
       },
+      {
+        id: "numbering",
+        title: "Numbering",
+        path: "/settings/numbering",
+        icon: Hash,
+        keywords: "document defaults numbering prefix padding sequence next number invoice quote order bill receipt payment",
+      },
+      {
+        id: "payment-terms",
+        title: "Payment terms",
+        path: "/settings/payment-terms",
+        icon: CalendarClock,
+        keywords: "document defaults payment terms net 30 due date credit terms",
+      },
+      {
+        id: "terms",
+        title: "Terms & conditions",
+        path: "/settings/terms",
+        icon: ScrollText,
+        keywords: "document defaults terms conditions standard wording footer",
+      },
+      {
+        id: "form-defaults",
+        title: "Defaults",
+        path: "/settings/form-defaults",
+        icon: FileInput,
+        keywords: "document form defaults prices include vat inclusive tax code account notes optional fields tick boxes",
+        tabs: [
+          { id: "forms", title: "Defaults", tab: "forms", keywords: "form defaults" },
+          {
+            id: "bill-reading",
+            title: "Bill reading",
+            tab: "bill-reading",
+            keywords: "ai upload bill scan ocr read supplier invoice pdf gemini automatic",
+            feature: "purchases.bill_scanning",
+          },
+        ],
+      },
+      {
+        id: "custom-fields",
+        title: "Custom fields",
+        path: "/settings/custom-fields",
+        icon: ListPlus,
+        keywords: "custom fields attributes metadata extra columns",
+      },
+      {
+        id: "units-of-measure",
+        title: "Units",
+        path: "/settings/units-of-measure",
+        icon: Ruler,
+        keywords: "document defaults units of measure uom pcs kg hours boxes",
+      },
+    ],
+  },
+  {
+    id: "accounting",
+    category: "Money and tax",
+    icon: Scale,
+    items: [
+      {
+        id: "tax",
+        title: "VAT",
+        path: "/settings/tax",
+        icon: ReceiptText,
+        keywords: "vat tax uae trn registration emirate compliance fta",
+        tabs: [
+          { id: "vat", title: "VAT registration", tab: "vat", keywords: "vat trn registration emirate" },
+          {
+            id: "tax-codes",
+            title: "Tax codes",
+            tab: "codes",
+            keywords: "tax codes rate percent vat output input standard zero exempt reverse charge",
+          },
+        ],
+      },
+      {
+        id: "einvoicing",
+        title: "E-invoicing",
+        path: "/settings/einvoicing",
+        icon: FileCode2,
+        keywords: "einvoicing e-invoicing einvoice peppol pint asp provider fta submission electronic invoice tax",
+        module: "einvoicing",
+      },
+      {
+        id: "bank-rules",
+        title: "Bank rules",
+        path: "/settings/bank-rules",
+        icon: Wand2,
+        keywords: "bank rules auto categorization matching automatic statement line reconciliation import",
+      },
+      {
+        id: "currencies",
+        title: "Currencies",
+        path: "/settings/currencies",
+        icon: Coins,
+        keywords: "currency currencies exchange rate fx foreign base rate aed usd eur cbuae gain loss",
+      },
+      {
+        id: "opening-balances",
+        title: "Opening balances",
+        path: "/settings/opening-balances",
+        icon: Scale,
+        keywords: "books setup opening starting balances suspense equity ledger setup onboarding",
+      },
+      {
+        id: "lock-date",
+        title: "Close the books",
+        path: "/settings/lock-date",
+        icon: LockKeyhole,
+        keywords: "books setup lock date close the month year period closing financial lock prevent edits freeze",
+        requiresAdmin: true,
+      },
     ],
   },
   {
     id: "payroll",
-    category: "HR & payroll",
-    shortLabel: "HR & payroll",
+    category: "Payroll",
     icon: Users,
     items: [
       {
@@ -273,7 +326,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         title: "Payslip items",
         path: "/payroll/items",
         icon: ListChecks,
-        keywords: "payslip items payroll salary earnings allowances overtime bonus commission deductions accounts",
+        keywords: "payslip items hr payroll salary earnings allowances overtime bonus commission deductions accounts",
         module: "payroll",
       },
       {
@@ -284,13 +337,22 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         keywords: "departments teams employees staff hr payroll",
         module: "payroll",
       },
+      {
+        id: "wps",
+        title: "Salary file (WPS)",
+        path: "/settings/wps",
+        icon: FileSpreadsheet,
+        keywords: "business profile payroll wps sif mol mohre establishment id routing code",
+        module: "payroll",
+        requiresSettings: true,
+      },
     ],
   },
   {
-    id: "system",
-    category: "Account & system",
-    shortLabel: "Account",
+    id: "elsewhere",
+    category: "Elsewhere",
     icon: UserRound,
+    elsewhere: true,
     items: [
       {
         id: "profile",
@@ -318,31 +380,12 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         ],
       },
       {
-        id: "activity-log",
-        title: "Activity log",
-        path: "/settings/activity-log",
-        icon: History,
-        keywords: "activity audit log history user trail tracking actions",
-        isPersonal: true,
-        tabs: [
-          { id: "activity-log-entries", title: "Activity", tab: "log", keywords: "activity audit", isPersonal: true },
-          {
-            id: "activity-log-retention",
-            title: "Activity log retention",
-            tab: "retention",
-            keywords: "retention cleanup prune purge delete old audit history keep days",
-            isPersonal: true,
-            requiresAdmin: true,
-          },
-        ],
-      },
-      {
-        id: "backups",
-        title: "Backups",
-        path: "/settings/backups",
-        icon: DatabaseBackup,
-        keywords: "backup restore point undo download copy recover earlier version",
-        requiresBackup: true,
+        id: "bank-details",
+        title: "IBAN and bank details",
+        path: "/banking/accounts",
+        icon: Banknote,
+        keywords: "iban swift bic bank account number starting balance",
+        module: "banking",
       },
       {
         id: "logs",
@@ -350,7 +393,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         path: "/settings/logs",
         icon: Bug,
         keywords: "error log errors logs failures problems troubleshooting crash",
-        requiresAdmin: true,
+        requiresSuperAdmin: true,
         tabs: [
           { id: "error-log", title: "Error log", tab: "log", keywords: "errors" },
           {
@@ -361,6 +404,15 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
             requiresSuperAdmin: true,
           },
         ],
+      },
+      {
+        id: "businesses",
+        title: "Rename or delete a business",
+        path: "/businesses",
+        icon: Building2,
+        keywords: "my businesses archive remove new business",
+        isPersonal: true,
+        outside: true,
       },
     ],
   },
@@ -379,18 +431,13 @@ export interface ResolvedSettingItem {
   requiresSuperAdmin?: boolean;
   groupId: string;
   groupCategory: string;
-  groupShortLabel: string;
-  badge?: string;
-  tone?: SettingBadgeTone;
-  /** A page's other tabs, listed under it on the Settings page so every setting is one click away. */
-  sections?: ResolvedSettingItem[];
 }
 
 export interface ResolvedSettingGroup {
   id: string;
   category: string;
-  shortLabel: string;
   icon: LucideIcon;
+  elsewhere?: boolean;
   /** One entry per page (tabs are not listed here). */
   items: ResolvedSettingItem[];
   /** Pages plus the extra tabs this user can open, for search. */
@@ -399,7 +446,6 @@ export interface ResolvedSettingGroup {
 
 interface VisibilityOptions {
   businessId: string;
-  vatRegistered?: boolean;
   isAdmin?: boolean;
   isSuperAdmin?: boolean;
   canBackUp?: boolean;
@@ -413,7 +459,6 @@ interface VisibilityOptions {
 
 export function getVisibleSettingsGroups({
   businessId,
-  vatRegistered = false,
   isAdmin = true,
   isSuperAdmin = false,
   canBackUp = false,
@@ -426,19 +471,20 @@ export function getVisibleSettingsGroups({
     (!entry.feature || features?.[entry.feature] !== false) &&
     (!entry.requiresApprovals || approvalsEnabled) &&
     (entry.module ? modules.includes(entry.module) : hasSettingsModule || entry.isPersonal) &&
+    (!entry.requiresSettings || hasSettingsModule) &&
     (!entry.requiresBackup || canBackUp || isAdmin || isSuperAdmin) &&
     (!entry.requiresAdmin || isAdmin || isSuperAdmin) &&
     (!entry.requiresSuperAdmin || isSuperAdmin);
 
   const groups: ResolvedSettingGroup[] = [];
   for (const group of SETTINGS_GROUPS) {
-    const base = { groupId: group.id, groupCategory: group.category, groupShortLabel: group.shortLabel };
+    const base = { groupId: group.id, groupCategory: group.category };
     const items: ResolvedSettingItem[] = [];
     const searchItems: ResolvedSettingItem[] = [];
 
     for (const page of group.items) {
       if (!canSee(page)) continue;
-      const href = `/b/${businessId}${page.path}`;
+      const href = page.outside ? page.path : `/b/${businessId}${page.path}`;
       const pageItem: ResolvedSettingItem = {
         id: page.id,
         title: page.title,
@@ -450,17 +496,13 @@ export function getVisibleSettingsGroups({
         requiresSuperAdmin: page.requiresSuperAdmin,
         ...base,
       };
-      if (page.id === "tax") {
-        pageItem.badge = vatRegistered ? "VAT registered" : "Non-VAT";
-        pageItem.tone = vatRegistered ? "success" : "neutral";
-      }
       items.push(pageItem);
       searchItems.push(pageItem);
 
       // The first tab is the page itself, so only the others get their own entry.
       for (const tab of page.tabs?.slice(1) ?? []) {
         if (!canSee(tab)) continue;
-        const tabItem: ResolvedSettingItem = {
+        searchItems.push({
           id: tab.id,
           title: tab.title,
           href: `${href}?tab=${tab.tab}`,
@@ -471,14 +513,12 @@ export function getVisibleSettingsGroups({
           requiresAdmin: tab.requiresAdmin,
           requiresSuperAdmin: tab.requiresSuperAdmin,
           ...base,
-        };
-        searchItems.push(tabItem);
-        (pageItem.sections ??= []).push(tabItem);
+        });
       }
     }
 
     if (items.length > 0) {
-      groups.push({ id: group.id, category: group.category, shortLabel: group.shortLabel, icon: group.icon, items, searchItems });
+      groups.push({ id: group.id, category: group.category, icon: group.icon, elsewhere: group.elsewhere, items, searchItems });
     }
   }
   return groups;

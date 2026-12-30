@@ -7,7 +7,7 @@ import { LocalizationForm } from "@/modules/business-profile/localization-form";
 import { redirectToSettingsTab } from "../_lib/redirect-to-tab";
 
 export const metadata = {
-  title: "Business profile",
+  title: "Business details",
 };
 
 export default async function BusinessProfileSettingsPage({
@@ -30,7 +30,7 @@ export default async function BusinessProfileSettingsPage({
     <SettingsShell
       businessId={businessId}
       {...await settingsWayBack(businessId)}
-      title="Business profile"
+      title="Business details"
     >
       <BusinessProfileTabs
         businessId={businessId}

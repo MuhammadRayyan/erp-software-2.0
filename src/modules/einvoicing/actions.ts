@@ -9,6 +9,7 @@ import { kickBackgroundRunner } from "@/core/jobs/runner";
 import {
   cancelQueuedEInvoice,
   checkEInvoiceStatus,
+  completeCustomer,
   customerIsPrivate,
   draftEInvoiceIssues,
   recheckNeedsData,
@@ -20,6 +21,7 @@ import {
 } from "./einvoice-service";
 import { eInvoiceSettingsInputSchema, saveEInvoiceSettings } from "./settings-service";
 import { EINVOICE_ACTION_DONE } from "./domain/status-words";
+import { customerDetailsSchema } from "@/modules/customers/customer-input";
 import { whatIsMissing, type MissingFrom } from "./readiness/missing";
 
 /** `warning`: the action ran but the outcome still needs the user (e.g. data still missing). */
@@ -92,6 +94,19 @@ export async function privatePersonAction(businessId: string, customerId: string
     revalidatePath(`/b/${businessId}/customers/${customerId}`);
     revalidate(businessId);
     return { message: "Private person: no e-invoices" };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The customer could not be updated.") };
+  }
+}
+
+/** The customer's missing details, typed on the E-invoice tab. */
+export async function completeCustomerAction(businessId: string, customerId: string, details: unknown, source: unknown): Promise<EInvoiceActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "sales", "edit");
+    completeCustomer(businessId, user.id, customerId, customerDetailsSchema.parse(details), sourceSchema.unwrap().parse(source));
+    revalidatePath(`/b/${businessId}/customers/${customerId}`);
+    revalidate(businessId);
+    return { message: "Customer saved" };
   } catch (error) {
     return { error: actionErrorMessage(error, "The customer could not be updated.") };
   }

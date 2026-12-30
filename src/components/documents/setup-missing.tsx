@@ -7,7 +7,7 @@ export function SetupMissing({ businessId, account, taxCode }: { businessId: str
   return (
     <Callout tone="warning" className="max-w-xl">
       {account && <p>There is no active {account}. Add or activate one in {link("accounting/chart-of-accounts", "Chart of accounts")}.</p>}
-      {taxCode && <p>There is no active {taxCode}. Activate one in {link("settings/tax?tab=codes", "Tax settings")}.</p>}
+      {taxCode && <p>There is no active {taxCode}. Activate one in {link("settings/tax?tab=codes", "VAT settings")}.</p>}
     </Callout>
   );
 }

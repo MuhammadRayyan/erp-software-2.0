@@ -13,7 +13,7 @@ import { RichDocField } from "./rich-doc-field-lazy";
 
 type Draft = { key: string; name: string; defaultBody: RichDoc | null; defaultOn: TermsDocument[] };
 
-/** Settings → Document defaults → Terms & conditions: the sections every document can add. */
+/** Settings → Terms & conditions: the sections every document can add. */
 export function TermsSettingsManager({ businessId, sections }: { businessId: string; sections: TermsSectionSetting[] }) {
   return (
     <SettingsListManager<TermsSectionSetting, Draft>

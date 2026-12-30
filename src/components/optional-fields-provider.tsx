@@ -3,7 +3,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 
 /**
- * Settings → Document defaults → Form defaults → "Optional fields as tick boxes".
+ * Settings → Defaults → "Optional fields as tick boxes".
  * On (the default): each optional field hides behind its tick box. Off: every
  * optional field is always shown, with its name as a normal label.
  *

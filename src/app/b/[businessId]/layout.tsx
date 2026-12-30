@@ -30,7 +30,7 @@ import { getPendingApprovalCount } from "@/modules/approvals/approval-service";
 import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { countEInvoicesToDo } from "@/modules/einvoicing/einvoice-service";
 import { pageTitle } from "@/modules/shared/page-title";
-import { getNavCustomization, hiddenNavPathsOf } from "@/modules/preferences/nav-customization-service";
+import { getNavCustomization, switchedOffNavPaths } from "@/modules/preferences/nav-customization-service";
 
 /** Every page of a business has its name in the browser's tab; one with a `metadata` title of its own keeps that. */
 export async function generateMetadata({ params }: { params: Promise<{ businessId: string }> }): Promise<Metadata> {
@@ -103,7 +103,7 @@ export default async function BusinessLayout({ children, params }: { children: R
       modules={access.modules}
       features={access.features}
       capabilities={access.capabilities}
-      hiddenNavPaths={hiddenNavPathsOf(navCustomization)}
+      hiddenNavPaths={[...navCustomization.hiddenPaths, ...switchedOffNavPaths(businessId, user.id)]}
       navCounts={navCounts}
       navLayout={navCustomization.groups}
       user={{

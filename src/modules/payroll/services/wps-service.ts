@@ -287,7 +287,7 @@ export function saveWpsCompany(businessId: string, userId: string, input: WpsCom
       const value = data[key];
       if (!value) continue;
       if (!isRight[key](value)) throw new Error(`Enter ${COMPANY_NUMBERS[key]}.`);
-      if (isRight[key](current[key]) && compact(current[key]) !== compact(value)) throw new Error("This number was entered meanwhile. An administrator can change it in Settings > Business profile.");
+      if (isRight[key](current[key]) && compact(current[key]) !== compact(value)) throw new Error("This number was entered meanwhile. An administrator can change it in Settings > Salary file (WPS).");
       next[key] = compact(value);
     }
     sqlite.prepare("UPDATE business_profile SET mol_establishment_id = ?, wps_bank_routing_code = ?, updated_at = ? WHERE id = 'default'").run(next.establishmentId, next.routingCode, now);

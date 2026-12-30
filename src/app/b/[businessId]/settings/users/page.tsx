@@ -9,7 +9,7 @@ import { isEmailConnected } from "@/modules/email/email-settings-service";
 import { UsersList } from "@/modules/permissions/users-list";
 import { ApprovalRulesClient } from "../approvals/approval-rules-client";
 
-export const metadata = { title: "Users & permissions" };
+export const metadata = { title: "Users" };
 
 export default async function UsersPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
@@ -65,7 +65,7 @@ export default async function UsersPage({ params }: { params: Promise<{ business
   });
 
   return (
-    <SettingsShell businessId={businessId} title="Users & permissions">
+    <SettingsShell businessId={businessId} title="Users">
       <SettingsTabs ariaLabel="Users and permissions sections" tabs={tabs} />
     </SettingsShell>
   );
