@@ -28,10 +28,10 @@ export type RateSource = "Base" | "Manual" | "CBUAE" | "Typed";
 /** A rate as it is read: one worked out from two amounts has more decimals than anybody needs. */
 export const rateText = (rate: string) => (hasRate(rate) ? new Decimal(rate).toDecimalPlaces(6).toString() : rate);
 
-/** More than 2% away from the last known rate: the form asks once whether it is meant (43.0 for 4.30). */
-export function farFromLastRate(rate: string, last: string) {
+/** More than 2% away from the last known rate (`share`: another part of it): the form asks once whether it is meant (43.0 for 4.30). */
+export function farFromLastRate(rate: string, last: string, share = "0.02") {
   if (!hasRate(rate) || !hasRate(last) || !/^\d+(\.\d+)?$/.test(rate.trim())) return false;
-  return new Decimal(rate).minus(last).abs().gt(new Decimal(last).times("0.02"));
+  return new Decimal(rate).minus(last).abs().gt(new Decimal(last).times(share));
 }
 
 /** What the log adds about a rate typed on a document; nothing for any other. */

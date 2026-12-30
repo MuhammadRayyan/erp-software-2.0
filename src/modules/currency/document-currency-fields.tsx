@@ -56,6 +56,9 @@ export function pickAutoExchangeRate(
 /** A rate from the list that is older than this for the document shows its date in the warning colour. */
 const OLD_RATE_DAYS = 7;
 
+/** What a bank keeps of the rate it changes money at; more is a slip in the amount. */
+const BANK_MARGIN = "0.05";
+
 /** What a form asks this field before it saves. */
 export type DocumentCurrencyFieldsHandle = {
   /** False when the typed rate is far from the last known one and the person goes back to it. Asked once per number. */
@@ -196,7 +199,7 @@ export function DocumentCurrencyFields({
       const key = `${currencyCode} ${exchangeRateToBase}`;
       // Before the first rate in the list, the newest of all is the last one known; without any other, a receipt's.
       const last = matchedRate ?? [bankRate, true].map((bank) => pickAutoExchangeRate(rates, currencyCode, "9999-12-31", { baseCurrencyCode, bankRate: bank })).find(Boolean);
-      if (locked || !foreign || !typed || !last || agreed.current === key || !farFromLastRate(exchangeRateToBase, last.rateToBase)) return Promise.resolve(true);
+      if (locked || !foreign || !typed || !last || agreed.current === key || !farFromLastRate(exchangeRateToBase, last.rateToBase, hide ? BANK_MARGIN : undefined)) return Promise.resolve(true);
       return new Promise((resolve) => setQuestion({
         rate: exchangeRateToBase,
         last,
@@ -208,7 +211,7 @@ export function DocumentCurrencyFields({
         },
       }));
     },
-  }), [currencyCode, exchangeRateToBase, matchedRate, rates, baseCurrencyCode, bankRate, locked, foreign, typed, hide?.field]);
+  }), [currencyCode, exchangeRateToBase, matchedRate, rates, baseCurrencyCode, bankRate, locked, foreign, typed, hide]);
 
   const picker = (
     <Combobox
@@ -269,9 +272,9 @@ export function DocumentCurrencyFields({
         <ConfirmDialog
           open
           tone="warning"
-          title={`Use ${rateText(question.rate)}?`}
+          title={hide ? `1 ${currencyCode} = ${rateText(question.rate)} ${baseCurrencyCode}?` : `Use ${rateText(question.rate)}?`}
           description={`The last rate was ${rateText(question.last.rateToBase)} (${[question.last.source === "CBUAE" ? "Central Bank" : "", question.last.id ? formatDate(question.last.rateDate) : ""].filter(Boolean).join(", ")}).`}
-          confirmLabel={`Use ${rateText(question.rate)}`}
+          confirmLabel={hide ? "Yes" : `Use ${rateText(question.rate)}`}
           cancelLabel="Change it"
           onOpenChange={(open) => { if (!open) question.answer(false); }}
           onConfirm={() => question.answer(true)}

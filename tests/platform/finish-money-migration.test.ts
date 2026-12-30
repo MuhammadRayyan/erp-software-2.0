@@ -50,7 +50,8 @@ test("v98 changes no figure and keeps what it can't know better", () => {
   ]);
   const before = figures();
 
-  for (const _ of [1, 2]) sqlite.transaction(() => finishMoney(sqlite))();
+  sqlite.transaction(() => finishMoney(sqlite))();
+  sqlite.transaction(() => finishMoney(sqlite))();
   assert.equal(figures(), before);
   assert.equal(sqlite.prepare("SELECT COUNT(*) FROM sqlite_master WHERE name GLOB '*_party_currency_*'").pluck().get(), 0);
   assert.deepEqual(all("SELECT id, is_owner, currency_code FROM bank_accounts WHERE is_owner = 1"), [{ id: OWNER_MONEY_ACCOUNT_ID, is_owner: 1, currency_code: "AED" }]);
