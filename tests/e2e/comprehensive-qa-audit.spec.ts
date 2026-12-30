@@ -101,7 +101,7 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
       // Banking
       `/b/${businessId}/banking`,
       `/b/${businessId}/banking/accounts`,
-      `/b/${businessId}/banking/transactions/new`,
+      `/b/${businessId}/purchases/payments/new?to=other`,
       `/b/${businessId}/banking/transfers/new`,
       // Accounting
       `/b/${businessId}/accounting/chart-of-accounts`,

@@ -175,8 +175,8 @@ const OTHERS: Form[] = [
     saved: "SELECT count(DISTINCT purchase_invoice_id) AS n FROM purchase_invoice_lines WHERE description = ?",
   },
   {
-    name: "money out of a bank account",
-    path: "/banking/transactions/new",
+    name: "expense",
+    path: "/purchases/payments/new?to=other",
     fill: async (page, mark) => {
       await page.locator("#description").fill(mark);
       await selectComboboxByIndex(page, page.locator("#bankAccountId"), 1);

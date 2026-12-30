@@ -466,7 +466,7 @@ export function SettlementAllocationForm({
   const [firstId] = useState(() => (editing ? undefined : initial.firstDocumentId));
   /** The rows are filled from the amount until one is changed by hand (never of a refund, whose rows are the amount), and the amount from the rows while none is typed. */
   const rowsByHand = useRef(Boolean(editing));
-  const amountByHand = useRef(Boolean(initial.amount));
+  const amountByHand = useRef(Boolean(initial.amount) && (fromLine || !firstId || initial.allocations[firstId] !== initial.amount));
 
   /** The amount spread over the oldest invoices, or credits, first. */
   function spread(amount: string, rows = filteredDocuments) {

@@ -277,21 +277,21 @@ test("the tax date follows the date until another one is given, and the descript
 
 test("a new receipt or payment starts with whose money it is, and shows the form of that kind", async () => {
   const receipt = await form("receipts");
-  assert.deepEqual(kindsOf(receipt), ["Customer*", "Supplier", "Employee", "Other"]);
+  assert.deepEqual(kindsOf(receipt), ["Customer*", "Supplier", "Employee", "Other income"]);
   assert.match(receipt, /Received from[\s\S]*Receipt details/);
-  assert.deepEqual(kindsOf(await form("payments")), ["Supplier*", "Customer", "Employee", "Other"]);
+  assert.deepEqual(kindsOf(await form("payments")), ["Supplier*", "Customer", "Employee", "Expense"]);
 
   const fromSupplier = await form("receipts", { from: "supplier" });
-  assert.deepEqual(kindsOf(fromSupplier), ["Customer", "Supplier*", "Employee", "Other"]);
+  assert.deepEqual(kindsOf(fromSupplier), ["Customer", "Supplier*", "Employee", "Other income"]);
   for (const expected of ["Refund details", "What they owe you", "Paid into", "Amount received", "Post refund"]) assert.ok(fromSupplier.includes(expected), expected);
   assert.ok(!fromSupplier.includes("Pay oldest first"));
   const toCustomer = await form("payments", { to: "customer" });
   for (const expected of ["Credit to pay back", "Paid from", "Amount paid"]) assert.ok(toCustomer.includes(expected), expected);
 
   const cash = await form("payments", { to: "other" });
-  assert.deepEqual(kindsOf(cash), ["Supplier", "Customer", "Employee", "Other*"]);
+  assert.deepEqual(kindsOf(cash), ["Supplier", "Customer", "Employee", "Expense*"]);
   assert.ok(/<label[^>]*>Name</.test(cash) && cash.includes("Payment details") && !cash.includes('id="type"'));
-  assert.deepEqual(kindsOf(await form("receipts", { from: "landlord" })), ["Customer*", "Supplier", "Employee", "Other"], "an unknown kind is the first");
+  assert.deepEqual(kindsOf(await form("receipts", { from: "landlord" })), ["Customer*", "Supplier", "Employee", "Other income"], "an unknown kind is the first");
 });
 
 test("what was typed goes along to the other kind, the bank account by either of its ids", async () => {
@@ -331,11 +331,11 @@ approvalTest("a kind the person may not record is not offered; with one left the
 
   const teller = await member({ banking: ["view", "create"], purchases: ["view", "create"] });
   const undecided = await form("payments", {}, teller);
-  assert.deepEqual(kindsOf(undecided), ["Supplier", "Other"], "purchases without post can't pay: the supplier is shown, and nothing is chosen for them");
+  assert.deepEqual(kindsOf(undecided), ["Supplier", "Expense"], "purchases without post can't pay: the supplier is shown, and nothing is chosen for them");
   assert.match(undecided, /<button[^>]*disabled=""[^>]*>Supplier</);
   assert.ok(undecided.includes("Needs the right to post") && !undecided.includes("Save draft"), "nobody is led to Other");
   const page = await form("payments", { to: "other" }, teller);
-  assert.deepEqual(kindsOf(page), ["Supplier", "Other*"]);
+  assert.deepEqual(kindsOf(page), ["Supplier", "Expense*"]);
   assert.ok(/<label[^>]*>Name</.test(page) && page.includes("Save draft") && !page.includes("Post payment"), "other money can be kept as a draft");
 
   const maker = await member({ sales: ["view", "create", "edit"], purchases: ["view", "create", "edit"] }, { requiresApproval: true });
@@ -361,11 +361,11 @@ test("employees: unpaid payslips are paid and advances handed back, for people w
   const [older, newer] = [give(50_000, DAY), give(20_000, LATER)];
 
   const pay = await form("payments", { to: "employee", bankAccountId: bank.ledger, date: LATER, reference: "TT-9" });
-  assert.deepEqual(kindsOf(pay), ["Supplier", "Customer", "Employee*", "Other"]);
+  assert.deepEqual(kindsOf(pay), ["Supplier", "Customer", "Employee*", "Expense"]);
   for (const expected of ["Private Worker", "Give advance", `value="${LATER}"`, "TT-9", "Post payment"]) assert.ok(pay.includes(expected), expected);
   assert.ok(!/data-state="checked"[^>]*aria-label="Pay |aria-label="Pay [^"]*"[^>]*data-state="checked"/.test(pay), "nobody is ticked for them");
   const repay = await form("receipts", { from: "employee" });
-  assert.deepEqual(kindsOf(repay), ["Customer", "Supplier", "Employee*", "Other"]);
+  assert.deepEqual(kindsOf(repay), ["Customer", "Supplier", "Employee*", "Other income"]);
   for (const expected of ["Advances to pay back", "Paid into", "Post receipt"]) assert.ok(repay.includes(expected), expected);
   assert.ok(!repay.includes("Currency") && !repay.includes("Submit for approval"));
 
@@ -387,7 +387,7 @@ test("employees: unpaid payslips are paid and advances handed back, for people w
   }
   // Without payroll rights there is no such choice, and the address does not open it.
   const cashier = await member({ sales: all, purchases: all, banking: all });
-  assert.deepEqual(kindsOf(await form("payments", {}, cashier)), ["Supplier*", "Customer", "Other"]);
+  assert.deepEqual(kindsOf(await form("payments", {}, cashier)), ["Supplier*", "Customer", "Expense"]);
   for (const [list, query] of [["payments", { to: "employee" }], ["receipts", { from: "employee" }]] as const) {
     const refused = await form(list, query, cashier);
     assert.match(refused, /open this page/);

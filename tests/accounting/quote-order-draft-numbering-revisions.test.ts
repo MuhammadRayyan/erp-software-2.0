@@ -181,18 +181,14 @@ test("audit fixes: completed orders supersede, Make current re-takes the quote, 
   assert.equal(orders.getSalesOrder(businessId, userId, unrelated)!.order.salesQuoteId, null);
 });
 
-test("audit fixes: a customer's currency follows the latest document, not the last one saved", async () => {
-  const usd = sqlite.prepare("SELECT code FROM currencies WHERE code = 'USD'").get();
-  if (!usd) return;
+test("a customer's currency stays what it is, whatever the documents are in", async () => {
   sqlite.prepare("UPDATE currencies SET is_active = 1 WHERE code = 'USD'").run();
   const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
-  saveExchangeRate(businessId, userId, { currencyCode: "USD", rateDate: "2026-12-01", rateToBase: "3.672500", source: "Manual", sourceReference: "audit" });
-  const partyCurrency = () => (sqlite.prepare("SELECT default_currency_code AS c FROM customers WHERE id = ?").get(customerId) as { c: string }).c;
-  const older = quotes.saveSalesQuote(businessId, userId, { ...(quoteInput() as object), currencyCode: seeded.business.currency } as never, "draft");
-  const newer = quotes.saveSalesQuote(businessId, userId, { ...(quoteInput() as object), currencyCode: "USD" } as never, "draft");
-  assert.equal(partyCurrency(), "USD");
-  quotes.saveSalesQuote(businessId, userId, { ...(quoteInput("120") as object), currencyCode: seeded.business.currency } as never, "draft", older);
-  assert.equal(partyCurrency(), "USD", "re-saving an older document keeps the latest document's currency");
-  quotes.deleteSalesQuote(businessId, userId, newer);
-  assert.notEqual(partyCurrency(), "USD", "deleting the latest document falls back to the one before");
+  saveExchangeRate(businessId, userId, { currencyCode: "USD", rateDate: "2026-12-01", rateToBase: "3.672500", source: "Manual", sourceReference: "test" });
+  const partyCurrency = () => sqlite.prepare("SELECT default_currency_code FROM customers WHERE id = ?").pluck().get(customerId);
+  const before = partyCurrency();
+  const quote = quotes.saveSalesQuote(businessId, userId, { ...(quoteInput() as object), currencyCode: "USD" } as never, "draft");
+  assert.equal(partyCurrency(), before);
+  quotes.deleteSalesQuote(businessId, userId, quote);
+  assert.equal(partyCurrency(), before);
 });
