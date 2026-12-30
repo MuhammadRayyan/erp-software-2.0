@@ -1,11 +1,11 @@
 import { SettingsShell } from "@/components/settings-shell";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { requireModule } from "@/core/permissions/require-module";
-import { getNavCustomization } from "@/modules/preferences/nav-customization-service";
+import { getNavCustomization, switchedOffNavPaths } from "@/modules/preferences/nav-customization-service";
 import { NavCustomizationForm } from "@/modules/preferences/nav-customization-form";
 
 export const metadata = {
-  title: "Customize menu",
+  title: "Menu",
 };
 
 export default async function CustomizeNavigationPage({
@@ -21,12 +21,13 @@ export default async function CustomizeNavigationPage({
   return (
     <SettingsShell
       businessId={businessId}
-      title="Customize menu"
+      title="Menu"
       maxWidth="max-w-5xl"
     >
       <NavCustomizationForm
         businessId={businessId}
         initial={customization}
+        switchedOff={switchedOffNavPaths(businessId, user.id)}
         canEdit={canEdit}
       />
     </SettingsShell>

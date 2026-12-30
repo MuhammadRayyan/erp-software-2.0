@@ -1,16 +1,17 @@
 import { z } from "zod";
-import { FORM_TYPES } from "./form-defaults-service";
 
-export const formTypeSchema = z.enum(FORM_TYPES, "Unsupported form type.");
+/** One block of Settings → Defaults: only what is changed is sent. */
+const sideDefaultsInputSchema = z.object({
+  amountsIncludeTax: z.boolean(),
+  taxCodeId: z.string().max(100),
+  accountId: z.string().max(100),
+  paymentTermId: z.string().max(100),
+  /** On a delivery note (sales) or a goods receipt (purchases). */
+  notes: z.string().max(16000, "The notes are too long."),
+  /** On a stock adjustment. */
+  stockNotes: z.string().max(16000, "The notes are too long."),
+}).partial();
+export type SideDefaultsInput = z.infer<typeof sideDefaultsInputSchema>;
 
-/** Mirrors FormDefaultValues; unknown keys are dropped. */
-export const formDefaultValuesSchema = z.object({
-  amountsIncludeTax: z.boolean().optional(),
-  defaultPaymentTermId: z.string().max(100).optional(),
-  defaultPaymentTermsDays: z.number().int("Payment terms must be a whole number of days.").min(0).max(365).optional(),
-  defaultTaxCodeId: z.string().max(100).optional(),
-  defaultSalesAccountId: z.string().max(100).optional(),
-  defaultExpenseAccountId: z.string().max(100).optional(),
-  defaultNotes: z.string().max(16000, "Default notes are too long.").optional(),
-  defaultTerms: z.string().max(16000, "Default terms are too long.").optional(),
-});
+export const defaultsInputSchema = z.object({ sales: sideDefaultsInputSchema, purchases: sideDefaultsInputSchema }).partial();
+export type DefaultsSide = keyof z.infer<typeof defaultsInputSchema>;

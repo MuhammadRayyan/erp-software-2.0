@@ -1,3 +1,4 @@
+import type Database from "better-sqlite3";
 import { vatAnswered } from "@/modules/tax/vat-answer";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessName } from "@/core/db/access-rows";
@@ -40,7 +41,10 @@ import { buyerIssues, lineIssues, paymentAccountIssue, paymentMeansIssue, seller
 import { printedBankDetails } from "@/modules/document-templates/bank-details";
 import { listInvoiceNotes, notesCancelling, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { notApplicable } from "./mapping/applicability";
-import { markCustomerPrivate } from "@/modules/customers/customer-service";
+import { customerDetailsChanged, takeCustomerDetails } from "@/modules/documents/buyer-details-service";
+import { buyerDiffers } from "@/modules/documents/engine/buyer-details";
+import type { CustomerDetails } from "@/modules/customers/customer-input";
+import { fillInCustomer, markCustomerPrivate } from "@/modules/customers/customer-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { eInvoicingActive, readEInvoiceSettings } from "./settings-service";
 import { sourceLockReason } from "@/modules/documents/source-mutability";
@@ -66,7 +70,7 @@ function requireDocument(businessId: string, userId: string, documentId: string)
 
 function requireActive(sqlite: ReturnType<typeof context>) {
   const settings = readEInvoiceSettings(sqlite);
-  if (!eInvoicingActive(settings)) throw new Error("E-invoicing is turned off. Turn it on in Settings › Tax › E-invoicing.");
+  if (!eInvoicingActive(settings)) throw new Error("E-invoicing is turned off. Turn it on in Settings › E-invoicing.");
   return settings;
 }
 
@@ -192,10 +196,31 @@ export function recheckEInvoice(businessId: string, userId: string, sourceType: 
  */
 export function customerIsPrivate(businessId: string, userId: string, customerId: string, source: { type: EInvoiceSourceType; id: string } | null) {
   markCustomerPrivate(businessId, userId, customerId);
-  if (!source) return;
+  if (source) recheckForCustomer(businessId, userId, customerId, source);
+}
+
+const isForCustomer = (sqlite: Database.Database, customerId: string, source: { type: EInvoiceSourceType; id: string }) =>
+  sqlite.prepare(`SELECT customer_id FROM ${source.type === "sales_invoice" ? "sales_invoices" : "sales_credit_notes"} WHERE id = ?`).pluck().get(source.id) === customerId;
+
+function recheckForCustomer(businessId: string, userId: string, customerId: string, source: { type: EInvoiceSourceType; id: string }) {
   const sqlite = context(businessId, userId);
-  const owner = sqlite.prepare(`SELECT customer_id FROM ${source.type === "sales_invoice" ? "sales_invoices" : "sales_credit_notes"} WHERE id = ?`).pluck().get(source.id);
-  if (owner === customerId) recordEInvoiceAtPosting(sqlite, { businessId, userId, sourceType: source.type, sourceId: source.id, reason: "recheck", background: true });
+  if (isForCustomer(sqlite, customerId, source)) recordEInvoiceAtPosting(sqlite, { businessId, userId, sourceType: source.type, sourceId: source.id, reason: "recheck", background: true });
+}
+
+/**
+ * What the customer lacked, typed on the E-invoice tab of a document. The
+ * document takes it over at once, when it named him as he was until now: then
+ * nothing gets onto it but what was just typed.
+ */
+export function completeCustomer(businessId: string, userId: string, customerId: string, details: CustomerDetails, source: { type: EInvoiceSourceType; id: string }) {
+  const sqlite = context(businessId, userId);
+  sqlite.transaction(() => {
+    const differed = buyerDiffers(sqlite, source.type, source.id);
+    fillInCustomer(businessId, userId, customerId, details);
+    if (!differed && hasActionPermission(businessId, userId, "sales", "post") && isForCustomer(sqlite, customerId, source) && customerDetailsChanged(businessId, userId, source.type, source.id)) {
+      takeCustomerDetails(businessId, userId, source.type, source.id);
+    } else recheckForCustomer(businessId, userId, customerId, source);
+  })();
 }
 
 /** Re-check the NeedsData documents among `documentIds` (those the register shows). Never sends. */

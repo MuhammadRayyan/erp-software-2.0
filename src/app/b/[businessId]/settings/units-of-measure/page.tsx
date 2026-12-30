@@ -1,6 +1,18 @@
-import { redirectToSettingsTab } from "../_lib/redirect-to-tab";
+import { requireModule } from "@/core/permissions/require-module";
+import { SettingsShell } from "@/components/settings-shell";
+import { settingsWayBack } from "@/modules/shared/page-title";
+import { listUnitsOfMeasure } from "@/modules/units-of-measure/uom-service";
+import { eInvoicingOn } from "@/modules/einvoicing/settings-service";
+import { UomManager } from "@/modules/units-of-measure/components/uom-manager";
 
-/** Units of measure are a tab of Document defaults. */
-export default function UnitsOfMeasurePage({ params }: { params: Promise<{ businessId: string }> }) {
-  return redirectToSettingsTab(params, "form-defaults", "units");
+export const metadata = { title: "Units" };
+
+export default async function UnitsPage({ params }: { params: Promise<{ businessId: string }> }) {
+  const { businessId } = await params;
+  const { user } = await requireModule(businessId, "settings");
+  return (
+    <SettingsShell businessId={businessId} {...await settingsWayBack(businessId)} title="Units">
+      <UomManager businessId={businessId} units={listUnitsOfMeasure(businessId, user.id)} eInvoicing={eInvoicingOn(businessId, user.id)} />
+    </SettingsShell>
+  );
 }

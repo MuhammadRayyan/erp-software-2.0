@@ -1,24 +1,16 @@
 import { requireModule } from "@/core/permissions/require-module";
-import { hasActionPermission } from "@/core/permissions/permissions";
 import { SettingsShell } from "@/components/settings-shell";
 import { settingsWayBack } from "@/modules/shared/page-title";
 import { Badge } from "@/components/ui/badge";
 import { eInvoicingOn } from "@/modules/einvoicing/settings-service";
 import { EInvoicingSettingsSection } from "../_sections/einvoicing-settings";
-import { redirectToSettingsTab } from "../_lib/redirect-to-tab";
 
 export const metadata = { title: "E-invoicing" };
 
-/**
- * E-invoicing settings are a tab of Tax. People who can use e-invoicing but
- * not other settings keep this standalone page.
- */
-export default async function EInvoicingSettingsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+/** Open to people who can use e-invoicing, also without the other settings. */
+export default async function EInvoicingSettingsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
   const { user } = await requireModule(businessId, "einvoicing");
-  if (hasActionPermission(businessId, user.id, "settings", "view")) {
-    return redirectToSettingsTab(params, "tax", "einvoicing", searchParams);
-  }
   const active = eInvoicingOn(businessId, user.id);
   return (
     <SettingsShell

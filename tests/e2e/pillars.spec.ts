@@ -264,7 +264,8 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export",
   await expect(page.getByRole("button", { name: "Money arrived", exact: true })).toBeVisible();
 
   // 2. Tax TRN checksum verification badge & FAF export endpoint
-  const verifiedTrn = generateUaeTrnWithChecksum("10023456789012");
+  // Ends with 03 as every UAE TRN does; another ending says "Check this TRN".
+  const verifiedTrn = generateUaeTrnWithChecksum("10023456789000");
   await page.goto(`/b/${f.businessId}/settings/tax`);
   await page.getByLabel("TRN (15 digits)").fill(verifiedTrn);
   await expect(page.getByText("Valid TRN", { exact: true })).toBeVisible();

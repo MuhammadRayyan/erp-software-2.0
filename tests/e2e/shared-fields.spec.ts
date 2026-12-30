@@ -35,7 +35,7 @@ test.describe("Fields and lists that every page shares", () => {
   });
 
   test("a whole number keeps its point, and Enter in a dropdown takes a real match", async ({ page }) => {
-    await page.goto(`/b/${demoBusinessId()}/settings/form-defaults?tab=payment-terms`);
+    await page.goto(`/b/${demoBusinessId()}/settings/payment-terms`);
     await page.getByRole("button", { name: "Add payment term" }).click();
     const days = page.getByLabel("Days", { exact: true });
     await days.selectText();

@@ -9,7 +9,7 @@ import { getActivityLogSettings, getActivityLogUsers, listActivityLogValues, lis
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { ActivityLogTable } from "./activity-log-table";
-import { RetentionSettingsForm } from "./retention-settings-form";
+import { DeleteOldActivity } from "./delete-old-activity";
 
 export default async function ActivityLogPage({
   params,
@@ -57,8 +57,8 @@ export default async function ActivityLogPage({
   if (isAdmin) {
     tabs.push({
       value: "retention",
-      label: "Retention",
-      content: <RetentionSettingsForm businessId={businessId} initialSettings={getActivityLogSettings(businessId, user.id)} />,
+      label: "Delete old activity",
+      content: <DeleteOldActivity businessId={businessId} last={getActivityLogSettings(businessId, user.id)} />,
     });
   }
 

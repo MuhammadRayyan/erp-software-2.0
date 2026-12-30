@@ -22,7 +22,7 @@ export async function createPaymentTermAction(
     const parsed = paymentTermInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
     const term = createPaymentTerm(businessId, user.id, parsed.data);
-    revalidatePath(`/b/${businessId}/settings/form-defaults`);
+    revalidatePath(`/b/${businessId}/settings/payment-terms`);
     return { data: term };
   } catch (error) {
     return { error: actionErrorMessage(error, "Payment term could not be created.") };
@@ -41,7 +41,7 @@ export async function updatePaymentTermAction(
     const parsed = paymentTermInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
     const term = updatePaymentTerm(businessId, user.id, termId.data, parsed.data);
-    revalidatePath(`/b/${businessId}/settings/form-defaults`);
+    revalidatePath(`/b/${businessId}/settings/payment-terms`);
     return { data: term };
   } catch (error) {
     return { error: actionErrorMessage(error, "Payment term could not be updated.") };
@@ -54,7 +54,7 @@ export async function deletePaymentTermAction(businessId: string, id: string): P
     const termId = paymentTermIdSchema.safeParse(id);
     if (!termId.success) return zodActionError(termId.error);
     deletePaymentTerm(businessId, user.id, termId.data);
-    revalidatePath(`/b/${businessId}/settings/form-defaults`);
+    revalidatePath(`/b/${businessId}/settings/payment-terms`);
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "Payment term could not be deleted.") };
@@ -67,7 +67,7 @@ export async function setDefaultPaymentTermAction(businessId: string, id: string
     const termId = paymentTermIdSchema.safeParse(id);
     if (!termId.success) return zodActionError(termId.error);
     setDefaultPaymentTerm(businessId, user.id, termId.data);
-    revalidatePath(`/b/${businessId}/settings/form-defaults`);
+    revalidatePath(`/b/${businessId}/settings/payment-terms`);
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "Could not set default payment term.") };

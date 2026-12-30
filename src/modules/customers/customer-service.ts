@@ -5,7 +5,8 @@ import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { customers } from "@/core/db/business-schema";
 import { saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
-import { customerInputSchema, type CustomerInput } from "./customer-input";
+import { customerInputSchema, type CustomerDetails, type CustomerInput } from "./customer-input";
+import { partyIdentityFormValues } from "@/modules/shared/party-identity";
 import { partyIdentityColumns } from "@/core/validation/party-schemas";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -284,6 +285,24 @@ export function markCustomerPrivate(businessId: string, userId: string, customer
   sqlite.transaction(() => {
     sqlite.prepare("UPDATE customers SET einvoice_party_kind = 'consumer', updated_at = ? WHERE id = ?").run(new Date().toISOString(), customerId);
     recordActivity(businessId, { userId, action: "updated", entityType: "customer", entityId: customerId, entityNumber: customer.name, summary: `Customer ${customer.name} is a private person: no e-invoices`, sqlite });
+  }).immediate();
+  checkEInvoicesAgain(businessId, userId);
+}
+
+/** Fills in details the customer doesn't have yet. What somebody else entered meanwhile stays. */
+export function fillInCustomer(businessId: string, userId: string, customerId: string, details: CustomerDetails) {
+  assertMutationPermission(businessId, userId, "sales", "edit");
+  const customer = getCustomer(businessId, userId, customerId);
+  if (!customer) throw new Error("Customer not found.");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const typed = Object.fromEntries(Object.entries(details).filter(([key, value]) => value && !customer[key as keyof CustomerDetails]?.trim())) as CustomerDetails;
+  if (!Object.keys(typed).length) return;
+  // The same rules as the customer's form.
+  const { trn, addressLine1, city, countrySubdivision } = customerInputSchema.parse({ name: customer.name, ...partyIdentityFormValues(customer), ...typed });
+  sqlite.transaction(() => {
+    sqlite.prepare("UPDATE customers SET trn = ?, address_line_1 = ?, city = ?, country_subdivision = ?, updated_at = ? WHERE id = ?")
+      .run(trn || null, addressLine1 || null, city || null, countrySubdivision || null, new Date().toISOString(), customerId);
+    recordActivity(businessId, { userId, action: "updated", entityType: "customer", entityId: customerId, entityNumber: customer.name, summary: `Updated customer ${customer.name}`, details: typed, sqlite });
   }).immediate();
   checkEInvoicesAgain(businessId, userId);
 }

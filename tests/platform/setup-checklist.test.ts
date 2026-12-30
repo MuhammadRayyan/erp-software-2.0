@@ -6,13 +6,15 @@ import { users } from "../../src/core/db/system-schema";
 import { createBusiness } from "../../src/core/businesses/business-service";
 import {
   getSetupChecklist,
-  remindSetupLater,
-  showSetupChecklist,
-  skipSetup,
+  getStartedFor,
+  hideGetStarted,
+  showGetStarted,
 } from "../../src/modules/onboarding/setup-checklist-service";
 import { updateBusinessProfile } from "../../src/modules/business-profile/business-profile-service";
 import { updateTaxSettings } from "../../src/modules/tax/tax-settings-service";
-import { newBusinessInputSchema } from "../../src/app/businesses/new/new-business-input";
+import { getBusinessDb } from "../../src/core/db/business";
+import { saveBankAccount } from "../../src/modules/banking/bank-account-service";
+import { createCustomer } from "../../src/modules/customers/customer-service";
 
 function newBusiness() {
   const userId = `setup-user-${randomUUID().slice(0, 8)}`;
@@ -24,43 +26,29 @@ function newBusiness() {
   return { businessId: id, userId };
 }
 
-test("setup checklist steps tick themselves off from the business's data", () => {
+test("Get started: six steps that tick themselves off, gone when all are done or it is hidden", () => {
   const { businessId, userId } = newBusiness();
-  const start = getSetupChecklist(businessId, userId);
-  assert.equal(start.complete, false);
-  assert.equal(start.visibility, "visible");
-  assert.equal(start.requiredCount, 6, "opening balances is optional and not counted");
-  const done = (key: string) => getSetupChecklist(businessId, userId).steps.find((step) => step.key === key)?.done;
-  assert.equal(done("company"), false);
-  assert.equal(done("vat"), false);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const done = () => getSetupChecklist(businessId, userId).steps.filter((step) => step.done).map((step) => step.key);
+  assert.deepEqual(getSetupChecklist(businessId, userId).steps.map((step) => step.key), ["company", "bank", "customer", "invoice", "email", "logo"]);
+  assert.deepEqual(done(), [], "the ready-made bank account nobody touched doesn't count");
+  assert.ok(getStartedFor(businessId, userId));
 
   updateBusinessProfile(businessId, userId, { legalName: "Setup Test LLC", addressLine1: "Office 1", city: "Dubai" });
-  assert.equal(done("company"), true);
-
-  // Saying "not registered" also completes the VAT step.
+  assert.deepEqual(done(), [], "the question about VAT is part of the first step");
   updateTaxSettings(businessId, userId, { vatRegistered: false });
-  assert.equal(done("vat"), true);
-  assert.equal(getSetupChecklist(businessId, userId).doneCount, 2);
-});
+  assert.deepEqual(done(), ["company"]);
 
-test("the checklist can be put off for a week, skipped, and brought back", () => {
-  const { businessId, userId } = newBusiness();
-  const now = new Date("2026-12-02T10:00:00Z");
-  remindSetupLater(businessId, userId, now);
-  assert.equal(getSetupChecklist(businessId, userId, now).visibility, "later");
-  assert.equal(getSetupChecklist(businessId, userId, new Date("2026-12-10T10:00:00Z")).visibility, "visible", "back after a week");
+  saveBankAccount(businessId, userId, { name: "Main account", currencyCode: "AED", isCashAccount: false });
+  createCustomer(businessId, userId, { name: "First Customer LLC" });
+  assert.deepEqual(done(), ["company", "bank", "customer"]);
 
-  skipSetup(businessId, userId);
-  assert.equal(getSetupChecklist(businessId, userId).visibility, "skipped");
-  showSetupChecklist(businessId, userId);
-  assert.equal(getSetupChecklist(businessId, userId).visibility, "visible");
-});
+  hideGetStarted(businessId, userId);
+  assert.equal(getStartedFor(businessId, userId), null);
+  showGetStarted(businessId, userId);
+  assert.equal(getStartedFor(businessId, userId)?.doneCount, 3);
 
-test("new business: address and VAT are optional, but a VAT answer of yes needs its details", () => {
-  assert.equal(newBusinessInputSchema.safeParse({ name: "Only A Name" }).success, true);
-  assert.equal(newBusinessInputSchema.safeParse({ name: "Not Registered", vatStatus: "no" }).success, true);
-  const missing = newBusinessInputSchema.safeParse({ name: "Registered", vatStatus: "yes" });
-  assert.equal(missing.success, false);
-  const paths = missing.success ? [] : missing.error.issues.map((issue) => issue.path.join("."));
-  assert.deepEqual(paths.sort(), ["emirate", "trn", "vatEffectiveDate"]);
+  sqlite.prepare("UPDATE business_profile SET logo_url = '/logo.png'").run();
+  sqlite.prepare("INSERT INTO email_settings (id, smtp_host, is_active, created_at, updated_at) VALUES ('default', 'smtp.example.com', 1, '', '') ON CONFLICT(id) DO UPDATE SET smtp_host = excluded.smtp_host, is_active = 1").run();
+  assert.deepEqual(getStartedFor(businessId, userId)?.steps.filter((step) => !step.done).map((step) => step.key), ["invoice"]);
 });

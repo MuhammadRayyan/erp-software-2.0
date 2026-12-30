@@ -286,7 +286,7 @@ export function updateBusinessProfile(
     if (hasTaxId || hasEmirate) {
       const nextTrn = hasTaxId ? (normalizedTaxId ?? null) : (taxRow?.trn ?? null);
       const emirateSlug = hasEmirate ? normalizeEmirateToSlug(data.stateOrEmirate) : undefined;
-      // The VAT emirate has its own field in Settings → Tax. It follows the address
+      // The VAT emirate has its own field in Settings → VAT. It follows the address
       // only while it is empty or was the address's own (also when the page
       // showed it for want of one); a region that is no emirate (an address
       // abroad) leaves it as it is.
@@ -315,7 +315,7 @@ export function updateBusinessProfile(
       action: "settings_changed",
       entityType: "business_profile",
       entityId: "default",
-      summary: `Updated business profile "${data.tradingName || data.legalName || "Workspace"}": ${whatChanged([
+      summary: `Updated business details "${data.tradingName || data.legalName || "Workspace"}": ${whatChanged([
         { label: "Legal name", from: existing?.legalName, to: data.legalName },
         { label: "Trading name", from: existing?.tradingName, to: data.tradingName },
         { label: "TRN", from: taxRow?.trn, to: effectiveTaxId },

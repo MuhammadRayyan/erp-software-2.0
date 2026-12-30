@@ -229,16 +229,17 @@ export function OpeningBalancesForm({
                       // Control accounts: customer and supplier balances are entered as invoices
                       // and bills (an old balance here can still be cleared).
                       const control = acct.subtype === "accounts_receivable" || acct.subtype === "accounts_payable";
-                      const locked = control && !row.debit.trim() && !row.credit.trim();
+                      const locked = Boolean(acct.foreignCurrency) || (control && !row.debit.trim() && !row.credit.trim());
                       return (
                         <tr key={acct.accountId}>
                           <td className="font-medium">
                             <span className="inline-flex items-center gap-1.5">
                               {acct.name}
                               {!acct.isActive && <StatusBadge status="inactive" />}
+                              {acct.foreignCurrency && <InfoTip label={`About ${acct.name}`}>Typed on the account itself, in {acct.foreignCurrency}.</InfoTip>}
                               {control && (
                                 <InfoTip label={`About ${acct.name}`}>
-                                  Enter each unpaid invoice with tax Out of scope and the full amount; its VAT is already in the balances above.
+                                  Enter each unpaid invoice with tax No VAT and the full amount; its VAT is already in the balances above.
                                 </InfoTip>
                               )}
                               {acct.accountId === "acct-payroll-payable-2200" && (

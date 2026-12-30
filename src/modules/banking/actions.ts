@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
-import { bankAccountFormSchema } from "./bank-account-input";
+import { bankAccountInputSchema } from "./bank-account-input";
 import { accountWithSameName, saveBankAccount, setBankAccountsActive } from "./bank-account-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { bankTransactionInputSchema } from "./bank-transaction-input";
@@ -44,11 +44,11 @@ export async function saveBankAccountAction(
   let id: string;
   try {
     const { user } = await requireSavePermission(businessId, "banking", bankAccountId, "draft");
-    const parsed = bankAccountFormSchema.safeParse(input);
+    const parsed = bankAccountInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the account fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     const sameName = sure ? null : accountWithSameName(businessId, user.id, parsed.data, bankAccountId ?? undefined);
     if (sameName) return { sameName };
-    id = saveBankAccount(businessId, user.id, parsed.data, bankAccountId ?? undefined, { requireIban: true });
+    id = saveBankAccount(businessId, user.id, parsed.data, bankAccountId ?? undefined);
     if (bankAccountId) checkEInvoicesAgain(businessId, user.id);
   } catch (error) { return { error: actionErrorMessage(error, "The account could not be saved.") }; }
   revalidatePath(`/b/${businessId}/banking/accounts`);

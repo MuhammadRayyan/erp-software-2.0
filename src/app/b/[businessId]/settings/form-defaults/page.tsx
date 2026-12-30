@@ -1,75 +1,45 @@
 import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
 import { settingsWayBack } from "@/modules/shared/page-title";
-import { SettingsTabs } from "@/components/settings-tabs";
-import { listPaymentTerms } from "@/modules/payment-terms/payment-terms-service";
-import { PaymentTermsManager } from "@/modules/payment-terms/components/payment-terms-manager";
-import { listUnitsOfMeasure } from "@/modules/units-of-measure/uom-service";
-import { eInvoicingOn } from "@/modules/einvoicing/settings-service";
-import { UomManager } from "@/modules/units-of-measure/components/uom-manager";
-import { keepsStock } from "@/modules/inventory/stock-use";
-import { FormDefaultsSection } from "../_sections/form-defaults";
-import { NumberingSection } from "../_sections/numbering";
-import { listTermsSectionSettings } from "@/modules/document-sections/terms-settings-service";
-import { TermsSettingsManager } from "@/modules/document-sections/components/terms-settings-manager";
+import { getExpenseAccountOptions, getSalesAccountOptions } from "@/modules/accounting/services/account-service";
+import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { BillReadingSettings } from "@/modules/bill-scans/bill-reading-settings";
 import { getBillReadingSettings } from "@/modules/bill-scans/bill-scan-service";
-import { OptionalFieldsSettings } from "@/modules/form-defaults/optional-fields-settings";
+import { DefaultsForm } from "@/modules/form-defaults/defaults-form";
 import { getOptionalFieldsAsTickBoxes } from "@/modules/form-defaults/optional-fields-service";
+import { OptionalFieldsSettings } from "@/modules/form-defaults/optional-fields-settings";
+import { getSideDefaults } from "@/modules/form-defaults/side-defaults-service";
+import { keepsStock } from "@/modules/inventory/stock-use";
+import { listPaymentTerms } from "@/modules/payment-terms/payment-terms-service";
+import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
+import { redirectMovedTab } from "../_lib/redirect-to-tab";
 
-export const metadata = { title: "Document defaults" };
+export const metadata = { title: "Defaults" };
 
-export default async function DocumentDefaultsPage({ params }: { params: Promise<{ businessId: string }> }) {
+export default async function DefaultsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await redirectMovedTab(params, searchParams, { numbering: "numbering", "payment-terms": "payment-terms", terms: "terms", units: "units-of-measure" });
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "settings");
 
+  const option = ({ id, name }: { id: string; name: string }) => ({ value: id, label: name });
+  const codes = getActiveTaxCodes(businessId, user.id);
+  const taxCodes = (side: "sales" | "purchases") => codes.filter((code) => taxCodeUsableFor(code, side)).map(option);
+  const paymentTerms = listPaymentTerms(businessId, user.id).filter((term) => term.is_active).map(option);
+
   return (
-    <SettingsShell
-      businessId={businessId}
-      {...await settingsWayBack(businessId)}
-      title="Document defaults"
-    >
-      <SettingsTabs
-        ariaLabel="Document defaults sections"
-        tabs={[
-          {
-            value: "forms",
-            label: "Form defaults",
-            content: (
-              <div className="space-y-5">
-                <OptionalFieldsSettings businessId={businessId} enabled={getOptionalFieldsAsTickBoxes(businessId, user.id)} />
-                <FormDefaultsSection businessId={businessId} showStock={keepsStock(businessId, user.id)} />
-              </div>
-            ),
-          },
-          { value: "numbering", label: "Numbering", content: <NumberingSection businessId={businessId} userId={user.id} /> },
-          {
-            value: "payment-terms",
-            label: "Payment terms",
-            content: <PaymentTermsManager businessId={businessId} terms={listPaymentTerms(businessId, user.id)} />,
-          },
-          {
-            value: "terms",
-            label: "Terms & conditions",
-            content: <TermsSettingsManager businessId={businessId} sections={listTermsSectionSettings(businessId, user.id)} />,
-          },
-          {
-            value: "units",
-            label: "Units of measure",
-            content: <UomManager businessId={businessId} units={listUnitsOfMeasure(businessId, user.id)} eInvoicing={eInvoicingOn(businessId, user.id)} />,
-          },
-          // Left out while the platform admin has bill scanning off for the account, or the server has no reader key.
-          ...(access.features["purchases.bill_scanning"]
-            ? [
-                {
-                  value: "bill-reading",
-                  label: "Bill reading",
-                  content: <BillReadingSettings businessId={businessId} enabled={getBillReadingSettings(businessId, user.id).enabled} />,
-                },
-              ]
-            : []),
-        ]}
+    <SettingsShell businessId={businessId} {...await settingsWayBack(businessId)} title="Defaults">
+      <DefaultsForm
+        businessId={businessId}
+        initial={{ sales: getSideDefaults(businessId, user.id, "sales"), purchases: getSideDefaults(businessId, user.id, "purchases") }}
+        options={{
+          sales: { taxCodes: taxCodes("sales"), accounts: getSalesAccountOptions(businessId, user.id).map(option), paymentTerms },
+          purchases: { taxCodes: taxCodes("purchases"), accounts: getExpenseAccountOptions(businessId, user.id).map(option), paymentTerms },
+        }}
+        showStock={keepsStock(businessId, user.id)}
+        // Left out while the platform admin has bill scanning off for the account.
+        billReading={access.features["purchases.bill_scanning"] ? <BillReadingSettings businessId={businessId} enabled={getBillReadingSettings(businessId, user.id).enabled} /> : null}
       />
+      <OptionalFieldsSettings businessId={businessId} enabled={getOptionalFieldsAsTickBoxes(businessId, user.id)} />
     </SettingsShell>
   );
 }

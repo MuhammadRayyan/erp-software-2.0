@@ -24,7 +24,7 @@ export function VatQuestionCallout({ businessId, onTaxPage }: { businessId: stri
     <Callout tone="warning" className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2">
       <span className="font-medium">Is your business registered for VAT?</span>
       <span className="flex gap-2">
-        {onTaxPage ? null : <Button size="sm" variant="secondary" asChild><DetourLink back="resume" href={`/b/${businessId}/settings/tax`}>Yes</DetourLink></Button>}
+        {onTaxPage ? null : <Button size="sm" variant="secondary" asChild><DetourLink back="resume" href={`/b/${businessId}/settings/get-started`}>Yes</DetourLink></Button>}
         <Button size="sm" variant="secondary" loading={pending} onClick={no}>{onTaxPage ? "No, not registered" : "No"}</Button>
       </span>
     </Callout>
