@@ -102,7 +102,7 @@ test("every ready-made role, and every single module: the menu holds only pages 
     for (const item of [...primaryNav.flatMap((group) => group.items), settingsNav]) {
       if (isNavItemAllowed(item, modules)) assert.ok(mayOpen(capabilities, `${B}${item.path}`), `${who}: ${item.path}`);
     }
-    // While approvals are off their queue is hidden, as `hiddenNavPathsOf` does.
+    // While approvals are off their queue is hidden, as `getHiddenNavPaths` does.
     const first = resolveDefaultLandingPath(["/approvals"], new Set(modules));
     assert.ok(mayOpen(capabilities, `${B}${first}`), `${who} starts on ${first}`);
     assert.equal(first === "/overview", modules.some((key) => ["sales", "purchases", "banking", "reports"].includes(key)), `${who}: ${first}`);

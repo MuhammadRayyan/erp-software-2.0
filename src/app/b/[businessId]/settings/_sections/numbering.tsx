@@ -2,7 +2,7 @@ import { NumberingForm } from "@/modules/accounting/components/numbering-form";
 import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { keepsStock } from "@/modules/inventory/stock-use";
 
-/** Prefix, next number and padding for every numbered document; a tab of Document defaults. */
+/** Prefix, next number and padding for every numbered document. */
 export function NumberingSection({ businessId, userId }: { businessId: string; userId: string }) {
   const settings = getAccountingSettings(businessId, userId);
   return (

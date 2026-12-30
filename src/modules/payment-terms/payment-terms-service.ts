@@ -175,7 +175,7 @@ export { calculateDueDate } from "./terms";
 
 /**
  * The terms and the default a new sales or purchase invoice goes by: the
- * payment term set for the document in Document defaults (older ones hold a
+ * payment term set for the document in Settings → Defaults (older ones hold a
  * number of days), else the business's default term, else 30 days.
  */
 export function getPaymentTermRules(businessId: string, userId: string, side: "sales" | "purchases"): PaymentTermRules {

@@ -123,7 +123,7 @@ export const MODULE_DEFINITIONS: Record<ModuleKey, ModuleDefinition> = {
   settings: {
     key: "settings",
     label: "Settings & administration",
-    description: "Business profile, numbering series, custom fields, and email dispatch",
+    description: "Business details, numbering, custom fields, and email dispatch",
     actions: ["view", "edit", "export", "backup"],
   },
 };

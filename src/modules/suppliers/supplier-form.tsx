@@ -25,7 +25,7 @@ import type { PaymentTermRules } from "@/modules/payment-terms/terms";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 
-export function SupplierForm({ businessId, supplierId, initial, paymentTerms, customFields = [], customFieldValues, onCreated, onCancel }: {
+export function SupplierForm({ businessId, supplierId, initial, paymentTerms, customFields = [], customFieldValues, onCreated, onCancel, eInvoicingActive = false }: {
   businessId: string;
   supplierId?: string;
   initial: SupplierInput;
@@ -36,6 +36,8 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
   /** In a dialog: called with the new supplier instead of opening its page. */
   onCreated?: (supplierId: string, values: SupplierInput) => void;
   onCancel?: () => void;
+  /** E-invoicing is on: the form has its fields. */
+  eInvoicingActive?: boolean;
 }) {
   const [serverError, setServerError] = useState("");
   const initialCustomValues = useMemo(
@@ -55,7 +57,7 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
     keep: !onCreated,
   });
   const { register, control, handleSubmit, setError, formState: { errors, isSubmitting } } = form;
-  // The e-invoicing section is collapsible; it opens itself when one of its
+  // The e-invoicing section is there while e-invoicing is on, collapsed; it opens itself when one of its
   // fields fails validation so the error is never hidden behind the fold.
   const [eInvoicingOpen, setEInvoicingOpen] = useState(false);
   async function submit(values: SupplierInput) {
@@ -129,7 +131,7 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
         </div>
       </section>
 
-      <details
+      {(eInvoicingActive || eInvoicingOpen) && <details
         open={eInvoicingOpen}
         onToggle={(event) => setEInvoicingOpen(event.currentTarget.open)}
         className="group border-b border-border pb-7"
@@ -138,7 +140,7 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
           E-invoicing
         </summary>
         <div className="mt-5"><PartyEInvoicingFields form={form} party="supplier" /></div>
-      </details>
+      </details>}
 
       {customFields.length > 0 && (
         <section className="border-b border-border pb-7">

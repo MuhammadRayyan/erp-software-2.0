@@ -1,6 +1,6 @@
 import { redirectToSettingsTab } from "../_lib/redirect-to-tab";
 
-/** Regional formats are a tab of Business profile. */
+/** Regional formats are a tab of Business details. */
 export default function LocalizationSettingsPage({ params }: { params: Promise<{ businessId: string }> }) {
   return redirectToSettingsTab(params, "business-profile", "regional");
 }

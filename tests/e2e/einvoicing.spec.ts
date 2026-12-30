@@ -74,9 +74,7 @@ test.describe("E-invoicing (mock provider)", () => {
     });
 
     await page.goto(`/b/${businessId}/settings/einvoicing`);
-    // E-invoicing settings are a tab of Tax.
-    await expect(page.getByRole("heading", { name: /^Tax/ })).toBeVisible();
-    await expect(page.getByRole("tab", { name: /E-invoicing/ })).toHaveAttribute("data-state", "active");
+    await expect(page.getByRole("heading", { name: /^E-invoicing/ })).toContainText("Off");
     await page.getByLabel("Turn on e-invoicing in practice mode").click();
     // A trade licence until another type is chosen; the own emirate's authority comes first.
     await expect(page.locator("#einv-reg-type")).toContainText("trade licence");
@@ -87,7 +85,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.getByText("Advanced", { exact: true }).click();
     await selectComboboxOption(page, page.locator("#einv-scenario"), "provider_rejected");
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
-    await expect(page.getByRole("tab", { name: /E-invoicing/ }).getByLabel("On")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^E-invoicing/ })).toContainText("On");
     await shot(page, "01-settings");
 
     // The start date is today, so an invoice posted earlier today is listed by itself: the header badge opens the tab.

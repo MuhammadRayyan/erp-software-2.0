@@ -46,7 +46,7 @@ export const isPrintedAddress = (parts: CanonicalAddress, text: string) =>
  * from the VAT group address override, and no TRN is sent for it.
  *
  * `on`: the tax date of the document. The business is VAT registered or not as
- * it was on that day (Settings → Tax: effective and deregistration dates), so
+ * it was on that day (Settings → VAT: effective and deregistration dates), so
  * a document from before registration stays a commercial one and a document
  * from before deregistration stays a tax one. Without a date: as it is today.
  *

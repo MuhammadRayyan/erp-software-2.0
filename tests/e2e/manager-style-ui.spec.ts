@@ -209,13 +209,13 @@ test.describe("Manager-style UI", () => {
       await expect(page.locator("form")).not.toContainText("(optional)");
     }
 
-    // Settings: every page's sections are listed under it, one click away.
+    // Settings: every page under its own name.
     await page.goto(`/b/${businessId}/settings`);
-    for (const name of ["Payment terms", "Units of measure", "Document numbering", "Lock date", "Tax codes"]) {
+    for (const name of ["Payment terms", "Units", "Numbering", "Close the books", "E-invoicing"]) {
       await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
     }
-    await page.getByRole("link", { name: "Units of measure", exact: true }).click();
-    await expect(page).toHaveURL(/tab=units/);
+    await page.getByRole("link", { name: "Units", exact: true }).click();
+    await expect(page).toHaveURL(/units-of-measure$/);
 
     // Inventory item: the codes of e-invoices are not there while e-invoicing is off.
     await page.goto(`/b/${businessId}/inventory/items/new`);
@@ -273,11 +273,11 @@ test.describe("Manager-style UI", () => {
     }
   });
 
-  test("Form defaults switch: optional fields always shown when tick boxes are off", async ({ page }) => {
+  test("Defaults switch: optional fields always shown when tick boxes are off", async ({ page }) => {
     test.setTimeout(120_000);
     const businessId = demoBusinessId();
     const toggle = async (on: boolean) => {
-      await page.goto(`/b/${businessId}/settings/form-defaults?tab=forms`);
+      await page.goto(`/b/${businessId}/settings/form-defaults`);
       const sw = page.getByRole("switch", { name: "Optional fields as tick boxes" });
       await expect(sw).toBeVisible();
       if ((await sw.isChecked()) !== on) await sw.click();

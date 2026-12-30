@@ -57,13 +57,13 @@ export type MemberDetailProps = {
   copySources: CopySource[];
   /** Null while the approval process is switched off: then there is nothing to show or set. */
   approvalTypes: ApprovalType[] | null;
-  /** Where it was opened from, when not the business's own Users & permissions (the account's page in the platform admin). */
+  /** Where it was opened from, when not the business's own Users page (the account's page in the platform admin). */
   from?: { href: string; label: string; note?: string };
 };
 
 export function MemberDetail({ businessId, member, allowedModules, copySources, approvalTypes, from }: MemberDetailProps) {
   const router = useRouter();
-  const back = from ?? { href: `/b/${businessId}/settings/users`, label: "Users & permissions" };
+  const back = from ?? { href: `/b/${businessId}/settings/users`, label: "Users" };
   const modules = moduleKeys.filter((m) => allowedModules.includes(m));
   const locked = member.isOwner || member.current;
   const [role, setRole] = useState(member.role);

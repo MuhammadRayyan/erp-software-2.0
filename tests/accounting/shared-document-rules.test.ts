@@ -96,7 +96,7 @@ test("5% claimed from a supplier abroad is listed for review, reverse charge and
 test("the VAT step of the setup is done only once it was answered", () => {
   const fresh = createBusiness({ name: "Nobody Asked LLC", country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, u);
   const db = getBusinessDb(fresh.id, u).sqlite;
-  const done = () => getSetupChecklist(fresh.id, u).steps.find((step) => step.key === "vat")!.done;
+  const done = () => getSetupChecklist(fresh.id, u).steps.find((step) => step.key === "company")!.done;
   updateBusinessProfile(fresh.id, u, { legalName: "Nobody Asked LLC", addressLine1: "Office 1", city: "Sharjah", stateOrEmirate: "sharjah", country: "United Arab Emirates", countryCode: "AE" } as never);
   assert.deepEqual([done(), vatAnswered(db), taxSettings.getTaxSettings(fresh.id, u).defaultSupplyEmirate], [false, false, "sharjah"], "the address fills the empty VAT emirate, and answers nothing");
   assert.equal(defaultTaxCodeId(getTaxDefaults(fresh.id, u, "sales"), today), "tax-no-vat");

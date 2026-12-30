@@ -33,6 +33,9 @@ import { OverviewControls, type ServerDateRange } from "./overview-controls";
 import { getCashFlowForecastOverview } from "@/modules/reports/cash-flow-forecast-service";
 import type { OverviewChartsPayload } from "./overview-charts-panel";
 import { OverviewTabsLayout } from "./overview-tabs-layout";
+import { EmptyState } from "@/components/empty-state";
+import { GetStarted } from "@/modules/onboarding/get-started";
+import { getStartedFor, hasOpeningBalances, hasPostedAnything } from "@/modules/onboarding/setup-checklist-service";
 import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-service";
 import { isNavPathVisible, resolveDefaultLandingPath } from "@/components/app-shell/nav-customization";
 
@@ -81,6 +84,16 @@ export default async function OverviewPage({
   if (!canViewBanking && !canViewSales && !canViewReports && !canViewPurchases) {
     // Nothing on this page is for them: they start on the first page that is.
     redirect(`/b/${businessId}${resolveDefaultLandingPath([...getHiddenNavPaths(businessId, user.id), "/overview"], new Set(access.modules), access.features)}`);
+  }
+  const started = getStartedFor(businessId, user.id);
+  // Seven zeros tell nobody anything: the figures come with the first posted document (or with the balances brought over).
+  if (!hasPostedAnything(businessId, user.id) && (started || !hasOpeningBalances(businessId, user.id))) {
+    return (
+      <div className="page-container">
+        <PageHeader title="Overview" />
+        {started ? <GetStarted businessId={businessId} list={started} /> : <EmptyState title="No figures yet" />}
+      </div>
+    );
   }
   const initialView = canViewReports && (rawView === "charts" || rawView === "operations") ? "charts" : "financial";
   // VAT pages are part of the Reports module.
@@ -254,6 +267,7 @@ export default async function OverviewPage({
   return (
     <div className="page-container">
       <PageHeader title="Overview" />
+      {started && <GetStarted businessId={businessId} list={started} />}
 
       <OverviewTabsLayout
         businessId={businessId}

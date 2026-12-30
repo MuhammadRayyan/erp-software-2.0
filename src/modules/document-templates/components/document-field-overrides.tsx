@@ -216,7 +216,7 @@ function BankNote({ businessId, missing }: { businessId: string; missing: Missin
   const base = `/b/${businessId}`;
   const { text, link, href, allowed } = {
     "no-iban": { text: `${missing.name} has no IBAN yet.`, link: "Add it", href: `${base}/banking/accounts/${missing.id}/edit`, allowed: can("edit", "banking") },
-    "none-chosen": { text: "No bank account is chosen to pay into.", link: "Choose one", href: `${base}/settings/tax?tab=einvoicing`, allowed: can("configure", "einvoicing") },
+    "none-chosen": { text: "No bank account is chosen to pay into.", link: "Choose one", href: `${base}/settings/einvoicing`, allowed: can("configure", "einvoicing") },
     inactive: { text: `${missing.name} is inactive.`, link: "Activate it", href: `${base}/banking/accounts/${missing.id}`, allowed: can("edit", "banking") },
     "no-account": { text: "There is no bank account yet.", link: "Add one", href: `${base}/banking/accounts/new`, allowed: can("create", "banking") },
   }[missing.reason];

@@ -2,14 +2,23 @@ import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import { isValidIban, normalizeIban } from "./iban";
 
+const startingBalanceSchema = z.object({
+  /** In the account's own currency; a minus for money owed (a credit card, an overdraft). */
+  amount: z.string().trim().max(30),
+  date: z.iso.date("Choose the day"),
+  /** Base currency for one of the account's; only in another currency. */
+  rate: z.string().trim().max(30),
+});
+export type StartingBalanceInput = z.infer<typeof startingBalanceSchema>;
+
 export const bankAccountInputSchema = z.object({
   version: versionInput,
   name: z.string().trim().min(1, "Enter an account name").max(120),
   accountCode: z.string().trim().max(40).optional().default(""),
   bankName: z.string().trim().max(120).optional().default(""),
   accountNumberMasked: z.string().trim().max(40).optional().default(""),
-  /** Full IBAN shown to customers as the payment account on invoices. */
-  iban: z.string().transform(normalizeIban).pipe(z.union([z.literal(""), z.string().refine(isValidIban, "Enter a valid IBAN (UAE: AE + 21 digits)")])).optional().default(""),
+  /** Full IBAN shown to customers as the payment account on invoices. A card has none, nor an account in India or the US: a number that doesn't start with a country is taken as it is. */
+  iban: z.string().max(60).transform(normalizeIban).refine((value) => !/^[A-Z]{2}/.test(value) || isValidIban(value), "Enter a valid IBAN (UAE: AE + 21 digits)").optional().default(""),
   /** SWIFT/BIC code, printed with the IBAN for payments from abroad. */
   swiftBic: z
     .string()
@@ -25,13 +34,8 @@ export const bankAccountInputSchema = z.object({
   ledgerAccountId: z.string().optional().default(""),
   isCashAccount: z.boolean().default(false),
   isActive: z.boolean().default(true),
+  /** Left out where the person may not change opening balances, and where nothing asks for it. */
+  startingBalance: startingBalanceSchema.optional(),
 });
 
 export type BankAccountInput = z.input<typeof bankAccountInputSchema>;
-
-/** What the Accounts screens accept: a bank account must carry an IBAN. */
-export const bankAccountFormSchema = bankAccountInputSchema.superRefine((data, ctx) => {
-  if (!data.isCashAccount && !data.iban) {
-    ctx.addIssue({ code: "custom", path: ["iban"], message: "Enter the IBAN" });
-  }
-});

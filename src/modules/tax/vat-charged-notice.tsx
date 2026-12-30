@@ -17,7 +17,7 @@ export function VatChargedNotice({ businessId, userId, document, date, lines, pu
   const what = `This ${document} ${purchases ? "claims VAT back" : "charges VAT"}`;
   return (
     <Callout tone="warning" className="mb-5">
-      {what}, but {when.startsWith("is ") ? "it " : ""}{when}. Use the tax code No VAT, or check <DetourLink href={`/b/${businessId}/settings/tax`} className="font-medium text-primary hover:underline">Settings → Tax</DetourLink>.
+      {what}, but {when.startsWith("is ") ? "it " : ""}{when}. Use the tax code No VAT, or check <DetourLink href={`/b/${businessId}/settings/tax`} className="font-medium text-primary hover:underline">Settings → VAT</DetourLink>.
     </Callout>
   );
 }

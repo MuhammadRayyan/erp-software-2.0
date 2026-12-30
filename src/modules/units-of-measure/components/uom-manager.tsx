@@ -14,7 +14,7 @@ const UNECE_OPTIONS = UNECE_UNITS.map((unit) => ({ value: unit.code, label: `${u
 
 type Draft = { code: string; name: string; uneceCode: string };
 
-/** Settings → Document defaults → Units of measure. Code and name are fixed once created; the e-invoice code can change, and is there only while e-invoicing is on. */
+/** Settings → Units. Code and name are fixed once created; the e-invoice code can change, and is there only while e-invoicing is on. */
 export function UomManager({ businessId, units, eInvoicing }: { businessId: string; units: UnitOfMeasure[]; eInvoicing: boolean }) {
   async function setActive(ids: string[], active: boolean): Promise<BatchActionResult> {
     const errors: BatchActionResult["errors"] = [];

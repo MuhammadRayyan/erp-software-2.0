@@ -82,9 +82,9 @@ function systemHealthData(directoryKey: string): SystemHealthData {
 }
 
 /**
- * Errors recorded in this business, for its administrators: who hit them, on
+ * Errors recorded in this business, for the platform admin: who hit them, on
  * which page, the likely cause in plain words and a reference to quote (no
- * stacks or server paths). Platform admins also get the server's health.
+ * stacks or server paths), and the server's health.
  */
 export default async function ErrorLogPage({
   params,
@@ -95,21 +95,14 @@ export default async function ErrorLogPage({
 }) {
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "settings");
-  const isSuperAdmin = Boolean(user.isSuperAdmin);
-  if (access.membership.role !== "administrator" && !isSuperAdmin) notFound();
+  if (!user.isSuperAdmin) notFound();
 
   const { rows, ...pagination } = listLogs({ ...errorLogFilters(await loadLogListParams(searchParams)), businessId, redacted: true });
 
   const tabs: SettingsTab[] = [
     { value: "log", label: "Error log", content: <ErrorLogTable businessId={businessId} serverSnapshot={decodeColumnSnapshots(listPreferences(businessId, user.id))["error-log"]} rows={rows} pagination={pagination} users={listLogUsers(businessId)} /> },
+    { value: "health", label: "System health", content: <SystemHealthClient initialData={systemHealthData(access.business.directoryKey)} /> },
   ];
-  if (isSuperAdmin) {
-    tabs.push({
-      value: "health",
-      label: "System health",
-      content: <SystemHealthClient initialData={systemHealthData(access.business.directoryKey)} />,
-    });
-  }
 
   return (
     <SettingsShell businessId={businessId} title="Error log" maxWidth="max-w-7xl">

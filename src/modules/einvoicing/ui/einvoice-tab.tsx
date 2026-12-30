@@ -13,7 +13,7 @@ import { EINVOICE_STATUS_WORDS } from "@/modules/einvoicing/domain/status-words"
 import { DOCUMENT_TYPE_LABEL, EINVOICE_STATUS_HEADLINE, EINVOICE_STATUS_LABEL, EINVOICE_STATUS_TONE, deadlinePhrase, eInvoiceNeedsAttention } from "./status";
 import { CheckAgainButton, EInvoiceActions } from "./einvoice-actions";
 import { EInvoiceNotice } from "./einvoice-notice";
-import { MissingDetailsList } from "./missing-details";
+import { EInvoiceSteps } from "./missing-details";
 
 type SourceType = "sales_invoice" | "sales_credit_note";
 type PanelDocument = NonNullable<EInvoicePanelData["document"]>;
@@ -164,7 +164,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, number, e
                 {step && <p className="text-muted-foreground">{step}</p>}
                 {doc.nameChanged && (
                   <p className="text-muted-foreground">
-                    This {sourceType === "sales_invoice" ? "invoice" : "credit note"} names your company &quot;{doc.nameChanged.on}&quot;, your business profile now says &quot;{doc.nameChanged.now}&quot;.{sourceType === "sales_invoice" && ` To change it: ${CANCEL_OR_CORRECT}.`}
+                    This {sourceType === "sales_invoice" ? "invoice" : "credit note"} names your company &quot;{doc.nameChanged.on}&quot;, your business details now say &quot;{doc.nameChanged.now}&quot;.{sourceType === "sales_invoice" && ` To change it: ${CANCEL_OR_CORRECT}.`}
                   </p>
                 )}
                 {doc.typeCode && <p className="text-muted-foreground">{DOCUMENT_TYPE_LABEL[doc.typeCode] ?? doc.typeCode}{showDeadline && (
@@ -204,7 +204,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, number, e
         </div>
         {doc.status === "NeedsData" && doc.missing.length > 0 && (
           <div className="border-t border-border pt-4">
-            <MissingDetailsList businessId={businessId} missing={doc.missing} editHref={editHref} source={{ type: sourceType, id: sourceId }} />
+            <EInvoiceSteps businessId={businessId} missing={doc.missing} editHref={editHref} source={{ type: sourceType, id: sourceId }} />
           </div>
         )}
       </Card>
