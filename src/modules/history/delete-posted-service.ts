@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
+import { LinkedError } from "@/lib/document-links";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { voidManualJournal } from "@/modules/accounting/services/manual-journal-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -9,6 +10,7 @@ import { voidBankTransaction } from "@/modules/banking/bank-transaction-service"
 import { voidBankTransfer } from "@/modules/banking/bank-transfer-service";
 import { voidReceipt } from "@/modules/receipts/receipt-service";
 import { voidRefund } from "@/modules/settlement/refund-service";
+import { hasOldVoid, moneyDeleteLock, oldVoidText, type MoneyType } from "@/modules/settlement/settlement-edit-lock";
 import { voidSupplierPayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { HISTORY_DOCUMENTS, keepVersion } from "./history-service";
 import type { DeletableType } from "./deletable";
@@ -29,6 +31,8 @@ const TAKE_OUT: Record<DeletableType, (businessId: string, userId: string, id: s
   manual_journal: voidManualJournal,
 };
 
+const isMoney = (type: DeletableType): type is MoneyType => ["receipt", "supplier_payment", "customer_refund", "supplier_refund"].includes(type);
+
 export function deletePostedDocument(businessId: string, userId: string, type: DeletableType, id: string) {
   const { label, table, number: numberColumn, module } = HISTORY_DOCUMENTS[type];
   assertMutationPermission(businessId, userId, module, "delete");
@@ -38,10 +42,13 @@ export function deletePostedDocument(businessId: string, userId: string, type: D
     const document = sqlite.prepare(`SELECT ${numberColumn} AS number, document_status AS status FROM ${table} WHERE id = ?`).get(id) as { number: string; status: string } | undefined;
     if (!document) throw new Error(`${label} not found.`);
     if (!["posted", "void"].includes(document.status)) throw new Error("This one is still a draft. Use Delete draft.");
-    if (document.status === "void" && sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_id = ? LIMIT 1").get(id)) {
-      throw new Error(`${document.number} was voided when a void was still an entry of its own. It stays, so that the months in between keep their figures.`);
+    if (document.status === "void" && hasOldVoid(sqlite, id)) throw new Error(oldVoidText(document.number));
+    if (isMoney(type)) {
+      // What its page says before the click.
+      const { date, currencyCode } = sqlite.prepare(`SELECT date, currency_code AS currencyCode FROM ${table} WHERE id = ?`).get(id) as { date: string; currencyCode: string };
+      const lock = moneyDeleteLock(sqlite, type, { id, number: document.number, date, documentStatus: document.status, currencyCode });
+      if (lock) throw new LinkedError(lock.text, lock.links ?? []);
     }
-    if (type === "receipt" || type === "supplier_payment") assertNoRefundLeft(sqlite, type, id);
     keepVersion(sqlite, { type, id, action: "deleted", userId });
     const last = sqlite.prepare("SELECT COALESCE(MAX(rowid), 0) FROM activity_logs").pluck().get() as number;
     // It leaves the books by the rules of a void: closed months, refunds, reconciliations and the rest.
@@ -55,11 +62,4 @@ export function deletePostedDocument(businessId: string, userId: string, type: D
     if (!logged) recordActivity(businessId, { userId, action: "deleted", entityType: type, entityId: id, entityNumber: document.number, summary: `Deleted void ${label.toLowerCase()} ${document.number}`, sqlite });
   }).immediate();
   removeStoredFiles(paths.attachments, files);
-}
-
-/** A refund that was voided before refunds could be deleted still names what it paid back. */
-function assertNoRefundLeft(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], type: "receipt" | "supplier_payment", id: string) {
-  const [lines, refunds, column] = type === "receipt" ? ["customer_refund_lines", "customer_refunds", "receipt_id"] : ["supplier_refund_lines", "supplier_refunds", "supplier_payment_id"];
-  const refund = sqlite.prepare(`SELECT r.refund_number FROM ${lines} l INNER JOIN ${refunds} r ON r.id = l.refund_id WHERE l.${column} = ? LIMIT 1`).pluck().get(id) as string | undefined;
-  if (refund) throw new Error(`Refund ${refund} was taken from it. Delete that refund first.`);
 }

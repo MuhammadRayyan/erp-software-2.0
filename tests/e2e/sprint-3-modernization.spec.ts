@@ -129,7 +129,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await page.getByLabel(/^Amount received/).fill("140.00");
     await page.getByRole("button", { name: "Pay oldest first" }).click();
 
-    await expect(page.getByText("Used for invoices")).toBeVisible();
+    await expect(page.getByText("Used on invoices")).toBeVisible();
     await expect(page.locator("text=140.00").first()).toBeVisible();
 
     // Verify purchase payment route uses unified Supplier settlement view cleanly

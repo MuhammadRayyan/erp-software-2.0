@@ -132,7 +132,6 @@ function settlementRows(input: {
   refunds: { refund_number: string; date: string; amount_minor: number }[];
   totalMinor: number;
   allocatedMinor: number;
-  creditLabel: string;
   emptyLabel: string;
   currency: string;
   formatDate: (value: string) => string;
@@ -144,7 +143,7 @@ function settlementRows(input: {
   return [
     ...input.allocations.map((a) => line(a.description, a.amountMinor, a.note)),
     ...input.refunds.map((r) => line(`Refunded ${r.refund_number} (${input.formatDate(r.date)})`, Number(r.amount_minor))),
-    ...(creditMinor > 0 ? [line(input.creditLabel, creditMinor)] : []),
+    ...(creditMinor > 0 ? [line(DOCUMENT_WORDS.unused, creditMinor)] : []),
   ];
 }
 
@@ -758,7 +757,6 @@ export function buildDocumentTemplateData(
       refunds,
       totalMinor,
       allocatedMinor: Number(record.receipt.total_allocated_minor),
-      creditLabel: "Customer credit",
       emptyLabel: record.receipt.description || "Payment received",
       currency,
     });
@@ -806,7 +804,6 @@ export function buildDocumentTemplateData(
       refunds,
       totalMinor,
       allocatedMinor: Number(record.payment.total_allocated_minor),
-      creditLabel: "Supplier credit",
       emptyLabel: record.payment.description || "Payment made",
       currency,
     });

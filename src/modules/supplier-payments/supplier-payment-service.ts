@@ -1,3 +1,4 @@
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { countEdits } from "@/modules/history/history-service";
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
@@ -278,7 +279,7 @@ export function listSupplierPayments(
         FROM supplier_payment_allocations spa
         INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
         WHERE spa.payment_id = sp.id
-      ), 'Unallocated') AS internal_number,
+      ), '${DOCUMENT_WORDS.unused}') AS internal_number,
       (
         SELECT spa.purchase_invoice_id
         FROM supplier_payment_allocations spa

@@ -630,7 +630,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
   const allocatedMinor = allocatedForInvoice(context.sqlite, invoiceId);
   const receipts = context.sqlite
     .prepare(`
-      SELECT r.id, r.receipt_number, r.date, r.amount_minor, r.reference, ra.amount_minor AS allocated_minor
+      SELECT r.id, r.receipt_number, r.date, r.amount_minor, r.reference, ra.id AS allocation_id, ra.amount_minor AS allocated_minor
       FROM receipt_allocations ra
       INNER JOIN receipts r ON r.id = ra.receipt_id
       WHERE ra.sales_invoice_id = ? AND r.document_status = 'posted'
@@ -643,6 +643,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
       amount_minor: number;
       reference: string | null;
       allocated_minor: number;
+      allocation_id: string;
     }[];
   const journal = context.sqlite
     .prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'sales_invoice' AND source_id = ?")
@@ -692,6 +693,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
       date: receipt.date,
       amountMinor: receipt.amount_minor,
       allocatedMinor: receipt.allocated_minor,
+      allocationId: receipt.allocation_id,
       reference: receipt.reference,
     })),
     /** Credit notes issued against the invoice or applied to it, drafts and voided ones too. */

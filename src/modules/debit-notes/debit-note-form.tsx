@@ -52,7 +52,7 @@ const CONFIG: NoteDocumentFormConfig = {
     noPartyText: "Select a supplier first.",
     balanceWord: "debitable",
     maximumLabel: "Maximum debit",
-    maximumInfo: "Any part the purchase invoice no longer owes (for example, already paid) becomes supplier credit you can apply or have refunded.",
+    maximumInfo: "What the purchase invoice no longer owes, because it was paid, stays unused: put it on another invoice or have it paid back.",
   },
   dateLabel: "Debit note date",
   showTaxDate: true,

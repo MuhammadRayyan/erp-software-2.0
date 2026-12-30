@@ -1,3 +1,4 @@
+import { EditLockNotice } from "@/components/documents/held-fields";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
@@ -26,6 +27,7 @@ export default async function EditReceiptPage({ params }: { params: Promise<{ bu
       />
       <PageHeader title={`Edit receipt ${number}`} />
       <BankMatchNote businessId={businessId} userId={user.id} type="receipt" id={receiptId} />
+      <EditLockNotice lock={form.editing?.lock} />
       <ReceiptForm
         businessId={businessId}
         {...form}

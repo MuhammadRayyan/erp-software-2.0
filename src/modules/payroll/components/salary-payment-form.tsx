@@ -19,13 +19,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { countLabel, formatMoney } from "@/core/format";
 import { useSearchParams } from "next/navigation";
 import { DetourLink } from "@/components/detour-link";
-import { withParams } from "@/lib/way-back";
+import { SEE, withParams } from "@/lib/way-back";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { useUnfinished } from "@/hooks/use-unfinished";
 import { useOpenSaved, useWayBack } from "@/hooks/use-way-back";
 import { documentNotice } from "@/lib/saved-notice";
 import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
+import { CashShort } from "@/modules/banking/cash-short";
 import { saveSalaryPaymentAction } from "../actions/payroll-actions";
 import { PAY_METHOD_LABELS, PAY_METHODS, type PayMethod } from "../payroll-input";
 import { closedDateText, periodLabel } from "../payroll-periods";
@@ -41,13 +42,15 @@ export type PayableRow = {
   ticked: boolean;
 };
 
-export function SalaryPaymentForm({ businessId, paymentId, status = "draft", initial, rows, bankAccounts, usualAccounts, lockDate, closed, currency, minorUnit, approvalLimit, other }: {
+export function SalaryPaymentForm({ businessId, paymentId, status = "draft", initial, rows, bankAccounts, cash, usualAccounts, lockDate, closed, currency, minorUnit, approvalLimit, other }: {
   businessId: string;
   paymentId?: string;
   status?: "draft" | "posted";
   initial: { /** Of a payment being edited (`recordVersion`). */ version?: string; date: string; bankAccountId: string; reference: string; notes: string };
   rows: PayableRow[];
   bankAccounts: { value: string; label: string }[];
+  /** What is in each cash box (`cashInHand`). */
+  cash: Record<string, number>;
   /** Of a new one: what each way of paying starts with. */
   usualAccounts?: Record<PayMethod, string>;
   /** The books are closed up to this day. */
@@ -142,7 +145,10 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
     const several = result.ids.length > 1;
     openSaved({
       path: several ? base : `${base}/${result.ids[0]}`,
-      notice: several && intent === "post" ? `${result.ids.length} salary payments posted` : [documentNotice("Salary payment", paymentId && status, intent === "post" ? "posted" : "draft"), result.openedLines].filter(Boolean).join(". "),
+      // Payments, where it was opened, doesn't list what employees get: it says where it went.
+      notice: other && intent === "post" ? ["Saved under Salary payments", result.openedLines].filter(Boolean).join(". ")
+        : several && intent === "post" ? `${result.ids.length} salary payments posted` : [documentNotice("Salary payment", paymentId && status, intent === "post" ? "posted" : "draft"), result.openedLines].filter(Boolean).join(". "),
+      params: other && intent === "post" && !several ? { [SEE]: "/payroll/payments" } : undefined,
       created: !paymentId,
     });
   }
@@ -157,6 +163,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
         <div className="grid max-w-3xl gap-5 sm:grid-cols-2">
           <FormField label="Paid from" htmlFor="bankAccountId" required>
             <Select id="bankAccountId" value={bankAccountId} onValueChange={(bankAccountId) => set({ bankAccountId })} options={bankAccounts} placeholder="Choose an account" />
+            <CashShort cash={cash} accountId={bankAccountId} name={bankAccounts.find((account) => account.value === bankAccountId)?.label} amountMinor={total} ownMinor={posted && bankAccountId === initial.bankAccountId ? rows.reduce((sum, row) => sum + (row.ticked ? row.amountMinor : 0), 0) : 0} currency={currency} />
           </FormField>
           <FormField label="Date" htmlFor="date" required error={closed ? undefined : closedDateText(values.date, lockDate)}>
             <Input id="date" type="date" className={FIELD_WIDTH.sm} value={values.date} onChange={(event) => set({ date: event.target.value })} />

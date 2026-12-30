@@ -417,7 +417,7 @@ test("crediting a fully paid invoice leaves customer credit that can be applied 
   // Refund the rest from the bank.
   assert.throws(
     () => createCustomerRefund(businessId, adminId, { noteId, date: "2034-08-07", bankAccountId: settings.bank, amount: "300.01" }),
-    /available to refund/,
+    /is unused/,
   );
   const refund = createCustomerRefund(businessId, adminId, { noteId, date: "2034-08-07", bankAccountId: settings.bank, amount: "300.00", reference: "REF-1" });
   assert.match(refund.refundNumber, /^CRF-\d{4}$/);
@@ -482,7 +482,7 @@ test("debiting a fully paid purchase invoice leaves supplier credit that can be 
   assert.equal(apGap(), gapBefore);
   assert.throws(
     () => createSupplierPayment(businessId, adminId, { supplierId: aedSupplier.id, purchaseInvoiceId: nextBillId, date: "2034-08-07", bankAccountId: settings.bank, amount: "80.00" }),
-    /exceeds/,
+    /is still due on/,
     "a payment cannot exceed what the applied debit note left open",
   );
 

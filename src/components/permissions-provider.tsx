@@ -179,12 +179,12 @@ const rightToSaveIn = (status?: string) => {
   return normalized === "posted" ? "post" : normalized === "sent" || normalized === "issued" || normalized === "active" ? "approve" : undefined;
 };
 
-/** Whether this person may save changes to a document in the given status: Edit is offered only then, on its page and in its list. */
+/** Whether this person may save changes to a document in the given status: Edit is offered only then, on its page and in its list. `module`: the document's, where the page is of another. */
 export function useMayEditDocument() {
   const check = usePermissionChecker();
-  return useCallback((status?: string) => {
+  return useCallback((status?: string, module?: PermissionScope) => {
     const right = rightToSaveIn(status);
-    return check(right ? ["edit", right] : "edit");
+    return check(right ? ["edit", right] : "edit", module);
   }, [check]);
 }
 

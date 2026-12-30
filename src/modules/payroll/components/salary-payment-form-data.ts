@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cashInHand } from "@/modules/banking/cash-in-hand";
 import { recordVersion } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
@@ -53,6 +54,7 @@ export function salaryPaymentFormData(businessId: string, userId: string, option
     form: {
       businessId, paymentId: options.paymentId, status: isPosted ? "posted" as const : "draft" as const, lockDate, closed: isPosted ? closedNote(sqlite, record!.payment.date, "Reference and notes") : null, rows, currency: currency.code, minorUnit: currency.minor_unit, approvalLimit: approvalLimit(businessId, userId, "supplier_payment"),
       bankAccounts: accounts.map((account) => ({ value: account.id, label: account.name })),
+      cash: cashInHand(businessId, userId),
       // Of a new one, until an account is chosen: it follows who is ticked.
       usualAccounts: record ? undefined : usualAccounts(sqlite, accounts),
       initial: { version: options.paymentId && recordVersion(businessId, userId, "salary_payments", options.paymentId), date: record?.payment.date ?? options.date ?? openDate(today, today, lockDate), bankAccountId: record?.payment.bankAccountId ?? accounts.find((account) => account.id === options.bankAccountId)?.id ?? "", reference: record?.payment.reference ?? options.reference ?? "", notes: record?.payment.notes ?? "" },

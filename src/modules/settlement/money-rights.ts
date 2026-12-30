@@ -26,7 +26,9 @@ export function moneyKinds(businessId: string, userId: string, access: BusinessA
       if (!may("post") || approvalLimit(businessId, userId, "receipt") === 0) missing = "post";
     } else if (!may("create")) missing = "create";
     else if ((value === "customer" || value === "supplier") && !access.requiresApproval && !may("post")) missing = "post";
-    return { ...kind, missing };
+    // Of a module the person works in, the kind is shown greyed: hidden, a customer's money would end up under Other.
+    const greyed = missing === "post" && value !== "employee" && hasActionPermission(businessId, userId, kind.module, "view");
+    return { ...kind, missing, greyed };
   });
   return { offered, allowed: offered.filter((kind) => !kind.missing) };
 }

@@ -475,7 +475,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
   const projectById = new Map(projects.map((row) => [row.id, row]));
   const itemById = new Map(itemRows.map((item) => [item.id, item]));
   const paidMinor = paidForPurchaseInvoice(context.sqlite, invoiceId);
-  const payments = context.sqlite.prepare(`SELECT sp.id, sp.payment_number, sp.date, sp.reference, spa.amount_minor AS allocated_minor FROM supplier_payment_allocations spa INNER JOIN supplier_payments sp ON sp.id = spa.payment_id WHERE spa.purchase_invoice_id = ? AND sp.document_status = 'posted' ORDER BY sp.date DESC, sp.created_at DESC`).all(invoiceId) as { id: string; payment_number: string; date: string; reference: string | null; allocated_minor: number }[];
+  const payments = context.sqlite.prepare(`SELECT sp.id, sp.payment_number, sp.date, sp.reference, spa.id AS allocation_id, spa.amount_minor AS allocated_minor FROM supplier_payment_allocations spa INNER JOIN supplier_payments sp ON sp.id = spa.payment_id WHERE spa.purchase_invoice_id = ? AND sp.document_status = 'posted' ORDER BY sp.date DESC, sp.created_at DESC`).all(invoiceId) as { id: string; payment_number: string; date: string; reference: string | null; allocated_minor: number; allocation_id: string }[];
   const debitNotes = listInvoiceNotes(context.sqlite, PURCHASE_NOTES, invoiceId);
   const cancelledBy = header.invoice.documentStatus === "posted" ? notesCancelling(debitNotes, header.invoice.totalMinor) : [];
   const ownNotes = notesOnInvoice(debitNotes);
@@ -512,7 +512,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     paymentStatus: paymentStatusOf({ documentStatus: header.invoice.documentStatus, totalMinor: header.invoice.totalMinor, settledMinor: paidMinor, ownNotesMinor: ownNotes.totalMinor, dueDate: header.invoice.dueDate }),
     /** The posted debit notes on the bill itself and what they took off its balance; empty when they cancel it. */
     lessNotes: cancelledBy.length ? null : ownNotes,
-    payments: payments.map((row) => ({ id: row.id, paymentNumber: row.payment_number, date: row.date, reference: row.reference, allocatedMinor: row.allocated_minor })),
+    payments: payments.map((row) => ({ id: row.id, paymentNumber: row.payment_number, date: row.date, reference: row.reference, allocatedMinor: row.allocated_minor, allocationId: row.allocation_id })),
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,
     /** How often it was changed after posting. */

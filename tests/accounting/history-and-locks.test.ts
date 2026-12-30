@@ -138,9 +138,9 @@ test("what holds a receipt holds its deletion: a refund, a closed month, missing
   sell([line("Work", "100.00")]);
   const advance = receipts.createReceipt(b, u, { customerId, date: "2026-03-20", bankAccountId: ledger, currencyCode: "AED", amount: "50.00", allocations: [] } as never).id;
   const refund = createRefund(b, u, "customer", { partyId: customerId, date: "2026-03-22", bankAccountId: ledger, lines: [{ sourceKind: "payment", sourceId: advance, amount: "20.00" }] } as never).id;
-  assert.throws(() => deletePostedDocument(b, u, "receipt", advance), /Refund CRF-\d+ was taken from it\. Delete that refund first/);
+  assert.throws(() => deletePostedDocument(b, u, "receipt", advance), /AED\s20\.00 of REC-\d+ was paid back with CRF-\d+\. Delete the refund first/);
   voidRefund(b, u, "customer", refund);
-  assert.throws(() => deletePostedDocument(b, u, "receipt", advance), /Delete that refund first/, "a void one still names it");
+  assert.throws(() => deletePostedDocument(b, u, "receipt", advance), /CRF-\d+ \(void\) still names REC-\d+\. Delete the refund first/, "a void one still names it");
   deletePostedDocument(b, u, "customer_refund", refund);
   L.setFinancialLockDate(b, u, "2026-03-31");
   assert.throws(() => deletePostedDocument(b, u, "receipt", advance), /Books are closed up to 31 Mar 2026/);

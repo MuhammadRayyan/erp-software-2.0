@@ -1,6 +1,10 @@
 "use client";
 
 import { HeldCheques } from "@/modules/banking/held-cheques";
+import { CashShort } from "@/modules/banking/cash-short";
+import { hasRate } from "@/modules/currency/rates";
+import type { DocumentLink } from "@/lib/document-links";
+import type { HeldMoneyField, MoneyLock } from "@/modules/settlement/settlement-edit-lock";
 import { NoneYet } from "@/components/none-yet";
 import { partyOptions } from "@/components/documents/party-options";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -26,7 +30,7 @@ import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { cn } from "@/lib/cn";
 import type { DocumentExtras, DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
-import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { convertToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import {
   DocumentCurrencyFields,
   type DocumentCurrencyFieldsHandle,
@@ -64,6 +68,7 @@ export type SettlementFormValues = {
 
 type SettlementSubmitResult = {
   error?: string;
+  links?: readonly DocumentLink[];
   fieldErrors?: Record<string, string[]>;
 };
 
@@ -120,7 +125,7 @@ const REFUND = {
   submitLabel: "Post refund",
   docNumberHeader: "Number",
   docTotalHeader: "Amount",
-  balanceHeader: "Left",
+  balanceHeader: DOCUMENT_WORDS.unused,
   allocationHeader: "Amount to refund",
 };
 
@@ -144,15 +149,13 @@ const COPY = {
     allocSectionTitle: "Invoices",
     chooseCounterpartyHint: "Choose a customer to see their unpaid invoices.",
     advanceTitle: "No open invoices",
-    advanceHint: "This customer has no open {currencyCode} invoices. The whole amount stays on the receipt as customer credit.",
+    advanceHint: "This customer has no open {currencyCode} invoices. The whole amount stays unused until there is one.",
     docNumberHeader: "Invoice #",
     docTotalHeader: "Invoice total",
     balanceHeader: DOCUMENT_WORDS.balanceDue,
-    allocationHeader: "Allocate amount",
-    entityNoun: "invoices",
-    allocatedLabel: "Used for invoices",
-    surplusTitle: "Customer credit",
-    exceedsHeaderNotice: "amount received",
+    allocationHeader: DOCUMENT_WORDS.forThisInvoice,
+    allocatedLabel: "Used on invoices",
+    moneyTyped: "received",
     amountMissingFifo: "Enter the amount received first.",
   },
   supplier_payment: {
@@ -166,15 +169,13 @@ const COPY = {
     allocSectionTitle: "Purchase invoices",
     chooseCounterpartyHint: "Choose a supplier to see their unpaid purchase invoices.",
     advanceTitle: "No open purchase invoices",
-    advanceHint: "This supplier has no open {currencyCode} purchase invoices. The whole amount stays on the payment as supplier credit.",
+    advanceHint: "This supplier has no open {currencyCode} purchase invoices. The whole amount stays unused until there is one.",
     docNumberHeader: "Invoice #",
     docTotalHeader: "Invoice total",
     balanceHeader: DOCUMENT_WORDS.balanceDue,
-    allocationHeader: "Allocate amount",
-    entityNoun: "purchase invoices",
-    allocatedLabel: "Used for purchase invoices",
-    surplusTitle: "Supplier credit",
-    exceedsHeaderNotice: "amount paid",
+    allocationHeader: DOCUMENT_WORDS.forThisInvoice,
+    allocatedLabel: "Used on purchase invoices",
+    moneyTyped: "paid",
     amountMissingFifo: "Enter the amount paid first.",
   },
   supplier_refund: {
@@ -211,6 +212,7 @@ const COPY = {
     submitLabel: "Post receipt",
     allocSectionTitle: "Advances to pay back",
     chooseCounterpartyHint: "Choose an employee to see their advances.",
+    balanceHeader: "Left",
     allocationHeader: "Paid back",
     refund: {
       tooMuch: (amount, party) => `${amount} is more than ${party} owes you.`,
@@ -228,11 +230,13 @@ export interface SettlementAllocationFormProps {
   counterparties: SettlementOption[];
   documents: SettlementOpenDocument[];
   bankAccounts: SettlementOption[];
+  /** Of money out: what is in each cash box (`cashInHand`). */
+  cash?: Record<string, number>;
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
   initial: SettlementFormValues;
   /** Set when a recorded one is edited: a posted one keeps its currency and exchange rate. */
-  editing?: { posted: boolean; /** Paid back already: no credit any more. */ refundedMinor?: number; /** In a completed reconciliation: date, account and amount stay. */ heldByBank?: boolean };
+  editing?: { posted: boolean; /** Paid back already, so not unused any more. */ refundedMinor?: number; /** What of it can't be changed any more (`moneyEditLock`): those fields are grey. */ lock?: MoneyLock | null };
   formExtras?: DocumentFormExtras;
   cancelHref: string;
   onSubmitAction: (payload: SettlementSubmitPayload) => Promise<SettlementSubmitResult>;
@@ -314,6 +318,7 @@ export function SettlementAllocationForm({
   counterparties,
   documents,
   bankAccounts,
+  cash,
   currencies,
   rates,
   initial,
@@ -333,7 +338,8 @@ export function SettlementAllocationForm({
   useEffect(() => {
     setCounterpartyList(counterparties);
   }, [counterparties]);
-  const [serverError, setServerError] = useState("");
+  const [refusal, setRefusal] = useState<{ message: string; links?: readonly DocumentLink[] } | null>(null);
+  const setServerError = (message: string, links?: readonly DocumentLink[]) => setRefusal(message ? { message, links } : null);
 
   const extras = useDocumentFormExtras(formExtras);
   const form = useSaveForm<SettlementFormValues>({
@@ -401,7 +407,9 @@ export function SettlementAllocationForm({
   const currencyBefore = useRef(currency);
 
   const refundedMinor = editing?.refundedMinor ?? 0;
-  const held = editing?.heldByBank ?? false;
+  const holds = (field: HeldMoneyField) => Boolean(editing?.lock?.held.includes(field));
+  const heldAmount = holds("amount");
+  const heldLines = holds("lines");
   const filteredDocuments = useMemo(() => documentsOf(documents, counterpartyId, currencyCode), [counterpartyId, documents, currencyCode]);
 
   const { totalAmountMinor, totalAllocatedMinor, unallocatedMinor, isOverAllocated } = useMemo(
@@ -415,6 +423,16 @@ export function SettlementAllocationForm({
     || filteredDocuments.some((doc) => safeParseMinorAmount(watchedAllocations[doc.id], doc.minorUnit) > doc.balanceMinor)
   );
   const cannotSave = isOverAllocated || isRefundRefused;
+
+  /** The invoices, and what was paid back already, take more than there is. */
+  const tooMuchText = (usedMinor: number, amountMinor: number) => `The invoices ${refundedMinor > 0 ? "and refunds " : ""}take ${formatMoney(usedMinor + refundedMinor, currencyCode, minorUnit)}, more than the ${formatMoney(amountMinor, currencyCode, minorUnit)} ${copy.refund ? "" : copy.moneyTyped}.`;
+
+  /** An amount as the chosen account pays it; null until there is a rate for it. */
+  function inAccountCurrency(amount: string) {
+    const minor = safeParseMinorAmount(amount, minorUnit);
+    if ((accountCurrency(selectedBankAccountId) ?? currency) === currencyCode) return minor;
+    return hasRate(exchangeRateToBase) ? convertToBase(minor, minorUnit, currencies.find((c) => c.code === currency)?.minorUnit ?? 2, exchangeRateToBase) : null;
+  }
 
   /** The amount of a refund, taken from the oldest credits first. */
   function spreadRefund(amount: string, credits = filteredDocuments) {
@@ -492,6 +510,9 @@ export function SettlementAllocationForm({
       nextAllocations[doc.id] = minorToCurrencyInput(doc.balanceMinor, doc.minorUnit);
     }
 
+    // An amount that was typed is what came in or went out: it is spread over them instead.
+    if (totalAmountMinor > 0) return handleAutoAllocateFifo();
+
     setValue("allocations", nextAllocations, { shouldDirty: true });
     setValue("amount", minorToCurrencyInput(totalOpenMinor + refundedMinor, minorUnit), {
       shouldValidate: true,
@@ -534,7 +555,7 @@ export function SettlementAllocationForm({
     );
     if (!copy.refund && currentTotals.isOverAllocated) {
       setServerError(
-        `${refundedMinor > 0 ? "Allocated and refunded total" : "Allocated total"} (${formatMoney(currentTotals.totalAllocatedMinor + refundedMinor, currencyCode, minorUnit)}) exceeds ${copy.exceedsHeaderNotice} (${formatMoney(currentTotals.totalAmountMinor, currencyCode, minorUnit)}).`,
+        tooMuchText(currentTotals.totalAllocatedMinor, currentTotals.totalAmountMinor),
       );
       return;
     }
@@ -565,7 +586,7 @@ export function SettlementAllocationForm({
         }
       }
     }
-    if (result.error) setServerError(result.error);
+    if (result.error) setServerError(result.error, result.links);
     // Saved, for a form that opens the next page itself; the others were redirected (see `useSaveForm`).
     return !result.error && !result.fieldErrors;
   }
@@ -576,7 +597,7 @@ export function SettlementAllocationForm({
     <>
     <form onSubmit={handleSubmit(submit, focusFirstInvalidField)} className="space-y-6 pb-8" noValidate>
       <UnfinishedBanner unfinished={form.unfinished} />
-      {serverError && <FormError message={serverError} />}
+      {refusal && <FormError message={refusal.message} links={refusal.links} />}
       {choice && (
         <MoneyKindSwitch
           choice={choice}
@@ -603,6 +624,7 @@ export function SettlementAllocationForm({
                   id={copy.counterpartyFieldId}
                   options={counterpartyOptions}
                   value={field.value ?? ""}
+                  disabled={holds("party")}
                   onValueChange={handleCounterpartyChange}
                   placeholder={copy.counterpartyPlaceholder}
                   searchPlaceholder={copy.counterpartySearch}
@@ -623,7 +645,7 @@ export function SettlementAllocationForm({
               render={({ field }) => (
                 <Combobox ref={field.ref}
                   id="bankAccountId"
-                  disabled={held}
+                  disabled={holds("account")}
                   options={bankOptions}
                   value={field.value ?? ""}
                   onValueChange={handleBankAccountChange}
@@ -635,6 +657,7 @@ export function SettlementAllocationForm({
               )}
             />
             <FieldError name="bankAccountId" message={errors.bankAccountId?.message} />
+            {cash && <CashShort cash={cash} accountId={selectedBankAccountId} name={bankAccounts.find((a) => a.id === selectedBankAccountId)?.name} amountMinor={inAccountCurrency(watchedAmount)} ownMinor={editing?.posted && selectedBankAccountId === initial.bankAccountId ? inAccountCurrency(initial.amount) ?? 0 : 0} currency={accountCurrency(selectedBankAccountId) ?? currency} />}
           </div>
 
           {!isPayroll && <DocumentCurrencyFields
@@ -662,7 +685,7 @@ export function SettlementAllocationForm({
 
           <div className="space-y-1.5">
             <Label htmlFor="date" required>{copy.dateLabel}</Label>
-            <Input id="date" type="date" readOnly={held} className={cn(held && HELD_FIELD)} {...register("date")} {...fieldErrorProps("date", errors.date)} />
+            <Input id="date" type="date" readOnly={holds("date")} className={cn(holds("date") && HELD_FIELD)} {...register("date")} {...fieldErrorProps("date", errors.date)} />
             <FieldError name="date" message={errors.date?.message} />
           </div>
 
@@ -673,8 +696,8 @@ export function SettlementAllocationForm({
             <Input
               id="amount"
               type="number"
-              readOnly={held}
-              className={cn("money text-right font-medium text-base tabular-nums", held && HELD_FIELD)}
+              readOnly={heldAmount}
+              className={cn("money text-right font-medium text-base tabular-nums", heldAmount && HELD_FIELD)}
               {...register("amount", { onChange: (event) => { if (refund) spreadRefund(event.target.value); } })}
               {...fieldErrorProps("amount", errors.amount)}
             />
@@ -705,7 +728,7 @@ export function SettlementAllocationForm({
             </h2>
           </div>
 
-          {!refund && counterpartyId && filteredDocuments.length > 0 && (
+          {!refund && counterpartyId && filteredDocuments.length > 0 && !heldLines && (
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
@@ -716,7 +739,7 @@ export function SettlementAllocationForm({
               >
                 <Sparkles className="size-3.5 text-warning" /> Pay oldest first
               </Button>
-              {!held && <Button press
+              {!heldAmount && <Button press
                 type="button"
                 variant="secondary"
                 size="sm"
@@ -765,7 +788,7 @@ export function SettlementAllocationForm({
                   <th className="col-numeric max-sm:hidden">{copy.docTotalHeader}</th>
                   <th className="col-numeric">{copy.balanceHeader}</th>
                   <th className="col-numeric w-32 sm:w-44">{copy.allocationHeader}</th>
-                  {!refund && <th className="text-center! w-24 max-sm:hidden">Action</th>}
+                  {!refund && !heldLines && <th className="text-center! w-24 max-sm:hidden">Action</th>}
                 </tr>
               </thead>
               <tbody>
@@ -810,8 +833,9 @@ export function SettlementAllocationForm({
                           render={({ field }) => (
                             <Input ref={field.ref}
                               type="number"
-                              aria-label={`${copy.allocationHeader} for ${doc.documentNumber}`}
-                              className={`money text-right h-8 text-sm tabular-nums max-sm:min-w-28 max-sm:px-2 ${
+                              readOnly={heldLines}
+                              aria-label={`${copy.allocationHeader}: ${doc.documentNumber}`}
+                              className={`money text-right h-8 text-sm tabular-nums max-sm:min-w-28 max-sm:px-2 ${heldLines ? HELD_FIELD : ""} ${
                                 isLineOverAllocated
                                   ? "border-danger ring-1 ring-danger/30 text-danger font-semibold"
                                   : ""
@@ -831,7 +855,7 @@ export function SettlementAllocationForm({
                         {isLineOverAllocated && !refund && (
                           <div className="mt-1.5 text-[11px] text-danger flex flex-col items-end gap-1">
                             <span>
-                              Exceeds balance by{" "}
+                              More than is due by{" "}
                               {formatMoney(
                                 currentAllocMinor - doc.balanceMinor,
                                 doc.currencyCode,
@@ -847,7 +871,7 @@ export function SettlementAllocationForm({
                                   minorToCurrencyInput(doc.balanceMinor, doc.minorUnit),
                                   { shouldDirty: true },
                                 );
-                                if (!held && totalAmountMinor < currentAllocMinor) {
+                                if (!heldAmount && totalAmountMinor < currentAllocMinor) {
                                   setValue("amount", currentAllocStr, {
                                     shouldValidate: true,
                                     shouldDirty: true,
@@ -855,12 +879,12 @@ export function SettlementAllocationForm({
                                 }
                               }}
                             >
-                              Pay the balance and keep the rest as credit
+                              Pay the balance due and leave the rest unused
                             </button>
                           </div>
                         )}
                       </td>
-                      {!refund && <td className="text-center max-sm:hidden">
+                      {!refund && !heldLines && <td className="text-center max-sm:hidden">
                         <Button press
                           type="button"
                           variant="ghost"
@@ -905,18 +929,11 @@ export function SettlementAllocationForm({
             )}
             <div>
               <span className="text-xs text-muted-foreground block">
-                {unallocatedMinor > 0 ? copy.surplusTitle : "Unallocated balance"}
+                {DOCUMENT_WORDS.unused}
               </span>
-              <div className="flex items-center gap-2 mt-0.5">
-                <span className="money text-base font-semibold text-success tabular-nums">
-                  {formatMoney(unallocatedMinor, currencyCode, minorUnit)}
-                </span>
-                {unallocatedMinor > 0 && (
-                  <Badge tone="success" className="text-[10px]">
-                    Unallocated
-                  </Badge>
-                )}
-              </div>
+              <span className="money text-base font-semibold tabular-nums">
+                {formatMoney(unallocatedMinor, currencyCode, minorUnit)}
+              </span>
             </div>
           </div>
         )}
@@ -929,9 +946,7 @@ export function SettlementAllocationForm({
         )}
         {!refund && isOverAllocated && (
           <Callout tone="danger" icon={AlertTriangle} role="alert" className="mt-3 text-xs">
-            The total {refundedMinor > 0 ? "refunded and " : ""}allocated across {copy.entityNoun} (
-            {formatMoney(totalAllocatedMinor + refundedMinor, currencyCode, minorUnit)}) exceeds the{" "}
-            {copy.exceedsHeaderNotice} ({formatMoney(totalAmountMinor, currencyCode, minorUnit)}).
+            {tooMuchText(totalAllocatedMinor, totalAmountMinor)}
           </Callout>
         )}
       </section>

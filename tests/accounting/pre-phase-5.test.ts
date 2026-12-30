@@ -161,7 +161,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
         reference: "REG-OVERPAY",
         description: "Must fail",
       }),
-      /cannot exceed the invoice balance/i,
+      /is still due on/,
     );
   });
 
@@ -223,7 +223,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
         reference: "REG-OVERPAY",
         description: "Must fail",
       }),
-      /exceeds the selected payable/i,
+      /is still due on/,
     );
     const before = getPurchaseInvoice(businessId, adminId, purchaseInvoiceId)?.balanceMinor;
     assert.equal(typeof before, "number");

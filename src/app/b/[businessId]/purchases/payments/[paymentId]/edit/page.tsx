@@ -1,3 +1,4 @@
+import { EditLockNotice } from "@/components/documents/held-fields";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
@@ -26,6 +27,7 @@ export default async function EditPaymentPage({ params }: { params: Promise<{ bu
       />
       <PageHeader title={`Edit payment ${number}`} />
       <BankMatchNote businessId={businessId} userId={user.id} type="supplier_payment" id={paymentId} />
+      <EditLockNotice lock={form.editing?.lock} />
       <SupplierPaymentForm
         businessId={businessId}
         {...form}
