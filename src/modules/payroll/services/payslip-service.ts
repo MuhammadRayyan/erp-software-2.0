@@ -22,7 +22,7 @@ import { readEmployee, type EmployeeRecord } from "./employee-service";
 import { availableGratuityProvision, gratuityCostAccountId, gratuityOwed, gratuityPaidByEmployee, isGratuityPayslipItem } from "./gratuity-accrual-service";
 import { readCorrections } from "./corrections";
 import { leaveBalances, leaveNotesOf, recordedUnpaidLeave } from "./leave-service";
-import { advanceLines, basicAccountOf, correctionLines, differenceLine, holdsSalary, itemOfKind, leavePayOf, netOf, paidApartBy, payLines, salaryLines, type PayslipDraftLine } from "./pay-lines";
+import { advanceLines, basicAccountOf, correctionLines, differenceLine, holdsSalary, itemOfKind, leavePayOf, netOf, overtimeWithoutAmount, paidApartBy, payLines, salaryLines, type PayslipDraftLine } from "./pay-lines";
 import { assertPayslipAccounts, payrollPayableAccountId } from "./payroll-accounts";
 import { readEntries } from "./payroll-entries";
 import { assertNotHeld, closedHold, putAside, type VoidHold } from "./payroll-lock";
@@ -208,22 +208,24 @@ export function getPayslipDefaults(businessId: string, userId: string, employeeI
   const variable = new Set(items.filter((item) => item.isVariable).map((item) => item.id));
   const others = existing.map((payslip) => ({ ...payslip, lines: readLines(sqlite, payslip.id) }));
   const { difference, earlier = [] } = readCorrections(sqlite, period, { employeeId, exceptPayslipId: excludePayslipId, lastDay: final?.lastDay }).get(employeeId) ?? {};
+  const entries = readEntries(sqlite, period, employeeId).get(employeeId);
+  const paidApart = new Set(others.flatMap(({ lines }) => paidApartBy(lines)));
   const month = () => payLines({
-    employee: paid, period, items, entries: readEntries(sqlite, period, employeeId).get(employeeId), difference, earlier, final: Boolean(final),
+    employee: paid, period, items, entries, difference, earlier, final: Boolean(final),
     leaveMicros: recordedUnpaidLeave(sqlite, { since: period, until: period, employeeId })(employeeId, period, paid.leavingDate),
-    paidApart: new Set(others.flatMap(({ lines }) => paidApartBy(lines))),
+    paidApart,
   });
   // The month's salary may already be on another payslip: then a final one is only the settlement, with what that
   // payslip paid beyond the last day, or fell short of. A draft is still to be corrected itself.
   const salaryDone = final ? others.find(({ lines }) => holdsSalary(employee, lines, variable)) : undefined;
   const salary = !salaryDone ? month() : salaryDone.status === "posted" ? [...differenceLine(items, difference), ...correctionLines(items, earlier, basicAccountOf(employee))] : [];
   const pay = [...salary, ...(final?.lines ?? [])].sort((a, b) => Number(a.type === "deduction") - Number(b.type === "deduction"));
-  const lines = [...pay, ...advanceLines(advances, pay, itemOfKind(items, "advance")?.id ?? null, final ? { all: true } : { typed: readEntries(sqlite, period, employeeId).get(employeeId)?.advances, period })];
+  const lines = [...pay, ...advanceLines(advances, pay, itemOfKind(items, "advance")?.id ?? null, final ? { all: true } : { typed: entries?.advances, period })];
   // Switched off, but still part of this employee's pay.
   const inactiveItems = items.filter((entry) => !entry.isActive && lines.some((line) => line.itemId === entry.id)).map(({ id, name, type, accountId, kind, rateBasisPoints }) => ({ id, name, type, accountId, kind, rateBasisPoints }));
   /** The month's salary is on this draft, and so not among the lines of a final payslip. */
   const salaryDraft = salaryDone?.status === "draft" ? salaryDone.number : null;
-  return { lines, inactiveItems, advances, existing, salaryDraft, payMethod: employee.payMethod, basicMinor: employee.basicSalaryMinor, leave: leavePayOf(paid, period), leaveNote: leaveNotesOf(sqlite, period, employeeId)(employeeId), leavingDate: final?.lastDay ?? null };
+  return { lines, inactiveItems, advances, existing, salaryDraft, payMethod: employee.payMethod, basicMinor: employee.basicSalaryMinor, leave: leavePayOf(paid, period), overtimeMissing: overtimeWithoutAmount({ employee: paid, items, entries, paidApart }), leaveNote: leaveNotesOf(sqlite, period, employeeId)(employeeId), leavingDate: final?.lastDay ?? null };
 }
 
 /** Logs a change to a payslip. Pay amounts stay in payroll, not in the log. */
@@ -478,6 +480,8 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
     const quantityOf = (kind: "overtime" | null) => Math.max(0, ...data.lines.filter((line) => (kindOf.get(line.itemId ?? "") === "overtime" ? "overtime" : null) === kind && kindOf.get(line.itemId ?? "") !== "leave_salary").map((line) => line.quantityMicros ?? 0));
     if (quantityOf(null) > 31_000_000) throw new Error("A month has at most 31 days.");
     if (quantityOf("overtime") > MOST_HOURS) throw new Error("A month has at most 744 hours.");
+    const misplaced = data.lines.find((line) => line.quantityMicros && !line.correctsPeriod && !["unpaid_leave", "leave_salary", "overtime"].includes(kindOf.get(line.itemId ?? "") ?? ""));
+    if (misplaced) throw new Error(`"${misplaced.description}" takes an amount only, no days or hours.`);
     // A posted one meets the lock only when its entry changes (below): its notes can always be corrected.
     if (!posted) assertDateNotLocked(sqlite, data.date, "Payslip");
     if (data.payslipNumber && data.payslipNumber !== current?.payslipNumber

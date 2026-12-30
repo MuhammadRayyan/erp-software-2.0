@@ -6,7 +6,7 @@ import { hoursText } from "../overtime";
 import { raiseInputSchema, salaryInputSchema, type RaiseInput, type SalaryInput } from "../payroll-input";
 import { periodLabel, shiftPeriod } from "../payroll-periods";
 import { MAX_TAKE_BACK_SHARE, takeBackLimit } from "../payroll-rules";
-import { previewDifference, readCorrections, type PostedDifference } from "./corrections";
+import { overtimeOnOldBasic, previewDifference, readCorrections, type PostedDifference } from "./corrections";
 import { basicOf, correctionText, daysText, type SalaryItem } from "./pay-lines";
 import { earned, readSalaries, salaryFor, thisPeriod, type Salary } from "./salary-records";
 
@@ -79,15 +79,18 @@ function planSalary(sqlite: Sqlite, input: SalaryInput) {
     id: data.id ?? "new", employeeId: person.id, fromPeriod: data.fromPeriod, reason: null, payDifference: true, takeBack: false, createdAt: "",
     items: data.items.flatMap((row) => (items.has(row.itemId) && row.amountMinor > 0 ? [{ ...items.get(row.itemId)!, amountMinor: row.amountMinor }] : [])),
   };
-  return { data, person, isNew: !current, since: current && current.fromPeriod < data.fromPeriod ? current.fromPeriod : data.fromPeriod, after: [...before.filter((salary) => salary !== current), next].sort((a, b) => a.fromPeriod.localeCompare(b.fromPeriod)) };
+  return { data, person, before, isNew: !current, since: current && current.fromPeriod < data.fromPeriod ? current.fromPeriod : data.fromPeriod, after: [...before.filter((salary) => salary !== current), next].sort((a, b) => a.fromPeriod.localeCompare(b.fromPeriod)) };
 }
 
+/** `overtime`: the posted months whose overtime stays as it was worked out. */
+export type SalaryPreview = PostedDifference & { overtime: string | null };
+
 /** What saving this salary would leave to pay for months already posted, or what they paid above it. */
-export function previewSalaryDifference(businessId: string, userId: string, input: SalaryInput): PostedDifference {
+export function previewSalaryDifference(businessId: string, userId: string, input: SalaryInput): SalaryPreview {
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const { person, after, since } = planSalary(sqlite, input);
-  return previewDifference(sqlite, person.id, after, since);
+  const { person, before, after, since } = planSalary(sqlite, input);
+  return { ...previewDifference(sqlite, person.id, after, since), overtime: overtimeOnOldBasic(sqlite, person.id, before, after) };
 }
 
 /** Enters a salary from a month on, or corrects one entered before. */

@@ -28,11 +28,11 @@ export type { LeaveBalance };
 
 /** Days of annual leave paid out on posted payslips, per employee: since they joined, of someone employed again. */
 function leavePaidOut(sqlite: Sqlite, employeeIds: readonly string[]) {
-  return groupByEmployee(sqlite.prepare(`
-    SELECT p.employee_id AS employeeId, COALESCE(p.last_day, p.date) AS date, l.quantity_micros AS micros FROM payslips p
+  return groupByEmployee((sqlite.prepare(`
+    SELECT p.employee_id AS employeeId, COALESCE(p.last_day, p.date) AS date, l.quantity_micros AS micros, p.last_day IS NOT NULL AS isFinal FROM payslips p
     INNER JOIN employees e ON e.id = p.employee_id INNER JOIN payslip_lines l ON l.payslip_id = p.id AND l.quantity_micros > 0 INNER JOIN payslip_items i ON i.id = l.item_id AND i.kind = 'leave_salary'
     WHERE p.document_status = 'posted' AND p.employee_id IN (SELECT value FROM json_each(?)) AND COALESCE(p.last_day, p.date) >= COALESCE(e.joining_date, '')
-  `).all(JSON.stringify(employeeIds)) as (LeavePaidOut & { employeeId: string })[]);
+  `).all(JSON.stringify(employeeIds)) as (Omit<LeavePaidOut, "isFinal"> & { employeeId: string; isFinal: number })[]).map((row): LeavePaidOut & { employeeId: string } => ({ ...row, isFinal: Boolean(row.isFinal) })));
 }
 
 /**
@@ -52,6 +52,10 @@ export function leaveBalances(sqlite: Sqlite, employees: readonly LeaveEmployee[
     return balance ? [[employee.id, balance]] : [];
   }));
 }
+
+/** The first balance entered for a day after this one: it says nothing about the days before it. */
+export const nextBalance = (sqlite: Sqlite, employeeId: string, day: string) =>
+  (sqlite.prepare("SELECT from_date AS day, days_micros AS micros FROM employee_leave WHERE employee_id = ? AND type = 'balance' AND from_date > ? ORDER BY from_date LIMIT 1").get(employeeId, day) as { day: string; micros: number } | undefined) ?? null;
 
 type UnpaidRow = LeaveRow & { joiningDate: string | null };
 

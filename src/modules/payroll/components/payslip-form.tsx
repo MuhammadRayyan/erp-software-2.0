@@ -15,7 +15,7 @@ import { MonthInput } from "@/components/ui/month-input";
 import { RevealField } from "@/components/ui/reveal-field";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { countLabel, formatAmount, formatDate, formatMoney } from "@/core/format";
+import { formatAmount, formatDate, formatMoney } from "@/core/format";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { useUnfinished } from "@/hooks/use-unfinished";
 import { useOpenSaved, useWayBack } from "@/hooks/use-way-back";
@@ -24,12 +24,11 @@ import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { getPayslipDefaultsAction, savePayslipAction } from "../actions/payroll-actions";
 import { deductionNote, leaveSalaryMinor, unpaidLeaveMinor, wageOf } from "../payroll-rules";
 import { closedDateText, openDate, payslipDate, periodLabel } from "../payroll-periods";
-import { hoursText, NO_BASIC, overtimeMinor, overtimeSum } from "../overtime";
-import { unusedLeaveText } from "../payroll-text";
+import { NO_BASIC, overtimeMinor, overtimeSum } from "../overtime";
 import type { getPayslipDefaults } from "../services/payslip-service";
 import { focusFirstInvalidField } from "@/lib/form-errors";
 import { amountOf, amountText, daysOf, readAmount } from "./money-text";
-import { payslipFormLines, type PayslipFormLine } from "./payslip-form-lines";
+import { payslipFormLines, unitOf, withItem, wordsOf, type PayslipFormLine } from "./payslip-form-lines";
 
 type Side = "earnings" | "deduction";
 type Defaults = ReturnType<typeof getPayslipDefaults>;
@@ -44,13 +43,13 @@ let lastKey = 0;
 /** Gives each row a key of its own, so removing one never mixes up what is typed in the others. */
 const keyed = (rows: PayslipFormLine[]): Line[] => rows.map((row) => ({ ...row, key: ++lastKey }));
 
-export function PayslipForm({ businessId, payslipId, posted = false, initial, initialDefaults, employees, items: activeItems, accounts, currency, minorUnit, today, lockDate, lastDay, closed, openedAt: openedNow }: {
+export function PayslipForm({ businessId, payslipId, posted = false, initial, initialDefaults, employees, items: activeItems, accounts, currency, minorUnit, today, lockDate, lastDay, closed, leaveMissing, openedAt: openedNow }: {
   businessId: string;
   payslipId?: string;
   posted?: boolean;
   initial: PayslipFormValues;
   /** The employee's advances and other payslips of the month, when the page opens with an employee. */
-  initialDefaults: Pick<Defaults, "advances" | "existing" | "payMethod" | "leave" | "leaveNote" | "basicMinor" | "leavingDate" | "inactiveItems"> | null;
+  initialDefaults: Pick<Defaults, "advances" | "existing" | "payMethod" | "leave" | "leaveNote" | "overtimeMissing" | "basicMinor" | "leavingDate" | "inactiveItems"> | null;
   employees: { value: string; label: string; description?: string }[];
   items: Item[];
   accounts: { id: string; name: string }[];
@@ -63,6 +62,8 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   lastDay?: string | null;
   /** A posted one in a closed period: what that means, before anything is typed. */
   closed?: string | null;
+  /** Of a new final payslip: that no unused leave is in it, because it is not known. */
+  leaveMissing?: string;
   /** Of a new final payslip: when its lines were worked out. */
   openedAt?: string;
 }) {
@@ -146,21 +147,16 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   const deductions = sum("deduction");
   const net = gross - deductions;
   const kindOf = (itemId: string) => items.find((item) => item.id === itemId)?.kind ?? null;
-  /** Unpaid leave and unused leave paid out have days, overtime has hours: they count, not only the amount. */
-  const unitOf = (itemId: string) => (["unpaid_leave", "leave_salary"].includes(kindOf(itemId) ?? "") ? "days" as const : rateOf(itemId) ? "hours" as const : null);
-  const rateOf = (itemId: string) => items.find((item) => item.id === itemId)?.rateBasisPoints ?? null;
+  const itemOf = (itemId: string) => items.find((item) => item.id === itemId);
+  const rateOf = (itemId: string) => itemOf(itemId)?.rateBasisPoints ?? null;
   const note = deductionNote(wageOf(lines.map((line) => ({ type: line.type, itemKind: kindOf(line.itemId), amountMinor: amountOf(line.amount, minorUnit), correctsPeriod: line.correctsPeriod })), period), defaults?.payMethod);
   /** Days of leave and hours of overtime fill in the amount and the wording; both can still be changed. */
   const typeDays = (line: Line, days: string) => {
     const count = Number(days);
-    const rate = rateOf(line.itemId);
-    if (rate) {
-      const micros = daysOf(days), item = items.find((entry) => entry.id === line.itemId)!;
-      return change(line.key, { days, ...(defaults ? { amount: amountText(overtimeMinor(defaults.basicMinor, micros, rate), minorUnit), description: micros ? `${item.name}, ${hoursText(micros)}` : item.name } : {}) });
-    }
+    const [item, rate] = [itemOf(line.itemId)!, rateOf(line.itemId)];
+    if (rate) return change(line.key, { days, ...(defaults ? { amount: amountText(overtimeMinor(defaults.basicMinor, daysOf(days), rate), minorUnit), description: wordsOf(item, days) } : {}) });
     const known = /^\d{1,3}(\.\d{1,2})?$/.test(days.trim()) && defaults;
-    const name = items.find((item) => item.id === line.itemId)?.name ?? "";
-    change(line.key, { days, ...(known ? { amount: amountText(kindOf(line.itemId) === "leave_salary" ? leaveSalaryMinor(defaults.basicMinor, count) : unpaidLeaveMinor(defaults.leave, count), minorUnit), description: kindOf(line.itemId) === "leave_salary" ? unusedLeaveText(count) : count ? `${name} (${countLabel(count, "day")})` : name } : {}) });
+    change(line.key, { days, ...(known ? { amount: amountText(kindOf(line.itemId) === "leave_salary" ? leaveSalaryMinor(defaults.basicMinor, count) : unpaidLeaveMinor(defaults.leave, count), minorUnit), description: wordsOf(item, days) } : {}) });
   };
   const advances = defaults?.advances ?? [];
   const advanceOf = (id: string | null) => advances.find((advance) => advance.id === id);
@@ -183,7 +179,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
           itemId: line.itemId || null, type: line.type, accountId: line.accountId, advanceId: line.advanceId, correctsPeriod: line.correctsPeriod,
           description: line.description.trim() || items.find((item) => item.id === line.itemId)?.name || "",
           amountMinor: readAmount(line.amount, minorUnit, line.description || "Amount"),
-          quantityMicros: (line.correctsPeriod || unitOf(line.itemId)) && Number(line.days) > 0 ? Math.round(Number(line.days) * 1_000_000) : null,
+          quantityMicros: (line.correctsPeriod || unitOf(itemOf(line.itemId))) && Number(line.days) > 0 ? Math.round(Number(line.days) * 1_000_000) : null,
         })),
       };
     } catch (problem) {
@@ -238,20 +234,13 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
                           ariaLabel={`${title} item`}
                           size="sm"
                           value={line.itemId || OTHER}
-                          onValueChange={(itemId) => {
-                            const item = items.find((entry) => entry.id === itemId);
-                            const previous = items.find((entry) => entry.id === line.itemId);
-                            change(line.key, item
-                              // Wording of one's own stays; the item's name follows the item.
-                              ? { itemId, accountId: item.accountId, description: !line.description.trim() || line.description === previous?.name ? item.name : line.description }
-                              : { itemId: "" });
-                          }}
+                          onValueChange={(itemId) => change(line.key, withItem(line, items, itemId, defaults?.basicMinor ?? 0, minorUnit))}
                           options={[...choices.map((item) => ({ value: item.id, label: item.name })), { value: OTHER, label: "Other" }]}
                         />
-                        {unitOf(line.itemId) === "hours" && !defaults?.basicMinor ? defaults && <p className="text-xs text-muted-foreground">{NO_BASIC}</p> : unitOf(line.itemId) && !line.correctsPeriod && (
+                        {unitOf(itemOf(line.itemId)) === "hours" && !defaults?.basicMinor ? defaults && <p className="text-xs text-muted-foreground">{NO_BASIC}</p> : unitOf(itemOf(line.itemId)) && !line.correctsPeriod && (
                           <label className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                            <Input aria-label={unitOf(line.itemId) === "hours" ? `Hours, ${items.find((item) => item.id === line.itemId)?.name}` : kindOf(line.itemId) === "leave_salary" ? "Days of unused leave" : "Days of unpaid leave"} inputMode="decimal" className="tabular h-8 w-16 text-right" value={line.days} onChange={(event) => typeDays(line, event.target.value)} /> {unitOf(line.itemId)}
-                            {unitOf(line.itemId) === "hours" && daysOf(line.days) > 0 && <span className="tabular">{overtimeSum(defaults!.basicMinor, daysOf(line.days), rateOf(line.itemId)!, amountOf(line.amount, minorUnit), (minor) => formatAmount(minor, currency, minorUnit))}</span>}
+                            <Input aria-label={unitOf(itemOf(line.itemId)) === "hours" ? `Hours, ${itemOf(line.itemId)?.name}` : kindOf(line.itemId) === "leave_salary" ? "Days of unused leave" : "Days of unpaid leave"} inputMode="decimal" className="tabular h-8 w-16 text-right" value={line.days} onChange={(event) => typeDays(line, event.target.value)} /> {unitOf(itemOf(line.itemId))}
+                            {unitOf(itemOf(line.itemId)) === "hours" && daysOf(line.days) > 0 && <span className="tabular">{overtimeSum(defaults!.basicMinor, daysOf(line.days), rateOf(line.itemId)!, amountOf(line.amount, minorUnit), (minor) => formatAmount(minor, currency, minorUnit))}</span>}
                           </label>
                         )}
                         {!line.itemId && (
@@ -346,6 +335,8 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
         </dl>
       </div>
       {note && net >= 0 && <Callout tone="warning">{note}</Callout>}
+      {defaults?.overtimeMissing.filter(({ itemId }) => !lines.some((line) => line.itemId === itemId && amountOf(line.amount, minorUnit) > 0)).map(({ itemId, text }) => <Callout key={itemId} tone="warning">{text}</Callout>)}
+      {leaveMissing && leavingDate && !lines.some((line) => kindOf(line.itemId) === "leave_salary" && amountOf(line.amount, minorUnit) > 0) && <Callout tone="warning">{leaveMissing}</Callout>}
       {defaults?.leaveNote && <Callout tone="warning">{defaults.leaveNote}</Callout>}
 
       <DocumentFormFooter cancelHref={payslipId ? `${base}/${payslipId}` : base} status={posted ? "posted" : "draft"}>

@@ -14,6 +14,7 @@ const { seedDemoData } = await import("../../src/core/db/seed");
 const { createBusiness } = await import("../../src/core/businesses/business-service");
 const { getBusinessDb, closeAllBusinessConnections } = await import("../../src/core/db/business");
 const { reconcileBusinessDatabase } = await import("../../src/core/db/reconciliation");
+const { withItem } = await import("../../src/modules/payroll/components/payslip-form-lines");
 const { newPayslipFormData } = await import("../../src/modules/payroll/components/payslip-form-data");
 const { NIGHT_OVERTIME: NIGHT, overtimeEntry, overtimeMinor, overtimeSum, rateOf, REST_DAY_OVERTIME: REST } = await import("../../src/modules/payroll/overtime");
 const { periodEnd } = await import("../../src/modules/payroll/payroll-periods");
@@ -21,7 +22,7 @@ const { saveEmployee } = await import("../../src/modules/payroll/services/employ
 const { getMonthPay, getPayrollMonth, saveEntries, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
 const { listPayslipItems, savePayslipItem } = await import("../../src/modules/payroll/services/payslip-item-service");
 const { getPayslipDefaults, getPayslipWithLines, savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
-const { listEmployeeAdjustments, saveSalary } = await import("../../src/modules/payroll/services/salary-service");
+const { listEmployeeAdjustments, previewSalaryDifference, saveSalary } = await import("../../src/modules/payroll/services/salary-service");
 
 const { admin } = await seedDemoData();
 const u = admin.id;
@@ -98,7 +99,10 @@ test("without a basic salary the amount is typed; an amount alone stays one", ()
   assert.throws(() => type(JAN, ann, { [OVERTIME]: { hours: 6 } }), /Ann has no basic salary for January 2026\. Enter the amount of Overtime\./);
   type(JAN, ann, { [OVERTIME]: { hours: 6, amountMinor: 9_000 } });
   assert.equal(row(JAN, ann).items[OVERTIME], 9_000);
-  type(JAN, ann, { [OVERTIME]: { amountMinor: 8_000 } });
+  // Another amount leaves the hours; taking them out leaves the amount.
+  type(JAN, ann, { [OVERTIME]: { amountMinor: 8_500 } });
+  assert.deepEqual([row(JAN, ann).items[OVERTIME], row(JAN, ann).hours[OVERTIME]], [8_500, 6 * HOUR]);
+  type(JAN, ann, { [OVERTIME]: { hours: 0, amountMinor: 8_000 } });
   assert.deepEqual(lines(post(JAN, ann)), [["Housing Allowance", 200_000, null], ["Overtime", 8_000, null]]);
   assert.throws(() => type(FEB, ann, { "item-bonus-commission": { hours: 2 } }), /is no overtime/);
   assert.throws(() => type(FEB, ann, { [OVERTIME]: { hours: 745, amountMinor: 1 } }), /at most 744 hours/);
@@ -122,6 +126,50 @@ test("hours on a payslip made by hand, on a posted one corrected, and on a final
   const { form } = newPayslipFormData(b, u, { employeeId: ann, period: FEB, date: "2026-02-14", final: true, unusedDays: 0 });
   const rest = form.initial.lines.find((entry) => entry.itemId === REST)!;
   assert.deepEqual([rest.amount, rest.days, form.items.find((item) => item.id === REST)!.rateBasisPoints], ["250.00", "8", 15_000]);
+});
+
+test("another item on a line of hours: the unit changes, and hours never become days", () => {
+  const { b, employee, post } = books("Other item LLC");
+  const items = listPayslipItems(b, u);
+  const line = { itemId: OVERTIME, type: "earnings" as const, description: "Overtime, 6 hours", accountId: "x", amount: "156.25", days: "6", advanceId: null };
+  const as = (itemId: string, change: object = {}, basicMinor = 500_000) => { const { description, amount, days } = withItem({ ...line, ...change }, items, itemId, basicMinor, 2); return [description, amount, days]; };
+  assert.deepEqual(as("item-leave-salary"), ["Unused leave", "", ""]);
+  assert.deepEqual(as("item-bonus-commission"), ["Bonus / Commission", "", ""]);
+  assert.deepEqual(as("", { description: "Overtime, 6 hours: Eid" }), ["Eid", "", ""]);
+  // Between kinds of overtime it is worked out again, a note stays, and so do words of one's own.
+  assert.deepEqual(as(NIGHT), ["Night Overtime, 6 hours", "187.50", "6"]);
+  assert.deepEqual(as(NIGHT, { description: "Overtime, 6 hours: Eid", amount: "200" }), ["Night Overtime, 6 hours: Eid", "187.50", "6"]);
+  assert.deepEqual(as("item-leave-salary", { description: "Overtime for the fair" }), ["Overtime for the fair", "", ""]);
+  // Amounts alone stay.
+  assert.deepEqual(as("item-other-allowance", { itemId: "item-bonus-commission", description: "Bonus / Commission", days: "", amount: "80" }), ["Other Allowance", "80", ""]);
+  const ann = employee();
+  const january = post(JAN, ann);
+  const [salary] = getPayslipWithLines(b, u, january)!.lines;
+  assert.throws(() => savePayslip(b, u, { id: january, employeeId: ann, period: JAN, date: "2026-01-31", lines: [{ ...salary, quantityMicros: 6 * HOUR }] } as never), /"Basic Salary" takes an amount only/);
+});
+
+test("hours of a month whose salary has no basic any more are said until an amount is there", () => {
+  const { b, employee, type, row, post, lines } = books("Basic gone LLC");
+  const ann = employee();
+  type(FEB, ann, { [OVERTIME]: { hours: 6 } });
+  assert.equal(row(FEB, ann).note, null);
+  saveSalary(b, u, { employeeId: ann, fromPeriod: FEB, items: [{ itemId: "item-housing-allowance", amountMinor: 500_000 }] });
+  assert.deepEqual([row(FEB, ann).netMinor, row(FEB, ann).note], [500_000, "Overtime, 6 hours: enter the amount."]);
+  assert.deepEqual(getPayslipDefaults(b, u, ann, FEB).overtimeMissing, [{ itemId: OVERTIME, text: "Overtime, 6 hours: enter the amount." }]);
+  // The screens send the amount alone; the hours stay beside it.
+  type(FEB, ann, { [OVERTIME]: { amountMinor: 15_000 } });
+  assert.deepEqual([row(FEB, ann).note, getPayslipDefaults(b, u, ann, FEB).overtimeMissing], [null, []]);
+  assert.deepEqual(lines(post(FEB, ann))[1], ["Overtime, 6 hours", 15_000, 6]);
+});
+
+test("the salary window names posted months whose overtime stays as it was", () => {
+  const { b, employee, type, post } = books("Old overtime LLC");
+  const ann = employee();
+  type(JAN, ann, { [OVERTIME]: { hours: 6 } });
+  for (const period of [JAN, FEB]) post(period, ann);
+  const preview = (fromPeriod: string, items: [string, number][]) => previewSalaryDifference(b, u, { employeeId: ann, fromPeriod, items: items.map(([itemId, amountMinor]) => ({ itemId, amountMinor })) }).overtime;
+  assert.equal(preview(JAN, [[BASIC, 600_000]]), "January 2026");
+  assert.deepEqual([preview(FEB, [[BASIC, 600_000]]), preview(JAN, [[BASIC, 500_000], ["item-housing-allowance", 100_000]])], [null, null], "no overtime in it, or the same basic");
 });
 
 test("the rate of a business: never below the law, and only for overtime", () => {

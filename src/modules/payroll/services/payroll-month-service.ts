@@ -16,7 +16,7 @@ import { readCorrections, readPaidTooMuch, type PaidTooMuch } from "./correction
 import { readEmployees, type EmployeeRecord } from "./employee-service";
 import { postGratuityAccrual, previewGratuityAccrual, type GratuityAccrualPreview } from "./gratuity-accrual-service";
 import { leaveNotesOf, recordedUnpaidLeave } from "./leave-service";
-import { basicOf, holdsSalary, itemOfKind, leavePayOf, monthLines, netOf, paidApartBy, payLines, recordedDays, type PayslipDraftLine } from "./pay-lines";
+import { basicOf, holdsSalary, itemOfKind, leavePayOf, monthLines, netOf, overtimeWithoutAmount, paidApartBy, payLines, recordedDays, type PayslipDraftLine } from "./pay-lines";
 import { readPayslipItems, type PayslipItemRecord } from "./payslip-item-service";
 import { groupByEmployee, readEntries } from "./payroll-entries";
 import { payslipPaidSql } from "./payroll-sql";
@@ -198,7 +198,7 @@ function rowOf(person: Person, month: Month, period: string, money: (minor: numb
     ...tooMuchOf(payslip, month, money), ...(payslip ? payslipOf(payslip) : { payslip: null, status: lines.some((line) => line.type === "earnings") ? "not_made" as const : "no_salary" as const, netMinor, toPayMinor: 0 }),
     ...figuresOf(employee, lines, month),
     lastNetMinor: month.last.get(employee.id) ?? null, days: worked === null ? null : `${worked} of ${daysInPeriod(period)} days`,
-    ...(payslip && payslip.status !== "draft" ? {} : { note: [noteOf(person, lines, netMinor, period, money), person.leaveNote].filter(Boolean).join(" ") || null }),
+    ...(payslip && payslip.status !== "draft" ? {} : { note: [noteOf(person, lines, netMinor, period, money), ...overtimeWithoutAmount(person.pay).filter(({ itemId }) => !lines.some((line) => line.itemId === itemId)).map(({ text }) => text), person.leaveNote].filter(Boolean).join(" ") || null }),
   };
 }
 
@@ -322,8 +322,10 @@ export function saveEntries(businessId: string, userId: string, input: PayrollEn
       const { employee, payslip, pay } = person;
       if (payslip) throw new Error(`${employee.name} already has ${payslip.status === "draft" ? "a draft payslip" : "a payslip"} for ${periodLabel(data.period)} (${payslip.number}). Edit that one.`);
       const fixed = new Map(payLines({ ...pay, entries: undefined }).filter((line) => !line.correctsPeriod).map((line) => [line.itemId, line.amountMinor]));
-      for (const [itemId, { hoursMicros, note, ...typed }] of Object.entries(row.items)) {
+      for (const [itemId, { note, ...typed }] of Object.entries(row.items)) {
         const item = itemOf.get(itemId);
+        // Without a basic salary the screens ask for the amount only: hours typed before stay beside it.
+        const hoursMicros = typed.hoursMicros ?? (typed.amountMinor > 0 && !basicOf(employee.payItems) ? pay.entries?.items.get(itemId)?.hoursMicros : null);
         const isPaid = typed.amountMinor > 0 || Boolean(hoursMicros);
         if (isPaid && pay.paidApart?.has(itemId)) throw new Error(`${item?.name} is on another payslip of ${employee.name} for ${periodLabel(data.period)} already. Change it there.`);
         if (!item || (!item.isActive && !pay.entries?.items.has(itemId))) throw new Error("A payslip item is no longer active. Open the month again.");

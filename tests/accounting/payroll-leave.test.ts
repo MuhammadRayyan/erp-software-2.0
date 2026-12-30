@@ -20,7 +20,8 @@ const { leaveNotes, monthLeaveNote } = await import("../../src/modules/payroll/l
 const { heldInBalance, leaveBalanceOf } = await import("../../src/modules/payroll/leave-balance");
 const { deleteLeave, earnedLeaveMicros, getEmployeeLeave, leaveBalances, saveLeave } = await import("../../src/modules/payroll/services/leave-service");
 const { getPayrollMonth, saveEntries, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
-const { getPayslipDefaults, voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
+const { newPayslipFormData } = await import("../../src/modules/payroll/components/payslip-form-data");
+const { getPayslipDefaults, savePayslip, voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { periodEnd } = await import("../../src/modules/payroll/payroll-periods");
 
 const { admin } = await seedDemoData();
@@ -161,6 +162,29 @@ test("a balance of a day still to come counts at once, with the leave booked fro
   assert.equal(balance(old, "2026-12-29"), undefined);
 });
 
+test("a last working day on the eve of a balance has its days, an earlier one says for when they are set", () => {
+  const { b, sqlite, employee, leave, balance } = books("Eve LLC");
+  const ann = employee("Ann", { joiningDate: "2015-01-17" });
+  leave(ann, "balance", "2027-01-01", "2027-01-01", 30);
+  leave(ann, "annual", "2027-02-01", "2027-02-16", 16);
+  const settled = (lastDay: string) => { const { unusedDays, setLater } = getSettlement(b, u, ann, lastDay)!.leave; return [unusedDays, setLater && [setLater.day, setLater.micros / DAY]]; };
+  assert.deepEqual(["2026-12-30", "2026-12-31", "2027-01-01"].map(settled), [[null, ["2027-01-01", 30]], [30, null], [30, null]]);
+  const form = (lastDay: string, extra: object = {}) => newPayslipFormData(b, u, { employeeId: ann, period: lastDay.slice(0, 7), date: lastDay, final: true, ...extra }).form;
+  assert.equal(form("2026-12-30").leaveMissing, "30 days of annual leave are set for 01 Jan 2027, after the last working day. No unused leave is in this payslip.");
+  assert.deepEqual([form("2026-12-30", { unusedDays: 0 }).leaveMissing, form("2026-12-31").leaveMissing], [undefined, undefined]);
+  // Paid out on the eve: nothing is left, on the tab and to another settlement that ends later.
+  const { initial, openedAt } = form("2026-12-31");
+  savePayslip(b, u, { employeeId: ann, period: "2026-12", date: "2026-12-31", leavingDate: "2026-12-31", openedAt, autoPost: true, lines: initial.lines.map((line) => ({ itemId: line.itemId, type: line.type, description: line.description, accountId: line.accountId, amountMinor: Math.round(Number(line.amount) * 100), quantityMicros: line.days ? Number(line.days) * DAY : null })) } as never);
+  assert.equal(sqlite.prepare("SELECT quantity_micros FROM payslip_lines l INNER JOIN payslip_items i ON i.id = l.item_id AND i.kind = 'leave_salary'").pluck().get(), 30 * DAY);
+  assert.equal(balance(ann, "2026-12-31")!.leftMicros, 0);
+  assert.equal(getSettlement(b, u, ann, "2027-01-01")!.leave.unusedDays, 0);
+  // Leave paid out on an ordinary payslip before the balance was set is in it already.
+  const other = employee("Ben", { joiningDate: "2015-01-01" });
+  const entries = [{ type: "balance", fromDate: "2027-01-01", daysMicros: 20 * DAY }];
+  const paid = (isFinal: boolean) => leaveBalanceOf(getEmployee(b, u, other)!, entries, [{ date: "2026-12-31", micros: 5 * DAY, isFinal }], "2027-01-01")!.leftMicros / DAY;
+  assert.deepEqual([paid(false), paid(true)], [20, 15]);
+});
+
 test("today's balance stays while a later one waits: no day is counted twice, none is lost", () => {
   const { employee, leave, balance } = books("Two balances LLC");
   const ann = employee("Ann", { joiningDate: "2015-01-01" });
@@ -290,14 +314,14 @@ test("a settlement starts with the unpaid days on payslips and the annual leave 
   const { b, employee, leave, post } = books("Settlements LLC");
   const start = (id: string) => getSettlement(b, u, id)!.leave;
   const ann = employee("Ann", { leavingDate: "2026-03-31" });
-  assert.deepEqual(start(ann), { unpaidDays: null, unusedDays: null }, "nothing is known");
+  assert.deepEqual(start(ann), { unpaidDays: null, unusedDays: null, setLater: null }, "nothing is known");
   leave(ann, "unpaid", "2026-02-05", "2026-02-07", 3);
   assert.equal(start(ann).unpaidDays, 3, "recorded, and its payslip still to be posted");
   post(FEB, ann);
   leave(ann, "balance", "2026-01-31", "2026-01-31", 10);
   leave(ann, "annual", "2026-02-10", "2026-02-11", 2);
   // 10 and 4.602740 for 59 days less the 3 unpaid, less 2: 12.602740, to the half day.
-  assert.deepEqual(start(ann), { unpaidDays: 3, unusedDays: 12.5 });
+  assert.deepEqual(start(ann), { unpaidDays: 3, unusedDays: 12.5, setLater: null });
   leave(ann, "balance", "2026-03-31", "2026-03-31", -4);
   assert.equal(start(ann).unusedDays, 0, "leave taken too much is not paid out");
 });

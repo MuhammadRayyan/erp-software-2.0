@@ -4,7 +4,7 @@ import { daysInPeriod, employedDays, periodLabel, shiftPeriod } from "../payroll
 import { unpaidLeaveMinor } from "../payroll-rules";
 import { NEXT_PAYSLIP } from "../payroll-text";
 import { recordedUnpaidLeave } from "./leave-service";
-import type { MonthCorrection } from "./pay-lines";
+import { basicOf, type MonthCorrection } from "./pay-lines";
 import { groupByEmployee } from "./payroll-entries";
 import { closedHolds, type VoidHold } from "./payroll-lock";
 import { payslipPaidSql } from "./payroll-sql";
@@ -140,6 +140,21 @@ function targetFor(salaries: readonly Salary[], period: string) {
   return asked ? Math.min(earned(asked.items), earned(salaryFor(salaries, period)!.items)) : 0;
 }
 
+const labelOf = (months: readonly { period: string }[]) => {
+  const [from, to] = [months[0]?.period, months.at(-1)?.period];
+  return !from || !to ? "" : from === to ? periodLabel(from) : `${periodLabel(from)} to ${periodLabel(to)}`;
+};
+
+/** Posted months with overtime whose basic salary these salaries change: it is not worked out again. */
+export function overtimeOnOldBasic(sqlite: Sqlite, employeeId: string, before: readonly Salary[], after: readonly Salary[]) {
+  const months = sqlite.prepare(`
+    SELECT DISTINCT p.period FROM payslips p INNER JOIN payslip_lines l ON l.payslip_id = p.id AND l.amount_minor > 0 INNER JOIN payslip_items i ON i.id = l.item_id AND i.kind = 'overtime'
+    WHERE p.employee_id = ? AND p.document_status = 'posted' ORDER BY p.period
+  `).all(employeeId) as { period: string }[];
+  const basic = (salaries: readonly Salary[], period: string) => basicOf(salaryFor(salaries, period)?.items ?? []);
+  return labelOf(months.filter(({ period }) => basic(before, period) !== basic(after, period))) || null;
+}
+
 function correctionsOf(person: Person, salaries: readonly Salary[], sources: Sources, period: string, options: { lastDay?: string; since?: string; above?: string } = {}): Corrections & { above: SalaryDifference | null } {
   const { lastDay, since = "" } = options;
   // Whoever is employed again starts afresh.
@@ -166,10 +181,6 @@ function correctionsOf(person: Person, salaries: readonly Salary[], sources: Sou
   const short = worked.map((month) => ({ period: month.period, amountMinor: partOfMonth(month.raise, month.period, month.days, month.takenMicros) })).filter((month) => month.amountMinor > 0);
   const paidSince = first ? sources.differences.filter((line) => line.period >= first && line.period >= joined) : [];
   const left = addMinor(short.map((month) => month.amountMinor)) - addMinor(paidSince.map((line) => line.amountMinor));
-  const labelOf = (months: readonly { period: string }[]) => {
-    const [from, to] = [months[0]?.period, months.at(-1)?.period];
-    return !from || !to ? "" : from === to ? periodLabel(from) : `${periodLabel(from)} to ${periodLabel(to)}`;
-  };
   const difference = {
     amountMinor: Math.max(0, left),
     overpaidMinor: paidSince.some((line) => line.period > period) ? Math.max(0, -left) : 0,

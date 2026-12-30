@@ -201,6 +201,12 @@ export function correctionLines(items: readonly PayslipItemRecord[], corrections
   });
 }
 
+/** Hours of overtime typed for a month whose salary has no basic any more: worth nothing until somebody enters an amount. */
+export const overtimeWithoutAmount = ({ employee, items, entries, paidApart }: Pick<MonthPay, "employee" | "items" | "entries" | "paidApart">) => (basicOf(employee.payItems) ? [] : items.flatMap((item) => {
+  const typed = entries?.items.get(item.id);
+  return typed?.hoursMicros && !typed.amountMinor && !paidApart?.has(item.id) ? [{ itemId: item.id, text: `${item.name}, ${hoursText(typed.hoursMicros)}: enter the amount.` }] : [];
+}));
+
 /** The month's pay without advances: salary, what was typed, days of unpaid leave, and what earlier months are still owed or owe. */
 export function payLines({ employee, period, items, entries, leaveMicros, paidApart, difference, earlier = [], final, tookBackMinor = 0 }: MonthPay): PayslipDraftLine[] {
   const itemOf = new Map(items.map((item) => [item.id, item]));

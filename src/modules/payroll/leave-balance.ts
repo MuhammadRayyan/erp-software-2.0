@@ -47,7 +47,7 @@ export type LeaveEmployee = { id: string; joiningDate: string | null; leavingDat
 /** What the balance counts of the leave recorded for one employee, oldest first. */
 export type LeaveEntry = { type: string; fromDate: string; daysMicros: number };
 /** Days a posted payslip paid out in place of leave. */
-export type LeavePaidOut = { date: string; micros: number };
+export type LeavePaidOut = { date: string; micros: number; /** On a final payslip: the date is the last working day. */ isFinal?: boolean };
 
 /**
  * Days of a leave that fall in a stretch of days, open at an end given as
@@ -78,14 +78,17 @@ export type LeaveBalance = {
 
 const dayBefore = (day: string) => addDaysIso(day, -1);
 const daysOf = (entries: readonly LeaveEntry[], from: string, until: string | null) => entries.reduce((total, entry) => (entry.type === "annual" ? total + leaveDaysBetween(entry, from, until) : total), 0);
-const paidOf = (paidOut: readonly LeavePaidOut[], from: string, until: string | null) => paidOut.reduce((total, entry) => (entry.date >= from && (!until || entry.date <= until) ? total + entry.micros : total), 0);
+/** `finalFrom`: from when on final payslips count, when that is earlier. */
+const paidOf = (paidOut: readonly LeavePaidOut[], from: string, until: string | null, finalFrom = from) =>
+  paidOut.reduce((total, entry) => (entry.date >= (entry.isFinal ? finalFrom : from) && (!until || entry.date <= until) ? total + entry.micros : total), 0);
 
 /**
  * Where counting starts on a day, and the balances entered for later ones. It
  * starts at the balance entered last, or at joining. While the leave taken
  * before is not known, the first balance still to come says what there is; null
  * without one. A balance before joining (somebody employed again) or after the
- * last working day says nothing.
+ * last working day says nothing, but for one of the very next day: what is left
+ * at its start is left at the end of the last one.
  */
 function startOf(employee: LeaveEmployee, entries: readonly LeaveEntry[], until: string) {
   const { joiningDate: joined, leavingDate } = employee;
@@ -93,25 +96,28 @@ function startOf(employee: LeaveEmployee, entries: readonly LeaveEntry[], until:
   let index = balances.findLastIndex((entry) => entry.fromDate <= until);
   const isKnown = [until, entries.find((entry) => entry.type === "annual")?.fromDate, employee.createdAt.slice(0, 10)].some((date) => date && joined && date < addMonths(joined, 12));
   if (index < 0 && !isKnown) index = 0;
-  const opening: LeaveEntry | undefined = balances[index];
+  const nextDay = leavingDate && addDaysIso(leavingDate, 1);
+  const opening = balances[index] ?? (isKnown ? undefined : entries.findLast((entry) => entry.type === "balance" && entry.fromDate === nextDay));
   if (!opening && !isKnown) return null;
   const since = opening?.fromDate ?? joined!;
   // A balance holds what was earned up to its day, and none of the leave from that day on.
   const earnedMicros = until < since ? 0 : earnedUntil(employee, entries, since, until) - (opening ? earnedUntil(employee, entries, since, since) : 0);
   const later = balances.slice(index + 1);
   // Leave from the day of the next balance on comes off that one; none is taken after somebody left.
-  return { since, isSet: Boolean(opening), openingMicros: opening?.daysMicros ?? 0, earnedMicros, later, until: later.length ? dayBefore(later[0].fromDate) : leavingDate };
+  // While nothing else was known, a final payslip on the day before paid out these very days.
+  const paidFrom = opening && index <= 0 && !isKnown ? dayBefore(since) : since;
+  return { since, paidFrom, isSet: Boolean(opening), openingMicros: opening?.daysMicros ?? 0, earnedMicros, later, until: later.length ? dayBefore(later[0].fromDate) : leavingDate };
 }
 
 /** What is left on a day, with leave booked for later taken off; null when it can't be told. */
 export function leaveBalanceOf(employee: LeaveEmployee, entries: readonly LeaveEntry[], paidOut: readonly LeavePaidOut[], asOf: string): LeaveBalance | null {
   const start = startOf(employee, entries, employee.leavingDate && employee.leavingDate < asOf ? employee.leavingDate : asOf);
   if (!start) return null;
-  const { since, isSet, openingMicros, earnedMicros, until } = start;
+  const { since, isSet, openingMicros, earnedMicros, until, paidFrom } = start;
   // Leave that has begun is taken, all of it.
   const isTaken = (entry: LeaveEntry) => since <= asOf && entry.fromDate <= asOf;
   const [takenMicros, bookedMicros] = [entries.filter(isTaken), entries.filter((entry) => !isTaken(entry))].map((some) => daysOf(some, since, until));
-  const paidOutMicros = paidOf(paidOut, since, until);
+  const paidOutMicros = paidOf(paidOut, since, until, paidFrom);
   const later = start.later.map((entry, index, all): LaterBalance => {
     const last = all[index + 1] ? dayBefore(all[index + 1].fromDate) : employee.leavingDate;
     const booked = daysOf(entries, entry.fromDate, last);
@@ -128,7 +134,7 @@ export function leaveBalanceOf(employee: LeaveEmployee, entries: readonly LeaveE
 export function leaveAtStartOf(employee: LeaveEmployee, entries: readonly LeaveEntry[], paidOut: readonly LeavePaidOut[], day: string): number | null {
   const start = startOf(employee, entries, day);
   if (!start || start.since > day) return null;
-  return start.openingMicros + start.earnedMicros - daysOf(entries, start.since, dayBefore(day)) - paidOf(paidOut, start.since, dayBefore(day));
+  return start.openingMicros + start.earnedMicros - daysOf(entries, start.since, dayBefore(day)) - paidOf(paidOut, start.since, dayBefore(day), start.paidFrom);
 }
 
 /** Annual leave before the day the sum counts from: the balance that holds its days, and how many of them. */

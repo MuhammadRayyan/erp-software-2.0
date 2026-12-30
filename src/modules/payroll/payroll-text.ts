@@ -28,6 +28,9 @@ export const ledgerText = {
 /** After "the period is closed": the way out for a payslip. */
 export const NEXT_PAYSLIP = "Put the difference on the next payslip.";
 
+/** Of a settlement whose annual leave left is not known: what stands in the balance for a later day. */
+export const setLaterText = (later: { day: string; micros: number } | null) => (later ? `${countLabel(Math.round(later.micros / 10_000) / 100, "day")} of annual leave are set for ${formatDate(later.day)}, after the last working day.` : "Annual leave left is not known.");
+
 /** The lines of a final payslip, so that both sides read what the amounts are made of. */
 export const gratuityText = (joiningDate: string, lastDay: string) => `Gratuity, ${formatDate(joiningDate)} to ${formatDate(lastDay)}`;
 export const unusedLeaveText = (days?: number) => (days ? `Unused leave, ${countLabel(days, "day")}` : "Unused leave");

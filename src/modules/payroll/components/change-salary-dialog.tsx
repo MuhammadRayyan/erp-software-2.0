@@ -20,7 +20,7 @@ import { periodLabel } from "../payroll-periods";
 import { MAX_TAKE_BACK_SHARE } from "../payroll-rules";
 import { calculateUaeEosb } from "../services/eosb-calculator";
 import type { SalaryItem } from "../services/pay-lines";
-import type { PostedDifference } from "../services/corrections";
+import type { SalaryPreview } from "../services/salary-service";
 import { amountOf, amountText, readAmount } from "./money-text";
 
 export type SalaryItemOption = { id: string; name: string; type: "earnings" | "deduction"; kind: string | null };
@@ -72,7 +72,7 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
     // Amounts already typed stay.
     if (!touched) setRowsState(rowsFor(period));
   };
-  const [{ difference, paidAbove }, setPosted] = useState<PostedDifference>({ difference: null, paidAbove: null });
+  const [{ difference, paidAbove, overtime }, setPosted] = useState<SalaryPreview>({ difference: null, paidAbove: null, overtime: null });
   const [payDifference, setPayDifference] = useState(salary?.payDifference ?? true);
   const [takeBack, setTakeBack] = useState(salary?.takeBack ?? false);
   const [error, setError] = useState("");
@@ -160,6 +160,7 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
           {paidAbove && <Callout tone="warning">{paidAbove.label} {paidAbove.label.includes(" to ") ? "were" : "was"} posted with {money(paidAbove.amountMinor)} more than this salary.</Callout>}
           {paidAbove && <CheckboxField checked={takeBack} onCheckedChange={(value) => setTakeBack(value === true)} label={`Take it off the next payslips, at most ${MAX_TAKE_BACK_SHARE}% of the pay each month`} />}
           {difference && <CheckboxField checked={payDifference} onCheckedChange={(value) => setPayDifference(value === true)} label={`Pay the difference of ${money(difference.amountMinor)} for ${difference.label} with the next payslip`} />}
+          {overtime && <p className="text-sm text-muted-foreground">Overtime already posted for {overtime} is not worked out again.</p>}
           <FormError message={error} />
         </div>
         <div className="mt-5 flex justify-end gap-2">
