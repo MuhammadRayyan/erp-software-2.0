@@ -49,7 +49,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   posted?: boolean;
   initial: PayslipFormValues;
   /** The employee's advances and other payslips of the month, when the page opens with an employee. */
-  initialDefaults: Pick<Defaults, "advances" | "existing" | "payMethod" | "leave" | "basicMinor" | "leavingDate" | "inactiveItems"> | null;
+  initialDefaults: Pick<Defaults, "advances" | "existing" | "payMethod" | "leave" | "leaveNote" | "basicMinor" | "leavingDate" | "inactiveItems"> | null;
   employees: { value: string; label: string; description?: string }[];
   items: Item[];
   accounts: { id: string; name: string }[];
@@ -338,6 +338,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
         </dl>
       </div>
       {note && net >= 0 && <Callout tone="warning">{note}</Callout>}
+      {defaults?.leaveNote && <Callout tone="warning">{defaults.leaveNote}</Callout>}
 
       <DocumentFormFooter cancelHref={payslipId ? `${base}/${payslipId}` : base} status={posted ? "posted" : "draft"}>
         <DocumentSaveButton issued={posted} issuedPermission="post" isSubmitting={saving} onSaveDraft={() => void save()} onSaveChanges={() => void save()} />

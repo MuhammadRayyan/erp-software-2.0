@@ -3199,7 +3199,7 @@ export const employeeLeave = sqliteTable(
   (table) => [
     index("employee_leave_employee_idx").on(table.employeeId, table.fromDate),
     index("employee_leave_type_date_idx").on(table.type, table.toDate),
-    check("employee_leave_type", sql`${table.type} IN ('annual', 'sick', 'unpaid', 'other', 'balance')`),
+    check("employee_leave_type", sql`${table.type} IN ('annual', 'sick', 'unpaid', 'maternity', 'parental', 'bereavement', 'study', 'other', 'balance')`),
   ],
 );
 

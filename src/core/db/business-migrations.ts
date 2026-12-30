@@ -555,6 +555,12 @@ export const businessMigrations = [
     name: "document_history_and_books_openings",
     up: migrateDocumentHistory,
   },
+  {
+    // What the walk-through still asked for: one version for all of it, a function for each module.
+    version: 98,
+    name: "finish_walkthrough",
+    up: finishWalkthrough,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -1122,6 +1128,42 @@ export function migrateDatedSalaries(sqlite: Database.Database) {
     INSERT OR IGNORE INTO payslip_items (id, name, type, account_id, kind, is_active, position, created_at, updated_at)
     SELECT 'item-salary-difference', 'Salary Difference', 'earnings', account_id, 'salary_difference', 1, 6, ?, ? FROM payslip_items WHERE id = 'item-basic-salary'
   `).run(now, now);
+}
+
+/** v98: each module adds its own function here until the version is released. */
+export function finishWalkthrough(sqlite: Database.Database) {
+  finishEmployees(sqlite);
+}
+
+/**
+ * Employees (2026-12-30). No figure of a payslip changes.
+ *  - employee_leave takes maternity, parental, bereavement and study leave.
+ */
+export function finishEmployees(sqlite: Database.Database) {
+  const leave = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'employee_leave'").pluck().get() as string;
+  if (!leave.includes("'maternity'")) {
+    // A check can't be changed: the table is made again. Nothing refers to it.
+    sqlite.exec(`
+      CREATE TABLE "employee_leave_new" (
+        "id" TEXT PRIMARY KEY NOT NULL,
+        "employee_id" TEXT NOT NULL REFERENCES "employees"("id") ON DELETE CASCADE,
+        "type" TEXT NOT NULL CHECK (type IN ('annual', 'sick', 'unpaid', 'maternity', 'parental', 'bereavement', 'study', 'other', 'balance')),
+        "from_date" TEXT NOT NULL,
+        "to_date" TEXT NOT NULL,
+        "days_micros" INTEGER NOT NULL,
+        "notes" TEXT,
+        "created_by" TEXT NOT NULL,
+        "created_at" TEXT NOT NULL,
+        "updated_at" TEXT NOT NULL
+      );
+      INSERT INTO "employee_leave_new" (id, employee_id, type, from_date, to_date, days_micros, notes, created_by, created_at, updated_at)
+        SELECT id, employee_id, type, from_date, to_date, days_micros, notes, created_by, created_at, updated_at FROM "employee_leave" ORDER BY rowid;
+      DROP TABLE "employee_leave";
+      ALTER TABLE "employee_leave_new" RENAME TO "employee_leave";
+      CREATE INDEX "employee_leave_employee_idx" ON "employee_leave" ("employee_id", "from_date");
+      CREATE INDEX "employee_leave_type_date_idx" ON "employee_leave" ("type", "to_date");
+    `);
+  }
 }
 
 /**

@@ -4,6 +4,7 @@ import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { earnedLeaveMicros, leaveBalanceOf, leaveDaysBetween, outsideEmployment, type LeaveBalance, type LeaveEmployee, type LeavePaidOut } from "../leave-balance";
+import { monthLeaveNote } from "../leave-rules";
 import { LEAVE_TYPE_LABELS, leaveInputSchema, type LeaveInput, type LeaveType } from "../payroll-input";
 import { periodEnd, periodStart, shiftPeriod } from "../payroll-periods";
 import { groupByEmployee } from "./payroll-entries";
@@ -43,7 +44,7 @@ function leavePaidOut(sqlite: Sqlite, employeeIds: readonly string[]) {
 export function leaveBalances(sqlite: Sqlite, employees: readonly LeaveEmployee[], asOf = getBusinessTodayIso()): Map<string, LeaveBalance> {
   if (!employees.length) return new Map();
   const ids = employees.map((employee) => employee.id);
-  const entries = groupByEmployee(sqlite.prepare(`SELECT ${COLUMNS} FROM employee_leave l WHERE l.type IN ('annual', 'balance') AND l.employee_id IN (SELECT value FROM json_each(?)) ORDER BY l.from_date, l.rowid`)
+  const entries = groupByEmployee(sqlite.prepare(`SELECT ${COLUMNS} FROM employee_leave l WHERE l.type IN ('annual', 'balance', 'unpaid') AND l.employee_id IN (SELECT value FROM json_each(?)) ORDER BY l.from_date, l.rowid`)
     .all(JSON.stringify(ids)) as LeaveRow[]);
   const paidOut = leavePaidOut(sqlite, ids);
   return new Map(employees.flatMap((employee): [string, LeaveBalance][] => {
@@ -75,13 +76,33 @@ export function recordedUnpaidLeave(sqlite: Sqlite, { since, until, employeeId }
   return Object.assign(daysIn, { periodsOf, employeeIds: [...rows.keys()] });
 }
 
+/** What the law says about the sick and maternity leave in a month's pay, read once: of one employee, null when it is all at full pay. */
+export function leaveNotesOf(sqlite: Sqlite, period: string, employeeId?: string) {
+  const rows = groupByEmployee(sqlite.prepare(`SELECT ${COLUMNS} FROM employee_leave l WHERE l.type IN ('sick', 'maternity') AND l.from_date <= @last AND l.to_date >= @first ${employeeId ? "AND l.employee_id = @employee" : ""}`)
+    .all({ first: `${period.slice(0, 4)}-01-01`, last: periodEnd(period), ...(employeeId ? { employee: employeeId } : {}) }) as LeaveRow[]);
+  return (id: string) => { const own = rows.get(id); return own ? monthLeaveNote(own, period) : null; };
+}
+
+/** Days of unpaid leave typed on a payslip, beyond those recorded here for its month. */
+export type TypedLeave = { payslipId: string; number: string; period: string; daysMicros: number };
+function typedLeave(sqlite: Sqlite, employeeId: string, rows: readonly LeaveRow[]): TypedLeave[] {
+  const payslips = sqlite.prepare(`
+    SELECT p.id AS payslipId, p.payslip_number AS number, p.period, SUM(l.quantity_micros) AS daysMicros, COALESCE(p.leave_micros, 0) AS recordedThen
+    FROM payslips p INNER JOIN payslip_lines l ON l.payslip_id = p.id AND l.corrects_period IS NULL AND l.quantity_micros > 0 INNER JOIN payslip_items i ON i.id = l.item_id AND i.kind = 'unpaid_leave'
+    WHERE p.employee_id = ? AND p.document_status <> 'void' GROUP BY p.id
+  `).all(employeeId) as (TypedLeave & { recordedThen: number })[];
+  const recordedNow = (period: string) => rows.reduce((days, row) => (row.type === "unpaid" ? days + leaveDaysBetween(row, periodStart(period), periodEnd(period)) : days), 0);
+  return payslips.map(({ recordedThen, ...row }) => ({ ...row, daysMicros: row.daysMicros - Math.max(recordedThen, recordedNow(row.period)) })).filter((row) => row.daysMicros > 0);
+}
+
 /** An employee's leave, newest first, with what is left of the annual leave. */
 export function getEmployeeLeave(businessId: string, userId: string, employee: LeaveEmployee & { name: string }) {
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
   const { id, name, joiningDate, leavingDate, annualLeaveDays, createdAt } = employee;
+  const rows = sqlite.prepare(`SELECT ${COLUMNS} FROM employee_leave l WHERE l.employee_id = ? ORDER BY l.from_date DESC, l.rowid DESC`).all(id) as LeaveRow[];
   return {
-    rows: sqlite.prepare(`SELECT ${COLUMNS} FROM employee_leave l WHERE l.employee_id = ? ORDER BY l.from_date DESC, l.rowid DESC`).all(id) as LeaveRow[],
+    rows, typed: typedLeave(sqlite, id, rows),
     balance: leaveBalances(sqlite, [employee]).get(id) ?? null,
     /** What the window that sets a balance works it out from. */
     employee: { id, name, joiningDate, leavingDate, annualLeaveDays, createdAt }, paidOut: leavePaidOut(sqlite, [id]).get(id) ?? [],

@@ -16,16 +16,19 @@ const { addDaysIso } = await import("../../src/core/dates");
 const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { getEmployee, recordLastWorkingDay, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { getSettlement } = await import("../../src/modules/payroll/services/end-of-service-service");
+const { leaveNotes, monthLeaveNote } = await import("../../src/modules/payroll/leave-rules");
 const { heldInBalance, leaveBalanceOf } = await import("../../src/modules/payroll/leave-balance");
 const { deleteLeave, earnedLeaveMicros, getEmployeeLeave, leaveBalances, saveLeave } = await import("../../src/modules/payroll/services/leave-service");
 const { getPayrollMonth, saveEntries, savePayrollMonth } = await import("../../src/modules/payroll/services/payroll-month-service");
-const { voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
+const { getPayslipDefaults, voidPayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { periodEnd } = await import("../../src/modules/payroll/payroll-periods");
 
 const { admin } = await seedDemoData();
 const u = admin.id;
 const DAY = 1_000_000;
 const JAN = "2026-01", FEB = "2026-02";
+/** Days without the last millionth, which rounding may turn either way. */
+const near = (micros: number) => Math.round(micros / 10) / 100_000;
 
 /** Each test has books of its own; everyone earns 9,000.00, so a day is 300.00. */
 function books(name: string) {
@@ -146,7 +149,7 @@ test("a balance of a day still to come counts at once, with the leave booked fro
   assert.deepEqual(balance(old, "2026-12-29"), { since: "2027-01-01", isSet: true, openingMicros: 30 * DAY, earnedMicros: 0, takenMicros: 0, bookedMicros: 16 * DAY, paidOutMicros: 0, leftMicros: 14 * DAY, later: [] });
   // On the day itself nothing changes; from then on it is earned and taken as always (47 days until 17 February: 3.863014).
   assert.equal(balance(old, "2027-01-01")!.leftMicros, 14 * DAY);
-  assert.deepEqual([balance(old, "2027-02-17")!.takenMicros, balance(old, "2027-02-17")!.leftMicros], [16 * DAY, 17_863_014]);
+  assert.deepEqual([balance(old, "2027-02-17")!.takenMicros, near(balance(old, "2027-02-17")!.leftMicros)], [16 * DAY, 17.86301]);
   // The settlement on a last working day has the same days, and none before the balance begins.
   assert.equal(getSettlement(b, u, old, "2027-02-17")!.leave.unusedDays, 18);
   assert.equal(getSettlement(b, u, old, "2026-12-29")!.leave.unusedDays, null);
@@ -182,7 +185,7 @@ test("leave over the last working day takes the days up to it; half a day at the
   leave(ann, "annual", "2026-03-30", "2026-04-02", 4);
   recordLastWorkingDay(b, u, [ann], "2026-03-31");
   // 30 days earn 2.465753; two of the four days are before the end.
-  assert.equal(balance(ann, "2026-12-31")!.leftMicros, 10_465_753);
+  assert.equal(near(balance(ann, "2026-12-31")!.leftMicros), 10.46575);
   assert.throws(() => leave(ann, "balance", "2026-04-01", "2026-04-01", 5), /The last working day of Ann is 31 Mar 2026\./);
   const ben = employee("Ben", { joiningDate: "2015-01-01" });
   leave(ben, "annual", "2026-05-30", "2026-06-02", 2.5);
@@ -292,8 +295,8 @@ test("a settlement starts with the unpaid days on payslips and the annual leave 
   post(FEB, ann);
   leave(ann, "balance", "2026-01-31", "2026-01-31", 10);
   leave(ann, "annual", "2026-02-10", "2026-02-11", 2);
-  // 10 and 4.849315 for 59 days, less 2: 12.849315, to the half day.
-  assert.deepEqual(start(ann), { unpaidDays: 3, unusedDays: 13 });
+  // 10 and 4.602740 for 59 days less the 3 unpaid, less 2: 12.602740, to the half day.
+  assert.deepEqual(start(ann), { unpaidDays: 3, unusedDays: 12.5 });
   leave(ann, "balance", "2026-03-31", "2026-03-31", -4);
   assert.equal(start(ann).unusedDays, 0, "leave taken too much is not paid out");
 });
@@ -310,6 +313,79 @@ test("annual leave booked for after the last working day is not taken off what i
   leave(ann, "other", "2026-04-10", "2026-04-14", 4, booked);
   leave(ann, "annual", "2026-04-10", "2026-04-14", 5, booked);
   assert.equal(getSettlement(b, u, ann)!.leave.unusedDays, 10);
+});
+
+test("annual leave does not grow in unpaid leave", () => {
+  const { employee, leave, balance } = books("No service LLC");
+  // Joined long ago, 20 days on 1 December, away unpaid from the 1st to the 20th: 11 of the 30 days until the 31st count, less the 1st itself.
+  const ann = employee("Ann", { joiningDate: "2020-01-01" });
+  leave(ann, "balance", "2026-12-01", "2026-12-01", 20);
+  leave(ann, "unpaid", "2026-12-02", "2026-12-20", 19);
+  assert.equal(near(balance(ann, "2026-12-31")!.earnedMicros), near(Math.round((11 * 30 * DAY) / 365)));
+  assert.equal(near(balance(ann, "2026-12-20")!.earnedMicros), 0);
+  // The first year: half a year is over 20 days later.
+  const ben = employee("Ben", { joiningDate: "2026-01-01" });
+  leave(ben, "unpaid", "2026-03-01", "2026-03-20", 20);
+  assert.deepEqual(["2026-06-30", "2026-07-19", "2026-07-20"].map((day) => balance(ben, day)!.leftMicros), [0, 0, 12 * DAY]);
+  // Half days count once they make a whole one, and no day takes anything away.
+  const cid = employee("Cid", { joiningDate: null });
+  leave(cid, "balance", "2026-01-01", "2026-01-01", 5);
+  for (const day of ["2026-02-01", "2026-02-10"]) leave(cid, "unpaid", day, day, 0.5);
+  let before = 0;
+  for (let index = 0; index < 60; index += 1) {
+    const now = balance(cid, addDaysIso("2026-01-01", index))!.leftMicros;
+    assert.ok(now >= before, String(index));
+    before = now;
+  }
+  assert.equal(balance(cid, "2027-01-02")!.leftMicros, 35 * DAY, "366 days less one");
+});
+
+test("sick days of a calendar year with their split by law, and maternity leave beyond 45 days", () => {
+  const entry = (type: string, fromDate: string, toDate: string, days?: number) => ({ type, fromDate, toDate, daysMicros: (days ?? (Date.parse(toDate) - Date.parse(fromDate)) / 86_400_000 + 1) * DAY });
+  const long = [entry("sick", "2026-11-01", "2026-12-29")];
+  assert.deepEqual(leaveNotes(long, "2026"), ["Sick days in 2026: 59. By law 15 at full pay, 30 at half pay, 14 unpaid."]);
+  assert.deepEqual([monthLeaveNote(long, "2026-10"), monthLeaveNote(long, "2026-11"), monthLeaveNote(long, "2026-12")], [null, "Sick days in 2026: 30. By law 15 at full pay, 15 at half pay.", "Sick days in 2026: 59. By law 15 at full pay, 30 at half pay, 14 unpaid."]);
+  assert.deepEqual(leaveNotes([entry("sick", "2026-05-04", "2026-05-05", 1.5)], "2026"), ["Sick days in 2026: 1.5. By law 1.5 at full pay."]);
+  // Exactly fifteen are all at full pay; a month without sick leave says nothing.
+  const some = [entry("sick", "2026-01-01", "2026-01-15"), entry("sick", "2026-03-10", "2026-03-10")];
+  assert.deepEqual(["2026-01", "2026-02", "2026-03", "2026-04"].map((period) => monthLeaveNote(some, period)), [null, null, "Sick days in 2026: 16. By law 15 at full pay, 1 at half pay.", null]);
+  // Over the end of the year each year counts its own days.
+  const over = [entry("sick", "2026-12-20", "2027-01-20")];
+  assert.deepEqual([leaveNotes(over, "2026")[0], leaveNotes(over, "2027")[0], monthLeaveNote(over, "2026-12")], ["Sick days in 2026: 12. By law 12 at full pay.", "Sick days in 2027: 20. By law 15 at full pay, 5 at half pay.", null]);
+  assert.equal(monthLeaveNote(over, "2027-01"), "Sick days in 2027: 20. By law 15 at full pay, 5 at half pay.");
+  // 60 days from 1 November: the last 15 begin on 16 December.
+  const child = [entry("maternity", "2026-11-01", "2026-12-30")];
+  assert.deepEqual([leaveNotes(child, "2026")[0], monthLeaveNote(child, "2026-11"), monthLeaveNote(child, "2026-12"), monthLeaveNote(child, "2027-01")], ["Maternity leave: 60 days. By law 45 at full pay, 15 at half pay.", null, "Maternity leave: 60 days. By law 45 at full pay, 15 at half pay.", null]);
+  assert.deepEqual(leaveNotes([entry("maternity", "2026-11-01", "2026-12-15"), entry("annual", "2026-01-01", "2026-03-01")], "2026"), []);
+});
+
+test("long sick leave is said in the month and on the payslip, and nothing is taken off", () => {
+  const { b, employee, leave, row, post } = books("Long sick LLC");
+  const ann = employee("Ann", { payMethod: "bank" });
+  leave(ann, "sick", "2026-01-10", "2026-02-10", 32);
+  for (const [type, day] of [["maternity", "2026-03-01"], ["parental", "2026-03-02"], ["bereavement", "2026-03-03"], ["study", "2026-03-04"]]) leave(ann, type, day, day, 1);
+  assert.deepEqual([row(JAN, ann).netMinor, row(JAN, ann).note], [900_000, "Sick days in 2026: 22. By law 15 at full pay, 7 at half pay."]);
+  assert.deepEqual([row(FEB, ann).netMinor, row("2026-03", ann).netMinor, row("2026-03", ann).note], [900_000, 900_000, null]);
+  assert.equal(getPayslipDefaults(b, u, ann, FEB).leaveNote, "Sick days in 2026: 32. By law 15 at full pay, 17 at half pay.");
+  post(JAN, ann);
+  assert.equal(row(JAN, ann).note, null, "posted: nothing to look at any more");
+});
+
+test("unpaid days typed on a payslip are listed with its number, less those recorded", () => {
+  const { b, employee, leave, type, post } = books("Typed list LLC");
+  const ann = employee("Ann");
+  const typed = () => getEmployeeLeave(b, u, getEmployee(b, u, ann)!).typed.map(({ number, period, daysMicros }) => [number, period, daysMicros / DAY]);
+  leave(ann, "unpaid", "2026-01-10", "2026-01-11", 2);
+  post(JAN, ann);
+  assert.deepEqual(typed(), []);
+  type(FEB, ann, 3);
+  const february = post(FEB, ann);
+  assert.deepEqual(typed(), [["PS-0002", FEB, 3]]);
+  // One of them gets its date later.
+  leave(ann, "unpaid", "2026-02-03", "2026-02-03", 1);
+  assert.deepEqual(typed(), [["PS-0002", FEB, 2]]);
+  voidPayslip(b, u, february);
+  assert.deepEqual(typed(), []);
 });
 
 test("days that can't be are refused, and so is one employee's leave under another's name", () => {

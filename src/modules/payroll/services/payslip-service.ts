@@ -21,7 +21,7 @@ import { assertAdvanceDeduction, openAdvances } from "./advance-service";
 import { readEmployee, type EmployeeRecord } from "./employee-service";
 import { availableGratuityProvision, gratuityCostAccountId, gratuityOwed, gratuityPaidByEmployee, isGratuityPayslipItem } from "./gratuity-accrual-service";
 import { readCorrections } from "./corrections";
-import { leaveBalances, recordedUnpaidLeave } from "./leave-service";
+import { leaveBalances, leaveNotesOf, recordedUnpaidLeave } from "./leave-service";
 import { advanceLines, basicAccountOf, correctionLines, differenceLine, holdsSalary, itemOfKind, leavePayOf, netOf, paidApartBy, payLines, salaryLines, type PayslipDraftLine } from "./pay-lines";
 import { assertPayslipAccounts, payrollPayableAccountId } from "./payroll-accounts";
 import { readEntries } from "./payroll-entries";
@@ -223,7 +223,7 @@ export function getPayslipDefaults(businessId: string, userId: string, employeeI
   const inactiveItems = items.filter((entry) => !entry.isActive && lines.some((line) => line.itemId === entry.id)).map(({ id, name, type, accountId, kind }) => ({ id, name, type, accountId, kind }));
   /** The month's salary is on this draft, and so not among the lines of a final payslip. */
   const salaryDraft = salaryDone?.status === "draft" ? salaryDone.number : null;
-  return { lines, inactiveItems, advances, existing, salaryDraft, payMethod: employee.payMethod, basicMinor: employee.basicSalaryMinor, leave: leavePayOf(paid, period), leavingDate: final?.lastDay ?? null };
+  return { lines, inactiveItems, advances, existing, salaryDraft, payMethod: employee.payMethod, basicMinor: employee.basicSalaryMinor, leave: leavePayOf(paid, period), leaveNote: leaveNotesOf(sqlite, period, employeeId)(employeeId), leavingDate: final?.lastDay ?? null };
 }
 
 /** Logs a change to a payslip. Pay amounts stay in payroll, not in the log. */

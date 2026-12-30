@@ -86,9 +86,11 @@ export const raiseInputSchema = z.object({
 });
 export type RaiseInput = z.input<typeof raiseInputSchema>;
 
-export const LEAVE_TYPES = ["annual", "sick", "unpaid", "other"] as const;
+export const LEAVE_TYPES = ["annual", "sick", "unpaid", "maternity", "parental", "bereavement", "study", "other"] as const;
 export type LeaveType = (typeof LEAVE_TYPES)[number];
-export const LEAVE_TYPE_LABELS: Record<LeaveType | "balance", string> = { annual: "Annual leave", sick: "Sick leave", unpaid: "Unpaid leave", other: "Other paid leave", balance: "Balance" };
+export const LEAVE_TYPE_LABELS: Record<LeaveType | "balance", string> = {
+  annual: "Annual leave", sick: "Sick leave", unpaid: "Unpaid leave", maternity: "Maternity leave", parental: "Parental leave", bereavement: "Bereavement leave", study: "Study leave", other: "Other paid leave", balance: "Balance",
+};
 
 export const leaveInputSchema = z.object({
   id: z.string().optional(),

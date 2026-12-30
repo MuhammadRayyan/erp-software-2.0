@@ -14,7 +14,7 @@ import { openAdvances, type OpenAdvance } from "./advance-service";
 import { readCorrections, readPaidTooMuch, type PaidTooMuch } from "./corrections";
 import { readEmployees, type EmployeeRecord } from "./employee-service";
 import { postGratuityAccrual, previewGratuityAccrual, type GratuityAccrualPreview } from "./gratuity-accrual-service";
-import { recordedUnpaidLeave } from "./leave-service";
+import { leaveNotesOf, recordedUnpaidLeave } from "./leave-service";
 import { holdsSalary, itemOfKind, leavePayOf, monthLines, netOf, paidApartBy, payLines, recordedDays, type PayslipDraftLine } from "./pay-lines";
 import { readPayslipItems, type PayslipItemRecord } from "./payslip-item-service";
 import { groupByEmployee, readEntries } from "./payroll-entries";
@@ -99,6 +99,7 @@ function readMonth(sqlite: Sqlite, period: string, employeeId?: string) {
   const payslips = readPayslips(sqlite, period, employeeId);
   const entries = readEntries(sqlite, period, employeeId);
   const recorded = recordedUnpaidLeave(sqlite, { since: period, until: period, employeeId });
+  const leaveNoteOf = leaveNotesOf(sqlite, period, employeeId);
   const corrections = readCorrections(sqlite, period, { employeeId });
   const advances = groupByEmployee(openAdvances(sqlite, { period, employeeId }));
   const last = new Map((sqlite.prepare("SELECT employee_id AS id, SUM(net_amount_minor) AS net FROM payslips WHERE period = ? AND document_status = 'posted' GROUP BY employee_id").all(shiftPeriod(period, -1)) as { id: string; net: number }[]).map((row) => [row.id, row.net]));
@@ -116,7 +117,7 @@ function readMonth(sqlite: Sqlite, period: string, employeeId?: string) {
     const { difference, earlier } = corrections.get(employee.id) ?? {};
     return payslip || isEmployed(employee, period)
       ? [{
-          employee, payslip, advances: advances.get(employee.id) ?? [],
+          employee, payslip, advances: advances.get(employee.id) ?? [], leaveNote: leaveNoteOf(employee.id),
           pay: { employee, period, items, entries: entries.get(employee.id), leaveMicros: recorded(employee.id, period, employee.leavingDate), difference, earlier, paidApart: new Set(others.flatMap((entry) => paidApartBy(entry.lines))) },
         }]
       : [];
@@ -187,7 +188,7 @@ function rowOf(person: Person, month: Month, period: string, money: (minor: numb
     ...tooMuchOf(payslip, month, money), ...(payslip ? payslipOf(payslip) : { payslip: null, status: lines.some((line) => line.type === "earnings") ? "not_made" as const : "no_salary" as const, netMinor, toPayMinor: 0 }),
     ...figuresOf(employee, lines, month),
     lastNetMinor: month.last.get(employee.id) ?? null, days: worked === null ? null : `${worked} of ${daysInPeriod(period)} days`,
-    ...(payslip && payslip.status !== "draft" ? {} : { note: noteOf(person, lines, netMinor, period, money) }),
+    ...(payslip && payslip.status !== "draft" ? {} : { note: [noteOf(person, lines, netMinor, period, money), person.leaveNote].filter(Boolean).join(" ") || null }),
   };
 }
 

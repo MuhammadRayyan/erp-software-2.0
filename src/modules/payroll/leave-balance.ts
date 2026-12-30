@@ -23,6 +23,18 @@ export function earnedLeaveMicros(joined: string, until: string, daysAYear: numb
   return daysAYear * 1_000_000 + perDay(daysBetweenIso(yearDone, until) + 1, daysAYear);
 }
 
+/**
+ * The same with unpaid leave taken off the service (Labour Law, Article 33(2)),
+ * as gratuity has it: whole days of it, as recorded. Without a joining date it is
+ * counted from `since`.
+ */
+function earnedUntil(employee: LeaveEmployee, entries: readonly LeaveEntry[], since: string, until: string) {
+  const { joiningDate: joined, annualLeaveDays } = employee;
+  const unpaid = Math.floor(entries.reduce((days, entry) => (entry.type === "unpaid" ? days + leaveDaysBetween(entry, joined, until) : days), 0) / DAY);
+  const served = addDaysIso(until, -unpaid);
+  return joined ? earnedLeaveMicros(joined, served, annualLeaveDays) : perDay(daysBetweenIso(since, served), annualLeaveDays);
+}
+
 /** Leave lies inside the time of employment: what stands in the way of a first and last day, for the field it belongs to. */
 export function outsideEmployment({ name, joiningDate, leavingDate }: { name: string; joiningDate: string | null; leavingDate: string | null }, fromDate: string, toDate: string): { fromDate?: string; toDate?: string } {
   return {
@@ -76,7 +88,7 @@ const paidOf = (paidOut: readonly LeavePaidOut[], from: string, until: string | 
  * last working day says nothing.
  */
 function startOf(employee: LeaveEmployee, entries: readonly LeaveEntry[], until: string) {
-  const { joiningDate: joined, leavingDate, annualLeaveDays } = employee;
+  const { joiningDate: joined, leavingDate } = employee;
   const balances = entries.filter((entry) => entry.type === "balance" && !(joined && entry.fromDate < joined) && !(leavingDate && entry.fromDate > leavingDate));
   let index = balances.findLastIndex((entry) => entry.fromDate <= until);
   const isKnown = [until, entries.find((entry) => entry.type === "annual")?.fromDate, employee.createdAt.slice(0, 10)].some((date) => date && joined && date < addMonths(joined, 12));
@@ -85,8 +97,7 @@ function startOf(employee: LeaveEmployee, entries: readonly LeaveEntry[], until:
   if (!opening && !isKnown) return null;
   const since = opening?.fromDate ?? joined!;
   // A balance holds what was earned up to its day, and none of the leave from that day on.
-  const earnedMicros = until < since ? 0 : !joined ? perDay(daysBetweenIso(since, until), annualLeaveDays)
-    : earnedLeaveMicros(joined, until, annualLeaveDays) - (opening ? earnedLeaveMicros(joined, since, annualLeaveDays) : 0);
+  const earnedMicros = until < since ? 0 : earnedUntil(employee, entries, since, until) - (opening ? earnedUntil(employee, entries, since, since) : 0);
   const later = balances.slice(index + 1);
   // Leave from the day of the next balance on comes off that one; none is taken after somebody left.
   return { since, isSet: Boolean(opening), openingMicros: opening?.daysMicros ?? 0, earnedMicros, later, until: later.length ? dayBefore(later[0].fromDate) : leavingDate };
