@@ -31,7 +31,7 @@ export function readStartingBalance(sqlite: Database.Database, ledgerId: string 
 }
 
 /** For the account's form: nothing for a person who may not change opening balances. */
-export function startingBalanceForForm(businessId: string, userId: string, ledgerId: string | null) {
+export function getStartingBalanceForForm(businessId: string, userId: string, ledgerId: string | null) {
   if (!hasActionPermission(businessId, userId, "settings", "edit") || !hasActionPermission(businessId, userId, "accounting", "post")) return null;
   const { dayIsShared, ...startingBalance } = readStartingBalance(getBusinessDb(businessId, userId).sqlite, ledgerId);
   return { startingBalance, dayIsShared };

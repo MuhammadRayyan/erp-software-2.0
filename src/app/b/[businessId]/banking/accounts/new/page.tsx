@@ -1,7 +1,7 @@
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessDb } from "@/core/db/business";
-import { startingBalanceForForm } from "@/modules/banking/starting-balance-service";
+import { getStartingBalanceForForm } from "@/modules/banking/starting-balance-service";
 import { BankAccountForm } from "@/modules/banking/bank-account-form";
 import { listCurrencies } from "@/modules/currency/currency";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -12,7 +12,7 @@ export default async function NewBankAccountPage({ params, searchParams }: { par
   const isCash = type === "cash";
   const { user, access } = await requireModule(businessId, "banking");
   const currencies = listCurrencies(getBusinessDb(businessId, user.id).sqlite, true).map((currency) => ({ code: currency.code, name: currency.name }));
-  const starting = startingBalanceForForm(businessId, user.id, null);
+  const starting = getStartingBalanceForForm(businessId, user.id, null);
   const title = isCash ? "New cash account" : "New bank account";
   return (
     <div className="page-container">

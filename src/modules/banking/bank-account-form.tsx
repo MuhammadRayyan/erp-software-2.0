@@ -84,7 +84,7 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
         <FieldError name="currencyCode" message={errors.currencyCode?.message} /></div>
       {initial.startingBalance && (
         <div className="space-y-1.5">
-          <div className="flex flex-wrap gap-4">
+          <div className="flex flex-wrap items-end gap-4">
             <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}>
               <div className="flex items-center gap-1.5"><Label htmlFor="startingAmount">Starting balance ({currencyCode || baseCurrency})</Label><InfoTip label="About the starting balance">What was in it on that day. Type money you owed, as on a credit card, with a minus.</InfoTip></div>
               <Input id="startingAmount" inputMode="decimal" {...register("startingBalance.amount")} {...fieldErrorProps("startingAmount", errors.startingBalance?.amount)} />

@@ -20,7 +20,7 @@ const { getBusinessBasics, saveBusinessBasics } = await import("../../src/module
 const { businessBasicsSchema } = await import("../../src/modules/onboarding/business-basics-input");
 const { getStartedFor, hasOpeningBalances, hasPostedAnything } = await import("../../src/modules/onboarding/setup-checklist-service");
 const { getBankAccount, saveBankAccount, listBankAccounts } = await import("../../src/modules/banking/bank-account-service");
-const { readStartingBalance, startingBalanceForForm } = await import("../../src/modules/banking/starting-balance-service");
+const { readStartingBalance, getStartingBalanceForForm } = await import("../../src/modules/banking/starting-balance-service");
 const { getOpeningBalances, saveOpeningBalances } = await import("../../src/modules/accounting/services/opening-balances-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { getActiveTaxCodes } = await import("../../src/modules/accounting/services/tax-code-service");
@@ -177,7 +177,7 @@ test("closed books and missing rights: the balance is refused, the rest of the a
   const main = account("Main", { amount: "100" });
   const { userId: clerk } = await createAndAddBusinessUser(b, u, { name: "Clerk", email: "clerk@first-day.test", password: "password123", role: "standard", capabilities: { banking: ["view", "create", "edit"] } } as never);
   const save = (who: string, name: string, amount?: string) => saveBankAccount(b, who, { name, currencyCode: "AED", ...(amount === undefined ? {} : { startingBalance: { amount, date: DAY, rate: "" } }) } as never, main);
-  assert.equal(startingBalanceForForm(b, clerk, BANK), null, "the form doesn't ask him");
+  assert.equal(getStartingBalanceForForm(b, clerk, BANK), null, "the form doesn't ask him");
   save(clerk, "Main renamed");
   assert.throws(() => save(clerk, "Main", "999"));
   assert.equal(getBankAccount(b, u, main)!.name, "Main renamed", "refused as a whole");

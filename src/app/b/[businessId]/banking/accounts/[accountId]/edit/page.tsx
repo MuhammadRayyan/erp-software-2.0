@@ -3,7 +3,7 @@ import { PageHeader } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessDb } from "@/core/db/business";
-import { startingBalanceForForm } from "@/modules/banking/starting-balance-service";
+import { getStartingBalanceForForm } from "@/modules/banking/starting-balance-service";
 import { BankAccountForm } from "@/modules/banking/bank-account-form";
 import { bankAccountToInput, getBankAccount, isBankAccountCurrencyLocked } from "@/modules/banking/bank-account-service";
 import { deactivateQuestion } from "@/modules/banking/words";
@@ -16,7 +16,7 @@ export default async function EditBankAccountPage({ params }: { params: Promise<
   const account = getBankAccount(businessId, user.id, accountId);
   if (!account) notFound();
   const currencies = listCurrencies(getBusinessDb(businessId, user.id).sqlite, true).map((currency) => ({ code: currency.code, name: currency.name }));
-  const starting = startingBalanceForForm(businessId, user.id, account.ledger_account_id);
+  const starting = getStartingBalanceForForm(businessId, user.id, account.ledger_account_id);
   const title = account.is_cash_account ? "Edit cash account" : "Edit bank account";
   return (
     <div className="page-container">
