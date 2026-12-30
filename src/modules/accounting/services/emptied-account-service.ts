@@ -11,6 +11,9 @@ import { closedPeriodText } from "./financial-lock-service";
  * change on, so an edit or a deletion takes exactly its own part back. A closed
  * month stays as it is; what is left there is closed on the next day the
  * account is at zero, or by the valuation at month end.
+ *
+ * A valuation of an account that was emptied before it, by an entry that came
+ * in late, valued money that was gone: what it booked goes back inside it.
  */
 
 /** The two lines of an emptied account stand behind all others of their entry; the place tells them apart. */
@@ -53,6 +56,17 @@ function closeEmptied(sqlite: Database.Database, account: string, fromDate: stri
       AND EXISTS (SELECT 1 FROM journal_lines jl WHERE jl.journal_entry_id = je.id AND jl.account_id = ?)
     ORDER BY je.posted_at DESC, je.rowid DESC LIMIT 1
   `);
+  // On a day with a valuation only: that one, and the account its own difference is on.
+  const valuation = sqlite.prepare(`
+    SELECT je.id, MAX(${FIRST_POSITION} - 1, (SELECT MAX(position) FROM journal_lines WHERE journal_entry_id = je.id)) + 1 AS position,
+      COALESCE((
+        SELECT jl.account_id FROM journal_lines jl WHERE jl.journal_entry_id = je.id AND jl.position < ${FIRST_POSITION}
+          AND jl.account_id NOT IN (SELECT account_id FROM fx_revaluation_lines WHERE revaluation_id = je.source_id) LIMIT 1
+      ), (SELECT unrealized_fx_account_id FROM business_accounting_settings WHERE id = 'default')) AS unrealized
+    FROM journal_entries je WHERE je.date = ? AND je.status = 'posted' AND je.source_type GLOB 'fx_revaluation*'
+      AND EXISTS (SELECT 1 FROM journal_lines jl WHERE jl.journal_entry_id = je.id AND jl.account_id = ?)
+    ORDER BY je.posted_at DESC, je.rowid DESC LIMIT 1
+  `);
   const insert = sqlite.prepare(`
     INSERT INTO journal_lines (id, journal_entry_id, account_id, description, debit_minor, credit_minor, position, currency_amount_minor)
     VALUES (?, ?, ?, 'Exchange difference of the emptied account', ?, ?, ?, ?)
@@ -61,11 +75,12 @@ function closeEmptied(sqlite: Database.Database, account: string, fromDate: stri
   for (const day of days) {
     const left = day.base + booked;
     if (left === 0 || closed(day.date)) continue;
-    const entry = lastEntry.get(day.date, account) as { id: string; position: number } | undefined;
-    if (!entry) continue;
     const [worthLess, amount] = [left > 0, Math.abs(left)];
+    const result = worthLess ? fx.loss : fx.gain;
+    const entry = (lastEntry.get(day.date, account) ?? valuation.get(day.date, account)) as { id: string; position: number; unrealized?: string } | undefined;
+    if (!entry) continue;
     insert.run(randomUUID(), entry.id, account, worthLess ? 0 : amount, worthLess ? amount : 0, entry.position, 0);
-    insert.run(randomUUID(), entry.id, worthLess ? fx.loss : fx.gain, worthLess ? amount : 0, worthLess ? 0 : amount, entry.position + 1, null);
+    insert.run(randomUUID(), entry.id, entry.unrealized ?? result, worthLess ? amount : 0, worthLess ? 0 : amount, entry.position + 1, null);
     booked -= left;
   }
 }
