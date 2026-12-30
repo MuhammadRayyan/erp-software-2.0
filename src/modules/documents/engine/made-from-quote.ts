@@ -73,13 +73,13 @@ export function ordersOfQuotes(sqlite: Sqlite, side: QuoteSide, quoteId?: string
 }
 
 /** For the quote field of an order's form: what each quote has already, by quote id. One read for all of them. */
-export function quoteUses(businessId: string, userId: string, side: QuoteSide): (quoteId: string) => { orders: { id: string; number: string; href: string }[]; withoutOrder: { number: string; href: string }[] } {
+export function quoteUses(businessId: string, userId: string, side: QuoteSide): (quoteId: string) => { orders: { id: string; number: string; href: string }[]; withoutOrder: { number: string; href: string; goesAlong: boolean }[] } {
   const { sqlite } = getBusinessDb(businessId, userId);
   const orders = Map.groupBy(ordersOfQuotes(sqlite, side), (row) => row.quoteId);
   const loose = Map.groupBy(madeWithoutOrder(sqlite, side), (row) => row.quoteId);
   const href = (path: string) => `/b/${businessId}${path}`;
   return (quoteId) => ({
     orders: (orders.get(quoteId) ?? []).map(({ id, number, path }) => ({ id, number, href: href(path) })),
-    withoutOrder: (loose.get(quoteId) ?? []).map(({ number, path }) => ({ number, href: href(path) })),
+    withoutOrder: (loose.get(quoteId) ?? []).map(({ number, path, sent }) => ({ number, href: href(path), goesAlong: !sent })),
   });
 }

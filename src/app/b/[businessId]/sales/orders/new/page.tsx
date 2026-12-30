@@ -94,6 +94,7 @@ export default async function NewOrderPage({
       <PageHeader title="New sales order" />
       <VatQuestion businessId={businessId} userId={user.id} />
       <SalesOrderForm
+        key={query.quoteId ?? "new"}
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-order", null, [{ documentType: "sales-quote", documentId: sourceQuote?.quote.id }])} termsOptions={termsOptions}
         businessId={businessId}
         taxDefaults={taxDefaults}
@@ -131,6 +132,9 @@ export default async function NewOrderPage({
           expectedDate: "",
           // The customer's PO number comes with their order (as when a quote is converted); the quote is linked as the order's quote.
           reference: "",
+          // Notes from before there were sections still print.
+          notes: sourceQuote?.quote.notes ?? "",
+          terms: sourceQuote?.quote.terms ?? "",
           amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
           ...documentDiscountInputOf(sourceQuote?.quote),
           ...(sourceQuote ? documentSectionsInputOf(sourceQuote.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),

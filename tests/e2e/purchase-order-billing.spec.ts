@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 import { selectComboboxByIndex } from "./helpers/combobox";
 import { paperField } from "./helpers/paper";
+import { choosePart, convertTo } from "./helpers/convert";
 
 // Set PO_BILLING_SHOTS to a folder to save screenshots of each step.
 const shotsDir = process.env.PO_BILLING_SHOTS;
@@ -19,16 +20,11 @@ const overviewRow = (scope: Page | Locator, label: string) => {
   return scope.locator('table[aria-label="Invoicing of the order"] tr').filter({ has: page.locator("th", { hasText: new RegExp(`^${label}$`) }) }).first();
 };
 
-/** The order's "Convert to invoice" dialog, then on to the bill form with that part filled in. */
-async function billPart(page: Page, mode: "Full" | "Remaining" | "Percentage" | "Amount", value?: string, expectPreview?: string) {
-  await page.getByRole("button", { name: "Convert to invoice" }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("radio", { name: mode }).or(dialog.getByRole("button", { name: mode, exact: true })).or(dialog.getByRole("tab", { name: mode })).first().click();
-  if (mode === "Percentage") await dialog.getByLabel("Percentage of the order").fill(value!);
-  if (mode === "Amount") await dialog.locator("#convert-amount").fill(value!);
-  if (expectPreview) await expect(overviewRow(dialog, "This invoice")).toContainText(expectPreview);
-  await dialog.getByRole("button", { name: "Continue" }).click();
+/** "Convert to purchase invoice" on the order: the form, with this part filled in. */
+async function billPart(page: Page, mode: "Everything left" | "Percentage" | "Amount", value?: string, price?: string) {
+  await convertTo(page, "purchase invoice");
   await expect(page).toHaveURL(/\/purchases\/invoices\/new\?orderId=/);
+  await choosePart(page, mode, value, price);
 }
 
 async function saveAndPostBill(page: Page, supplierInvoiceNo: string) {
@@ -70,7 +66,7 @@ test.describe("Billing a purchase order in parts", () => {
     await expect(page.getByRole("region", { name: "Receiving", exact: true })).toHaveCount(0);
 
     // 1. 50%: the bill form opens with half of the order; our PO number is the link, not the reference.
-    await billPart(page, "Percentage", "50", "20,000.00");
+    await billPart(page, "Percentage", "50", "20000.00");
     await expect(page.getByLabel("Line 1 unit price")).toHaveValue("20000.00");
     await expect(page.getByLabel("Line 1 quantity")).toHaveValue("1");
     await shot(page, "01-bill-form-50");
@@ -85,7 +81,7 @@ test.describe("Billing a purchase order in parts", () => {
     await expect(overviewRow(page, "Balance due")).toContainText("21,000.00");
 
     // 2. The rest: the order closes.
-    await billPart(page, "Remaining", undefined, "20,000.00");
+    await billPart(page, "Everything left", undefined, "20000.00");
     await saveAndPostBill(page, `INV-B-${Date.now()}`);
     await page.goto(orderUrl);
     await expect(page.getByText("Completed").first()).toBeVisible();
@@ -107,7 +103,7 @@ test.describe("Billing a purchase order in parts", () => {
     await expect(page.getByText("Partly invoiced").first()).toBeVisible();
     await openDetails(page);
     await expect(overviewRow(page, "Remaining")).toContainText("3,150.00");
-    await billPart(page, "Remaining", undefined, "3,000.00");
+    await billPart(page, "Everything left", undefined, "3000.00");
     await expect(page.getByLabel("Line 1 description")).toHaveValue("Variation: extra bracing");
     await expect(page.getByLabel("Line 2 description")).toHaveCount(0);
     await saveAndPostBill(page, `INV-C-${Date.now()}`);

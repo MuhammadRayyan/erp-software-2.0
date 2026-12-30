@@ -33,10 +33,22 @@ import {
 } from "./purchase-invoice-service";
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
+import { cleanPartChoice, type InvoicePartChoice, type InvoiceSourceIds } from "@/modules/documents/invoice-part";
+import { purchaseInvoicePart } from "./bill-start";
 
 export type PurchaseInvoiceActionResult = { error?: string; saved?: SavedAnswer; links?: DocumentLink[]; fieldErrors?: Record<string, string[]> };
 
 const SECTION = "purchases/invoices";
+
+/** The lines of another part of the order or pro forma, for a form that is open. */
+export async function purchaseInvoicePartAction(businessId: string, source: InvoiceSourceIds, choice: InvoicePartChoice) {
+  try {
+    const { user } = await requirePermission(businessId, "purchases", "create");
+    return { part: purchaseInvoicePart(businessId, user.id, source ?? {}, cleanPartChoice(choice)) };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The amount could not be worked out.") };
+  }
+}
 
 export async function savePurchaseInvoiceAction(
   businessId: string,

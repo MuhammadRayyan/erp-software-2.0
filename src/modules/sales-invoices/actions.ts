@@ -44,9 +44,21 @@ export type InvoiceActionResult = {
 };
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
+import { cleanPartChoice, type InvoicePartChoice, type InvoiceSourceIds } from "@/modules/documents/invoice-part";
+import { salesInvoicePart } from "./invoice-start";
 const customFieldValuesSchema = z.record(z.string(), z.string()).optional();
 
 const SECTION = "sales/invoices";
+
+/** The lines of another part of the order, quote or pro forma, for a form that is open. */
+export async function salesInvoicePartAction(businessId: string, source: InvoiceSourceIds, choice: InvoicePartChoice) {
+  try {
+    const { user } = await requirePermission(businessId, "sales", "create");
+    return { part: salesInvoicePart(businessId, user.id, source ?? {}, cleanPartChoice(choice)) };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The amount could not be worked out.") };
+  }
+}
 
 export async function createInvoiceAction(
   businessId: string,

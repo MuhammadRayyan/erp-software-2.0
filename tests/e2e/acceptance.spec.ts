@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { reconcileBusinessDatabase } from "../../src/core/db/reconciliation";
 import { login } from "./helpers/session";
 import { selectComboboxOption } from "./helpers/combobox";
+import { convertTo } from "./helpers/convert";
 
 type Fixture = { businessId: string; foreignBusinessId: string; databasePath: string; payrollDatabasePath: string; customerId: string; supplierId: string; bankAccountId: string; taxCodeId: string; incomeAccountId: string; expenseAccountId: string; payslipId: string };
 function fixture(): Fixture { return JSON.parse(readFileSync(process.env.ERP_BROWSER_META!, "utf8")); }
@@ -51,20 +52,15 @@ for (const purchase of [false, true]) {
     await expect(page).toHaveURL(new RegExp(`/${area}/quotes/[a-f0-9-]{36}(?:\\?.*)?$`));
     const quoteId = new URL(page.url()).pathname.split("/").pop()!;
     await page.getByRole("button", { name: "Issue quote", exact: true }).click();
-    await page.getByRole("button", { name: /convert to order/i }).click();
+    await convertTo(page, "order");
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/orders/[a-f0-9-]{36}(?:\\?.*)?$`));
     const orderId = new URL(page.url()).pathname.split("/").pop()!;
     await page.getByRole("button", { name: /issue order|activate order/i }).click();
-    await page.getByRole("button", { name: /convert to invoice|create invoice|create bill/i }).click();
-    // An order asks how much to invoice; the whole order ("Full") is the default. A sales order makes a
-    // draft invoice; a purchase order continues to the bill form, filled in.
-    await page.getByRole("dialog").getByRole("button", { name: purchase ? "Continue" : "Create draft invoice" }).click();
-    if (purchase) {
-      // A bill opens prefilled from the order; the supplier's invoice number must be typed in.
-      await expect(page).toHaveURL(/\/purchases\/invoices\/new\?orderId=/);
-      await page.getByLabel(/^Supplier invoice no\./).fill(`SUP-ACC-${Date.now()}`);
-      await page.getByRole("button", { name: "Save draft", exact: true }).click();
-    }
+    // The form opens with everything that is left; the supplier's invoice number must be typed in.
+    await convertTo(page, purchase ? "purchase invoice" : "invoice");
+    if (purchase) await page.getByLabel(/^Supplier invoice no\./).fill(`SUP-ACC-${Date.now()}`);
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/invoices/[a-f0-9-]{36}(?:\\?.*)?$`));
     const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
     await page.getByRole("button", { name: /post (purchase )?invoice/i }).click();

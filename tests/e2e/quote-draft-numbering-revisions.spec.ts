@@ -54,7 +54,7 @@ test.describe("Quote draft numbering and revisions", () => {
     const r1Url = page.url();
     await expect(page.getByText(`${base} stays in force until this revision is issued.`)).toBeVisible();
     await page.goto(quoteUrl);
-    await expect(page.getByRole("button", { name: "Convert to order" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Convert", exact: true })).toBeVisible();
     await revisionOffered(page, false);
     await page.getByText("Revision 1 is a draft").getByRole("link", { name: `${base}-R1` }).click();
     await page.getByRole("button", { name: "Issue Quote" }).click();

@@ -36,7 +36,10 @@ import {
   firstMissingRequiredCustomField,
   haveCustomFieldValuesChanged,
 } from "@/modules/custom-fields/custom-field-display";
-import { createInvoiceAction, updateInvoiceAction, type InvoiceActionResult } from "./actions";
+import { useFillFrom } from "@/hooks/use-fill-from";
+import { InvoicePartBar } from "@/components/documents/invoice-part-bar";
+import type { InvoicePartOf } from "@/modules/documents/invoice-part";
+import { createInvoiceAction, salesInvoicePartAction, updateInvoiceAction, type InvoiceActionResult } from "./actions";
 import { invoiceInputSchema, type InvoiceInput } from "./invoice-input";
 import type { DocumentStatus, InvoiceSaveIntent } from "./invoice-service";
 import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
@@ -73,6 +76,7 @@ export function InvoiceForm({
   invoiceId,
   documentStatus = "draft",
   customers,
+  partOf,
   paymentTerms,
   salesAccounts,
   taxCodes,
@@ -104,6 +108,8 @@ export function InvoiceForm({
   businessId: string;
   invoiceId?: string;
   documentStatus?: DocumentStatus;
+  /** A new one made from an order, quote or pro forma: how much of it is asked on top. */
+  partOf?: InvoicePartOf | null;
   customers: CustomerOption[];
   /** The due date of a draft follows its date and customer. */
   paymentTerms?: PaymentTermRules;
@@ -154,7 +160,10 @@ export function InvoiceForm({
     keep: !onDefaultSave,
   });
   const { register, control, handleSubmit, setError, setValue, getValues, formState: { errors, isSubmitting } } = form;
-  const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
+  const { fields, append, remove, insert, move, replace } = useFieldArray({ control, name: "lines" });
+  const fillFrom = useFillFrom(form, initial, !invoiceId && !onDefaultSave && !initial.deliveryNoteId);
+  // Why the lines don't fit the part chosen on top yet.
+  const partBusy = useRef("");
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lines: initial.lines });
 
@@ -258,7 +267,8 @@ export function InvoiceForm({
 
   async function save(values: InvoiceInput, intent: InvoiceSaveIntent, afterSave: "view" | "new" | "email" = "view") {
     setServerError("");
-    if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
+    const busy = sectionSlots.busy || partBusy.current;
+    if (busy) return refuseSave(setError, setServerError, busy);
     const missingCustomField = firstMissingRequiredCustomField(customFields, customValues);
     if (missingCustomField) return refuseSave(setError, setServerError, `"${missingCustomField}" is required.`);
     const discountError = documentDiscountError(values, minorUnit);
@@ -307,7 +317,21 @@ export function InvoiceForm({
   return (
     <>
     <DocumentWorkspaceLayout
-      banner={<UnfinishedBanner unfinished={form.unfinished} />}
+      banner={<>
+        <UnfinishedBanner unfinished={form.unfinished} />
+        {partOf && (
+          <InvoicePartBar
+            of={partOf}
+            load={(choice) => salesInvoicePartAction(businessId, partOf.source, choice)}
+            onPart={(part) => {
+              replace(part.lines as InvoiceInput["lines"]);
+              setValue("documentDiscountType", part.documentDiscountType, { shouldDirty: true });
+              setValue("documentDiscountValue", part.documentDiscountValue, { shouldDirty: true });
+            }}
+            onBusy={(why) => { partBusy.current = why; }}
+          />
+        )}
+      </>}
       serverError={serverError}
       serverErrorLinks={errorLinks}
       headerTitle="Invoice details"
@@ -359,6 +383,7 @@ export function InvoiceForm({
                         if (!getValues("customerId")) setValue("customerId", ord.customerId);
                         if (!getValues("reference") && ord.customerReference) setValue("reference", ord.customerReference);
                       }
+                      fillFrom("orderId", next);
                     }}
                     allowClear
                     clearLabel="No linked sales order"
@@ -387,6 +412,7 @@ export function InvoiceForm({
                     if (q) {
                       if (!getValues("customerId")) setValue("customerId", q.customerId);
                     }
+                    fillFrom("quoteId", next);
                   }}
                   allowClear
                   clearLabel="No linked quote"

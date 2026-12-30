@@ -5,6 +5,7 @@ import { andList, shortList } from "@/lib/and-list";
 import type { DocumentLink } from "@/lib/document-links";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getOrderFulfilment, SALES_FULFILMENT, type FulfilmentSide } from "@/modules/documents/engine/order-fulfilment";
+import { takenFromQuote } from "@/modules/documents/engine/order-takes-quote";
 import { notFullyCredited } from "@/modules/documents/engine/order-invoicing";
 
 /** Why an order isn't cancelled. `completes`: it is marked as completed instead, which leaves what was made from it as it is. */
@@ -27,7 +28,9 @@ export function orderCancelBlock(sqlite: Database.Database, side: FulfilmentSide
   const goods = (sqlite.prepare(`SELECT id, ${side.documentNumber} AS number, document_status AS status FROM ${side.documents}
     WHERE ${side.documentOrder} = ? AND document_status <> 'void' ORDER BY date, created_at, rowid`).all(orderId) as Omit<Made, "path">[])
     .map((row) => ({ ...row, path: `${base}/${sales ? "delivery-notes" : "goods-receipts"}/${row.id}` }));
-  const made: Made[] = [...invoices, ...goods];
+  // What the order took over from its quote goes back there.
+  const returns = new Set(takenFromQuote(sqlite, sales ? "sales" : "purchases", orderId).map((document) => document.id));
+  const made: Made[] = [...invoices, ...goods].filter((document) => !returns.has(document.id));
   if (!made.length) return null;
   const linksOf = (documents: readonly Made[]): DocumentLink[] => documents.map(({ number, path }) => ({ number, path }));
   const names = (documents: readonly Made[]) => shortList(documents.map((document) => document.number));
@@ -38,8 +41,8 @@ export function orderCancelBlock(sqlite: Database.Database, side: FulfilmentSide
     return { text: `${names(made)} ${several ? "are drafts" : made[0].status === "draft" ? "is a draft" : "is waiting for approval and was"} made from this order. ${made.some((document) => document.status !== "draft") ? "Take it back and delete" : "Delete"} ${several ? "them" : "it"} first.`, links: linksOf(made), completes: false };
   }
 
-  const cameIn = goods.filter((document) => document.status === "posted");
-  const billed = invoices.filter((document) => document.status === "posted");
+  const cameIn = goods.filter((document) => posted.includes(document));
+  const billed = invoices.filter((document) => posted.includes(document));
   const { doneByLine, surplusMicros } = getOrderFulfilment(sqlite, side, orderId);
   const lines = sqlite.prepare(`SELECT quantity_micros FROM ${order.orderLines} WHERE ${order.orderLineOrder} = ?`).pluck().all(orderId) as number[];
   const doneMicros = [...doneByLine.values()].reduce((sum, micros) => sum + micros, surplusMicros);

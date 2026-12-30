@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
 import { selectComboboxOption } from './helpers/combobox';
 import { saveDraftThen } from "./helpers/document-actions";
+import { convertTo } from './helpers/convert';
 
 test.describe('Purchases Deep Workflow Testing', () => {
   test.beforeEach(async ({ page }) => {
@@ -40,11 +41,11 @@ test.describe('Purchases Deep Workflow Testing', () => {
     await saveDraftThen(page, /Issue Quote/i);
     
     // Wait for the quote view to render with the convert button
-    await expect(page.getByRole('button', { name: /convert to order/i })).toBeVisible();
 
     // 4. Convert to Purchase Order
-    await page.getByRole('button', { name: /convert to order/i }).click();
-    await expect(page).toHaveURL(/.*\/orders\/.*/);
+    await convertTo(page, 'order');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(page).toHaveURL(/.*\/orders\/[a-f0-9-]{36}/);
     
     // We are now on the Purchase Order view, but it's a Draft. We need to edit to issue it.
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
@@ -52,11 +53,8 @@ test.describe('Purchases Deep Workflow Testing', () => {
     
     await saveDraftThen(page, /Issue Order/i);
     
-    await expect(page.getByRole('button', { name: 'Convert to invoice' })).toBeVisible({ timeout: 30000 });
-
-    // 5. Convert to Purchase Invoice: the whole order (Full), then the bill form opens prefilled.
-    await page.getByRole('button', { name: 'Convert to invoice' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
+    // 5. Convert to purchase invoice: the form opens with everything that is left.
+    await convertTo(page, 'purchase invoice');
     // The supplier's invoice number is required.
     await expect(page).toHaveURL(/.*\/purchases\/invoices\/new\?orderId=/);
     await page.getByLabel(/^Supplier invoice no\./).fill(`SUP-${Date.now()}`);

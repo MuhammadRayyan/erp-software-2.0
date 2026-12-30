@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch, type Control } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
+import { useFillFrom, type FillSource } from "@/hooks/use-fill-from";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { DocumentLineTable, DocumentWorkspaceLayout, LineColumnsMenu, useDocumentColumnVisibility } from "@/components/documents";
 import { plainAmountMinor } from "@/components/documents/document-line-table";
@@ -150,6 +151,7 @@ export function StockDocumentForm({
   const form = useSaveForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "", updatesStock: stockKept && initial.updatesStock !== false } }, { beside: extras.beside });
   const { register, control, handleSubmit, setError, setValue, getValues, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
+  const fillFrom = useFillFrom(form, initial, !documentId);
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const columns = useDocumentColumnVisibility({ lines: initial.lines, discounts: false, lineTaxCodes: false });
   const [pricesShown, setPricesShown] = useState(!price.optional);
@@ -190,7 +192,7 @@ export function StockDocumentForm({
 
   const listHref = `/b/${businessId}${config.basePath}`;
   const partyError = errors[party.field]?.message as string | undefined;
-  const linkField = ([field, label]: readonly [string, string], options: StockDocumentLinkOption[]) => (
+  const linkField = (source: FillSource, [field, label]: readonly [string, string], options: StockDocumentLinkOption[]) => (
     <FormRevealField className="md:col-span-3" control={control} setValue={setValue} names={[field]} label={label} contentClassName={FIELD_WIDTH.md}>
       <Controller
         control={control}
@@ -206,6 +208,7 @@ export function StockDocumentForm({
               input.onChange(next);
               const chosen = options.find((option) => option.id === next);
               if (chosen && !getValues(party.field)) setValue(party.field, chosen.partyId, { shouldDirty: true });
+              fillFrom(source, next);
             }}
             allowClear
             clearLabel={`No ${label.toLowerCase()}`}
@@ -284,9 +287,9 @@ export function StockDocumentForm({
             />
           )}
           </Held>
-          {linkField(links.quote, quotes)}
-          {linkField(links.order, orders)}
-          {linkField(links.invoice, invoices)}
+          {linkField("quoteId", links.quote, quotes)}
+          {linkField("orderId", links.order, orders)}
+          {linkField("invoiceId", links.invoice, invoices)}
           <Held when={holds(held, "projects")}><FormRevealField className="md:col-span-3" control={control} setValue={setValue} names={["projectId"]} label="Project" contentClassName={FIELD_WIDTH.md}>
             <Controller
               control={control}

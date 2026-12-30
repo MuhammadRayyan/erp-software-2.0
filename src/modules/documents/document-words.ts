@@ -15,6 +15,8 @@ export const DOCUMENT_WORDS = {
   /** Money that came in for an invoice, and credit used on it. */
   received: "Received",
   credited: "Credited",
+  /** On an invoice for goods of which an earlier one asked for a part. */
+  alreadyInvoiced: "Less: already invoiced",
   unitPrice: "Unit price",
   unitPriceInclVat: "Unit price incl. VAT",
   amount: "Amount",
@@ -37,6 +39,14 @@ export const DOCUMENT_WORDS = {
   /** The title of a sales quote on paper. */
   quotation: "QUOTATION",
 } as const;
+
+/**
+ * Convert: one word for making the next document from this one, on its page and
+ * in its row's menu. It always opens the next one's form, filled in with what
+ * is left; nothing is stored before Save, and Cancel leads back.
+ */
+export const CONVERT = "Convert";
+export const convertTo = (noun: string) => `${CONVERT} to ${noun}`;
 
 export const totalIn = (currency: string) => `Total in ${currency}`;
 export const vatIn = (currency: string) => `VAT in ${currency}`;

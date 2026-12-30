@@ -7,14 +7,10 @@ import { actionFieldErrors } from "@/lib/action-result";
 
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
-import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
 import { salesQuoteInputSchema } from "./quote-input";
 import { cancelSalesQuote, closeSalesQuote, declineSalesQuote, reopenSalesQuote, makeSalesQuoteRevisionCurrent, createSalesQuoteRevision, deleteSalesQuote, getSalesQuote, issueSalesQuote, saveSalesQuote, type SalesQuoteIntent } from "./quote-service";
-import { createInvoiceFromSalesQuote, quoteInvoicePart } from "./quote-invoicing";
-import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
-import { saveSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
@@ -26,7 +22,6 @@ import {
   pricedLinesToInput,
   sameValidity,
   revalidateDocumentPaths,
-  sourceAlreadyUsed,
 } from "@/modules/documents/engine/document-action-helpers";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 
@@ -104,69 +99,6 @@ export async function cancelSalesQuoteAction(businessId: string, quoteId: string
 
 export async function deleteSalesQuoteAction(businessId: string, quoteId: string) {
   return runStatusAction(businessId, quoteId, "delete");
-}
-
-/** What the invoice window's choice comes to. */
-export async function previewSalesQuoteInvoiceAction(businessId: string, quoteId: string, choice: OrderInvoiceChoice) {
-  try {
-    const { user } = await requirePermission(businessId, "sales", "view");
-    if (!["remaining", "percentage", "amount"].includes(choice?.mode)) return { error: "Choose how much to invoice." };
-    return { preview: quoteInvoicePart(businessId, user.id, quoteId, choice).part.preview };
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The amount could not be worked out.") };
-  }
-}
-
-/** A draft invoice for what is left of the quote, a percentage of it or an amount. */
-export async function convertSalesQuoteToInvoiceAction(businessId: string, quoteId: string, choice: OrderInvoiceChoice) {
-  try {
-    const { user } = await requirePermission(businessId, "sales", "create");
-    if (!["remaining", "percentage", "amount"].includes(choice?.mode)) return { error: "Choose how much to invoice." };
-    const invoiceId = createInvoiceFromSalesQuote(businessId, user.id, quoteId, choice);
-    revalidateDocumentPaths(quotesPath(businessId), quoteId);
-    revalidateDocumentPaths(`/b/${businessId}/sales/invoices`, invoiceId);
-    return { invoiceId };
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The invoice could not be created.") };
-  }
-}
-
-/** The quote's first order. A page left open in another tab doesn't make a second one: that is "New order from quote". */
-export async function convertSalesQuoteToOrderAction(businessId: string, quoteId: string): Promise<{ error?: string; orderId?: string; made?: { number: string; href: string } }> {
-  try {
-    const { user } = await requirePermission(businessId, "sales", "create");
-    const quoteData = getSalesQuote(businessId, user.id, quoteId);
-    if (!quoteData) return { error: "Quote not found." };
-    if (quoteData.quote.documentStatus !== "sent" && quoteData.quote.documentStatus !== "accepted") {
-      return { error: "Only a sent or accepted quote can be converted." };
-    }
-
-    const { quote } = quoteData;
-    const orderId = saveSalesOrder(businessId, user.id, {
-      customerId: quote.customerId,
-      projectId: quote.projectId || "",
-      amountsIncludeTax: quote.amountsIncludeTax,
-      ...documentDiscountInputOf(quote),
-      ...documentSectionsInputOf(quote),
-      date: getBusinessTodayIso(),
-      expectedDate: "",
-      // The customer's PO number comes with their order; the quote is linked as the order's quote.
-      reference: "",
-      salesQuoteId: quoteId,
-      // Notes from before sections (v60) still print; carried over as a purchase quote's are.
-      notes: quote.notes || "",
-      terms: quote.terms || "",
-      ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, quote, "Manual"),
-      lines: carryLineFields(businessId, user.id, "sales_order_line", pricedLinesToInput(quoteData.lines, quote.currencyCode)),
-    }, "draft", undefined, { ordersKnown: [] });
-    carryHeaderFields(businessId, user.id, { documentType: "sales-order", documentId: orderId }, [{ documentType: "sales-quote", documentId: quoteId }]);
-
-    revalidateDocumentPaths(quotesPath(businessId), quoteId);
-    revalidateDocumentPaths(`/b/${businessId}/sales/orders`, orderId);
-    return { orderId };
-  } catch (error) {
-    return sourceAlreadyUsed(businessId, error) ?? { error: actionErrorMessage(error, "Failed to convert quote.") };
-  }
 }
 
 export async function createSalesQuoteRevisionAction(businessId: string, quoteId: string) {

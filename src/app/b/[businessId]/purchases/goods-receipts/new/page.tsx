@@ -21,6 +21,7 @@ export default async function NewGoodsReceiptPage({
       <Breadcrumbs businessId={businessId} items={[{ label: "Goods receipts", href: `/b/${businessId}/purchases/goods-receipts` }, { label: "New goods receipt" }]} />
       <PageHeader title="New goods receipt" />
       <StockDocumentForm
+        key={[quoteId, orderId, invoiceId].join("|")}
         kind="goods-receipt"
         businessId={businessId}
         {...getStockDocumentFormOptions("goods-receipt", businessId, user.id, { quoteId, orderId, invoiceId }, undefined, initial)}

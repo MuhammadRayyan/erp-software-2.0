@@ -48,7 +48,7 @@ export default async function NewSalesProformaPage({
       <PageHeader title="New pro forma invoice" />
       <VatQuestion businessId={businessId} userId={user.id} />
       <SalesProformaForm
-        key={query.fresh ?? "new"}
+        key={[query.fresh, query.orderId, query.quoteId].join("|")}
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-proforma", null, [order ? { documentType: "sales-order", documentId: order.order.id } : { documentType: "sales-quote", documentId: quote?.quote.id }])}
         businessId={businessId}
         {...form}

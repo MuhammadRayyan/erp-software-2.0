@@ -26,7 +26,7 @@ import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-c
 import { itemLineText } from "@/modules/inventory/item-line-text";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { useFilesToAttach } from "@/modules/attachments/files-to-attach";
-import { savePurchaseInvoiceAction } from "./actions";
+import { purchaseInvoicePartAction, savePurchaseInvoiceAction } from "./actions";
 import {
   purchaseInvoiceInputSchema,
   type PurchaseInvoiceInput,
@@ -57,6 +57,9 @@ import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
+import { useFillFrom } from "@/hooks/use-fill-from";
+import { InvoicePartBar } from "@/components/documents/invoice-part-bar";
+import type { InvoicePartOf } from "@/modules/documents/invoice-part";
 import { isDateOnly } from "@/core/dates";
 
 type AccountOption = { id: string; name: string; group?: string };
@@ -84,6 +87,7 @@ export function PurchaseInvoiceForm({
   invoiceId,
   documentStatus = "draft",
   suppliers,
+  partOf,
   paymentTerms,
   expenseAccounts,
   taxCodes,
@@ -110,6 +114,8 @@ export function PurchaseInvoiceForm({
   invoiceId?: string;
   documentStatus?: PurchaseInvoiceStatus;
   suppliers: Option[];
+  /** A new one made from an order or pro forma: how much of it is asked on top. */
+  partOf?: InvoicePartOf | null;
   /** The due date of a draft follows its date and supplier. */
   paymentTerms?: PaymentTermRules;
   expenseAccounts: AccountOption[];
@@ -171,7 +177,10 @@ export function PurchaseInvoiceForm({
     window.addEventListener(SUPPLIER_CREATED_EVENT, select);
     return () => window.removeEventListener(SUPPLIER_CREATED_EVENT, select);
   }, [setValue, getValues, paymentTerms]);
-  const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
+  const { fields, append, remove, insert, move, replace } = useFieldArray({ control, name: "lines" });
+  const fillFrom = useFillFrom(form, initial, !invoiceId && !initial.goodsReceiptId && !initial.billScanId);
+  // Why the lines don't fit the part chosen on top yet.
+  const partBusy = useRef("");
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
 
@@ -261,7 +270,8 @@ export function PurchaseInvoiceForm({
 
   async function save(values: PurchaseInvoiceInput, intent: PurchaseInvoiceIntent) {
     setServerError("");
-    if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
+    const busy = sectionSlots.busy || partBusy.current;
+    if (busy) return refuseSave(setError, setServerError, busy);
     const missing = extras.missingRequired();
     if (missing) return refuseSave(setError, setServerError, `"${missing}" is required.`);
     const discountError = documentDiscountError(values, minorUnit);
@@ -302,7 +312,21 @@ export function PurchaseInvoiceForm({
   return (
     <>
     <DocumentWorkspaceLayout
-      banner={<UnfinishedBanner unfinished={form.unfinished} />}
+      banner={<>
+        <UnfinishedBanner unfinished={form.unfinished} />
+        {partOf && (
+          <InvoicePartBar
+            of={partOf}
+            load={(choice) => purchaseInvoicePartAction(businessId, partOf.source, choice)}
+            onPart={(part) => {
+              replace(part.lines as PurchaseInvoiceInput["lines"]);
+              setValue("documentDiscountType", part.documentDiscountType, { shouldDirty: true });
+              setValue("documentDiscountValue", part.documentDiscountValue, { shouldDirty: true });
+            }}
+            onBusy={(why) => { partBusy.current = why; }}
+          />
+        )}
+      </>}
       serverError={serverError}
       serverErrorLinks={errorLinks}
       headerTitle="Purchase invoice details"
@@ -374,8 +398,8 @@ export function PurchaseInvoiceForm({
                       const ord = orders.find((o) => o.id === next);
                       if (ord) {
                         if (!getValues("supplierId")) setValue("supplierId", ord.supplierId);
-                        if (!getValues("reference")) setValue("reference", `PO ${ord.orderNumber}`);
                       }
+                      fillFrom("orderId", next);
                     }}
                     allowClear
                     clearLabel="No linked order"

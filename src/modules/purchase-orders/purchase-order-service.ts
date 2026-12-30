@@ -9,7 +9,7 @@ import { purchaseOrderInputSchema, type PurchaseOrderInput } from "./purchase-or
 import { NOT_INVOICED, getPurchaseOrderBilling, listPurchaseOrderBilling, purchaseOrderBillLinesInput, resyncPurchaseOrderAfterEdit } from "./order-billing";
 import { firstLiveInvoice, PURCHASE_ORDER_SIDE, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import { lineMatchKey } from "@/modules/documents/engine/order-invoicing-math";
-import { madeWithoutOrder } from "@/modules/documents/engine/made-from-quote";
+import { quoteDocumentsBeside } from "@/modules/documents/engine/order-takes-quote";
 import { getOrderFulfilment, lineFulfilment, PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { buildDocumentListWhere, decoratePricedLine, firstReference, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
@@ -21,6 +21,7 @@ import {
   makeTradeDocumentRevisionCurrent,
   deleteTradeDocument,
   reopenTradeDocument,
+  comeInForce,
   replaceRevisionInForce,
   issueTradeDocument,
   listTradeDocumentRevisions,
@@ -210,8 +211,8 @@ export function getPurchaseOrder(businessId: string, userId: string, orderId: st
     /** Received beyond the order's quantities, and the goods receipts that count on it. */
     fulfilment: { surplusMicros: fulfilment.surplusMicros, documents: fulfilment.documents },
     linkedQuote,
-    /** What was made straight from its quote and doesn't count on it. */
-    notOnOrder: header.order.purchaseQuoteId && header.order.status !== "cancelled" ? madeWithoutOrder(context.sqlite, "purchases", header.order.purchaseQuoteId) : [],
+    /** What was made straight from its quote and doesn't count on it, or not yet. */
+    quoteDocuments: quoteDocumentsBeside(context.sqlite, "purchases", orderId),
     state: tradeDocumentState(purchaseOrderDocument, businessId, userId, orderId),
   };
 }
@@ -226,11 +227,6 @@ export function purchaseOrderBillInput(businessId: string, userId: string, order
   if (!orderData) throw new Error("Purchase order not found.");
   if (orderData.order.status !== "issued" && orderData.order.status !== "closed") throw new Error("Only an issued or closed purchase order can be billed.");
   return purchaseOrderBillLinesInput(getBusinessDb(businessId, userId).sqlite, orderData, choice);
-}
-
-/** What the next bill would come to (the bill dialog's figures). */
-export function previewBillFromPurchaseOrder(businessId: string, userId: string, orderId: string, choice: OrderInvoiceChoice) {
-  return purchaseOrderBillInput(businessId, userId, orderId, choice).preview;
 }
 
 export function savePurchaseOrder(
@@ -272,6 +268,7 @@ export function issuePendingPurchaseOrder(businessId: string, userId: string, or
       .set({ status: "issued", issuedAt: now, updatedAt: now })
       .where(eq(purchaseOrders.id, orderId))
       .run();
+    comeInForce(purchaseOrderDocument, businessId, userId, context.sqlite, orderId);
   });
 }
 

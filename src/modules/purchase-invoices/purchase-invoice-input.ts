@@ -10,11 +10,13 @@ import {
 amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
 import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
 import { lineDescriptionShape } from "@/modules/documents/line-description";
+import { linePartShape } from "@/modules/documents/line-part";
 
 const purchaseInvoiceLineSchema = z.object({
   itemId: itemIdField,
   ...lineDescriptionShape,
   quantity: quantitySchema,
+  ...linePartShape,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
   unitPrice: unitPriceSchema,
