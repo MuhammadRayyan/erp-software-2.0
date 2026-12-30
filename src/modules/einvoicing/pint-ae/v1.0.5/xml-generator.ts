@@ -156,7 +156,8 @@ function writeLine(w: XmlWriter, doc: CanonicalDocument, line: CanonicalLine) {
       if (line.item.serviceAccountingCode) {
         w.group("cac:AdditionalItemIdentification", () => w.leaf("cbc:ID", line.item.serviceAccountingCode, { schemeID: "SAC" }));
       }
-      if (line.item.type) {
+      // "Goods" or "both" asks for an HS code (ibr-184-ae, ibr-186-ae); both are optional, so without the code neither is sent.
+      if (line.item.type && (line.item.type === "S" || line.item.hsCode)) {
         w.group("cac:CommodityClassification", () => {
           w.leaf("cbc:CommodityCode", line.item.type);
           w.leaf("cbc:ItemClassificationCode", line.item.hsCode, { listID: "HS" });

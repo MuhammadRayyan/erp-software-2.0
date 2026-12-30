@@ -419,7 +419,7 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
       assert.throws(() => submitEInvoice(businessId, adminId, legacy.id), GUARD);
       recheckEInvoice(businessId, adminId, "sales_invoice", id);
       assert.equal(doc(id).status, "NotApplicable");
-      assert.match(doc(id).not_applicable_reason!, /Consumer/);
+      assert.match(doc(id).not_applicable_reason!, /Private person/);
       assert.deepEqual(sentHashes(legacy.id), []);
     });
 

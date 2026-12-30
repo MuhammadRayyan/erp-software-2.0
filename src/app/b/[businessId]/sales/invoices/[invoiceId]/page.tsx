@@ -37,7 +37,8 @@ import { notesOf, PaidWith } from "@/modules/settlement/paid-with";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
-import { eInvoiceSourceLock, getEInvoicePanel } from "@/modules/einvoicing/einvoice-service";
+import { eInvoiceSourceLock, getEInvoicePanel, missingOnDraft } from "@/modules/einvoicing/einvoice-service";
+import { MissingDetailsLine } from "@/modules/einvoicing/ui/missing-details";
 import { DocumentHistory } from "@/modules/history/components/document-history";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
 import { listSalesProformasFor } from "@/modules/sales-proformas/proforma-service";
@@ -95,7 +96,7 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
   const emailDefaults = buildDocumentEmailDefaults(emailContext, emailContext.to, { businessId, userId: user.id });
   const eInvoice = getEInvoicePanel(businessId, user.id, "sales_invoice", invoice.id);
   const eInvoiceLock = eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id);
-  const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_invoice", sourceId: invoice.id, editHref: `/b/${businessId}/sales/invoices/${invoice.id}/edit` });
+  const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_invoice", sourceId: invoice.id, number: invoice.invoiceNumber, editHref: `/b/${businessId}/sales/invoices/${invoice.id}/edit` });
   return (
     <div className="page-container">
       <Breadcrumbs
@@ -158,6 +159,7 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
       <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} money={moneyAfterCancelling(businessId, user.id, "sales", invoiceId, record.cancelledBy)} noteLabel="credit note" notesPath={`/b/${businessId}/sales/credit-notes`} invoicesPath={`/b/${businessId}/sales/invoices`} links={corrections} />
       {record.cancelledBy.length === 0 && customerDetailsChanged(businessId, user.id, "sales_invoice", invoiceId) && <CustomerChangedNotice businessId={businessId} source="sales_invoice" documentId={invoiceId} />}
       <EInvoiceAttentionNotice panel={eInvoice} />
+      <MissingDetailsLine businessId={businessId} missing={missingOnDraft(businessId, user.id, "sales_invoice", invoiceId)} editHref={`/b/${businessId}/sales/invoices/${invoiceId}/edit`} className="no-print mb-4" />
       {availableCredits.length > 0 && (
         <PartyCreditBanner businessId={businessId} side="customer" documentId={invoiceId} documentNumber={invoice.invoiceNumber} partyName={customer.name} currencyCode={currency} unusedMinor={availableCredits.reduce((sum, credit) => sum + credit.unallocatedMinor, 0)} />
       )}

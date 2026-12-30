@@ -2,7 +2,7 @@
 import { FormError } from "@/components/form-error";
 
 import { DocumentFormFooter } from "@/components/document-form-footer";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useWatch } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
@@ -20,7 +20,8 @@ import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { saveAnswer } from "@/lib/action-result";
 import { createCustomerAction, updateCustomerAction } from "./actions";
 import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicingError } from "@/modules/shared/party-identity-fields";
-import { CustomerReadinessHints } from "@/modules/einvoicing/ui/readiness-hints";
+import { useAskedField } from "@/hooks/use-asked-field";
+import { CustomerNeeds } from "@/modules/einvoicing/ui/readiness-hints";
 import { customerInputSchema, defaultDelivery, type CustomerInput } from "./customer-input";
 import { PaymentTermField } from "@/modules/payment-terms/components/payment-term-field";
 import type { PaymentTermRules } from "@/modules/payment-terms/terms";
@@ -32,7 +33,7 @@ type Values = CustomerInput;
 const PARTY_KIND_OPTIONS = [
   { value: "business", label: "Business" },
   { value: "government", label: "Government entity" },
-  { value: "consumer", label: "Consumer (no e-invoice)" },
+  { value: "consumer", label: "Private person (no e-invoice)" },
 ];
 
 export function CustomerForm({
@@ -49,7 +50,7 @@ export function CustomerForm({
   customerId?: string;
   /** The list of Settings and the default. */
   paymentTerms: PaymentTermRules;
-  /** Shows live e-invoice readiness in the E-invoicing section. */
+  /** Marks what e-invoices still need. */
   eInvoicingActive?: boolean;
   /** Open the e-invoicing section on load (the e-invoice tab's "Edit customer" link). */
   openEInvoicing?: boolean;
@@ -123,6 +124,8 @@ export function CustomerForm({
   // The e-invoicing section starts collapsed; it opens itself when one of its
   // fields fails validation so the error is never hidden behind the fold.
   const [eInvoicingOpen, setEInvoicingOpen] = useState(openEInvoicing);
+  useAskedField();
+  const isPrivate = useCallback(() => setValue("einvoicePartyKind", "consumer", { shouldDirty: true }), [setValue]);
 
   const [ownDelivery, setOwnDelivery] = useState(false);
   const separateDelivery = Boolean(useWatch({ control, name: "deliveryAddress" })) || ownDelivery;
@@ -150,6 +153,8 @@ export function CustomerForm({
         if (hasEInvoicingError(Object.keys(invalid))) setEInvoicingOpen(true);
         focusFirstInvalidField(invalid, event);
       })} className="space-y-7 max-w-4xl" noValidate>
+      {/* A new customer is not held up by it: the invoice says what he lacks. */}
+      <CustomerNeeds control={control} active={eInvoicingActive && Boolean(customerId)} onPrivate={isPrivate}>
       <UnfinishedBanner unfinished={form.unfinished} />
       {serverError && <FormError message={serverError} />}
 
@@ -277,7 +282,6 @@ export function CustomerForm({
               />
             )}
           />
-          {eInvoicingActive && <CustomerReadinessHints control={control} />}
         </div>
       </details>
 
@@ -300,6 +304,7 @@ export function CustomerForm({
           {customerId ? "Save changes" : "Save customer"}
         </Button>
       </DocumentFormFooter>
+      </CustomerNeeds>
     </form>
   );
 }

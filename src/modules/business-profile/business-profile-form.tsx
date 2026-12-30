@@ -11,6 +11,8 @@ import { FormError } from "@/components/form-error";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { useUnfinished } from "@/hooks/use-unfinished";
+import { useAskedField } from "@/hooks/use-asked-field";
+import { trnWarning } from "@/modules/tax/trn-validation";
 import { useSavedHere } from "@/hooks/use-way-back";
 import { updateBusinessProfileAction } from "./actions";
 import { LogoField } from "./logo-field";
@@ -68,6 +70,7 @@ export function BusinessProfileTabs({
   regional: ReactNode;
 }) {
   const savedHere = useSavedHere();
+  useAskedField();
   const [opened, setOpened] = useState(initial);
   const [values, setValues] = useState<BusinessProfileInput>(() => snapshot(initial));
   const [saving, setSaving] = useState(false);
@@ -181,6 +184,7 @@ function DetailsFields({ values, set, disabled }: FieldsProps) {
             onChange={(e) => set({ taxId: e.target.value })}
             disabled={disabled}
           />
+          {trnWarning(values.taxId) && <p className="mt-1.5 text-xs text-warning">{trnWarning(values.taxId)}</p>}
         </FormField>
 
         <FormField label="Trade licence number" htmlFor="companyRegistrationNumber">

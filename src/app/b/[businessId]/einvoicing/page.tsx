@@ -13,6 +13,7 @@ import { buildPreservedSearchParams, loadEInvoiceListParams, sanitizePage, sanit
 import { DATE_PATTERN } from "@/lib/params";
 import { listEInvoiceRegister, listEInvoiceRegisterCustomers, type RegisterFilter } from "@/modules/einvoicing/einvoice-service";
 import { eInvoicingActive, getEInvoiceSettings } from "@/modules/einvoicing/settings-service";
+import { isPractice } from "@/modules/einvoicing/domain/status";
 import { EInvoiceRegisterTable } from "@/modules/einvoicing/ui/einvoice-register-table";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
@@ -72,6 +73,7 @@ export default async function EInvoiceRegisterPage({
           customers={listEInvoiceRegisterCustomers(businessId, user.id)}
           today={getBusinessTodayIso()}
           canSubmit={canSubmit}
+          practice={active && isPractice(settings.aspEnvironment)}
           serverSnapshot={decodeColumnSnapshots(listPreferences(businessId, user.id))["einvoice-register"]}
           footer={
             <ListPagination

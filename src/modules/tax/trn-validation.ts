@@ -20,6 +20,11 @@ export function meetsPintAeTrnRule(raw: string | null | undefined): boolean {
   return /^1\d{12}03$/.test(normalizeTrnInput(raw));
 }
 
+/** What to say under a TRN that has the right shape and is still refused by e-invoices; it can be saved. */
+export function trnWarning(raw: string | null | undefined): string | null {
+  return /^1\d{14}$/.test(normalizeTrnInput(raw)) && !meetsPintAeTrnRule(raw) ? "A UAE TRN ends with 03. E-invoices refuse this one." : null;
+}
+
 export function normalizeTrnInput(raw: string | null | undefined): string {
   return (raw ?? "").replace(/[\s-]+/g, "").trim();
 }

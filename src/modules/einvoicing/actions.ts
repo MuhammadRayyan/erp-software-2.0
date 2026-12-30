@@ -3,11 +3,13 @@
 import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { countLabel } from "@/core/format";
 import { requireModule, requirePermission } from "@/core/permissions/require-module";
 import { kickBackgroundRunner } from "@/core/jobs/runner";
 import {
   cancelQueuedEInvoice,
   checkEInvoiceStatus,
+  customerIsPrivate,
   draftEInvoiceIssues,
   recheckNeedsData,
   recheckEInvoice,
@@ -17,7 +19,8 @@ import {
   submitEInvoice,
 } from "./einvoice-service";
 import { eInvoiceSettingsInputSchema, saveEInvoiceSettings } from "./settings-service";
-import { EINVOICE_ACTION_DONE, statusLabel } from "./domain/status-words";
+import { EINVOICE_ACTION_DONE } from "./domain/status-words";
+import { whatIsMissing, type MissingFrom } from "./readiness/missing";
 
 /** `warning`: the action ran but the outcome still needs the user (e.g. data still missing). */
 export type EInvoiceActionResult = { error?: string; fieldErrors?: Record<string, string[]>; message?: string; warning?: string };
@@ -36,11 +39,11 @@ export async function saveEInvoiceSettingsAction(businessId: string, input: unkn
     const { user } = await requirePermission(businessId, "einvoicing", "configure");
     const parsed = eInvoiceSettingsInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the e-invoicing settings.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
-    const result = saveEInvoiceSettings(businessId, user.id, input as never);
+    saveEInvoiceSettings(businessId, user.id, input as never);
     revalidatePath(`/b/${businessId}/settings/tax`);
     revalidatePath(`/b/${businessId}/settings/einvoicing`);
     revalidate(businessId);
-    return { message: result.reset ? `${result.reset} practice e-invoice(s) are "${statusLabel("Ready")}" again.` : undefined };
+    return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "E-invoicing settings could not be saved.") };
   }
@@ -79,7 +82,23 @@ export async function recheckEInvoiceAction(businessId: string, sourceType: "sal
   }
 }
 
+const sourceSchema = z.object({ type: z.enum(["sales_invoice", "sales_credit_note"]), id: z.string().max(64) }).nullable();
+
+/** "Private person" beside a missing TRN: on the invoice form, the draft, the E-invoice tab and in the register. */
+export async function privatePersonAction(businessId: string, customerId: string, source: unknown): Promise<EInvoiceActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "sales", "edit");
+    customerIsPrivate(businessId, user.id, customerId, sourceSchema.parse(source));
+    revalidatePath(`/b/${businessId}/customers/${customerId}`);
+    revalidate(businessId);
+    return { message: "Private person: no e-invoices" };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The customer could not be updated.") };
+  }
+}
+
 const draftHintSchema = z.object({
+  kind: z.enum(["invoice", "credit_note"]).optional(),
   customerId: z.string().max(64),
   invoiceDate: z.string().max(10).optional(),
   currencyCode: z.string().max(3).optional(),
@@ -88,12 +107,12 @@ const draftHintSchema = z.object({
 });
 
 /** The quiet "E-invoice: details missing" line of the invoice form. Never an error: no hint is shown when it cannot be worked out. */
-export async function draftEInvoiceIssuesAction(businessId: string, input: unknown): Promise<{ ruleId: string; message: string; fix: { target: string; id?: string | null } }[]> {
+export async function draftEInvoiceIssuesAction(businessId: string, input: unknown): Promise<MissingFrom[]> {
   try {
     const { user } = await requireModule(businessId, "sales");
     const parsed = draftHintSchema.safeParse(input);
     if (!parsed.success) return [];
-    return draftEInvoiceIssues(businessId, user.id, parsed.data).map(({ ruleId, message, fix }) => ({ ruleId, message, fix }));
+    return whatIsMissing(draftEInvoiceIssues(businessId, user.id, parsed.data));
   } catch {
     return [];
   }
@@ -105,8 +124,8 @@ export async function submitReadyAction(businessId: string, documentIds: string[
     const { queued, skipped } = submitReadyEInvoices(businessId, user.id, documentIdsSchema.parse(documentIds));
     kickBackgroundRunner(businessId);
     revalidate(businessId);
-    if (skipped) return { warning: `Sending ${queued} e-invoice(s) · ${skipped} need${skipped === 1 ? "s" : ""} attention` };
-    return { message: queued ? `Sending ${queued} e-invoice(s).` : "No e-invoices are ready to send." };
+    if (skipped) return { warning: `Sending ${countLabel(queued, "e-invoice")} · ${skipped} need${skipped === 1 ? "s" : ""} attention` };
+    return { message: queued ? `Sending ${countLabel(queued, "e-invoice")}.` : "No e-invoices are ready to send." };
   } catch (error) {
     return { error: actionErrorMessage(error, "The e-invoices could not be queued.") };
   }

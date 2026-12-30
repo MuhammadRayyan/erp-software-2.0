@@ -81,7 +81,6 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     const dialog = page.getByRole('dialog');
     await dialog.locator('#uom-code').fill(testCode);
     await dialog.locator('#uom-name').fill(testName);
-    await selectComboboxOption(page, dialog.locator('#uom-unece'), 'XBX — Box');
     await dialog.getByRole('button', { name: 'Add unit', exact: true }).click();
 
     // Verify added

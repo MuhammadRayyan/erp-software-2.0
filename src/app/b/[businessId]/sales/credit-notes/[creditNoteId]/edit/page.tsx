@@ -1,3 +1,4 @@
+import { eInvoiceHintsActive } from "@/modules/einvoicing/einvoice-service";
 import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
@@ -61,7 +62,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
     />
     <PageHeader title="Edit sales credit note" />
     <EditLockNotice lock={lock} />
-    <CreditNoteForm
+    <CreditNoteForm eInvoicingActive={eInvoiceHintsActive(businessId, user.id)}
         held={lock?.held}
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-credit-note", creditNoteId)} lineCustomFields={lineFields.definitions} termsOptions={termsOptions}
       businessId={businessId}

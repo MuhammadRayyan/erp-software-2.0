@@ -8,13 +8,13 @@ import { ProviderTransportError, type AspProvider, type ProviderContext, type Pr
  * never double-send after a crash.
  */
 export const MOCK_SCENARIOS = [
-  { value: "accepted", label: "Delivered", description: "Delivered to the buyer and reported to the FTA." },
-  { value: "delayed_acceptance", label: "Delayed acceptance", description: "Received now, accepted on the second status check (exercises polling)." },
-  { value: "provider_rejected", label: "Rejected by the provider", description: "Validation rejection before transmission: the document can be corrected and resent." },
-  { value: "exchange_rejected", label: "Rejected in exchange", description: "The buyer's access point refused it: correct with a credit note." },
-  { value: "reporting_rejected", label: "Rejected by FTA reporting", description: "Delivered, but the tax report was refused: correct with a credit note." },
-  { value: "transport_error", label: "Transport error", description: "The provider cannot be reached; the queue retries with backoff." },
-  { value: "flaky", label: "Transport error, then accepted", description: "The first attempt is lost in transit; the automatic retry is accepted." },
+  { value: "accepted", label: "Delivered" },
+  { value: "delayed_acceptance", label: "Delivered after a while" },
+  { value: "provider_rejected", label: "Refused before it is sent" },
+  { value: "exchange_rejected", label: "Refused by the customer" },
+  { value: "reporting_rejected", label: "Refused by the FTA" },
+  { value: "transport_error", label: "Provider can't be reached" },
+  { value: "flaky", label: "Provider can't be reached, then delivered" },
 ] as const;
 type MockScenario = (typeof MOCK_SCENARIOS)[number]["value"];
 
@@ -33,11 +33,11 @@ function outcomeFor(row: TransmissionRow): ProviderOutcome {
   const base = { providerDocumentId: row.provider_document_id, raw: { mock: true, scenario: row.scenario, statusChecks: row.status_checks } };
   switch (row.scenario) {
     case "provider_rejected":
-      return { kind: "rejected", stage: "provider", ...base, providerDocumentId: null, exchangeStatus: null, reportingStatus: null, responseCode: "MOCK-VAL-001", message: "Mock provider rejected the document during validation." };
+      return { kind: "rejected", stage: "provider", ...base, providerDocumentId: null, exchangeStatus: null, reportingStatus: null, responseCode: "MOCK-VAL-001", message: "Practice: the provider refused it before sending it on." };
     case "exchange_rejected":
-      return { kind: "rejected", stage: "exchange", ...base, exchangeStatus: "Rejected", reportingStatus: null, responseCode: "MOCK-EXC-001", message: "Mock buyer access point rejected the document." };
+      return { kind: "rejected", stage: "exchange", ...base, exchangeStatus: "Rejected", reportingStatus: null, responseCode: "MOCK-EXC-001", message: "Practice: the customer's side refused it." };
     case "reporting_rejected":
-      return { kind: "rejected", stage: "reporting", ...base, exchangeStatus: "Delivered", reportingStatus: "Rejected", responseCode: "MOCK-RPT-001", message: "Mock FTA reporting rejected the document." };
+      return { kind: "rejected", stage: "reporting", ...base, exchangeStatus: "Delivered", reportingStatus: "Rejected", responseCode: "MOCK-RPT-001", message: "Practice: the FTA refused it." };
     case "delayed_acceptance":
       return row.status_checks >= 2
         ? { kind: "accepted", ...base, exchangeStatus: "Delivered", reportingStatus: "Reported", responseCode: "MOCK-OK" }
@@ -67,14 +67,14 @@ export const mockProvider: AspProvider = {
       return outcomeFor(existing);
     }
     const scenario = scenarioOf(context);
-    if (scenario === "transport_error") throw new ProviderTransportError("Mock provider unreachable (transport_error scenario).");
+    if (scenario === "transport_error") throw new ProviderTransportError("Practice: the provider can't be reached.");
     const row: TransmissionRow = { id: randomUUID(), scenario, provider_document_id: mockDocumentId(request), status_checks: 0 };
     sqlite.prepare(`
       INSERT INTO einvoice_mock_transmissions (id, idempotency_key, document_uuid, document_number, payload_hash, scenario, provider_document_id, status_checks, received_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
     `).run(row.id, request.idempotencyKey, request.documentUuid, request.documentNumber, request.payloadHash, scenario, row.provider_document_id, context.now.toISOString());
     // "flaky": the provider received it but the response was lost.
-    if (scenario === "flaky") throw new ProviderTransportError("Mock provider response lost in transit (flaky scenario).");
+    if (scenario === "flaky") throw new ProviderTransportError("Practice: the provider's answer was lost.");
     return outcomeFor(row);
   },
 

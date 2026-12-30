@@ -11,7 +11,8 @@ import { TaxCodeManager } from "@/modules/accounting/components/tax-code-manager
 import { getTaxCodeAccounts, listTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { TaxSettingsForm } from "@/modules/tax/tax-settings-form";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
-import { EInvoicingSettingsSection, eInvoicingActive } from "../_sections/einvoicing-settings";
+import { eInvoicingOn } from "@/modules/einvoicing/settings-service";
+import { EInvoicingSettingsSection } from "../_sections/einvoicing-settings";
 
 export const metadata = { title: "Tax" };
 
@@ -19,6 +20,7 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "settings");
   const settings = getTaxSettings(businessId, user.id);
+  const eInvoicing = eInvoicingOn(businessId, user.id);
 
   const tabs: SettingsTab[] = [
     {
@@ -60,6 +62,7 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
       content: (
         <TaxCodeManager
           businessId={businessId}
+          eInvoicing={eInvoicing}
           taxCodes={listTaxCodes(businessId, user.id)}
           accounts={getTaxCodeAccounts(businessId, user.id)}
         />
@@ -68,13 +71,12 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
   ];
 
   if (hasActionPermission(businessId, user.id, "einvoicing", "view")) {
-    const { active } = eInvoicingActive(businessId, user.id);
     tabs.push({
       value: "einvoicing",
       label: (
         <>
           E-invoicing
-          <span className={active ? "size-1.5 rounded-full bg-success" : "size-1.5 rounded-full bg-muted-foreground/40"} aria-label={active ? "On" : "Off"} />
+          <span className={eInvoicing ? "size-1.5 rounded-full bg-success" : "size-1.5 rounded-full bg-muted-foreground/40"} aria-label={eInvoicing ? "On" : "Off"} />
         </>
       ),
       content: <EInvoicingSettingsSection businessId={businessId} userId={user.id} />,

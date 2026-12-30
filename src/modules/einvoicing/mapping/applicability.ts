@@ -21,8 +21,8 @@ export function notApplicable(
   doc: { buyer: Pick<CanonicalDocument["buyer"], "partyKind">; seller: Pick<CanonicalDocument["seller"], "legalRegistration">; currency: string; fx: CanonicalDocument["fx"] },
   context: Pick<BuildContext, "sellerVatRegistered" | "transactionFlagsJson" | "lineVatCategories" | "buyerSameTaxGroup">,
 ): NotApplicable | null {
-  if (doc.buyer.partyKind === "consumer") return { code: "consumer", reason: "Consumer (B2C) customer: no e-invoice is issued." };
-  if (context.buyerSameTaxGroup) return { code: "excluded", reason: "Same tax group as the customer: no e-invoice is issued." };
+  if (doc.buyer.partyKind === "consumer") return { code: "consumer", reason: "Private person: no e-invoice." };
+  if (context.buyerSameTaxGroup) return { code: "excluded", reason: "Same tax group as the customer: no e-invoice." };
   // Emirates ID or passport: the seller is an individual, not a licensed business.
   if (!context.sellerVatRegistered && ["EID", "PAS"].includes(doc.seller.legalRegistration?.type ?? "")) {
     return { code: "individual", reason: "No e-invoice needed: the seller is an individual who is not VAT registered." };

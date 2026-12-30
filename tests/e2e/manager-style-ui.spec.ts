@@ -217,12 +217,11 @@ test.describe("Manager-style UI", () => {
     await page.getByRole("link", { name: "Units of measure", exact: true }).click();
     await expect(page).toHaveURL(/tab=units/);
 
-    // Inventory item: HS code only for goods, the service code only for services.
+    // Inventory item: the codes of e-invoices are not there while e-invoicing is off.
     await page.goto(`/b/${businessId}/inventory/items/new`);
     await expect(page.getByRole("textbox", { name: "Sales price" })).toBeVisible();
-    await expect(page.getByRole("textbox", { name: "HS code" })).toBeVisible();
+    await expect(page.getByText("HS code")).toHaveCount(0);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Item type" }), "Services");
-    await expect(page.getByRole("textbox", { name: "HS code" })).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: "Opening stock" })).toHaveCount(0);
   });
 

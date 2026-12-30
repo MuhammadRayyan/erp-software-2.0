@@ -49,8 +49,11 @@ export const isPrintedAddress = (parts: CanonicalAddress, text: string) =>
  * it was on that day (Settings → Tax: effective and deregistration dates), so
  * a document from before registration stays a commercial one and a document
  * from before deregistration stays a tax one. Without a date: as it is today.
+ *
+ * `businessName`: the name in the list of businesses, used while the profile
+ * has none of its own, as the profile page and the papers do.
  */
-export function readSellerParty(sqlite: Database.Database, settings: EInvoiceSettings, on?: string | null): CanonicalParty & { vatRegistered: boolean } {
+export function readSellerParty(sqlite: Database.Database, settings: EInvoiceSettings, on?: string | null, businessName?: string | null): CanonicalParty & { vatRegistered: boolean } {
   const profile = sqlite.prepare(`
     SELECT legal_name, trading_name, company_registration_number, address_line_1, address_line_2, city,
       state_or_emirate, postal_code, country_code
@@ -61,7 +64,7 @@ export function readSellerParty(sqlite: Database.Database, settings: EInvoiceSet
   const vatRegistered = vatRegisteredOn({ vatRegistered: Boolean(tax?.vat_registered), effectiveDate: tax?.effective, deregistrationDate: tax?.deregistered }, on);
   const trn = vatRegistered ? cleanIdentifier(normalizeTrnInput(tax?.trn)) : null;
   const sellerTin = cleanIdentifier(normalizeTinInput(settings.sellerTin));
-  const legalName = clean(profile?.legal_name) ?? clean(profile?.trading_name) ?? "";
+  const legalName = clean(profile?.legal_name) ?? clean(profile?.trading_name) ?? clean(businessName) ?? "";
   const tradingName = clean(profile?.trading_name);
   const endpointId = vatRegistered ? cleanIdentifier(settings.endpointIdentifier) ?? endpointFromTrn(trn) : sellerTin;
   const registrationId = cleanIdentifier(profile?.company_registration_number);
@@ -72,9 +75,8 @@ export function readSellerParty(sqlite: Database.Database, settings: EInvoiceSet
     ...(vatRegistered ? {} : { taxRegistrationId: sellerTin }),
     endpoint: endpointId ? { scheme: UAE_ENDPOINT_SCHEME, id: endpointId } : null,
     identifier: null,
-    legalRegistration: registrationId
-      ? { id: registrationId, type: cleanIdentifier(settings.legalRegistrationType)?.toUpperCase() ?? null, authority: clean(settings.legalRegistrationAuthority) }
-      : null,
+    // A business is registered by its trade licence unless it says otherwise. The number may still be missing (readiness).
+    legalRegistration: { id: registrationId ?? "", type: cleanIdentifier(settings.legalRegistrationType)?.toUpperCase() ?? "TL", authority: clean(settings.legalRegistrationAuthority) },
     address: address({
       line1: profile?.address_line_1 ?? null,
       line2: profile?.address_line_2 ?? null,
