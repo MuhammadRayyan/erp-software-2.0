@@ -78,8 +78,11 @@ test.describe("E-invoicing (mock provider)", () => {
     await expect(page.getByRole("heading", { name: /^Tax/ })).toBeVisible();
     await expect(page.getByRole("tab", { name: /E-invoicing/ })).toHaveAttribute("data-state", "active");
     await page.getByLabel("Turn on e-invoicing in practice mode").click();
-    await selectComboboxOption(page, page.locator("#einv-reg-type"), "TL");
-    await page.locator("#einv-reg-authority").fill("Dubai Department of Economy and Tourism");
+    // A trade licence until another type is chosen; the own emirate's authority comes first.
+    await expect(page.locator("#einv-reg-type")).toContainText("trade licence");
+    await page.locator("#einv-reg-authority").click();
+    await page.getByRole("option").first().click();
+    await expect(page.locator("#einv-reg-authority")).toContainText("Dubai Department of Economy and Tourism");
     await selectComboboxOption(page, page.locator("#einv-payment"), "10");
     await page.getByText("Advanced", { exact: true }).click();
     await selectComboboxOption(page, page.locator("#einv-scenario"), "provider_rejected");
@@ -95,21 +98,22 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.getByRole("link", { name: /E-invoice: Needs details/ }).click();
     await expect(page).toHaveURL(/tab=einvoice/);
     await expect(tab(page)).toHaveAttribute("data-state", "active");
-    await expect(page.getByRole("heading", { name: "Some details are missing" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Details are missing" })).toBeVisible();
     // Missing data shows on the tab and its badge only, not as a notice over the invoice.
     await expect(page.getByRole("status").filter({ hasText: "missing information" })).toHaveCount(0);
-    await expect(page.getByText(/Customer registration type is missing/)).toBeVisible();
+    await expect(page.getByText("The customer's registration type and issuing authority are missing.")).toBeVisible();
     await shot(page, "03-needs-data");
 
-    // The fix link opens the customer form, which shows the same checks live.
+    // The fix link opens the customer form at the first missing field, and marks what is missing.
     await page.getByRole("link", { name: "Edit customer" }).click();
     await expect(page).toHaveURL(new RegExp(`/customers/${customerId}/edit`));
-    await expect(page.getByText(/Customer registration type is missing/)).toBeVisible();
+    await expect(page.locator("#legalRegistrationType")).toBeFocused();
+    await expect(page.getByText("Needed for e-invoices.")).toHaveCount(2);
     await selectComboboxOption(page, page.locator("#legalRegistrationType"), "TL");
     await page.locator("#legalRegistrationAuthority").click();
     await page.locator("[cmdk-input]:visible").fill("Dubai DET");
     await page.getByRole("button", { name: 'Use: "Dubai DET"' }).click();
-    await expect(page.getByText("Ready for e-invoices.")).toBeVisible();
+    await expect(page.getByText("Needed for e-invoices.")).toHaveCount(0);
     await page.getByRole("button", { name: /Save/ }).first().click();
     await page.waitForURL((url) => !url.pathname.endsWith("/edit"));
 
@@ -123,21 +127,22 @@ test.describe("E-invoicing (mock provider)", () => {
     // Refused before transmission: still editable, and can be sent again.
     await page.getByRole("button", { name: "Send e-invoice" }).click();
     await expect(page.getByRole("heading", { name: "Rejected", exact: true })).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText(/refused it before sending it on/)).toBeVisible();
+    await expect(page.getByText("Correct the invoice and send it again.")).toBeVisible();
     await expect(page.locator(`a[href*="/sales/invoices/${invoiceId}/edit"]`).first()).toBeVisible();
     await shot(page, "05-provider-rejected");
 
     // The provider returns the same answer for the same file; correct something, check again, send.
     setMockScenario("accepted");
     withDb((db) => db.prepare("UPDATE customers SET buyer_reference = 'EMBER-AP-2' WHERE id = ?").run(customerId));
+    await page.getByText("Technical details").click();
     await page.getByRole("button", { name: "Check again" }).click();
     await expect(page.getByRole("heading", { name: "Ready to send", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Send e-invoice" }).click();
-    await expect(page.getByRole("heading", { name: "Delivered", exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("heading", { name: /^Delivered/ })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole("link", { name: /E-invoice: Delivered/ })).toBeVisible();
     await expect(page.locator(`a[href*="/sales/invoices/${invoiceId}/edit"]`)).toHaveCount(0);
+    if (!await page.getByText("Sending history").isVisible()) await page.getByText("Technical details").click();
     await expect(page.getByText("Sending history")).toBeVisible();
-    await page.getByText("Technical details").click();
     await expect(page.getByRole("link", { name: "Download XML" })).toBeVisible();
     await shot(page, "06-accepted");
 
@@ -166,16 +171,17 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.goto(`/b/${businessId}/sales/credit-notes/${creditId}?tab=einvoice`);
     // A credit note from before a reason was asked for (ibr-158-ae): the fix points at the document itself.
     withDb((db) => db.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = NULL WHERE id = ?").run(creditId));
+    await page.getByText("Technical details").click();
     await page.getByRole("button", { name: "Check again" }).click();
-    await expect(page.getByText("Choose a reason on the credit note.")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Edit document" })).toHaveAttribute("href", new RegExp(`/credit-notes/${creditId}/edit\\?returnTo=`));
+    await expect(page.getByText("The reason is missing.")).toBeVisible();
+    await expect(page.getByRole("tabpanel").getByRole("link", { name: "Edit", exact: true })).toHaveAttribute("href", new RegExp(`/credit-notes/${creditId}/edit\\?field=einvoiceReasonCode&returnTo=`));
     withDb((db) => db.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = 'DL8.61.1.A' WHERE id = ?").run(creditId));
     await page.getByRole("button", { name: "Check again" }).click();
     await expect(page.getByRole("heading", { name: "Ready to send", exact: true })).toBeVisible();
     await expect(page.getByText("Tax credit note")).toBeVisible();
     await page.getByRole("button", { name: "Send e-invoice" }).click();
     await expect(page.getByRole("heading", { name: "Rejected", exact: true })).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText(/cannot be changed any more/)).toBeVisible();
+    await expect(page.getByText(/It can't be changed or sent again/)).toBeVisible();
     await expect(page.locator(`a[href*="/sales/credit-notes/${creditId}/edit"]`)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Send again" })).toHaveCount(0);
     await expect(tab(page).locator(".bg-danger")).toBeVisible();
@@ -186,7 +192,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.goto(`/b/${businessId}/sales/invoices/${partialId}?tab=einvoice`);
     await page.getByRole("button", { name: "Send e-invoice" }).click();
     await expect(page.getByRole("heading", { name: "Could not reach the provider" })).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText(/Next automatic attempt/)).toBeVisible();
+    await expect(page.getByText(/Next attempt/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Retry now" })).toBeVisible();
     await shot(page, "09-transport-error");
 
@@ -221,7 +227,7 @@ test.describe("E-invoicing (mock provider)", () => {
       const invoiceId = idByReference("sales_invoices", "DEMO-EINVOICE-INVOICE");
       await page.emulateMedia({ colorScheme: "dark" });
       await page.goto(`/b/${businessId}/sales/invoices/${invoiceId}?tab=einvoice`);
-      await expect(page.getByRole("heading", { name: "Delivered", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: /^Delivered/ })).toBeVisible();
       await shot(page, "11-accepted-dark");
       await page.emulateMedia({ colorScheme: "light" });
       await page.setViewportSize({ width: 390, height: 844 });
@@ -271,7 +277,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await expect(page.getByRole("tab", { name: "Document", exact: true })).toBeVisible();
     await tab(page).scrollIntoViewIfNeeded();
     await tab(page).click();
-    await expect(page.getByRole("heading", { name: "Delivered", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Delivered/ })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 720 });
 
     // A user with Sales "view" only: no badge, tab, notice, list column, register or XML.

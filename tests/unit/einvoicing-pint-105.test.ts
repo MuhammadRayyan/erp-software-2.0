@@ -11,7 +11,7 @@ import { TAX_CATEGORY_CODES } from "../../src/modules/einvoicing/domain/codelist
 import { LEGAL_REGISTRATION_TYPE_CODES } from "../../src/modules/einvoicing/domain/codelists/registration-types";
 import { cleanIdentifier, cleanMultilineText, cleanText, isBlankText, truncateText } from "../../src/modules/einvoicing/domain/text";
 import { documentTypeCode, isOutOfScopeType } from "../../src/modules/einvoicing/domain/document-type";
-import { displayStatus, isInProgress, isOverdue, isRebuildableStatus, locksSource, needsAttention, statusSql, EINVOICE_STATUSES } from "../../src/modules/einvoicing/domain/status";
+import { displayStatus, isInProgress, isOverdue, isRebuildableStatus, locksSource, needsAttention, shownWhileOff, statusSql, EINVOICE_STATUSES } from "../../src/modules/einvoicing/domain/status";
 import { EINVOICE_ACTION_DONE, EINVOICE_STATUS_WORDS, lockMessage, refusal } from "../../src/modules/einvoicing/domain/status-words";
 import { buyerIssues, documentIssues, hasBlockingIssues, isExportDocument, lineIssues, sellerIssues } from "../../src/modules/einvoicing/readiness/rules";
 import { CURRENT_PINT_AE_VERSION, generateXml } from "../../src/modules/einvoicing/pint-ae/registry";
@@ -250,8 +250,12 @@ test("ibr-185-ae removed (Change 6): services without a SAC pass, without a note
   const issues = documentIssues(doc, { calculationVersion: 2 });
   assert.equal(hasBlockingIssues(issues), false);
   assert.deepEqual(issues.filter((issue) => issue.ruleId === "LINE_SERVICE_CODE"), []);
-  // "Both" still needs the HS code (ibr-186-ae).
-  assert.ok(fatalRules(generatePintAe105Xml(makeDoc({ lines: [{ qty: "1", price: "10.00", type: "B", hs: null }] }))).includes("ibr-186-ae"));
+  // Goods, and goods with services, without an HS code: the kind is left out, because naming it asks for the code (ibr-184-ae, ibr-186-ae).
+  const uncoded = makeDoc({ lines: [{ qty: "1", price: "10.00", type: "G", hs: null }, { qty: "1", price: "10.00", type: "B", hs: null, sac: "998713" }] });
+  assert.deepEqual(fatalRules(generatePintAe105Xml(uncoded)), []);
+  assert.doesNotMatch(generatePintAe105Xml(uncoded), /CommodityClassification/);
+  assert.deepEqual(documentIssues(uncoded, { calculationVersion: 2 }), []);
+  assert.match(generatePintAe105Xml(makeDoc({ lines: [{ qty: "1", price: "10.00", type: "G", hs: "847330" }] })), /<cbc:CommodityCode>G<\/cbc:CommodityCode>\s*<cbc:ItemClassificationCode listID="HS">847330</);
 });
 
 test("ibr-147-ae (Change 24): line net amounts within 0.02 of quantity × price pass, 0.03 off fails", { skip: NO_105 }, () => {
@@ -461,7 +465,7 @@ test("seller not VAT registered: what is refused, by the Schematron and by readi
   // The buyer's licence number is mandatory on a commercial invoice (ibr-136-ae).
   const noLicence = makeDoc({ seller: TIN_SELLER, sellerVatRegistered: false, lines: [O_LINE], buyer: { legalRegistration: null } });
   assert.ok(fatalRules(generatePintAe105Xml(noLicence)).includes("ibr-136-ae"));
-  assert.deepEqual(errorIds(noLicence), ["BUYER_REGISTRATION"]);
+  assert.deepEqual(errorIds(noLicence), ["BUYER_REGISTRATION", "BUYER_REGISTRATION_TYPE", "BUYER_REGISTRATION_AUTHORITY"]);
   // Summary, deemed-supply and margin flags are not allowed on one (ibr-157-ae); the export flag is.
   assert.ok(fatalRules(generatePintAe105Xml(makeDoc({ seller: TIN_SELLER, sellerVatRegistered: false, lines: [O_LINE], flags: "00010000" }))).includes("ibr-157-ae"));
 });
@@ -619,10 +623,15 @@ test("status rules: attention, progress, locks and rebuilds, and the SQL built f
   assert.equal(displayStatus("NotApplicable", null), "NotApplicable");
   assert.equal(displayStatus("Ready", "unsupported"), "Ready", "the code only counts on a NotApplicable document");
   assert.equal(displayStatus("Unsupported"), "Unsupported");
-  assert.equal(isOverdue({ status: "Ready", reportDueDate: "2026-12-01" }, "2026-12-02"), true);
-  assert.equal(isOverdue({ status: "Ready", reportDueDate: "2026-12-02" }, "2026-12-02"), false, "due today is not overdue");
-  assert.equal(isOverdue({ status: "Accepted", reportDueDate: "2026-12-01" }, "2026-12-02"), false);
-  assert.equal(isOverdue({ status: "Unsupported", reportDueDate: "2026-12-01" }, "2026-12-02"), false);
+  assert.equal(isOverdue({ status: "Ready", environment: "production", reportDueDate: "2026-12-01" }, "2026-12-02"), true);
+  assert.equal(isOverdue({ status: "Ready", environment: "production", reportDueDate: "2026-12-02" }, "2026-12-02"), false, "due today is not overdue");
+  assert.equal(isOverdue({ status: "Ready", environment: "mock", reportDueDate: "2026-12-01" }, "2026-12-02"), false, "practice has no deadline");
+  assert.equal(isOverdue({ status: "Cancelled", environment: "production", reportDueDate: "2026-12-01" }, "2026-12-02"), false, "a refused invoice that was cancelled is done with");
+  assert.equal(displayStatus("Rejected", null, true), "Cancelled");
+  assert.equal(displayStatus("Ready", null, true), "Ready", "a cancelled invoice that was never sent still has to go");
+  assert.equal(needsAttention({ status: "Cancelled" }), false);
+  assert.equal(isOverdue({ status: "Accepted", environment: "production", reportDueDate: "2026-12-01" }, "2026-12-02"), false);
+  assert.equal(isOverdue({ status: "Unsupported", environment: "production", reportDueDate: "2026-12-01" }, "2026-12-02"), false);
   assert.equal(isInProgress({ status: "Failed", nextAttemptAt: "2026-12-01T00:00:00Z" }), true);
   assert.equal(isInProgress({ status: "Failed", nextAttemptAt: null }), false);
   assert.equal(isRebuildableStatus({ status: "Rejected", rejectionStage: "provider" }), true);
@@ -634,12 +643,16 @@ test("status rules: attention, progress, locks and rebuilds, and the SQL built f
   // The SQL and the functions agree on every status, with and without a deadline passed, a retry pending or the unsupported code.
   const Database = (await import("better-sqlite3")).default;
   const db = new Database(":memory:");
-  db.exec("CREATE TABLE einvoice_documents (id INTEGER PRIMARY KEY, status TEXT, not_applicable_code TEXT, next_attempt_at TEXT, report_due_date TEXT)");
+  db.exec(`CREATE TABLE einvoice_documents (id INTEGER PRIMARY KEY, source_type TEXT DEFAULT 'sales_invoice', source_id TEXT, environment TEXT, status TEXT, not_applicable_code TEXT, next_attempt_at TEXT, report_due_date TEXT);
+    CREATE TABLE sales_invoices (id TEXT PRIMARY KEY, total_minor INTEGER);
+    CREATE TABLE sales_credit_notes (id INTEGER PRIMARY KEY, source_invoice_id TEXT, document_status TEXT, total_minor INTEGER);
+    INSERT INTO sales_invoices VALUES ('live', 10000), ('cancelled', 10000);
+    INSERT INTO sales_credit_notes (source_invoice_id, document_status, total_minor) VALUES ('live', 'posted', 9999), ('live', 'draft', 10000), ('live', 'void', 10000), ('cancelled', 'posted', 4000), ('cancelled', 'posted', 6000)`);
   const today = "2026-12-10";
-  const rows: { status: (typeof EINVOICE_STATUSES)[number]; code: string | null; next: string | null; due: string | null }[] = [];
-  for (const status of EINVOICE_STATUSES) for (const code of [null, "consumer", "unsupported"]) for (const next of [null, "2026-12-11T00:00:00Z"]) for (const due of [null, "2026-12-09", "2026-12-10"]) rows.push({ status, code, next, due });
-  const insert = db.prepare("INSERT INTO einvoice_documents (status, not_applicable_code, next_attempt_at, report_due_date) VALUES (?, ?, ?, ?)");
-  for (const row of rows) insert.run(row.status, row.code, row.next, row.due);
+  const rows: { status: (typeof EINVOICE_STATUSES)[number]; code: string | null; next: string | null; due: string | null; source: string; environment: string }[] = [];
+  for (const status of EINVOICE_STATUSES) for (const code of [null, "consumer", "unsupported"]) for (const next of [null, "2026-12-11T00:00:00Z"]) for (const due of [null, "2026-12-09", "2026-12-10"]) for (const source of ["live", "cancelled"]) for (const environment of ["mock", "production"]) rows.push({ status, code, next, due, source, environment });
+  const insert = db.prepare("INSERT INTO einvoice_documents (status, not_applicable_code, next_attempt_at, report_due_date, source_id, environment) VALUES (?, ?, ?, ?, ?, ?)");
+  for (const row of rows) insert.run(row.status, row.code, row.next, row.due, row.source, row.environment);
   const rules = statusSql("d");
   const matching = (condition: string, ...params: string[]) => new Set((db.prepare(`SELECT id FROM einvoice_documents d WHERE ${condition}`).all(...params) as { id: number }[]).map((row) => row.id));
   const attention = matching(rules.attention("?"), today);
@@ -647,17 +660,23 @@ test("status rules: attention, progress, locks and rebuilds, and the SQL built f
   const overdue = matching(rules.overdue("?"), today);
   const unsupported = matching(rules.unsupported);
   const notNeeded = matching(rules.notNeeded);
+  const cancelled = matching(rules.cancelled);
   const open = matching(rules.open);
+  const whileOff = matching(rules.shownWhileOff);
   rows.forEach((row, index) => {
     const id = index + 1;
     const label = JSON.stringify(row);
-    const late = isOverdue({ status: row.status, reportDueDate: row.due }, today);
-    assert.equal(attention.has(id), needsAttention({ status: row.status, notApplicableCode: row.code, nextAttemptAt: row.next, overdue: late }), `attention ${label}`);
+    const shown = displayStatus(row.status, row.code, row.source === "cancelled");
+    const late = isOverdue({ status: shown, reportDueDate: row.due, environment: row.environment }, today);
+    assert.equal(attention.has(id), needsAttention({ status: shown, notApplicableCode: row.code, nextAttemptAt: row.next, overdue: late }), `attention ${label}`);
     assert.equal(inProgress.has(id), isInProgress({ status: row.status, nextAttemptAt: row.next }), `in progress ${label}`);
     assert.equal(overdue.has(id), late, `overdue ${label}`);
-    assert.equal(unsupported.has(id), displayStatus(row.status, row.code) === "Unsupported", `unsupported ${label}`);
-    assert.equal(notNeeded.has(id), displayStatus(row.status, row.code) === "NotApplicable", `not needed ${label}`);
+    assert.equal(unsupported.has(id), shown === "Unsupported", `unsupported ${label}`);
+    assert.equal(notNeeded.has(id), shown === "NotApplicable", `not needed ${label}`);
+    assert.equal(cancelled.has(id), shown === "Cancelled", `cancelled ${label}`);
+    assert.equal(whileOff.has(id), shownWhileOff(row), `while off ${label}`);
     if (attention.has(id) || inProgress.has(id)) assert.ok(open.has(id), `open ${label}`);
+    if (cancelled.has(id)) assert.ok(!open.has(id) && !attention.has(id), `done with ${label}`);
   });
   assert.equal(unsupported.size + notNeeded.size, rows.filter((row) => row.status === "NotApplicable").length);
   db.close();
@@ -666,21 +685,21 @@ test("status rules: attention, progress, locks and rebuilds, and the SQL built f
 test("status words: one label per status, the same vocabulary in toasts, refusals and lock messages", () => {
   const labels = Object.fromEntries(Object.entries(EINVOICE_STATUS_WORDS).map(([status, words]) => [status, words.label]));
   assert.deepEqual(labels, {
-    NotApplicable: "Not needed", Unsupported: "Can't be made here", NeedsData: "Needs details", Ready: "Ready to send", Queued: "Sending", Submitting: "Sending",
+    NotApplicable: "Not needed", Unsupported: "Can't be made here", Cancelled: "Cancelled", NeedsData: "Needs details", Ready: "Ready to send", Queued: "Sending", Submitting: "Sending",
     Submitted: "Sent", Accepted: "Delivered", Rejected: "Rejected", Failed: "Not sent yet", Held: "On hold",
   });
   // No screen word leaks an internal status name or the old vocabulary.
   const everything = [
     ...Object.values(EINVOICE_STATUS_WORDS).flatMap((words) => Object.values(words)),
     ...Object.values(EINVOICE_ACTION_DONE),
-    ...EINVOICE_STATUSES.flatMap((status) => [refusal("send", status), refusal("rebuild", status), lockMessage("sales_invoice", status, "exchange") ?? "", lockMessage("sales_credit_note", status) ?? ""]),
+    ...EINVOICE_STATUSES.flatMap((status) => [refusal("send", status), refusal("rebuild", status), lockMessage("sales_invoice", status) ?? "", lockMessage("sales_credit_note", status) ?? ""]),
   ].join("\n");
   assert.doesNotMatch(everything, /NeedsData|NotApplicable|Queued|Submitt|Accepted|submission|submit\b|needs data|queued/i);
   assert.equal(refusal("send", "Accepted"), "This e-invoice can't be sent: it is \"Delivered\".");
   assert.equal(lockMessage("sales_invoice", "Ready"), null);
   assert.match(lockMessage("sales_credit_note", "Queued")!, /^This credit note's e-invoice is being sent\. Cancel sending first/);
-  assert.match(lockMessage("sales_invoice", "Accepted")!, /delivered as an e-invoice .* Use Cancel or correct on the invoice/);
-  assert.match(lockMessage("sales_invoice", "Failed")!, /^Sending this invoice's e-invoice did not work yet and is tried again\. The provider may have it already, so the invoice cannot be changed\./);
+  assert.match(lockMessage("sales_invoice", "Accepted")!, /^Delivered as an e-invoice\. To change it: Cancel or correct\.$/);
+  assert.equal(lockMessage("sales_invoice", "Failed"), "Locked while the e-invoice is being sent again.");
 });
 
 test("a zero-rated sale abroad that is not marked as an export is held, with the question asked once", { skip: NO_105 }, () => {

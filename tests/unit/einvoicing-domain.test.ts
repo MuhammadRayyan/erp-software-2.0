@@ -94,9 +94,9 @@ test("readiness rules have stable ids and spec references", () => {
   assert.deepEqual(sellerIssues({ ...doc.seller, legalRegistration: { id: "1", type: "PAS", authority: "India" } }).map((i) => i.ruleId), ["SELLER_PASSPORT_COUNTRY"]);
   assert.deepEqual(buyerIssues({ ...doc.buyer, address: { ...doc.buyer.address, subdivision: null } }).map((i) => i.ruleId), ["BUYER_EMIRATE"]);
   assert.deepEqual(buyerIssues({ ...doc.buyer, endpoint: { scheme: "0235", id: "9900000098" }, trn: null }).map((i) => i.ruleId), ["BUYER_IDENTIFIER"]);
-  assert.deepEqual(buyerIssues(doc.buyer, { outOfScope: true }).map((i) => i.ruleId), ["BUYER_REGISTRATION"]);
+  assert.deepEqual(buyerIssues(doc.buyer, { outOfScope: true }).map((i) => i.ruleId), ["BUYER_REGISTRATION", "BUYER_REGISTRATION_TYPE", "BUYER_REGISTRATION_AUTHORITY"], "number, type and authority are asked for at once");
   const line = doc.lines[0];
-  assert.deepEqual(lineIssues({ ...line, item: { ...line.item, hsCode: null } }, 0).map((i) => i.ruleId), ["LINE_HS_CODE"]);
+  assert.deepEqual(lineIssues({ ...line, item: { ...line.item, hsCode: null } }, 0), [], "goods go out without an HS code");
   assert.deepEqual(lineIssues({ ...line, unitCode: null }, 0).map((i) => i.ruleId), ["LINE_UNIT_CODE"]);
   assert.deepEqual(lineIssues({ ...line, vat: { ...line.vat, rate: "10.00" } }, 0).map((i) => i.ruleId), ["LINE_STANDARD_RATE"]);
   const v1 = { ...doc, vatBreakdown: [{ ...doc.vatBreakdown[0], taxAmount: "61.40" }] };
@@ -124,7 +124,7 @@ test("guard blocks fiscal changes only while the e-invoice is locked", () => {
   const on = () => true;
   assert.equal(eInvoiceLockReason(fake("Ready"), "sales_invoice", "x", "fiscal", on), null);
   assert.equal(eInvoiceLockReason(fake("Accepted"), "sales_invoice", "x", "internal", on), null);
-  assert.match(eInvoiceLockReason(fake("Accepted"), "sales_invoice", "x", "void", on)!, /Use Cancel or correct on the invoice/);
+  assert.match(eInvoiceLockReason(fake("Accepted"), "sales_invoice", "x", "void", on)!, /^Delivered as an e-invoice\. To change it: Cancel or correct\.$/);
   assert.match(eInvoiceLockReason(fake("Queued"), "sales_credit_note", "x", "fiscal", on)!, /is being sent\. Cancel sending first/);
   assert.equal(eInvoiceLockReason(fake("Rejected", "provider"), "sales_invoice", "x", "fiscal", on), null);
   assert.match(eInvoiceLockReason(fake("Rejected", "reporting"), "sales_invoice", "x", "fiscal", on)!, /rejected after it was sent/);
@@ -262,11 +262,11 @@ test("buyer identity: IBT-046 is the TIN (scheme 0235) only without a TRN, never
   assert.deepEqual(errors(row({ ...abroad, tin: "UTR-12345" })), []);
   const unidentified = errors(row(abroad));
   assert.deepEqual(unidentified.map((i) => i.ruleId), ["BUYER_IDENTIFIER"]);
-  assert.match(unidentified[0].message, /no tax number/);
+  assert.match(unidentified[0].message, /no tax ID/);
   assert.deepEqual(errors(row(abroad), { export: true }), [], "an export needs no buyer tax identifier");
   assert.deepEqual(errors(row({ ...abroad, country_subdivision: null }), { export: true }).map((i) => i.ruleId), ["BUYER_SUBDIVISION"], "the export delivery address needs the region (ibr-152-ae)");
-  assert.deepEqual(errors(row({ ...abroad, tin: "UTR-12345" }), { outOfScope: true }).map((i) => i.ruleId), ["BUYER_REGISTRATION"], "a commercial invoice needs the buyer's registration number (ibr-136-ae)");
-  assert.deepEqual(errors(row({ trn: "GB123456789" })).map((i) => i.ruleId), ["BUYER_TRN", "BUYER_ENDPOINT"], "in the UAE the TRN format still applies");
+  assert.deepEqual(errors(row({ ...abroad, tin: "UTR-12345" }), { outOfScope: true }).map((i) => i.ruleId), ["BUYER_REGISTRATION"], "a commercial invoice needs the buyer's registration number (ibr-136-ae); off the network its type and authority may be left out");
+  assert.deepEqual(errors(row({ trn: "GB123456789" })).map((i) => i.ruleId), ["BUYER_TRN"], "in the UAE the TRN format still applies; a wrong TRN is not missing too");
   // On the network abroad with nothing to address it by: asked for, in words that fit.
   const noAddress = errors(row({ ...abroad, einvoice_delivery: "network", trn: "GB123456789" }));
   assert.deepEqual(noAddress.map((i) => i.ruleId), ["BUYER_ENDPOINT"]);
