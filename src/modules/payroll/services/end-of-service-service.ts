@@ -11,7 +11,7 @@ import { readPaidTooMuch, type PaidTooMuch } from "./corrections";
 import { readEmployee, readEmployees, type EmployeeRecord } from "./employee-service";
 import { calculateUaeEosb } from "./eosb-calculator";
 import { gratuityOwed, gratuityPaidByEmployee, provisionByEmployee, type GratuityPaid } from "./gratuity-accrual-service";
-import { leaveBalances, recordedUnpaidLeave } from "./leave-service";
+import { leaveBalances, nextBalance, recordedUnpaidLeave } from "./leave-service";
 import { itemOfKind, netOf, payLines, type PayslipDraftLine } from "./pay-lines";
 import { readLastEntries } from "./payroll-entries";
 import { readMonthRow } from "./payroll-month-service";
@@ -123,8 +123,8 @@ export function listEndOfService(businessId: string, userId: string): EndOfServi
   return readEmployees(sqlite).map((employee) => rowOf(employee, today, settled)).filter((row) => row.status !== "starting").sort((a, b) => Number(b.status === "left") - Number(a.status === "left"));
 }
 
-/** What the two leave fields start with: days of unpaid leave taken, and annual leave left on the last day (null when that is not known). */
-type SettlementLeave = { unpaidDays: number | null; unusedDays: number | null };
+/** What the two leave fields start with: days of unpaid leave taken, and annual leave left on the last day (null when that is not known, then with the balance set for a later day). */
+type SettlementLeave = { unpaidDays: number | null; unusedDays: number | null; setLater: { day: string; micros: number } | null };
 
 /** What the settlement is worked out with instead: the days typed on its page, or the amounts themselves. */
 export type SettlementInput = { unpaidDays?: number; unusedDays?: number; gratuityMinor?: number; leaveMinor?: number };
@@ -209,6 +209,7 @@ export function workOutSettlement(businessId: string, userId: string, employeeId
       unpaidDays: unpaidDaysOnLeaving(sqlite, found, lastDay) ?? null,
       // To the half day; none when more was taken than earned.
       unusedDays: leftMicros === undefined ? null : Math.max(0, Math.round(leftMicros / 500_000) / 2),
+      setLater: leftMicros === undefined ? nextBalance(sqlite, employeeId, lastDay) : null,
     },
   };
   const payslip = readFinalPayslip(sqlite, employeeId);

@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { hoursText } from "../overtime";
 import { raiseInputSchema, salaryInputSchema, type RaiseInput, type SalaryInput } from "../payroll-input";
 import { periodLabel, shiftPeriod } from "../payroll-periods";
-import { previewDifference, readCorrections, type PostedDifference } from "./corrections";
+import { MAX_TAKE_BACK_SHARE, takeBackLimit } from "../payroll-rules";
+import { overtimeOnOldBasic, previewDifference, readCorrections, type PostedDifference } from "./corrections";
 import { basicOf, correctionText, daysText, type SalaryItem } from "./pay-lines";
 import { earned, readSalaries, salaryFor, thisPeriod, type Salary } from "./salary-records";
 
@@ -41,11 +43,11 @@ export function listEmployeeSalaries(businessId: string, userId: string, employe
 }
 
 /** Writes the amounts of one salary; zeros are left out. Runs inside the caller's transaction. */
-export function writeSalary(sqlite: Sqlite, userId: string, input: { id?: string; employeeId: string; fromPeriod: string; reason?: string | null; payDifference?: boolean; items: readonly { itemId: string; amountMinor: number }[] }) {
+export function writeSalary(sqlite: Sqlite, userId: string, input: { id?: string; employeeId: string; fromPeriod: string; reason?: string | null; payDifference?: boolean; takeBack?: boolean; items: readonly { itemId: string; amountMinor: number }[] }) {
   const now = new Date().toISOString();
   const id = input.id ?? randomUUID();
-  if (input.id) sqlite.prepare("UPDATE employee_salaries SET from_period = ?, reason = ?, pay_difference = ?, updated_at = ? WHERE id = ?").run(input.fromPeriod, input.reason ?? null, input.payDifference ? 1 : 0, now, id);
-  else sqlite.prepare("INSERT INTO employee_salaries (id, employee_id, from_period, reason, pay_difference, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, input.employeeId, input.fromPeriod, input.reason ?? null, input.payDifference ? 1 : 0, userId, now, now);
+  if (input.id) sqlite.prepare("UPDATE employee_salaries SET from_period = ?, reason = ?, pay_difference = ?, take_back = ?, updated_at = ? WHERE id = ?").run(input.fromPeriod, input.reason ?? null, input.payDifference ? 1 : 0, input.takeBack ? 1 : 0, now, id);
+  else sqlite.prepare("INSERT INTO employee_salaries (id, employee_id, from_period, reason, pay_difference, take_back, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, input.employeeId, input.fromPeriod, input.reason ?? null, input.payDifference ? 1 : 0, input.takeBack ? 1 : 0, userId, now, now);
   sqlite.prepare("DELETE FROM employee_salary_items WHERE salary_id = ?").run(id);
   const find = sqlite.prepare("SELECT kind FROM payslip_items WHERE id = ?");
   const add = sqlite.prepare("INSERT INTO employee_salary_items (id, salary_id, item_id, amount_minor, position) VALUES (?, ?, ?, ?, ?)");
@@ -74,18 +76,21 @@ function planSalary(sqlite: Sqlite, input: SalaryInput) {
   if (before.some((salary) => salary.fromPeriod === data.fromPeriod && salary.id !== data.id)) throw new Error(`${person.name} already has a salary from ${periodLabel(data.fromPeriod)}. Edit that one instead.`);
   const items = new Map((sqlite.prepare("SELECT id AS itemId, name, type, kind, account_id AS accountId FROM payslip_items").all() as Omit<SalaryItem, "amountMinor">[]).map((item) => [item.itemId, item]));
   const next: Salary = {
-    id: data.id ?? "new", employeeId: person.id, fromPeriod: data.fromPeriod, reason: null, payDifference: true, createdAt: "",
+    id: data.id ?? "new", employeeId: person.id, fromPeriod: data.fromPeriod, reason: null, payDifference: true, takeBack: false, createdAt: "",
     items: data.items.flatMap((row) => (items.has(row.itemId) && row.amountMinor > 0 ? [{ ...items.get(row.itemId)!, amountMinor: row.amountMinor }] : [])),
   };
-  return { data, person, isNew: !current, since: current && current.fromPeriod < data.fromPeriod ? current.fromPeriod : data.fromPeriod, after: [...before.filter((salary) => salary !== current), next].sort((a, b) => a.fromPeriod.localeCompare(b.fromPeriod)) };
+  return { data, person, before, isNew: !current, since: current && current.fromPeriod < data.fromPeriod ? current.fromPeriod : data.fromPeriod, after: [...before.filter((salary) => salary !== current), next].sort((a, b) => a.fromPeriod.localeCompare(b.fromPeriod)) };
 }
 
+/** `overtime`: the posted months whose overtime stays as it was worked out. */
+export type SalaryPreview = PostedDifference & { overtime: string | null };
+
 /** What saving this salary would leave to pay for months already posted, or what they paid above it. */
-export function previewSalaryDifference(businessId: string, userId: string, input: SalaryInput): PostedDifference {
+export function previewSalaryDifference(businessId: string, userId: string, input: SalaryInput): SalaryPreview {
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const { person, after, since } = planSalary(sqlite, input);
-  return previewDifference(sqlite, person.id, after, since);
+  const { person, before, after, since } = planSalary(sqlite, input);
+  return { ...previewDifference(sqlite, person.id, after, since), overtime: overtimeOnOldBasic(sqlite, person.id, before, after) };
 }
 
 /** Enters a salary from a month on, or corrects one entered before. */
@@ -132,7 +137,7 @@ export function raiseSalaries(businessId: string, userId: string, input: RaiseIn
     if (!now || !basic) throw new Error("An employee has no basic salary yet. Enter their salary on their own page first.");
     // A salary already starting in that month is the one that changes.
     const id = now.fromPeriod === fromPeriod ? now.id : undefined;
-    return { id, employeeId, fromPeriod, reason: reason ?? (id ? now.reason : null), payDifference, items: now.items.map((item) => ({ itemId: item.itemId, amountMinor: item === basic ? basicMinor : item.amountMinor })) };
+    return { id, employeeId, fromPeriod, reason: reason ?? (id ? now.reason : null), payDifference, takeBack: id ? now.takeBack : false, items: now.items.map((item) => ({ itemId: item.itemId, amountMinor: item === basic ? basicMinor : item.amountMinor })) };
   }));
 }
 
@@ -146,7 +151,7 @@ function saveSalaries(businessId: string, userId: string, inputs: readonly Salar
     // Pay amounts stay in payroll, not in the log.
     recordActivity(businessId, {
       userId, action: "updated", entityType: "employee", entityId: person.id, entityNumber: person.code || person.name,
-      summary: `${isNew ? "Set" : "Corrected"} the salary of "${person.name}" from ${periodLabel(data.fromPeriod)}${data.reason ? ` (${data.reason})` : ""}`, sqlite,
+      summary: `${isNew ? "Set" : "Corrected"} the salary of "${person.name}" from ${periodLabel(data.fromPeriod)}${data.reason ? ` (${data.reason})` : ""}${data.takeBack ? "; what was paid above it comes off the next payslips" : ""}`, sqlite,
     });
     return id;
   })).immediate();
@@ -184,32 +189,34 @@ export function listEmployeeAdjustments(businessId: string, userId: string, empl
   assertMutationPermission(businessId, userId, "payroll", "view");
   const { sqlite } = getBusinessDb(businessId, userId);
   const rows = sqlite.prepare(`
-    SELECT l.id, p.period, COALESCE(i.name, l.description) AS item, l.description, l.type, l.amount_minor AS amountMinor, NULL AS plannedMicros, p.id AS payslipId, p.payslip_number AS payslipNumber, p.document_status AS status
+    SELECT l.id, p.period, COALESCE(i.name, l.description) AS item, l.description, l.type, l.amount_minor AS amountMinor, NULL AS plannedMicros, i.kind, p.id AS payslipId, p.payslip_number AS payslipNumber, p.document_status AS status
     FROM payslips p INNER JOIN payslip_lines l ON l.payslip_id = p.id LEFT JOIN payslip_items i ON i.id = l.item_id
     WHERE p.employee_id = @id AND p.document_status <> 'void' AND l.advance_id IS NULL AND COALESCE(i.kind, '') NOT IN ('basic', 'advance') AND l.amount_minor > 0
       AND (l.item_id IS NULL OR i.is_variable = 1 OR NOT EXISTS (SELECT 1 FROM employee_salaries s INNER JOIN employee_salary_items x ON x.salary_id = s.id WHERE s.employee_id = @id AND x.item_id = l.item_id))
     UNION ALL
-    SELECT x.id, x.period, i.name, COALESCE(i.name || ': ' || x.note, i.name), i.type, x.amount_minor, x.quantity_micros, NULL, NULL, 'planned'
+    SELECT x.id, x.period, i.name, COALESCE(i.name || ': ' || x.note, i.name), i.type, x.amount_minor, x.quantity_micros, i.kind, NULL, NULL, 'planned'
     FROM payroll_entries x INNER JOIN payslip_items i ON i.id = x.item_id
     WHERE x.employee_id = @id AND (x.amount_minor > 0 OR x.quantity_micros > 0)
       AND NOT EXISTS (SELECT 1 FROM payslips p INNER JOIN payslip_lines l ON l.payslip_id = p.id WHERE p.employee_id = @id AND p.period = x.period AND p.document_status <> 'void'
         AND (l.item_id = x.item_id OR (p.document_status = 'posted' AND l.item_id IN (SELECT y.item_id FROM employee_salaries s INNER JOIN employee_salary_items y ON y.salary_id = s.id WHERE s.employee_id = @id))))
     ORDER BY period DESC, type DESC
-  `).all({ id: employeeId }) as (Omit<PayAdjustment, "description"> & { description: string; plannedMicros: number | null })[];
-  const own = rows.map(({ plannedMicros, ...row }): PayAdjustment => ({
+  `).all({ id: employeeId }) as (Omit<PayAdjustment, "description"> & { description: string; plannedMicros: number | null; kind: string | null })[];
+  const own = rows.map(({ plannedMicros, kind, ...row }): PayAdjustment => ({
     ...row,
-    // Days are worth something once the month is worked out.
-    amountMinor: plannedMicros ? null : row.amountMinor,
-    description: plannedMicros ? `(${daysText(plannedMicros)})` : row.description.startsWith(row.item) ? row.description.slice(row.item.length).replace(/^: /, "").trim() || null : row.description,
+    // Days and hours are worth something once the month is worked out.
+    amountMinor: plannedMicros ? row.amountMinor || null : row.amountMinor,
+    description: plannedMicros ? `(${kind === "overtime" ? hoursText(plannedMicros) : daysText(plannedMicros)})` : row.description.startsWith(row.item) ? row.description.slice(row.item.length).replace(/^[:,] /, "").trim() || null : row.description,
   }));
   const last = sqlite.prepare("SELECT MAX(period) FROM payslips WHERE employee_id = ? AND document_status = 'posted'").pluck().get(employeeId) as string | null;
   // What the next payslip makes up for by itself.
   const next = last ? shiftPeriod(last, 1) : "";
+  const monthlyMinor = last ? earned(salaryFor(readSalaries(sqlite, employeeId).get(employeeId) ?? [], next)?.items ?? []) : 0;
   const { difference, earlier = [] } = (last ? readCorrections(sqlite, next, { employeeId }).get(employeeId) : undefined) ?? {};
   const planned = { period: next, payslipId: null, payslipNumber: null, status: "planned" as const };
   return [
     ...(difference?.amountMinor ? [{ ...planned, id: "difference", item: "Salary Difference", description: difference.label, type: "earnings" as const, amountMinor: difference.amountMinor }] : []),
-    ...earlier.map((correction) => ({ ...planned, id: `correction-${correction.period}`, item: correctionText(correction), description: null, type: correction.amountMinor > 0 ? "earnings" as const : "deduction" as const, amountMinor: Math.abs(correction.amountMinor) })),
+    // The month takes a part of a large one; the rest waits for the ones after it.
+    ...earlier.map((correction) => ({ ...planned, id: `correction-${correction.period}`, item: correctionText(correction), description: -correction.amountMinor > takeBackLimit(monthlyMinor) ? `At most ${MAX_TAKE_BACK_SHARE}% of the pay each month` : null, type: correction.amountMinor > 0 ? "earnings" as const : "deduction" as const, amountMinor: Math.abs(correction.amountMinor) })),
     ...own,
   ];
 }

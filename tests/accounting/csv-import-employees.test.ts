@@ -53,8 +53,8 @@ const FULL = [
 test("columns match their usual headings and the template's own", () => {
   const headings = FULL[0].split(",");
   const fields = IMPORT_DEFINITIONS.employees.fields;
-  // FULL is a file made before the three columns of a business that moves over were added.
-  const added = ["leavingDate", "annualLeaveLeft", "gratuityEligible"];
+  // FULL is a file made before the columns of a business that moves over were added.
+  const added = ["leavingDate", "annualLeaveLeft", "annualLeaveOn", "gratuityEligible"];
   assert.deepEqual(matchHeadings("employees", headings), Object.fromEntries(fields.filter(({ key }) => !added.includes(key)).map(({ key }, index) => [key, index])));
   assert.deepEqual(matchHeadings("employees", ["Name", "Last working day", "Leave balance", "Gratuity eligible"]), { name: 0, leavingDate: 1, annualLeaveLeft: 2, gratuityEligible: 3 });
   assert.deepEqual(matchHeadings("employees", fields.map(({ label }) => label)), Object.fromEntries(fields.map(({ key }, index) => [key, index])));
@@ -196,6 +196,20 @@ test("a business that moves over brings the leave left, who left, and who gets g
     ["Annual leave left “many”: Enter a number of days, such as 12.5", "Gets gratuity “perhaps”: Use Yes or No", "Leaving date “2024-04-01”: The leaving date is before the joining date"],
     ["Annual leave left “500”: Enter fewer days"],
   ]);
+});
+
+test("the balance can be of another day, and UAE and GCC nationals start without gratuity", () => {
+  const b = newBusiness("Another day LLC");
+  const result = run(b, [
+    "Name,Nationality,Joining date,Annual leave left,Annual leave left on,Gets gratuity",
+    "Later,India,2020-01-01,30,2099-01-01,", "Emirati,UAE,2020-01-01,,,", "Omani,Oman,2020-01-01,,,Yes", "Old text,Saudi,,,2026-01-01,",
+  ]);
+  assert.equal(result.imported, true, JSON.stringify(notes(result)));
+  const staff = byName(b);
+  assert.deepEqual(["Later", "Emirati", "Omani", "Old text"].map((name) => staff.get(name)!.gratuityEligible), [true, false, true, false]);
+  const balance = leaveBalances(dbOf(b), [staff.get("Later")!]).get(staff.get("Later")!.id)!;
+  assert.deepEqual([balance.since, balance.leftMicros], ["2099-01-01", 30_000_000]);
+  assert.deepEqual(run(b, ["Name,Joining date,Annual leave left,Annual leave left on", "Early,2024-05-01,5,2024-04-01"]).rows[0].result, "problem");
 });
 
 test("columns that mean something else are left alone, and the file goes in as it did before", () => {

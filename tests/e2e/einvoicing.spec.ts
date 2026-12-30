@@ -152,7 +152,8 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.getByRole("tab", { name: "Document", exact: true }).click();
     await expect(page).not.toHaveURL(/tab=/);
 
-    // Lists show the e-invoice status and link to the tab.
+    // Lists show the e-invoice status and link to the tab. The tab switch above has to be through: leaving earlier aborts one of the two.
+    await page.waitForLoadState("networkidle");
     await page.goto(`/b/${businessId}/sales/invoices`);
     const row = page.locator("tbody tr").filter({ has: page.locator(`a[href="${invoicePath}"]`) });
     await expect(row.getByRole("link", { name: "Delivered" })).toBeVisible();

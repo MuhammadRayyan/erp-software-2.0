@@ -3126,6 +3126,8 @@ export const payslipItems = sqliteTable(
     position: integer("position").notNull().default(0),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    /** Overtime: an hour of it against the hour of the basic salary, 12500 for 1.25. */
+    rateBasisPoints: integer("rate_basis_points"),
   },
   (table) => [
     index("payslip_items_type_idx").on(table.type, table.isActive),
@@ -3146,8 +3148,10 @@ export const employeeSalaries = sqliteTable(
     createdBy: text("created_by"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    /** What payslips already posted paid above it comes off the next ones. */
+    takeBack: integer("take_back", { mode: "boolean" }).notNull().default(false),
   },
-  (table) => [uniqueIndex("employee_salary_period_idx").on(table.employeeId, table.fromPeriod), check("employee_salary_pay_difference", sql`${table.payDifference} IN (0, 1)`)],
+  (table) => [uniqueIndex("employee_salary_period_idx").on(table.employeeId, table.fromPeriod), check("employee_salary_pay_difference", sql`${table.payDifference} IN (0, 1)`), check("employee_salary_take_back", sql`${table.takeBack} IN (0, 1)`)],
 );
 
 export const employeeSalaryItems = sqliteTable(
@@ -3209,7 +3213,7 @@ export const employeeLeave = sqliteTable(
   (table) => [
     index("employee_leave_employee_idx").on(table.employeeId, table.fromDate),
     index("employee_leave_type_date_idx").on(table.type, table.toDate),
-    check("employee_leave_type", sql`${table.type} IN ('annual', 'sick', 'unpaid', 'other', 'balance')`),
+    check("employee_leave_type", sql`${table.type} IN ('annual', 'sick', 'unpaid', 'maternity', 'parental', 'bereavement', 'study', 'other', 'balance')`),
   ],
 );
 

@@ -12,9 +12,9 @@ import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import { saveEntriesAction } from "../actions/payroll-actions";
 import { periodLabel } from "../payroll-periods";
-import { OVERTIME_HELP } from "../payroll-text";
+import { NO_BASIC, overtimeEntry, overtimeHelp, overtimeMinor } from "../overtime";
 import type { MonthItem, MonthRow } from "../services/payroll-month-service";
-import { amountOf, amountText, daysOf, pastedAmounts, readAmount } from "./money-text";
+import { amountOf, amountText, daysOf, pastedAmounts, readAmount, readDays } from "./money-text";
 
 /**
  * One item after the other for many people: everyone's overtime down one
@@ -34,24 +34,38 @@ export function EnterAmountsDialog({ businessId, period, items, rows, currency, 
   const [itemId, setItemId] = useState(items[0]?.id ?? "");
   /** Item → employee → what is typed, so that going on to the next item keeps the one before. */
   const [typedOf, setTypedOf] = useState<Record<string, Record<string, string>>>({});
+  /** The same for the hours of overtime, which fill in the amount. */
+  const [hoursOf, setHoursOf] = useState<Record<string, Record<string, string>>>({});
   const [everyone, setEveryone] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const item = items.find((entry) => entry.id === itemId);
   const isDays = item?.unit === "days";
+  const isHours = item?.unit === "hours";
   const typed = typedOf[itemId] ?? {};
-  const setTyped = (change: (current: Record<string, string>) => Record<string, string>) => setTypedOf((current) => ({ ...current, [itemId]: change(current[itemId] ?? {}) }));
+  const setTyped = (values: Record<string, string>) => setTypedOf((current) => ({ ...current, [itemId]: { ...current[itemId], ...values } }));
+  const setHours = (values: Record<string, string>) => {
+    setHoursOf((current) => ({ ...current, [itemId]: { ...current[itemId], ...values } }));
+    setTyped(Object.fromEntries(rows.filter((row) => row.employeeId in values).map((row) => [row.employeeId, amountText(overtimeMinor(row.basicMinor, daysOf(values[row.employeeId]), item!.rateBasisPoints!), minorUnit)])));
+  };
+  const savedHours = (row: MonthRow, of: MonthItem) => (row.hours[of.id] ? String(row.hours[of.id] / 1_000_000) : "");
+  const hoursIn = (row: MonthRow, of: MonthItem) => hoursOf[of.id]?.[row.employeeId] ?? savedHours(row, of);
   const savedText = (row: MonthRow, of: MonthItem) => (of.unit === "days" ? (row.unpaidDaysMicros ? String(row.unpaidDaysMicros / 1_000_000) : "") : amountText(row.items[of.id], minorUnit));
   const valueOf = (row: MonthRow) => typed[row.employeeId] ?? savedText(row, item!);
   const changed = rows.flatMap((row) => items.flatMap((of) => {
-    const text = typedOf[of.id]?.[row.employeeId];
-    return text !== undefined && text.trim() !== savedText(row, of) ? [{ row, item: of, text }] : [];
+    const [text, hours] = [typedOf[of.id]?.[row.employeeId] ?? savedText(row, of), hoursIn(row, of)];
+    return text.trim() !== savedText(row, of) || hours.trim() !== savedHours(row, of) ? [{ row, item: of, text, hours }] : [];
   }));
   const total = rows.reduce((sum, row) => sum + (isDays ? daysOf(valueOf(row)) / 1_000_000 : amountOf(valueOf(row), minorUnit)), 0);
-  const fill = () => { if (everyone.trim()) setTyped(() => Object.fromEntries(rows.map((row) => [row.employeeId, everyone.trim()]))); };
+  const fill = () => {
+    if (!everyone.trim()) return;
+    const some = isHours ? rows.filter((row) => row.basicMinor > 0) : rows;
+    (isHours ? setHours : setTyped)(Object.fromEntries(some.map((row) => [row.employeeId, everyone.trim()])));
+  };
 
+  /** Down and up one column. */
   const focus = (from: HTMLElement, step: number) => {
-    const boxes = [...from.closest("table")!.querySelectorAll<HTMLInputElement>("input")];
+    const boxes = [...from.closest("table")!.querySelectorAll<HTMLInputElement>(`input[data-column="${from.dataset.column}"]`)];
     const box = boxes[boxes.indexOf(from as HTMLInputElement) + step];
     // Selecting alone does not bring a box further down into view.
     box?.focus();
@@ -63,24 +77,27 @@ export function EnterAmountsDialog({ businessId, period, items, rows, currency, 
     event.preventDefault();
     focus(event.currentTarget, step);
   };
-  const onPaste = (event: ClipboardEvent<HTMLInputElement>, index: number) => {
+  const onPaste = (event: ClipboardEvent<HTMLInputElement>, index: number, set: typeof setTyped) => {
     const values = pastedAmounts(event.clipboardData.getData("text"));
     if (values.length < 2) return;
     event.preventDefault();
-    setTyped((current) => ({ ...current, ...Object.fromEntries(values.slice(0, rows.length - index).map((value, offset) => [rows[index + offset].employeeId, value])) }));
+    set(Object.fromEntries(values.slice(0, rows.length - index).map((value, offset) => [rows[index + offset].employeeId, value])));
   };
 
   async function save() {
     setError("");
     let input;
     try {
-      const byEmployee = new Map<string, { employeeId: string; items: Record<string, { amountMinor: number }>; unpaidDaysMicros?: number }>();
-      for (const { row, item: of, text } of changed) {
+      const byEmployee = new Map<string, { employeeId: string; items: Record<string, { amountMinor: number; hoursMicros?: number }>; unpaidDaysMicros?: number }>();
+      for (const { row, item: of, text, hours } of changed) {
         const entry = byEmployee.get(row.employeeId) ?? { employeeId: row.employeeId, items: {} };
         if (of.unit === "days") {
-          if (text.trim() && !daysOf(text) && Number(text) !== 0) throw new Error(`Check the days of ${row.name}.`);
-          entry.unpaidDaysMicros = daysOf(text);
-        } else entry.items[of.id] = { amountMinor: readAmount(text, minorUnit, `${of.name}, ${row.name}`) };
+          entry.unpaidDaysMicros = readDays(text, `Days of ${row.name}`);
+        } else {
+          const label = `${of.name}, ${row.name}`;
+          const amountMinor = readAmount(text, minorUnit, label);
+          entry.items[of.id] = of.unit === "hours" && row.basicMinor ? overtimeEntry(row.basicMinor, readDays(hours, label), of.rateBasisPoints!, amountMinor) : { amountMinor };
+        }
         byEmployee.set(row.employeeId, entry);
       }
       input = [...byEmployee.values()];
@@ -101,10 +118,10 @@ export function EnterAmountsDialog({ businessId, period, items, rows, currency, 
       <DialogContent className="flex max-h-[90vh] max-w-lg flex-col" aria-describedby={undefined}>
         <DialogTitle>Enter amounts for {periodLabel(period)}</DialogTitle>
         <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_auto]">
-          <FormField label="Item" htmlFor="enter-item" info={item?.isOvertime ? OVERTIME_HELP : undefined}>
+          <FormField label="Item" htmlFor="enter-item" info={isHours ? overtimeHelp(itemId, item!.rateBasisPoints!) : undefined}>
             <Select id="enter-item" value={itemId} onValueChange={(id) => { setItemId(id); setEveryone(""); }} options={items.map((entry) => ({ value: entry.id, label: entry.name, ...(entry.type === "deduction" ? { badge: "Deduction" } : {}) }))} />
           </FormField>
-          <FormField label={isDays ? "Same days for all" : "Same amount for all"} htmlFor="enter-all">
+          <FormField label={isHours ? "Same hours for all" : isDays ? "Same days for all" : "Same amount for all"} htmlFor="enter-all">
             <div className="flex gap-2">
               <Input id="enter-all" inputMode="decimal" className="money w-28 text-right" value={everyone} onChange={(event) => setEveryone(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); fill(); } }} />
               <Button type="button" variant="secondary" disabled={!everyone.trim()} onClick={fill}>Fill</Button>
@@ -113,13 +130,15 @@ export function EnterAmountsDialog({ businessId, period, items, rows, currency, 
         </div>
         <div className="data-panel mt-4 min-h-24 flex-1 [--table-max-height:55vh]">
           <table className="data-table">
-            <thead><tr><th>Employee</th><th className="w-36 text-right!">{isDays ? "Days" : `Amount (${currency})`}</th></tr></thead>
+            <thead><tr><th>Employee</th>{isHours && <th className="w-24 text-right!">Hours</th>}<th className="w-36 text-right!">{isDays ? "Days" : `Amount (${currency})`}</th></tr></thead>
             <tbody>
               {rows.map((row, index) => (
                 <tr key={row.employeeId}>
-                  <td>{row.name}{row.code && <span className="tabular ml-2 text-xs text-muted-foreground">{row.code}</span>}</td>
-                  <td><Input aria-label={`${item?.name}, ${row.name}`} inputMode="decimal" className="money ml-auto h-8 w-28 text-right" value={valueOf(row)} onKeyDown={onKeyDown} onPaste={(event) => onPaste(event, index)}
-                    onChange={(event) => setTyped((current) => ({ ...current, [row.employeeId]: event.target.value }))} /></td>
+                  <td>{row.name}{row.code && <span className="tabular ml-2 text-xs text-muted-foreground">{row.code}</span>}{isHours && !row.basicMinor && <span className="block text-xs text-muted-foreground">{NO_BASIC}</span>}</td>
+                  {isHours && <td>{row.basicMinor > 0 && <Input aria-label={`Hours of ${item.name}, ${row.name}`} data-column="hours" inputMode="decimal" className="tabular ml-auto h-8 w-16 text-right" value={hoursIn(row, item)} onKeyDown={onKeyDown} onPaste={(event) => onPaste(event, index, setHours)}
+                    onChange={(event) => setHours({ [row.employeeId]: event.target.value })} />}</td>}
+                  <td><Input aria-label={`${item?.name}, ${row.name}`} data-column="amount" inputMode="decimal" className="money ml-auto h-8 w-28 text-right" value={valueOf(row)} onKeyDown={onKeyDown} onPaste={(event) => onPaste(event, index, setTyped)}
+                    onChange={(event) => setTyped({ [row.employeeId]: event.target.value })} /></td>
                 </tr>
               ))}
             </tbody>

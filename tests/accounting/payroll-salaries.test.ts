@@ -349,9 +349,9 @@ test("additions and deductions: posted, on a draft and planned, without the sala
   const sorted = (rows: unknown[]) => rows.map((row) => JSON.stringify(row)).sort();
   assert.deepEqual(listed().slice(0, 3), later);
   // Two days of 900.00 / 30 each.
-  assert.deepEqual(sorted(listed().slice(3)), sorted([["2026-01", "posted", "earnings", "Overtime Pay", 40_000, true], ["2026-01", "posted", "earnings", "Housing Allowance", 70_000, true], ["2026-01", "posted", "deduction", "Unpaid Leave / Absence", 60_000, true]]));
+  assert.deepEqual(sorted(listed().slice(3)), sorted([["2026-01", "posted", "earnings", "Overtime", 40_000, true], ["2026-01", "posted", "earnings", "Housing Allowance", 70_000, true], ["2026-01", "posted", "deduction", "Unpaid Leave / Absence", 60_000, true]]));
   const notes = listEmployeeAdjustments(b, u, ann);
-  assert.deepEqual([notes.find((row) => row.item === "Overtime Pay")!.description, notes.find((row) => row.status === "draft")!.description, notes[0].description], ["Eid", "For the big order", null]);
+  assert.deepEqual([notes.find((row) => row.item === "Overtime")!.description, notes.find((row) => row.status === "draft")!.description, notes[0].description], ["Eid", "For the big order", null]);
   voidPayslip(b, u, january);
   assert.deepEqual(listed().slice(3).map((row) => row[1]), ["planned", "planned", "planned"], "typed for January, and waiting again");
 });

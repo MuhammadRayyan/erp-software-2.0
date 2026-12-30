@@ -83,7 +83,7 @@ export function employeeColumns({ currency, today, expiringBefore }: { currency:
     money("due", "Salary due", (row) => row.salaryDueMinor),
     money("advances", "Advances", (row) => row.advanceBalanceMinor, true),
     { ...money("gratuity", "Gratuity to date", (row) => row.gratuityMinor, true), sortable: false },
-    { id: "leaveLeft", label: "Annual leave left", numeric: true, defaultHidden: true, sortable: false, cell: (row) => (row.leaveLeftMicros === null ? none : leaveDays(row.leaveLeftMicros)), csv: (row) => (row.leaveLeftMicros === null ? "" : leaveDays(row.leaveLeftMicros)) },
+    { id: "leaveLeft", label: "Leave left", numeric: true, sortable: false, cell: (row) => (row.leaveLeftMicros === null ? none : leaveDays(row.leaveLeftMicros)), csv: (row) => (row.leaveLeftMicros === null ? "" : leaveDays(row.leaveLeftMicros)) },
     { id: "annualLeaveDays", label: "Annual leave days a year", numeric: true, defaultHidden: true, cell: (row) => row.annualLeaveDays, csv: (row) => String(row.annualLeaveDays) },
     text("gratuityEligible", "Gets gratuity", (row) => (row.gratuityEligible ? "Yes" : "No")),
     text("notes", "Notes", (row) => row.notes),

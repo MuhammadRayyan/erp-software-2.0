@@ -6,7 +6,7 @@
  * 1.5. Goods that were invoiced in part before count without that part.
  * Counted as they stand they would come to more goods than there are.
  *
- * Lines from before business schema v98 don't say it. There a part has the
+ * Lines from before business schema v99 don't say it. There a part has the
  * ordered quantity at a lower price, or one unit at any price: 5 pieces at 30%,
  * then 5 at the rest.
  */

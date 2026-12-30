@@ -475,7 +475,7 @@ test("a salary corrected without an allowance owes no difference for months that
   post("2026-01", id);
   // 7,000 was paid for January; 5,500 all in is less.
   const input = { id: listEmployeeSalaries(b, u, id)[0].id, employeeId: id, fromPeriod: "2024-01", items: [{ itemId: BASIC, amountMinor: 550_000 }], payDifference: true };
-  assert.deepEqual(previewSalaryDifference(b, u, input), { difference: null, paidAbove: { amountMinor: 150_000, label: "January 2026" } });
+  assert.deepEqual(previewSalaryDifference(b, u, input), { difference: null, paidAbove: { amountMinor: 150_000, label: "January 2026" }, overtime: null });
   saveSalary(b, u, input);
   assert.equal(row("2026-02", id).netMinor, 550_000);
 });

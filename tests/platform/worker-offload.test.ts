@@ -166,7 +166,11 @@ test("timeouts and aborts terminate the worker", async () => {
   await assert.rejects(pending, /abort/i);
 });
 
-test("workers stub the server-only marker package", async () => {
+test("workers loaded from source, as in development, stub the server-only marker package", async (t) => {
+  // The suite runs the bundles production uses (scripts/run-shard.mjs).
+  const mode = process.env.ERP_WORKER_MODE;
+  process.env.ERP_WORKER_MODE = "source";
+  t.after(() => { if (mode === undefined) delete process.env.ERP_WORKER_MODE; else process.env.ERP_WORKER_MODE = mode; });
   const probe = path.resolve("tests/support/server-only-probe.worker.ts");
   for (const entry of ["migration.worker", "document-pdf.worker"] as const) {
     const { execArgv } = resolveWorkerEntry(entry);
