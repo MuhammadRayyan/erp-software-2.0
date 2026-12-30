@@ -7,7 +7,7 @@ export const FIX_ACTION: Record<ReadinessFixTarget, string> = {
   item: "Edit item",
   "tax-code": "Edit tax code",
   unit: "Open units",
-  "business-profile": "Open business profile",
+  "business-profile": "Open business details",
   "tax-settings": "Open VAT settings",
   "einvoice-settings": "Open e-invoicing settings",
   "bank-account": "Open bank accounts",
@@ -60,7 +60,7 @@ export function fixHref(businessId: string, fix: ReadinessIssue["fix"], editHref
     case "customer": return fix.id ? at(`${base}/customers/${fix.id}/edit`, { section: "einvoicing" }) : `${base}/customers`;
     case "item": return fix.id ? at(`${base}/inventory/items/${fix.id}/edit`) : `${base}/inventory/items`;
     case "tax-code": return at(`${base}/settings/tax`, { tab: "codes", code: fix.id });
-    case "unit": return `${base}/settings/form-defaults?tab=units`;
+    case "unit": return `${base}/settings/units-of-measure`;
     case "business-profile": return at(`${base}/settings/business-profile`, { tab: fix.tab });
     case "tax-settings": return at(`${base}/settings/tax`);
     case "einvoice-settings": return at(`${base}/settings/einvoicing`);

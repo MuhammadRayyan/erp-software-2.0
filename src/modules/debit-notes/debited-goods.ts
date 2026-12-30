@@ -1,4 +1,5 @@
 import "server-only";
+import { goodsMicrosSql } from "@/modules/documents/line-part";
 
 import type Database from "better-sqlite3";
 import { bookedStockDifferences } from "@/modules/accounting/services/purchase-invoice-posting-service";
@@ -101,8 +102,8 @@ export function debitedGoodsOfBill(sqlite: Database.Database, billId: string): D
 /** A bill's lines of items, what they put on the inventory account and what came into stock for them. */
 function billGoods(sqlite: Database.Database, billId: string) {
   const minorUnit = sqlite.prepare("SELECT c.minor_unit FROM purchase_invoices pi INNER JOIN currencies c ON c.code = pi.currency_code WHERE pi.id = ?").pluck().get(billId) as number;
-  const lines = sqlite.prepare(`SELECT item_id AS itemId, quantity_micros AS quantityMicros, net_amount_minor + document_discount_net_minor AS netMinor, discount_type AS discountType, discount_value AS discountValue
-    FROM purchase_invoice_lines WHERE purchase_invoice_id = ? AND item_id IS NOT NULL AND quantity_micros > 0`).all(billId) as (Amounts & { itemId: string })[];
+  const lines = sqlite.prepare(`SELECT l.item_id AS itemId, ${goodsMicrosSql("l")} AS quantityMicros, l.net_amount_minor + l.document_discount_net_minor AS netMinor, l.discount_type AS discountType, l.discount_value AS discountValue
+    FROM purchase_invoice_lines l WHERE l.purchase_invoice_id = ? AND l.item_id IS NOT NULL AND l.quantity_micros > 0`).all(billId) as (Amounts & { itemId: string })[];
   const fixed = (line: Amounts) => (line.discountType === "fixed" ? parseCurrencyAmountToMinor(line.discountValue || "0", minorUnit) : 0);
   const lower = (line: Amounts, source: Amounts, percent: bigint, worth: (line: Amounts) => number) =>
     BigInt(worth(line)) * BigInt(source.quantityMicros) * 100n < BigInt(worth(source)) * BigInt(line.quantityMicros) * percent;
@@ -133,7 +134,7 @@ function goodsOfOrder(sqlite: Database.Database, billId: string) {
   const orderId = sqlite.prepare("SELECT purchase_order_id FROM purchase_invoices WHERE id = ?").pluck().get(billId) as string | null;
   if (!orderId) return { ordered: new Map<string, number>(), billed: [] };
   const ordered = sqlite.prepare("SELECT item_id AS itemId, SUM(quantity_micros) AS micros FROM purchase_order_lines WHERE purchase_order_id = ? AND item_id IS NOT NULL GROUP BY item_id").all(orderId) as { itemId: string; micros: number }[];
-  const billed = sqlite.prepare(`SELECT pi.id AS billId, l.item_id AS itemId, SUM(l.quantity_micros) AS billedMicros,
+  const billed = sqlite.prepare(`SELECT pi.id AS billId, l.item_id AS itemId, SUM(${goodsMicrosSql("l")}) AS billedMicros,
       (SELECT COALESCE(SUM(gl.quantity_micros), 0) FROM goods_receipts gr INNER JOIN goods_receipt_lines gl ON gl.goods_receipt_id = gr.id WHERE gr.purchase_invoice_id = pi.id AND gr.document_status = 'posted' AND gl.item_id = l.item_id) AS receivedMicros
     FROM purchase_invoices pi INNER JOIN purchase_invoice_lines l ON l.purchase_invoice_id = pi.id
     WHERE pi.purchase_order_id = ? AND pi.document_status = 'posted' AND l.item_id IS NOT NULL GROUP BY pi.id, l.item_id`).all(orderId) as { billId: string; itemId: string; billedMicros: number; receivedMicros: number }[];

@@ -9,7 +9,7 @@ import { toast } from "@/lib/toast";
 import { setOptionalFieldsAsTickBoxesAction } from "./actions";
 import { saveAnswer } from "@/lib/action-result";
 
-/** Settings → Document defaults → Form defaults: optional fields behind tick boxes, or always shown. */
+/** Settings → Defaults: optional fields behind tick boxes, or always shown. */
 export function OptionalFieldsSettings({ businessId, enabled }: { businessId: string; enabled: boolean }) {
   const router = useRouter();
   const canEdit = useActionPermission("edit");

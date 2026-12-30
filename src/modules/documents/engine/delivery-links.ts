@@ -1,4 +1,5 @@
 import "server-only";
+import { goodsMicrosSql } from "@/modules/documents/line-part";
 
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
@@ -99,7 +100,7 @@ export function listReceiptsLeftOff(businessId: string, userId: string, billId: 
     INNER JOIN inventory_movements m ON m.source_type = 'goods_receipt' AND m.source_id = gr.id
     WHERE pi.id = ? AND ${canBeInvoiced(PURCHASE_FULFILMENT, "gr")} GROUP BY gr.id, m.item_id ORDER BY gr.date, gr.created_at, gr.rowid`).all(billId) as { id: string; number: string; itemId: string; micros: number }[];
   if (!rows.length) return [];
-  const waiting = new Map((sqlite.prepare(`SELECT l.item_id AS itemId, SUM(l.quantity_micros) - (SELECT COALESCE(SUM(gl.quantity_micros), 0) FROM goods_receipts gr INNER JOIN goods_receipt_lines gl ON gl.goods_receipt_id = gr.id
+  const waiting = new Map((sqlite.prepare(`SELECT l.item_id AS itemId, SUM(${goodsMicrosSql("l")}) - (SELECT COALESCE(SUM(gl.quantity_micros), 0) FROM goods_receipts gr INNER JOIN goods_receipt_lines gl ON gl.goods_receipt_id = gr.id
       WHERE gr.purchase_invoice_id = l.purchase_invoice_id AND gr.document_status = 'posted' AND gl.item_id = l.item_id) AS micros
     FROM purchase_invoice_lines l WHERE l.purchase_invoice_id = ? AND l.item_id IS NOT NULL GROUP BY l.item_id`).all(billId) as { itemId: string; micros: number }[]).map((row) => [row.itemId, row.micros]));
   return [...Map.groupBy(rows, (row) => row.id).values()].flatMap((goods) => {

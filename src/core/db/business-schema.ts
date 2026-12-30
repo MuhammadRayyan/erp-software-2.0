@@ -22,6 +22,14 @@ const documentDiscountHeaderColumns = () => ({
   documentDiscountMinor: integer("document_discount_minor").notNull().default(0),
 });
 
+/** Invoice lines: what part of the agreement the line is (src/modules/documents/line-part.ts). */
+const linePartColumns = () => ({
+  partQuantityMicros: integer("part_quantity_micros"),
+  partUnitPriceMinor: integer("part_unit_price_minor"),
+  /** Of the line's discount in money: what an earlier invoice asked for already. */
+  alreadyInvoicedMinor: integer("already_invoiced_minor").notNull().default(0),
+});
+
 /** How much the document discount took off this line (before − after). */
 const documentDiscountLineColumns = () => ({
   documentDiscountNetMinor: integer("document_discount_net_minor").notNull().default(0),
@@ -655,6 +663,8 @@ export const salesInvoices = sqliteTable(
     voidReason: text("void_reason"),
     /** The voided or credit-noted invoice this one is the corrected copy of. */
     replacesInvoiceId: text("replaces_invoice_id"),
+    /** The pro forma it was made from: a pro forma can be invoiced in parts and itself names the last one only. */
+    salesProformaId: text("sales_proforma_id").references((): AnySQLiteColumn => salesProformas.id, { onDelete: "set null" }),
   },
   (table) => [
     uniqueIndex("sales_invoice_number_idx").on(table.invoiceNumber),
@@ -668,6 +678,7 @@ export const salesInvoices = sqliteTable(
     index("sales_invoices_quote_idx").on(table.quoteId).where(sql`${table.quoteId} IS NOT NULL`),
     index("sales_invoices_sales_order_idx").on(table.salesOrderId).where(sql`${table.salesOrderId} IS NOT NULL`),
     index("sales_invoices_replaces_idx").on(table.replacesInvoiceId).where(sql`${table.replacesInvoiceId} IS NOT NULL`),
+    index("sales_invoices_proforma_idx").on(table.salesProformaId).where(sql`${table.salesProformaId} IS NOT NULL`),
   ],
 );
 
@@ -693,6 +704,7 @@ export const salesInvoiceLines = sqliteTable(
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
     ...documentDiscountLineColumns(),
+    ...linePartColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
@@ -936,6 +948,8 @@ export const purchaseOrders = sqliteTable(
     previousRevisionId: text("previous_revision_id"),
     /** Closed because its bills cover it in full (reopens if they no longer do); 0 when closed by hand. */
     closedByInvoicing: integer("closed_by_invoicing", { mode: "boolean" }).notNull().default(false),
+    /** Ids of the invoices, pro formas and deliveries it took over from its quote; they go back there when it is cancelled. */
+    takenFromQuoteJson: text("taken_from_quote_json"),
   },
   (table) => [
     uniqueIndex("purchase_orders_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
@@ -1023,6 +1037,8 @@ export const purchaseInvoices = sqliteTable(
   
     /** Draft reference held before posting (D1). */
     draftNumber: text("draft_number"),
+    /** The supplier's pro forma it was made from: one can be invoiced in parts and itself names the last one only. */
+    purchaseProformaId: text("purchase_proforma_id").references((): AnySQLiteColumn => purchaseProformas.id, { onDelete: "set null" }),
   },
   (table) => [
     uniqueIndex("purchase_invoices_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
@@ -1030,6 +1046,7 @@ export const purchaseInvoices = sqliteTable(
     index("purchase_invoice_supplier_idx").on(table.supplierId),
     index("purchase_invoice_order_idx").on(table.purchaseOrderId),
     index("purchase_invoice_replaces_idx").on(table.replacesInvoiceId).where(sql`${table.replacesInvoiceId} IS NOT NULL`),
+    index("purchase_invoice_proforma_idx").on(table.purchaseProformaId).where(sql`${table.purchaseProformaId} IS NOT NULL`),
     index("purchase_invoice_project_idx").on(table.projectId),
     uniqueIndex("purchase_invoice_inbound_source_idx").on(table.inboundEInvoiceDocumentId).where(sql`${table.inboundEInvoiceDocumentId} IS NOT NULL`),
     index("purchase_invoice_supplier_document_idx").on(table.supplierId, table.supplierInvoiceNumber, table.documentStatus),
@@ -1126,6 +1143,7 @@ export const purchaseInvoiceLines = sqliteTable(
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
     ...documentDiscountLineColumns(),
+    ...linePartColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
@@ -2550,6 +2568,8 @@ export const salesOrders = sqliteTable(
     previousRevisionId: text("previous_revision_id"),
     /** Completed because its invoices cover it in full (reopens if they no longer do); 0 when closed by hand. */
     completedByInvoicing: integer("completed_by_invoicing", { mode: "boolean" }).notNull().default(false),
+    /** Ids of the invoices, pro formas and deliveries it took over from its quote; they go back there when it is cancelled. */
+    takenFromQuoteJson: text("taken_from_quote_json"),
   },
   (table) => [
     uniqueIndex("sales_orders_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
@@ -3136,6 +3156,8 @@ export const payslipItems = sqliteTable(
     position: integer("position").notNull().default(0),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    /** Overtime: an hour of it against the hour of the basic salary, 12500 for 1.25. */
+    rateBasisPoints: integer("rate_basis_points"),
   },
   (table) => [
     index("payslip_items_type_idx").on(table.type, table.isActive),
@@ -3156,8 +3178,10 @@ export const employeeSalaries = sqliteTable(
     createdBy: text("created_by"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    /** What payslips already posted paid above it comes off the next ones. */
+    takeBack: integer("take_back", { mode: "boolean" }).notNull().default(false),
   },
-  (table) => [uniqueIndex("employee_salary_period_idx").on(table.employeeId, table.fromPeriod), check("employee_salary_pay_difference", sql`${table.payDifference} IN (0, 1)`)],
+  (table) => [uniqueIndex("employee_salary_period_idx").on(table.employeeId, table.fromPeriod), check("employee_salary_pay_difference", sql`${table.payDifference} IN (0, 1)`), check("employee_salary_take_back", sql`${table.takeBack} IN (0, 1)`)],
 );
 
 export const employeeSalaryItems = sqliteTable(
@@ -3219,7 +3243,7 @@ export const employeeLeave = sqliteTable(
   (table) => [
     index("employee_leave_employee_idx").on(table.employeeId, table.fromDate),
     index("employee_leave_type_date_idx").on(table.type, table.toDate),
-    check("employee_leave_type", sql`${table.type} IN ('annual', 'sick', 'unpaid', 'other', 'balance')`),
+    check("employee_leave_type", sql`${table.type} IN ('annual', 'sick', 'unpaid', 'maternity', 'parental', 'bereavement', 'study', 'other', 'balance')`),
   ],
 );
 

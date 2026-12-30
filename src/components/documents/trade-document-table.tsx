@@ -3,7 +3,6 @@
 import { PartyLink } from "@/components/documents/party-link";
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "@/components/ui/link";
-import { ShoppingCart } from "lucide-react";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
@@ -281,9 +280,8 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
     <DocumentRowMenus<TradeDocumentRow>
       businessId={businessId}
       kind={config.kind}
-      // A quote is made into an order or invoice once; after that only a further order.
-      without={(row) => (isQuote && !row.convertible ? ["order", "invoice"] : [])}
-      more={(row) => (row.ordered ? [{ label: "New order from quote", icon: ShoppingCart, href: `/b/${businessId}${config.basePath.replace("quotes", "orders")}/new?quoteId=${row.id}` }] : [])}
+      // Once it is invoiced in full, or ordered, a quote is not invoiced itself; it can always take a further order.
+      without={(row) => (!isQuote || row.convertible ? [] : row.ordered ? ["invoice"] : ["order", "invoice"])}
     >
       <ListToolbar>
         <SearchInput value={query} onChange={(value) => setFilter("q", value)} placeholder={`Search ${config.listName}…`} ariaLabel={`Search ${config.listName}`} />

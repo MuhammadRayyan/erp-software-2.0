@@ -375,6 +375,21 @@ test("the same tax group: no e-invoice while the customer is ticked", () => {
   assert.equal(doc(id).not_applicable_code, null);
 });
 
+test("a part invoice says its part in the e-invoice as on paper, and what was invoiced before is an allowance: officially valid", () => {
+  const orderId = orders.saveSalesOrder(b, u, { customerId: uae, date: DAY, lines: [{ description: "Generator 5 kVA", quantity: "5", unitPrice: "2750", discountType: "percentage", discountValue: "4", taxCodeId: vat5 }, { description: "Installation", quantity: "17.5", unitPrice: "68", discountType: "none", discountValue: "0", taxCodeId: vat5 }] } as never, "issue");
+  const part = orders.createInvoiceFromSalesOrder(b, u, orderId, { mode: "percentage", value: "30" });
+  postInvoice(b, u, part);
+  const [generator, installation] = canonical(part).lines;
+  assert.deepEqual([generator.quantity, generator.netPrice, generator.netAmount, generator.allowance?.amount, generator.item.name, generator.item.description], ["1", "4125.00", "3960.00", "165.00", "Generator 5 kVA", "Generator 5 kVA\n30% of 5 at AED 2,750.00"]);
+  assert.equal(installation.item.description, "Installation\n30% of 17.5 at AED 68.00");
+  assertOfficiallyValid(doc(part).xml_payload, "part invoice");
+  // Goods after an advance: the agreed price, and no line or price below zero (ibr-027).
+  const goods = createInvoice(b, u, { customerId: uae, salesOrderId: orderId, invoiceDate: DAY, dueDate: DAY, currencyCode: "AED", lines: [{ description: "Generator 5 kVA", quantity: "5", unitPrice: "2750", discountType: "fixed", discountValue: "4510", alreadyInvoiced: "3960", salesAccountId: income, taxCodeId: vat5 }] } as never, "post");
+  const [rest] = canonical(goods).lines;
+  assert.deepEqual([rest.quantity, rest.netPrice, rest.netAmount, rest.allowance], ["5", "2750.00", "9240.00", { amount: "4510.00", reasonCode: "95", reason: "Discount and already invoiced" }]);
+  assertOfficiallyValid(doc(goods).xml_payload, "goods after an advance");
+});
+
 test("part invoices of one sales order: a later one names the earlier posted ones", () => {
   const orderId = orders.saveSalesOrder(b, u, { customerId: uae, date: DAY, reference: "LPO-4471", lines: [{ description: "Fit-out works", quantity: "1", unitPrice: "50000", discountType: "none", discountValue: "0", taxCodeId: vat5 }] } as never, "issue");
   const part = (value: string) => orders.createInvoiceFromSalesOrder(b, u, orderId, { mode: "percentage", value });

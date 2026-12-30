@@ -4,7 +4,7 @@ import { vatRegisteredOn } from "./vat-registration";
  * The tax code a new document starts with. One rule for every form: a business
  * that isn't registered for VAT on the document's date starts with No VAT; a
  * supplier outside the UAE without a TRN with reverse charge; else the code set
- * in Settings → Document defaults, or the built-in 5% code. The three codes are
+ * in Settings → Defaults, or the built-in 5% code. The three codes are
  * worked out once on the server (`getTaxDefaults`); the form picks again when
  * its date or party changes (`useDefaultTaxCode`).
  */

@@ -11,18 +11,18 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 
-    // One card per page; each page's tabs (Payment terms, Lock date…) are listed under it
+    // One row per page, each under its own name
     await expect(page.locator('main a[href$="/settings/form-defaults"]')).toBeVisible();
     await expect(page.locator('main a[href$="/settings/email"]')).toBeVisible();
     await expect(page.locator('main a[href$="/settings/opening-balances"]')).toBeVisible();
-    await expect(page.locator('main a[href$="/settings/form-defaults?tab=payment-terms"]')).toBeVisible();
-    await expect(page.locator('main a[href$="/settings/opening-balances?tab=lock-date"]')).toBeVisible();
+    await expect(page.locator('main a[href$="/settings/payment-terms"]')).toBeVisible();
+    await expect(page.locator('main a[href$="/settings/lock-date"]')).toBeVisible();
 
-    // Search reaches tabs: "Payment" finds Payment terms, not Units
+    // "Payment" finds Payment terms, not Units
     const searchInput = page.getByPlaceholder('Search settings', { exact: true });
     await searchInput.fill('Payment');
-    await expect(page.locator('a[href*="/settings/form-defaults?tab=payment-terms"]')).toBeVisible();
-    await expect(page.locator('a[href*="/settings/form-defaults?tab=units"]')).toHaveCount(0);
+    await expect(page.locator('a[href$="/settings/payment-terms"]')).toBeVisible();
+    await expect(page.locator('a[href$="/settings/units-of-measure"]')).toHaveCount(0);
 
     // Clear filter
     await page.locator('button:has(svg.lucide-x)').click();
@@ -32,9 +32,8 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
   test('2. Payment Terms Presets Manager CRUD and calculations', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await page.getByPlaceholder('Search settings', { exact: true }).fill('payment terms');
-    await page.locator('a[href*="/settings/form-defaults?tab=payment-terms"]').first().click();
-    await expect(page.getByRole('heading', { name: 'Document defaults', exact: true })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Payment terms' })).toHaveAttribute('data-state', 'active');
+    await page.locator('a[href$="/settings/payment-terms"]').first().click();
+    await expect(page.getByRole('heading', { name: 'Payment terms', exact: true })).toBeVisible();
 
     // Verify seeded presets exist
     await expect(page.getByText('Net 30', { exact: true })).toBeVisible();
@@ -67,8 +66,9 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
 
   test('3. Units of Measure (UOM) Catalog CRUD', async ({ page }) => {
     await page.goto(`${page.url().replace(/\/b\/([^/]+).*/, '/b/$1')}/settings/form-defaults?tab=units`);
-    await expect(page.getByRole('heading', { name: 'Document defaults', exact: true })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Units of measure' })).toHaveAttribute('data-state', 'active');
+    // The old address leads on
+    await expect(page).toHaveURL(/\/settings\/units-of-measure$/);
+    await expect(page.getByRole('heading', { name: 'Units', exact: true })).toBeVisible();
 
     // Verify standard seeded units exist
     await expect(page.getByText('Pieces', { exact: true })).toBeVisible();
@@ -126,8 +126,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
   test('5. Guided Opening Balances Onboarding Engine', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await page.locator('a[href$="/settings/opening-balances"]').first().click();
-    await expect(page.getByRole('heading', { name: 'Books setup', exact: true })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Opening balances' })).toHaveAttribute('data-state', 'active');
+    await expect(page.getByRole('heading', { name: 'Opening balances', exact: true }).first()).toBeVisible();
 
     // Verify self-balancing debit/credit summary banner
     await expect(page.getByText(/Debits:/i)).toBeVisible();
@@ -145,9 +144,8 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
   test('6. Global Financial Lock Date period closing controls', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await page.getByPlaceholder('Search settings', { exact: true }).fill('lock date');
-    await page.locator('a[href*="/settings/opening-balances?tab=lock-date"]').first().click();
-    await expect(page.getByRole('heading', { name: 'Books setup', exact: true })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Lock date' })).toHaveAttribute('data-state', 'active');
+    await page.locator('a[href$="/settings/lock-date"]').first().click();
+    await expect(page.getByRole('heading', { name: 'Close the books', exact: true })).toBeVisible();
 
     // Fill lock date
     const lockDateInput = page.locator('#lock-date');

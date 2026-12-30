@@ -7,19 +7,20 @@ import { missingBankDetails, printedBankDetails } from "./bank-details";
 import { companyDetails } from "./company-details";
 import type { RichDoc } from "@/modules/document-sections/rich-text";
 import { formattedDescription } from "@/modules/documents/line-description";
+import { linePartText, type LinePart } from "@/modules/documents/line-part";
 import { documentImagesPath } from "@/modules/document-sections/section-images";
 import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, termsSectionsToPlainText, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import { getBusinessDb } from "@/core/db/business";
-import { formatAmount, formatMajorMoney, formatMoney, getBusinessTodayIso, getCurrencyMinorUnit } from "@/core/format";
+import { formatAmount, formatMoney, getBusinessTodayIso, getCurrencyMinorUnit } from "@/core/format";
 import { amountInWords } from "@/lib/amount-in-words";
-import { multiplyMoneyByQuantity, quantityMicrosToInput, rateBasisPointsToPercent } from "@/modules/accounting/calculations/money";
+import { addMinor, calculateTax, multiplyMoneyByQuantity, quantityMicrosToInput, rateBasisPointsToPercent } from "@/modules/accounting/calculations/money";
 import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
 import { creditReasonText } from "@/modules/sales-credit-notes/credit-reasons";
 import { getCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
-import { getInvoice } from "@/modules/sales-invoices/invoice-service";
+import { getInvoice, settledForInvoice } from "@/modules/sales-invoices/invoice-service";
 import { getSalesQuote, salesQuoteDocument } from "@/modules/sales-quotes/quote-service";
 import { getSalesProforma } from "@/modules/sales-proformas/proforma-service";
 import { getPurchaseProforma } from "@/modules/purchase-proformas/proforma-service";
@@ -60,7 +61,7 @@ import { foreignCurrencyDetail } from "./foreign-detail";
 import { thanksOn } from "./closing-line";
 import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { ownPurchaseNumber, purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
-import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
+import { convertDocumentLinesToBase, convertToBase, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { hasRate } from "@/modules/currency/rates";
 import type { RateSnapshot } from "@/modules/currency/validation";
 import { aedLineAmounts } from "@/modules/einvoicing/mapping/aed-lines";
@@ -118,7 +119,7 @@ type PricedLine = {
   id: string; description: string | null; descriptionRich?: string | null; taxCodeId?: string | null; quantityMicros: number; unitPriceMinor: number;
   netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number; documentDiscountNetMinor?: number | null; documentDiscountTaxMinor?: number | null; documentDiscountGrossMinor?: number | null;
   discountType?: string | null; discountValue?: string | null; project?: { name: string } | null;
-};
+} & Partial<LinePart>;
 
 const amountLine = (description: string, amountMinor: number, currency: string, note?: string) => ({
   description, note, quantity: "1", unitPrice: formatMoney(amountMinor, currency), amount: formatMoney(amountMinor, currency),
@@ -290,23 +291,45 @@ export function buildDocumentTemplateData(
   const inBase = (input: Omit<Parameters<typeof foreignCurrencyDetail>[0], "currency" | "baseCurrency">) => foreignCurrencyDetail({ currency, baseCurrency, ...input });
   // Which columns hold VAT, so that their headings say so.
   let vatInPrices = false;
+  /** Per line: invoiced before, VAT included. */
+  let alreadyMinor: number[] = [];
   let vatInAmounts = false;
-  /** The lines of a trade document: the price as typed and the amount payable, VAT included, before the discount on the total. */
+  /** What was invoiced before and comes off a line (line-part.ts), VAT included; with it the line comes to the agreed amount. */
+  const alreadyInvoiced = (line: PricedLine, amountsIncludeTax: boolean) => {
+    const minor = line.alreadyInvoicedMinor ?? 0;
+    if (!minor || amountsIncludeTax || line.grossAmountMinor === line.netAmountMinor) return minor;
+    return minor + calculateTax(minor, taxCodes.get(line.taxCodeId ?? "")?.rate_basis_points ?? 0);
+  };
+  /**
+   * The lines of a trade document: the price as typed and the amount payable, VAT included, before the discount on the total.
+   * What an earlier invoice asked for already is a line of its own at the end, so every price stays the agreed one.
+   */
   const pricedRows = (lines: readonly PricedLine[], header: { amountsIncludeTax?: unknown }, fields: ReturnType<typeof getLineCustomFieldPairsByLineId>) => {
+    const includesTax = Boolean(header.amountsIncludeTax);
     vatInAmounts = lines.some((line) => line.grossAmountMinor !== line.netAmountMinor);
-    vatInPrices = vatInAmounts && Boolean(header.amountsIncludeTax);
-    return lines.map((line) => ({
+    vatInPrices = vatInAmounts && includesTax;
+    alreadyMinor = lines.map((line) => alreadyInvoiced(line, includesTax));
+    const decimals = currencyDecimals();
+    const ownDiscount = (line: PricedLine) => {
+      if (line.discountType === "percentage") return `${line.discountValue}%`;
+      if (line.discountType !== "fixed") return undefined;
+      const minor = parseCurrencyAmountToMinor(line.discountValue ?? "0", decimals) - (line.alreadyInvoicedMinor ?? 0);
+      return minor > 0 || !line.alreadyInvoicedMinor ? formatMoney(minor, currency) : undefined;
+    };
+    const off = addMinor(alreadyMinor);
+    return [...lines.map((line, index) => ({
       description: line.description || "-",
       ...formattedDescription({ description: line.description ?? "", descriptionRich: line.descriptionRich }),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
-      amount: formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency),
-      discount: line.discountType === "percentage" ? `${line.discountValue}%` : line.discountType === "fixed" ? formatMajorMoney(line.discountValue ?? "0", currency) : undefined,
+      note: linePartText(line, (minor) => formatMoney(minor, currency)) || undefined,
+      amount: formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line) + alreadyMinor[index], currency),
+      discount: ownDiscount(line),
       tax: taxOf(line),
       project: line.project?.name,
       customFields: fields.get(line.id),
-    }));
+    })), ...(off ? [{ description: DOCUMENT_WORDS.alreadyInvoiced, quantity: "", unitPrice: "", amount: formatMoney(-off, currency) }] : [])];
   };
   // The date of supply (sales; a tax invoice must show it when it is not the issue date, Art. 59(1)(f))
   // or the tax date (purchases), only when it differs from the date; its label says which.
@@ -343,10 +366,15 @@ export function buildDocumentTemplateData(
   }> = [];
   let customFields: { name: string; value: string }[] = [];
   // The customer's own numbers and our linked documents, printed under the dates.
-  const references: { label: string; value: string }[] = [];
-  const addReference = (label: string, value: unknown) => {
+  const references: NonNullable<DocumentTemplateData["references"]> = [];
+  const addReference = (label: string, value: unknown, own = false) => {
     const text = typeof value === "string" ? value.trim() : "";
-    if (text) references.push({ label, value: text });
+    if (text) references.push({ label, value: text, ...(own ? { own } : {}) });
+  };
+  /** The numbers of our own quote and order, on what the customer gets: printed when they are ticked. */
+  const addOwnReferences = (quote: unknown, order: unknown) => {
+    addReference("Our quote no.", quote, true);
+    addReference("Our order no.", order, true);
   };
   let snapshotSellerName: string | undefined = undefined;
   let snapshotSellerAddress: string | undefined = undefined;
@@ -378,7 +406,7 @@ export function buildDocumentTemplateData(
     dueLabel = "Due date";
     dueValue = formatDate(record.invoice.dueDate);
     addReference("PO no.", record.invoice.reference);
-    addReference("Order no.", record.linkedOrder?.order_number);
+    addOwnReferences(record.linkedQuote?.quote_number, record.linkedOrder?.order_number);
     deliveryNotes = record.deliveryNotes.filter((note) => note.status === "posted").map((note) => note.number).reverse().join(", ") || undefined;
     foreignDetail = inBase({ rate: record.invoice.exchangeRateToBase, rateSource: { source: record.invoice.exchangeRateSource, date: formatDate(record.invoice.exchangeRateDate) }, baseTotalMinor: record.invoice.baseTotalMinor, baseTaxMinor: record.invoice.baseTaxMinor });
     subtotalMinor = record.invoice.subtotalMinor;
@@ -592,8 +620,11 @@ export function buildDocumentTemplateData(
       dueValue = formatDate(proforma.expiryDate);
     }
     addReference(sales ? "Your PO no." : "Supplier pro forma no.", proforma.reference);
-    addReference(sales ? "Order no." : "Our PO no.", record.links.order?.number);
-    addReference("Quote no.", record.links.quote?.number);
+    if (sales) addOwnReferences(record.links.quote?.number, record.links.order?.number);
+    else {
+      addReference("Our PO no.", record.links.order?.number);
+      addReference("Quote no.", record.links.quote?.number);
+    }
     foreignDetail = inBase({ rate: proforma.exchangeRateToBase, baseTotalMinor: proforma.baseTotalMinor });
     subtotalMinor = proforma.subtotalMinor;
     documentDiscount = documentDiscountSummary(proforma, record.lines);
@@ -605,7 +636,7 @@ export function buildDocumentTemplateData(
       extraTotals = [
         { label, value: formatMoney(proforma.requestSubtotalMinor, currency) },
         { label: DOCUMENT_WORDS.vat, value: formatMoney(proforma.requestTaxMinor, currency) },
-        { label: DOCUMENT_WORDS.balanceDue, value: formatMoney(proforma.requestTotalMinor, currency), strong: true },
+        { label: DOCUMENT_WORDS.amountDue, value: formatMoney(proforma.requestTotalMinor, currency), strong: true },
       ];
       onlyExtraTotals = !proforma.showFullValue;
       wordsMinor = proforma.requestTotalMinor;
@@ -692,8 +723,11 @@ export function buildDocumentTemplateData(
     partyPhone = party?.phone || undefined;
     dateLabel = formatDate(String(header.date));
     addReference(sales ? "PO no." : "Delivery note no.", header.reference);
-    addReference("Quote no.", header.quote_number);
-    addReference(sales ? "Order no." : "PO no.", header.order_number);
+    if (sales) addOwnReferences(header.quote_number, header.order_number);
+    else {
+      addReference("Quote no.", header.quote_number);
+      addReference("PO no.", header.order_number);
+    }
     // It can be on an invoice that is still a draft: a draft number is not printed.
     addReference("Invoice no.", header.invoice_status === "posted" ? (sales ? header.invoice_number : purchaseDocumentName({ supplierInvoiceNumber: header.supplier_invoice_number as string | null, internalNumber: String(header.internal_number) })) : null);
     if (header.updates_stock && header.location_name) addReference("Location", String(header.location_name));
@@ -944,23 +978,16 @@ export function buildDocumentTemplateData(
   } else if (company.sellerTrn && !sellerTrnOn(getBusinessDb(businessId, userId).sqlite, getBusinessTodayIso())) {
     company = { ...company, sellerTrn: undefined };
   }
-  // Money received on or before the invoice's date is deducted under the total and the balance is
-  // shown. It may be an advance or an ordinary receipt, so the line only says that it was received.
-  // So is credit used on it from a credit note on another invoice: the corrected copy of a paid
-  // invoice was paid, whatever date the copy has. A credit note on the invoice itself is its own document.
+  // Whenever something was paid, before or after the invoice, the paper says what came in and what is
+  // left to pay, as the invoice's page does: one sent again must not ask for the whole amount. Credit
+  // used on it, of its own credit notes too, stands apart from money.
   if (documentType === "sales-invoice") {
-    const received = getBusinessDb(businessId, userId).sqlite.prepare(`SELECT
-        COALESCE((SELECT SUM(ra.amount_minor) FROM receipt_allocations ra
-          INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
-          WHERE ra.sales_invoice_id = si.id AND r.date <= si.invoice_date), 0)
-        + COALESCE((SELECT SUM(a.amount_minor) FROM sales_credit_note_allocations a
-          INNER JOIN sales_credit_notes n ON n.id = a.credit_note_id AND n.document_status = 'posted'
-          WHERE a.sales_invoice_id = si.id AND n.source_invoice_id <> si.id AND (n.date <= si.invoice_date OR n.source_invoice_id = si.replaces_invoice_id)), 0) AS amount
-      FROM sales_invoices si WHERE si.id = ?`).get(documentId) as { amount: number };
-    if (received.amount > 0) {
+    const { receivedMinor, creditedMinor } = settledForInvoice(getBusinessDb(businessId, userId).sqlite, documentId);
+    if (status === "posted" && (receivedMinor || creditedMinor)) {
       extraTotals = [
-        { label: "Less: amount received", value: `-${formatMoney(received.amount, currency)}` },
-        { label: DOCUMENT_WORDS.balanceDue, value: formatMoney(Math.max(0, totalMinor - received.amount), currency), strong: true },
+        ...(receivedMinor ? [{ label: DOCUMENT_WORDS.received, value: formatMoney(receivedMinor, currency), paid: true }] : []),
+        ...(creditedMinor ? [{ label: DOCUMENT_WORDS.credited, value: formatMoney(creditedMinor, currency), paid: true }] : []),
+        { label: DOCUMENT_WORDS.balanceDue, value: formatMoney(Math.max(0, totalMinor - receivedMinor - creditedMinor), currency), strong: true, paid: true },
       ];
     }
   }
@@ -988,7 +1015,8 @@ export function buildDocumentTemplateData(
   // Regulation Art. 59(1)(h)): the figures of its e-invoice.
   if (taxPaper && salesLines && currency !== baseCurrency && baseCurrency === "AED" && hasRate(salesLines.header.exchange_rate_to_base)) {
     const inAed = aedLineAmounts(salesLines.header, salesLines.rows, currencyDecimals());
-    rows = rows.map((row, index) => ({ ...row, baseAmount: formatMoney(inAed[index].net + inAed[index].tax, baseCurrency) }));
+    const alreadyInAed = alreadyMinor.map((minor) => convertToBase(minor, currencyDecimals(), getCurrencyMinorUnit(baseCurrency), salesLines!.header.exchange_rate_to_base));
+    rows = rows.map((row, index) => ({ ...row, baseAmount: formatMoney(index < inAed.length ? inAed[index].net + inAed[index].tax + alreadyInAed[index] : -addMinor(alreadyInAed), baseCurrency) }));
   }
 
   // UAE VAT, Executive Regulation Art. 60(1)(e) (as amended to Cabinet Decision 149 of 2026; MoF consolidated text

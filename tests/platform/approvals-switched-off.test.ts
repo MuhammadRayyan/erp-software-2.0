@@ -327,12 +327,12 @@ const goesTo = (address: string) => (error: unknown) => {
 };
 
 test("the menu, the search and the addresses lead to no approvals", async () => {
-  assert.deepEqual(getHiddenNavPaths(b, admin), ["/approvals"]);
+  assert.deepEqual(getHiddenNavPaths(b, admin), ["/approvals", "/einvoicing"], "e-invoicing is off here too");
   assert.deepEqual(getNavCustomization(b, admin).hiddenPaths, [], "it is not stored: switched on, the queue is back in the menu");
   assert.notEqual(resolveDefaultLandingPath([...getHiddenNavPaths(b, admin), "/overview"]), "/approvals");
   const settings = (approvalsEnabled?: boolean) => getFlatSettingsItems({ businessId: b, isAdmin: true, approvalsEnabled }).map((item) => item.id);
   assert.ok(!settings().includes("approvals") && settings(true).includes("approvals"));
-  withApprovals(() => assert.deepEqual(getHiddenNavPaths(b, admin), []));
+  withApprovals(() => assert.deepEqual(getHiddenNavPaths(b, admin), ["/einvoicing"]));
 
   await asUser(admin, async () => {
     await assert.rejects(page.approvals({ params: params() }), goesTo("/overview"));

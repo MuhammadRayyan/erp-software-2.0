@@ -6,6 +6,8 @@ import { PAYMENT_MEANS_CODE_VALUES } from "@/modules/einvoicing/domain/codelists
 import { emirates } from "@/modules/tax/uae-vat-config";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import { lineDescriptionShape } from "@/modules/documents/line-description";
+import { knownDocumentsShape } from "@/modules/documents/made-meanwhile";
+import { linePartShape } from "@/modules/documents/line-part";
 import {
   itemIdField,
   unitPriceSchema,
@@ -18,6 +20,7 @@ const invoiceLineSchema = z.object({
   ...lineDescriptionShape,
   description: lineDescriptionShape.description.min(1, "Enter a description"),
   quantity: quantitySchema,
+  ...linePartShape,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
   unitPrice: unitPriceSchema,
@@ -29,6 +32,7 @@ const invoiceLineSchema = z.object({
 
 export const invoiceInputSchema = z.object({
   version: versionInput,
+  ...knownDocumentsShape,
   ...exchangeRateInputShape,
   customerId: z.string().uuid("Choose a customer"),
   projectId: projectIdField,
@@ -49,6 +53,8 @@ export const invoiceInputSchema = z.object({
   terms: z.string().trim().max(DOCUMENT_TERMS_MAX).optional().default(""),
   salesOrderId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   quoteId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
+  /** The pro forma this invoice was made from (it shows the invoice as "copied to"; nothing else changes). */
+  salesProformaId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   /** The delivery note this invoice was made from: saving the new invoice links the two, line by line. */
   deliveryNoteId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   applyAvailableCredit: z.boolean().optional().default(false),
@@ -58,5 +64,6 @@ export const invoiceInputSchema = z.object({
 });
 
 export type InvoiceInput = z.input<typeof invoiceInputSchema>;
+export type SavedInvoiceInput = z.output<typeof invoiceInputSchema>;
 
 

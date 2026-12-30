@@ -14,7 +14,7 @@ test.describe("Settings row actions", () => {
   test("payment terms: Edit and Delete on the row, Make default in the menu", async ({ page }) => {
     const businessId = demoBusinessId();
     const name = `Row actions term ${stamp()}`;
-    await page.goto(`/b/${businessId}/settings/form-defaults?tab=payment-terms`);
+    await page.goto(`/b/${businessId}/settings/payment-terms`);
     await page.getByRole("button", { name: "Add payment term", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.locator("#termName").fill(name);

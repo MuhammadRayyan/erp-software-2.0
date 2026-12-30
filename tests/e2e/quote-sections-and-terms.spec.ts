@@ -28,7 +28,7 @@ test.describe("Custom sections and terms & conditions", () => {
     const businessId = demoBusinessId();
 
     // Settings: a business-specific section, included on new quotes.
-    await page.goto(`/b/${businessId}/settings/form-defaults?tab=terms`);
+    await page.goto(`/b/${businessId}/settings/terms`);
     await page.getByRole("tab", { name: "Terms & conditions" }).click();
     await expect(page.locator("[data-settings-row='Payment Terms']")).toBeVisible();
     await page.getByRole("button", { name: "Add section" }).click();
@@ -36,10 +36,10 @@ test.describe("Custom sections and terms & conditions", () => {
     await dialog.getByLabel("Name").fill("Retention");
     await dialog.getByRole("textbox", { name: "Default text" }).click();
     await page.keyboard.type("10% retention released after handover");
-    for (const kind of ["Quotes and pro forma invoices", "Orders", "Invoices"]) await dialog.getByText(kind, { exact: true }).click();
+    await dialog.getByText("Include on new sales documents", { exact: true }).click();
     await shot(page, "01-settings-dialog");
     await dialog.getByRole("button", { name: "Add section" }).click();
-    await expect(page.locator("[data-settings-row='Retention']")).toContainText("Orders");
+    await expect(page.locator("[data-settings-row='Retention']")).toContainText("Default");
     await shot(page, "02-settings-list");
 
     await page.goto(`/b/${businessId}/sales/orders/new`);

@@ -30,7 +30,7 @@ export function salaryDialogData(businessId: string, userId: string, employee: E
     businessId, currency: currency.code, minorUnit: currency.minor_unit,
     employee: { id: employee.id, name: employee.name, joiningDate: employee.joiningDate, gratuityEligible: employee.gratuityEligible, gratuity },
     items: salaryItemOptions(businessId, userId, new Set(usedItems)),
-    salaries: (readSalaries(sqlite, employee.id).get(employee.id) ?? []).map(({ id, fromPeriod, reason, payDifference, items }) => ({ id, fromPeriod, reason, payDifference, items })),
+    salaries: (readSalaries(sqlite, employee.id).get(employee.id) ?? []).map(({ id, fromPeriod, reason, payDifference, takeBack, items }) => ({ id, fromPeriod, reason, payDifference, takeBack, items })),
     fromPeriod: !employee.payItems.length && !employee.firstSalary && employee.joiningDate ? employee.joiningDate.slice(0, 7) : nextOpenPeriod(sqlite, employee.id),
   };
 }

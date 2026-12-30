@@ -7,6 +7,7 @@ import {
   FileText,
   FolderKanban,
   LayoutDashboard,
+  ListPlus,
   ReceiptText,
   Scale,
   Settings,
@@ -141,3 +142,5 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
 ];
 
 export const settingsNav: NavItem = { label: "Settings", path: "/settings", icon: Settings, module: "settings" };
+/** Under a menu that is still the short one of the first day. */
+export const moreNav: NavItem = { label: "More in the menu", path: "/settings/customize", icon: ListPlus, module: "settings" };

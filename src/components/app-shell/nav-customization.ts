@@ -5,6 +5,8 @@ import type { AccountFeatures } from "@/core/permissions/account-features";
 export const NAV_CUSTOMIZATION_FORM_TYPE = "nav-customization" as const;
 /** Left out of the menu, and of its setup, while approvals are off. */
 export const APPROVAL_QUEUE_PATH = "/approvals";
+/** The same while e-invoicing is off. */
+export const EINVOICING_PATH = "/einvoicing";
 
 /** One sidebar group as saved: a default group (its key) or one the user made (`custom-…`, with its own name). */
 export interface NavLayoutGroup {

@@ -5,7 +5,6 @@ import { Building2, Mail, MapPin, Image as ImageIcon } from "lucide-react";
 import { SaveBar } from "@/components/ui/save-bar";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
-import { RevealField } from "@/components/ui/reveal-field";
 import { Callout } from "@/components/ui/callout";
 import { FormError } from "@/components/form-error";
 import { SettingsTabs } from "@/components/settings-tabs";
@@ -53,22 +52,10 @@ function snapshot(initial: ResolvedBusinessProfile): BusinessProfileInput {
   };
 }
 
-/**
- * Business profile page tabs: Details, Contact & address, Branding, then the
- * regional formats tab passed in. The profile tabs are one form: Save on any
- * of them saves everything changed on all three.
- */
-export function BusinessProfileTabs({
-  businessId,
-  initial,
-  isAdmin,
-  regional,
-}: {
-  businessId: string;
-  initial: ResolvedBusinessProfile;
-  isAdmin: boolean;
-  regional: ReactNode;
-}) {
+type ProfileFormProps = { businessId: string; initial: ResolvedBusinessProfile; isAdmin: boolean };
+
+/** One form for the whole profile: Save on any part of it saves everything changed. */
+function useProfileForm({ businessId, initial, isAdmin }: ProfileFormProps) {
   const savedHere = useSavedHere();
   useAskedField();
   const [opened, setOpened] = useState(initial);
@@ -104,7 +91,7 @@ export function BusinessProfileTabs({
 
   const section = (fields: ReactNode) => (
     <form onSubmit={save} className="space-y-8 max-w-4xl">
-      {!isAdmin && <Callout tone="info">Only administrators can change the business profile.</Callout>}
+      {!isAdmin && <Callout tone="info">Only administrators can change the business details.</Callout>}
       <UnfinishedBanner unfinished={unfinished} />
       {fields}
       {serverError && <FormError message={serverError} />}
@@ -121,16 +108,38 @@ export function BusinessProfileTabs({
     </form>
   );
 
+  return { values, set, section };
+}
+
+/** Business details: Details, Contact & address, Branding (one form), then the regional formats tab passed in. */
+export function BusinessProfileTabs({ regional, ...props }: ProfileFormProps & { regional: ReactNode }) {
+  const { values, set, section } = useProfileForm(props);
+  const fields = { values, set, disabled: !props.isAdmin };
   return (
     <SettingsTabs
-      ariaLabel="Business profile sections"
+      ariaLabel="Business details sections"
       tabs={[
-        { value: "details", label: "Details", content: section(<DetailsFields values={values} set={set} disabled={!isAdmin} />) },
-        { value: "contact", label: "Contact & address", content: section(<ContactFields values={values} set={set} disabled={!isAdmin} />) },
-        { value: "branding", label: "Branding", content: section(<BrandingFields values={values} set={set} disabled={!isAdmin} />) },
+        { value: "details", label: "Details", content: section(<DetailsFields {...fields} />) },
+        { value: "contact", label: "Contact & address", content: section(<ContactFields {...fields} />) },
+        { value: "branding", label: "Branding", content: section(<BrandingFields {...fields} />) },
         { value: "regional", label: "Regional formats", content: regional },
       ]}
     />
+  );
+}
+
+/** Settings → Salary file (WPS): the company's own numbers in the file for the bank. */
+export function WpsDetailsForm(props: ProfileFormProps) {
+  const { values, set, section } = useProfileForm(props);
+  return section(
+    <div className="grid gap-4 sm:grid-cols-2">
+      <FormField label="MOL / MOHRE establishment ID (13 digits)" htmlFor="molEstablishmentId">
+        <Input id="molEstablishmentId" value={values.molEstablishmentId} onChange={(e) => set({ molEstablishmentId: e.target.value })} disabled={!props.isAdmin} />
+      </FormField>
+      <FormField label="WPS bank routing code (9 digits)" htmlFor="wpsBankRoutingCode">
+        <Input id="wpsBankRoutingCode" value={values.wpsBankRoutingCode} onChange={(e) => set({ wpsBankRoutingCode: e.target.value })} disabled={!props.isAdmin} />
+      </FormField>
+    </div>,
   );
 }
 
@@ -153,9 +162,6 @@ function SectionCard({ icon: Icon, title, children }: { icon: typeof Building2; 
 }
 
 function DetailsFields({ values, set, disabled }: FieldsProps) {
-  // Payroll (WPS) details only matter for salary files, so they sit behind a tick box.
-  const [wpsTicked, setWpsTicked] = useState(false);
-  const wpsOn = wpsTicked || Boolean(values.molEstablishmentId || values.wpsBankRoutingCode);
   return (
     <SectionCard icon={Building2} title="Names and registration">
       <div className="grid gap-4 sm:grid-cols-2">
@@ -195,37 +201,6 @@ function DetailsFields({ values, set, disabled }: FieldsProps) {
             disabled={disabled}
           />
         </FormField>
-
-        <RevealField
-          className="sm:col-span-2"
-          label="Payroll (WPS) details"
-          checked={wpsOn}
-          disabled={disabled}
-          onCheckedChange={(next) => {
-            setWpsTicked(next);
-            if (!next) set({ molEstablishmentId: "", wpsBankRoutingCode: "" });
-          }}
-        >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="MOL / MOHRE establishment ID (13 digits)" htmlFor="molEstablishmentId">
-              <Input
-                id="molEstablishmentId"
-                value={values.molEstablishmentId}
-                onChange={(e) => set({ molEstablishmentId: e.target.value })}
-                disabled={disabled}
-              />
-            </FormField>
-
-            <FormField label="WPS bank routing code (9 digits)" htmlFor="wpsBankRoutingCode">
-              <Input
-                id="wpsBankRoutingCode"
-                value={values.wpsBankRoutingCode}
-                onChange={(e) => set({ wpsBankRoutingCode: e.target.value })}
-                disabled={disabled}
-              />
-            </FormField>
-          </div>
-        </RevealField>
       </div>
     </SectionCard>
   );

@@ -13,6 +13,10 @@ export type MissingFrom = {
   sentences: string[];
   /** The rule of the first detail: the field to start in (ui/fix-href.ts). */
   ruleId: string;
+  /** The rules of the details that simply aren't filled in: the E-invoice tab asks for some of a customer's on the spot. */
+  empty: string[];
+  /** Something is filled in and wrong. */
+  wrong: boolean;
   /** A customer without a tax number: he may be a private person, who gets no e-invoice. */
   mayBePrivate: boolean;
 };
@@ -63,6 +67,8 @@ export function whatIsMissing(issues: readonly ReadinessIssue[]): MissingFrom[] 
     fix: group[0].fix,
     ruleId: group[0].ruleId,
     sentences: sentencesOf(group),
+    empty: group.filter((issue) => issue.missing).map((issue) => issue.ruleId),
+    wrong: group.some((issue) => !issue.missing),
     mayBePrivate: group.some((issue) => NO_TAX_NUMBER.has(issue.ruleId) && issue.missing === "TRN"),
   }));
 }

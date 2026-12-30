@@ -66,7 +66,7 @@ test("what is typed is in the pay, and its note on the payslip, exactly as the m
   assert.deepEqual([items[OVERTIME], items[BONUS], items[UNPAID], items[OTHER]], [45_000, 80_000, 45_000, 12_345]);
   assert.deepEqual(getMonthPay(b, u, ann, JAN).boxes.filter((box) => box.note).map((box) => [box.id, box.amountMinor, box.note]), [[OVERTIME, 45_000, "Eid"], [OTHER, 12_345, "Uniform"]]);
   const [id] = post(JAN, [ann]).payslipIds;
-  assert.deepEqual(new Set(lines(id).map((entry) => entry.join())), new Set(["Basic Salary,900000", "Overtime Pay: Eid,45000", "Bonus / Commission,80000", "Unpaid Leave / Absence (1.5 days),-45000", "Other Deduction: Uniform,-12345"]));
+  assert.deepEqual(new Set(lines(id).map((entry) => entry.join())), new Set(["Basic Salary,900000", "Overtime: Eid,45000", "Bonus / Commission,80000", "Unpaid Leave / Absence (1.5 days),-45000", "Other Deduction: Uniform,-12345"]));
   assert.deepEqual([row(JAN, ann).status, row(JAN, ann).netMinor, account(PAYABLE)], ["unpaid", 967_655, 967_655]);
   clean();
 });
@@ -159,7 +159,7 @@ test("a bonus on its own payslip is not paid a second time with the salary", () 
   payslip(ann, JAN, "2026-01-10", [line(BONUS, 50_000)], true);
   assert.deepEqual([row(JAN, ann).status, extras(JAN), row(JAN, ann).netMinor], ["not_made", 1, 1_020_000]);
   assert.ok(!getMonthPay(b, u, ann, JAN).boxes.some((box) => box.id === BONUS));
-  assert.deepEqual(lines(post(JAN, [ann]).payslipIds[0]), [["Basic Salary", 1_000_000], ["Overtime Pay", 20_000]]);
+  assert.deepEqual(lines(post(JAN, [ann]).payslipIds[0]), [["Basic Salary", 1_000_000], ["Overtime", 20_000]]);
   assert.equal(row(FEB, ann).lastNetMinor, 1_070_000, "both count as last month's pay");
 });
 

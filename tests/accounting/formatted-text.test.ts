@@ -115,7 +115,7 @@ test("tables too large are refused with a message, never cut", () => {
   refused(doc(p("y".repeat(400_001))), /too long/);
   assert.throws(() => saveQuote([line("x")], { termsSections: [{ id: "t", title: "Big", body: wide(13) }] }), /up to 12 columns/);
   // A default in Settings is refused at once, not on every document that carries it.
-  assert.throws(() => createTermsSectionSetting(businessId, userId, { name: "Too wide", defaultBody: wide(13), defaultOn: ["quotes", "orders", "invoices"] }), /up to 12 columns/);
+  assert.throws(() => createTermsSectionSetting(businessId, userId, { name: "Too wide", defaultBody: wide(13), defaultOn: true }), /up to 12 columns/);
   // The largest older table (200 rows and its column names, long cells) still saves once it opens as text.
   const [largest] = S.tablesAsFormattedText([{
     id: "s", kind: "table", placement: "above", title: "Largest", numberRows: true, totalRow: false, showOnPdf: true,

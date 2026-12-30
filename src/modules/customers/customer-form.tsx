@@ -125,7 +125,7 @@ export function CustomerForm({
 
   // The delivery address is free text; it is shown only when it differs from the
   // structured address (empty means "deliver to the address above").
-  // The e-invoicing section starts collapsed; it opens itself when one of its
+  // The e-invoicing section is there while e-invoicing is on, collapsed; it opens itself when one of its
   // fields fails validation so the error is never hidden behind the fold.
   const [eInvoicingOpen, setEInvoicingOpen] = useState(openEInvoicing);
   useAskedField();
@@ -255,7 +255,7 @@ export function CustomerForm({
         </div>
       </section>
 
-      <details
+      {(eInvoicingActive || eInvoicingOpen) && <details
         open={eInvoicingOpen}
         onToggle={(event) => setEInvoicingOpen(event.currentTarget.open)}
         className="group border-b border-border pb-7"
@@ -288,7 +288,7 @@ export function CustomerForm({
             )}
           />
         </div>
-      </details>
+      </details>}
 
       {/* Custom Fields Section */}
       {customFields.length > 0 && (

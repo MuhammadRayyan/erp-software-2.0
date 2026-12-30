@@ -1,5 +1,6 @@
 import { assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
 import { carryLineFields, lineFieldsOf } from "@/modules/custom-fields/carry-custom-fields";
+import { goodsMicrosSql } from "@/modules/documents/line-part";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import type { BaseStoredLine } from "@/modules/documents/document-types";
 import { getBusinessDb } from "@/core/db/business";
@@ -13,6 +14,7 @@ import {
   validateProjectReferences,
 } from "@/modules/projects/project-validation";
 import { customFieldValuesForEntitiesInDb } from "@/modules/custom-fields/custom-field-service";
+import { assertKnowsJob, deliveryJob, goodsReceiptLinks } from "@/modules/documents/engine/job-documents";
 import { capToOrder, getOrderFulfilment, PURCHASE_FULFILMENT, quoteLinesFulfilment } from "@/modules/documents/engine/order-fulfilment";
 import {
   deleteStockDocument,
@@ -257,6 +259,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
       lineProjectIds: data.lines.map((line) => line.projectId),
       keptProjectIds: kept.projectIds,
     });
+    if (!documentId && data.known) assertKnowsJob(deliveryJob(sqlite, PURCHASE_FULFILMENT, goodsReceiptLinks(data)), data.known, goodsReceiptLinks(data));
   },
   prepareLine: (line, base) => ({
     ...base,
@@ -485,7 +488,7 @@ const hasMoreThanBilled = (sqlite: Sqlite, billId: string) => Boolean(sqlite.pre
     INNER JOIN inventory_movements m ON m.source_type = 'goods_receipt' AND m.source_id = gr.id
     WHERE gr.purchase_invoice_id = @bill AND gr.document_status = 'posted' AND EXISTS (SELECT 1 FROM purchase_invoices WHERE id = @bill AND document_status = 'posted')
     GROUP BY m.item_id
-    HAVING SUM(m.quantity_delta_micros) > (SELECT COALESCE(SUM(quantity_micros), 0) FROM purchase_invoice_lines WHERE purchase_invoice_id = @bill AND item_id = m.item_id) LIMIT 1`).get({ bill: billId }));
+    HAVING SUM(m.quantity_delta_micros) > (SELECT COALESCE(SUM(${goodsMicrosSql("pil")}), 0) FROM purchase_invoice_lines pil WHERE pil.purchase_invoice_id = @bill AND pil.item_id = m.item_id) LIMIT 1`).get({ bill: billId }));
 
 export function goodsReceiptToInput(
   record: NonNullable<ReturnType<typeof getGoodsReceipt>>,
@@ -558,7 +561,7 @@ export function getReceiptSourceLines(
   if (source.invoiceId) {
     // What the bill's own receipts already took, whichever of its lines an item is on.
     const lines = sqlite.prepare(`
-      SELECT pil.id AS source_line_id, pil.item_id, pil.description, pil.description_rich, pil.quantity_micros,
+      SELECT pil.id AS source_line_id, pil.item_id, pil.description, pil.description_rich, ${goodsMicrosSql("pil")} AS quantity_micros,
         pil.unit_price_minor, pil.net_amount_minor, pil.tax_amount_minor, pil.project_id, pi.supplier_id,
         pi.project_id AS header_project_id, pi.currency_code, pi.exchange_rate_to_base,
         c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable

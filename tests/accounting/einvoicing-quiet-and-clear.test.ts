@@ -317,3 +317,20 @@ test("a TRN the e-invoice refuses is marked, not refused; the settings list the 
   const listed = (modules: string[]) => getVisibleSettingsGroups({ businessId: b, isAdmin: false, modules: modules as never }).flatMap((group) => group.searchItems).some((entry) => entry.id === "einvoicing");
   assert.deepEqual([listed(["settings"]), listed(["settings", "einvoicing"])], [false, true]);
 });
+
+test("the customer's missing details are filled in on the E-invoice tab, and the e-invoice is checked at once", () => {
+  settings();
+  const id = customer("Bare Name Trading LLC", { countryCode: "AE" });
+  const invoice = post(id);
+  const missing = panel(invoice).document!.missing.find((entry) => entry.fix.target === "customer")!;
+  assert.deepEqual([missing.wrong, missing.mayBePrivate], [false, true]);
+  for (const rule of ["BUYER_ADDRESS_LINE", "BUYER_ADDRESS_CITY", "BUYER_EMIRATE"]) assert.ok(missing.empty.includes(rule), rule);
+  const complete = (details: object, who = u) => service.completeCustomer(b, who, id, details, { type: "sales_invoice", id: invoice });
+  assert.throws(() => complete({ trn: "123" }), "the customer form's own rules");
+  complete({ city: "Abu Dhabi" });
+  assert.ok(!panel(invoice).document!.missing[0].empty.includes("BUYER_ADDRESS_CITY"));
+  complete({ trn: TRN, addressLine1: "22 Corniche Road", city: "Elsewhere", countrySubdivision: "abu_dhabi" });
+  assert.deepEqual(one("SELECT trn, address_line_1 AS line, city, country_subdivision AS emirate FROM customers WHERE id = ?", id), { trn: TRN, line: "22 Corniche Road", city: "Abu Dhabi", emirate: "abu_dhabi" }, "what is there already stays");
+  assertOfficiallyValid(invoice);
+  assert.throws(() => complete({ addressLine1: "x" }, standard.id));
+});

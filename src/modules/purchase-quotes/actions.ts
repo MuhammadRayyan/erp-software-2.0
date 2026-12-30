@@ -1,6 +1,5 @@
 "use server";
 
-import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { laterDateRefusal } from "@/modules/documents/engine/later-date";
 import { openSaved } from "@/lib/open-saved";
 import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
@@ -23,7 +22,6 @@ import {
   savePurchaseQuote,
   type PurchaseQuoteIntent,
 } from "./purchase-quote-service";
-import { savePurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
 import { getBusinessTodayIso } from "@/core/format";
 import { getBusinessDb } from "@/core/db/business";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
@@ -35,7 +33,6 @@ import {
   sameValidity,
   recordStatus,
   revalidateDocumentPaths,
-  sourceAlreadyUsed,
 } from "@/modules/documents/engine/document-action-helpers";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
@@ -120,43 +117,6 @@ export async function cancelPurchaseQuoteAction(businessId: string, quoteId: str
 
 export async function deletePurchaseQuoteAction(businessId: string, quoteId: string) {
   return runStatusAction(businessId, quoteId, "delete");
-}
-
-/** The quote's first order. A page left open in another tab doesn't make a second one: that is "New order from quote". */
-export async function convertPurchaseQuoteToOrderAction(businessId: string, quoteId: string): Promise<{ error?: string; orderId?: string; made?: { number: string; href: string } }> {
-  try {
-    const { user } = await requirePermission(businessId, "purchases", "create");
-    const quoteData = getPurchaseQuote(businessId, user.id, quoteId);
-    if (!quoteData) return { error: "Purchase quote not found." };
-    if (quoteData.quote.documentStatus !== "sent" && quoteData.quote.documentStatus !== "accepted") {
-      return { error: "Only sent or accepted quotes can be converted." };
-    }
-
-    const { quote } = quoteData;
-    const orderId = savePurchaseOrder(businessId, user.id, {
-      supplierId: quote.supplierId,
-      projectId: quote.projectId || "",
-      amountsIncludeTax: quote.amountsIncludeTax,
-      ...documentDiscountInputOf(quote),
-      ...documentSectionsInputOf(quote),
-      date: getBusinessTodayIso(),
-      expectedDate: "",
-      // The supplier's quotation number (our quote number is the link).
-      reference: quote.reference || "",
-      purchaseQuoteId: quoteId,
-      notes: quote.notes || "",
-      terms: quote.terms || "",
-      ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, quote, "Manual"),
-      lines: carryLineFields(businessId, user.id, "purchase_order_line", pricedLinesToInput(quoteData.lines, quote.currencyCode)),
-    }, "draft", undefined, { ordersKnown: [] });
-    carryHeaderFields(businessId, user.id, { documentType: "purchase-order", documentId: orderId }, [{ documentType: "purchase-quote", documentId: quoteId }]);
-
-    revalidateDocumentPaths(quotesPath(businessId), quoteId);
-    revalidateDocumentPaths(`/b/${businessId}/purchases/orders`, orderId);
-    return { orderId };
-  } catch (error) {
-    return sourceAlreadyUsed(businessId, error) ?? { error: actionErrorMessage(error, "Failed to convert purchase quote.") };
-  }
 }
 
 export async function createPurchaseQuoteRevisionAction(businessId: string, quoteId: string) {

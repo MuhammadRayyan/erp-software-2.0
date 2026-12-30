@@ -18,7 +18,7 @@ import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DetailsSection, DetailsTable, DocumentDetails } from "@/components/documents/document-details";
 import { deliveredLines, fulfillmentFlowStep, linkedDocumentsFlowStep, madeFromStep, proformaFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
+import { QuoteDocumentsNotice } from "@/components/documents/already-made";
 import { RevisionBanner } from "@/components/documents/revision-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
@@ -119,12 +119,12 @@ export default async function OrderViewPage({ params }: { params: Promise<{ busi
           documentStatus={order.documentStatus}
           state={record.state}
           emailDefaults={emailDefaults}
-          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "credited") }}
+          leftToInvoice={invoicing.amounts.remaining.net > 0}
         />
       </PageHeader>
       {!["cancelled", "superseded"].includes(order.documentStatus) && <VatChargedNotice businessId={businessId} userId={user.id} document="order" date={order.orderDate} lines={lines} />}
 
-      <AlreadyMade documents={record.notOnOrder.map(({ number, path }) => ({ number, href: `/b/${businessId}${path}` }))} rest={ALREADY_MADE.notOnOrder} className="mb-5 text-sm text-warning" />
+      <QuoteDocumentsNotice businessId={businessId} documents={record.quoteDocuments} className="mb-5" />
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}

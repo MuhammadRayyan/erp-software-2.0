@@ -239,7 +239,7 @@ export default function PageEditor({
 
   /** A part whose field has a default of its own on the previewed type (a delivery note's totals) is shown or hidden for that type alone. */
   function setForType(id: string, on: boolean): boolean {
-    const field = typeFieldOfPart(content[indexOf(content, id)]?.type ?? "", documentType);
+    const field = typeFieldOfPart(content[indexOf(content, id)]?.type ?? "", documentType, settings);
     if (field) onFields({ [field]: on });
     return Boolean(field);
   }

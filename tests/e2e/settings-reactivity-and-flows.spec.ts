@@ -12,8 +12,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // ── A. Document Numbering Reactivity ───────────────────────────────────
     await page.goto(`/b/${businessId}/settings/numbering`);
-    await expect(page).toHaveURL(/\/settings\/form-defaults\?tab=numbering$/);
-    await expect(page.getByRole('tab', { name: 'Numbering' })).toHaveAttribute('data-state', 'active');
+    await expect(page.getByRole('heading', { name: 'Numbering', exact: true })).toBeVisible();
     
     // Fill custom invoice prefix and padding
     await page.locator('#prefix').fill('AUTOINV-');
@@ -23,7 +22,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // ── B. Business Profile & Branding Reactivity ───────────────────────────
     await page.goto(`/b/${businessId}/settings/business-profile`);
-    await expect(page.getByRole('heading', { name: 'Business profile', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Business details', exact: true })).toBeVisible();
 
     const uniqueLegalName = `Enterprise Horizons LLC ${Date.now()}`;
     await page.locator('#legalName').fill(uniqueLegalName);
@@ -33,8 +32,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // ── C. Payment Terms Presets CRUD ───────────────────────────────────────
     await page.goto(`/b/${businessId}/settings/payment-terms`);
-    await expect(page.getByRole('heading', { name: 'Document defaults', exact: true })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Payment terms' })).toHaveAttribute('data-state', 'active');
+    await expect(page.getByRole('heading', { name: 'Payment terms', exact: true })).toBeVisible();
 
     const termName = `E2E Net 75 Days ${Date.now()}`;
     await page.getByRole('button', { name: 'Add payment term', exact: true }).click();
@@ -45,8 +43,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // ── D. Units of Measure Catalog CRUD ───────────────────────────────────
     await page.goto(`/b/${businessId}/settings/units-of-measure`);
-    await expect(page.getByRole('heading', { name: 'Document defaults', exact: true })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Units of measure' })).toHaveAttribute('data-state', 'active');
+    await expect(page.getByRole('heading', { name: 'Units', exact: true })).toBeVisible();
 
     const uomCode = `bx${Date.now().toString().slice(-4)}`;
     await page.getByRole('button', { name: 'Add unit', exact: true }).click();
@@ -56,7 +53,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
     await expect(page.getByText(uomCode).first()).toBeVisible({ timeout: 10000 });
   });
 
-  test('2. Error log for admins; system health only for platform admins', async ({ page }) => {
+  test('2. Error log and system health for platform admins', async ({ page }) => {
     test.setTimeout(60000);
     const businessId = page.url().match(/\/b\/([^/]+)/)?.[1] || 'demo';
 
@@ -65,10 +62,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
     await expect(page).toHaveURL(/\/settings\/logs\?tab=health$/);
     await expect(page.getByRole('heading', { name: 'Error log', exact: true })).toBeVisible();
 
-    const healthTab = page.getByRole('tab', { name: 'System health' });
-    if ((await healthTab.count()) === 0) return; // a business admin sees the log only
-
-    await healthTab.click();
+    await page.getByRole('tab', { name: 'System health' }).click();
     await expect(page.getByText(/Heap memory/i).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible();
     await expect(page.getByRole('button', { name: /sentry/i })).toHaveCount(0);

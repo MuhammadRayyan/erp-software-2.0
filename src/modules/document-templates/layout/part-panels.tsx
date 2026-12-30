@@ -601,7 +601,7 @@ export function PagePanel({
           { value: "large", label: "Large" },
         ]}
       />
-      <ImageField label="Logo" imageKey="logoUrl" settings={settings} onSettings={onSettings} fallback={profileLogoUrl ? { src: profileLogoUrl, note: "From your business profile" } : undefined} />
+      <ImageField label="Logo" imageKey="logoUrl" settings={settings} onSettings={onSettings} fallback={profileLogoUrl ? { src: profileLogoUrl, note: "From your business details" } : undefined} />
 
       <GroupHeading>Letterhead</GroupHeading>
       <Choice

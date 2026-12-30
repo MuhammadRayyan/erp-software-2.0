@@ -121,7 +121,7 @@ test("settings and menus leave out what a feature that is off covers; unknown or
   const without = ids(resolveAccountFeatures(JSON.stringify({ "email.send_documents": false, "purchases.bill_scanning": false })));
   for (const id of ["email-connection", "email-signature", "email-templates", "bill-reading"]) assert.ok(!without.includes(id), id);
   assert.ok(without.includes("email") && without.includes("sent-emails"), "Email stays for its Sent emails tab");
-  // The rest of those pages stays: Document defaults keeps its other tabs.
+  // The rest of those pages stays.
   for (const id of ["form-defaults", "numbering", "document-templates", "profile"]) assert.ok(without.includes(id), id);
   // With emailing off, Email stays in Settings for its Sent emails history; the other email tabs go.
   const documents = getVisibleSettingsGroups({ businessId: "b", features: { "email.send_documents": false } }).find((group) => group.id === "documents")!;
@@ -303,12 +303,12 @@ test("email: a batch of invoices (mixed: with and without an email address) send
   assert.equal(sentCount(businessId, ownerId), before);
 });
 
-test("email: the setup checklist drops 'Connect your email' while off", () => {
+test("email: Get started leaves out the email step while off", () => {
   assert.ok(getSetupChecklist(businessId, ownerId).steps.some((step) => step.key === "email"));
   off("email.send_documents");
   const checklist = getSetupChecklist(businessId, ownerId);
   assert.ok(!checklist.steps.some((step) => step.key === "email"));
-  assert.equal(checklist.requiredCount, checklist.steps.filter((step) => !step.optional).length);
+  assert.equal(checklist.steps.length, 5);
 });
 
 // ---------------------------------------------------------------- purchases.bill_scanning

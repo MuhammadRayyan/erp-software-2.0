@@ -7,6 +7,7 @@ import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field-error";
 import { formatBytes } from "@/core/format";
+import { takesOver } from "@/hooks/use-fill-from";
 import type { SavedAnswer } from "@/lib/open-saved";
 import { toast } from "@/lib/toast";
 import { uploadFile } from "@/lib/upload-file";
@@ -47,7 +48,8 @@ export function useFilesToAttach({ businessId, documentType, accept, busy, putBa
   const pathname = usePathname();
   const mayAttach = useActionPermission("edit", attachmentDocument(documentType).module) && accept !== undefined;
   const inputRef = useRef<HTMLInputElement>(null);
-  const [files, setFiles] = useState<File[]>([]);
+  // Choosing an order in the form draws it anew.
+  const [files, setFiles] = useState<File[]>(() => (takesOver() ? leftBehind.get(pathname) ?? [] : []));
   const [error, setError] = useState("");
 
   useEffect(() => {

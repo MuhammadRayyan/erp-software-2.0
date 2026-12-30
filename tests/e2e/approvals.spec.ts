@@ -144,7 +144,7 @@ test.describe("switched on", () => {
     // 2. Admin configures Approval Rule & toggles standard user to "Requires approval before posting"
     await login(page, "admin");
     await page.goto(`/b/${f.businessId}/settings/approvals`);
-    await expect(page.getByRole("heading", { name: "Users & permissions", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Users", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Approval rules" })).toHaveAttribute("data-state", "active");
     // Nothing changed yet, so the save bar stays disabled.
     await expect(page.getByRole("button", { name: "Save changes", exact: true })).toBeDisabled();

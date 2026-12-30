@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import type { AccountFeatures } from "@/core/permissions/account-features";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { isNavItemActive, isNavItemAllowed, settingsNav, type NavItem } from "./nav-items";
+import { isNavItemActive, isNavItemAllowed, moreNav, settingsNav, type NavItem } from "./nav-items";
 import { isCustomNavGroup, isNavPathVisible, type NavGroup } from "./nav-customization";
 import { navItemClassName, navItemIconClassName } from "./nav-link-styles";
 
@@ -64,6 +64,7 @@ export function SidebarNav({
   features,
   groups,
   hiddenNavPaths = [],
+  more = false,
   counts,
   collapsed = false,
   onNavigate,
@@ -75,6 +76,8 @@ export function SidebarNav({
   /** The groups and items in the business's order (`resolveNavGroups`). */
   groups: readonly NavGroup[];
   hiddenNavPaths?: readonly string[];
+  /** The menu is still the short one of the first day. */
+  more?: boolean;
   /** Things to do per path (e.g. e-invoices to send). */
   counts?: Readonly<Record<string, number>>;
   collapsed?: boolean;
@@ -147,6 +150,7 @@ export function SidebarNav({
 
       {modules.includes("settings") && (
         <div className="mt-auto border-t border-border pt-2">
+          {more && <NavLink businessId={businessId} item={moreNav} collapsed={collapsed} onNavigate={onNavigate} />}
           <NavLink
             businessId={businessId}
             item={settingsNav}

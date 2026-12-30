@@ -14,6 +14,7 @@ import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { toast } from "@/lib/toast";
 import { deletePayslipItemAction, movePayslipItemAction, savePayslipItemAction, setPayslipItemsActiveAction } from "../actions/payroll-actions";
+import { leastOvertimeRate, rateOf, rateText } from "../overtime";
 import { canChangeMonthly } from "../payroll-input";
 import type { PayslipItemRecord } from "../services/payslip-item-service";
 import { PayrollSetupTable } from "./payroll-setup-table";
@@ -22,6 +23,9 @@ import { saveAnswer } from "@/lib/action-result";
 type Type = PayslipItemRecord["type"];
 type Draft = {
   name: string; type: Type; accountId: string; isVariable: boolean; kind: PayslipItemRecord["kind"];
+  /** Of overtime, as typed: "1.25". */
+  rate: string;
+  id: string;
   /** Until the owner picks an account, the suggested one follows the type. */
   accountChosen: boolean;
 };
@@ -80,8 +84,8 @@ export function PayslipItemManager({ businessId, items, accounts, suggestedAccou
         );
       }}
       editor={{
-        empty: () => ({ name: "", type: "earnings", accountId: suggestedAccounts.earnings, isVariable: false, kind: null, accountChosen: false }),
-        fromItem: (item) => ({ name: item.name, type: item.type, accountId: item.accountId, isVariable: item.isVariable, kind: item.kind, accountChosen: true }),
+        empty: () => ({ name: "", type: "earnings", accountId: suggestedAccounts.earnings, isVariable: false, kind: null, rate: "", id: "", accountChosen: false }),
+        fromItem: (item) => ({ name: item.name, type: item.type, accountId: item.accountId, isVariable: item.isVariable, kind: item.kind, rate: item.rateBasisPoints ? rateText(item.rateBasisPoints) : "", id: item.id, accountChosen: true }),
         render: (draft, setDraft) => (
           <>
             <FormField label="Name" htmlFor="payslip-item-name" required>
@@ -94,6 +98,11 @@ export function PayslipItemManager({ businessId, items, accounts, suggestedAccou
               <Select id="payslip-item-account" searchable value={draft.accountId} onValueChange={(accountId) => setDraft((current) => ({ ...current, accountId, accountChosen: true }))}
                 options={accounts.map((account) => ({ value: account.id, label: account.name }))} />
             </FormField>
+            {draft.kind === "overtime" && (
+              <FormField label="Times the basic hour" htmlFor="payslip-item-rate" required hint={`Labour Law, Article 19: at least ${rateText(leastOvertimeRate(draft.id))}`} className="max-w-xs">
+                <Input id="payslip-item-rate" inputMode="decimal" className="tabular w-24" value={draft.rate} onChange={(event) => setDraft((current) => ({ ...current, rate: event.target.value }))} />
+              </FormField>
+            )}
             {canChangeMonthly(draft.kind) && (
               <div className="flex items-center gap-1.5">
                 <CheckboxField checked={draft.isVariable} onCheckedChange={(checked) => setDraft((current) => ({ ...current, isVariable: checked === true }))} label="Changes monthly" />
@@ -102,8 +111,8 @@ export function PayslipItemManager({ businessId, items, accounts, suggestedAccou
             )}
           </>
         ),
-        validate: (draft) => (!draft.name.trim() ? "Enter a name" : !draft.accountId ? "Choose an account" : undefined),
-        save: ({ name, type, accountId, isVariable }, id) => savePayslipItemAction(businessId, { id: id ?? undefined, name, type, accountId, isVariable }),
+        validate: (draft) => (!draft.name.trim() ? "Enter a name" : !draft.accountId ? "Choose an account" : draft.kind === "overtime" && rateOf(draft.rate) === null ? "Enter a rate, such as 1.25" : undefined),
+        save: ({ name, type, accountId, isVariable, rate }, id) => savePayslipItemAction(businessId, { id: id ?? undefined, name, type, accountId, isVariable, rateBasisPoints: rateOf(rate) ?? undefined }),
       }}
       setActive={(ids, active) => setPayslipItemsActiveAction(businessId, ids, active)}
       remove={(item) => deletePayslipItemAction(businessId, item.id)}

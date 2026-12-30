@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import {
-  Ban, CheckCircle2, CircleDollarSign, Copy, Download, FileClock, FileEdit, FileInput, FileMinus2, GitBranch, History, Mail,
+  Ban, CheckCircle2, CircleDollarSign, Copy, Download, FileClock, FileEdit, FileMinus2, GitBranch, History, Mail,
   PackageCheck, ReceiptText, RotateCcw, Send, ShoppingCart, ThumbsDown, Trash2, Truck,
 } from "lucide-react";
 import type { ActionKey, PermissionScope } from "@/core/permissions/module-access";
@@ -8,6 +8,7 @@ import { CANCEL_OR_CORRECT, MARK_AS_COMPLETED, NO_LONGER_COUNTS, VOID } from "@/
 import { deleteDraftBankTransactionAction, postDraftBankTransactionAction } from "@/modules/banking/actions";
 import { deletePostedDocumentAction } from "@/modules/history/actions";
 import { DELETE_POSTED_TEXT, type DeletableType } from "@/modules/history/deletable";
+import { convertTo } from "@/modules/documents/document-words";
 import { deleteDraftReceiptAction, submitOrPostDraftReceiptAction } from "@/modules/receipts/actions";
 import { deleteDraftRefundAction, submitOrPostDraftRefundAction } from "@/modules/settlement/refund-actions";
 import { deleteDraftSupplierPaymentAction, submitOrPostDraftSupplierPaymentAction } from "@/modules/supplier-payments/actions";
@@ -22,7 +23,7 @@ import {
 } from "@/modules/purchase-orders/actions";
 import { cancelPurchaseProformaAction, deletePurchaseProformaAction, duplicatePurchaseProformaAction, issuePurchaseProformaAction, reopenPurchaseProformaAction } from "@/modules/purchase-proformas/actions";
 import {
-  cancelPurchaseQuoteAction, closePurchaseQuoteAction, convertPurchaseQuoteToOrderAction, createPurchaseQuoteRevisionAction, declinePurchaseQuoteAction,
+  cancelPurchaseQuoteAction, closePurchaseQuoteAction, createPurchaseQuoteRevisionAction, declinePurchaseQuoteAction,
   deletePurchaseQuoteAction, duplicatePurchaseQuoteAction, issuePurchaseQuoteAction, makePurchaseQuoteRevisionCurrentAction, reopenPurchaseQuoteAction,
 } from "@/modules/purchase-quotes/actions";
 import { deleteCreditNoteAction, postDraftCreditNoteAction, voidCreditNoteAction } from "@/modules/sales-credit-notes/actions";
@@ -33,7 +34,7 @@ import {
 } from "@/modules/sales-orders/actions";
 import { cancelSalesProformaAction, deleteSalesProformaAction, duplicateSalesProformaAction, issueSalesProformaAction, reopenSalesProformaAction } from "@/modules/sales-proformas/actions";
 import {
-  cancelSalesQuoteAction, closeSalesQuoteAction, convertSalesQuoteToOrderAction, createSalesQuoteRevisionAction, declineSalesQuoteAction,
+  cancelSalesQuoteAction, closeSalesQuoteAction, createSalesQuoteRevisionAction, declineSalesQuoteAction,
   deleteSalesQuoteAction, duplicateSalesQuoteAction, issueSalesQuoteAction, makeSalesQuoteRevisionCurrentAction, reopenSalesQuoteAction,
 } from "@/modules/sales-quotes/actions";
 
@@ -50,16 +51,20 @@ export type DocumentKind =
   | "purchase-quote" | "purchase-order" | "purchase-proforma" | "purchase-invoice" | "debit-note" | "goods-receipt" | "stock-adjustment"
   | "sales-receipt" | "supplier-payment" | "customer-refund" | "supplier-refund" | "money-in" | "money-out";
 
+/** What is made from a document (`convertTo`), in the order it is offered. */
+export const CONVERSIONS = ["order", "invoice", "proforma", "deliver"] as const;
+
 /** In the order they stand in a menu: Edit and what sends the paper out, what is made from it, what ends it. */
 const ORDER = [
   ["edit", "issue", "pay", "email", "pdf"],
-  ["order", "invoice", "deliver", "proforma", "note", "revise", "duplicate"],
+  ["order", "invoice", "proforma", "deliver", "note", "revise", "duplicate"],
   ["accept", "complete", "decline", "current", "reopen", "correct", "cancel", "void", "deleteDraft", "delete"],
 ] as const;
 export type StepName = (typeof ORDER)[number][number];
 export const STEP_GROUPS: readonly (readonly StepName[])[] = ORDER;
 
-export type StepAnswer = { error?: string; made?: { number: string; href: string }; status?: string; documentStatus?: string; [key: string]: unknown };
+/** `said`: what else happened, after the step's own message. */
+export type StepAnswer = { error?: string; said?: string; made?: { number: string; href: string }; status?: string; documentStatus?: string; [key: string]: unknown };
 export type Step = {
   label: string;
   icon: ComponentType<{ className?: string }>;
@@ -99,17 +104,19 @@ const deleteDraft = (noun: string, run: Step["run"]): Step => ({ label: "Delete 
 const remove = (noun: string, run: Step["run"], versions = false): Step => ({ label: "Delete", icon: Trash2, permission: "delete", run, success: `Cancelled ${noun} deleted`, asks: { description: `This permanently removes the cancelled ${noun}${versions ? " and its earlier versions" : ""}.` } });
 /** Money goes for good, also when it was posted: nobody else holds its number. */
 const deletePosted = (noun: string, type: DeletableType): Step => ({ label: "Delete", icon: Trash2, permission: "delete", run: (businessId, id) => deletePostedDocumentAction(businessId, type, id), success: `${capital(noun)} deleted`, asks: { description: DELETE_POSTED_TEXT } });
-const deliver = (key: string): Step => ({ label: "New delivery note", icon: Truck, permission: "create", module: "delivery-notes", form: (id) => `/sales/delivery-notes/new?${key}=${id}` });
-const receive = (key: string): Step => ({ label: "New goods receipt", icon: PackageCheck, permission: "create", module: "goods-receipts", form: (id) => `/purchases/goods-receipts/new?${key}=${id}` });
-const proforma = (key: string): Step => ({ label: "New pro forma invoice", icon: FileClock, permission: "create", form: (id) => `/sales/proformas/new?${key}=${id}` });
-const supplierProforma = (key: string): Step => ({ label: "New supplier pro forma", icon: FileClock, permission: "create", form: (id) => `/purchases/proformas/new?${key}=${id}` });
-/** The window that asks how much is on the document's page: from a list it opens there. */
-const invoice = (label = "Convert to invoice"): Step => ({ label, icon: ReceiptText, permission: "create" });
+const deliver = (key: string): Step => ({ label: convertTo("delivery note"), icon: Truck, permission: "create", module: "delivery-notes", form: (id) => `/sales/delivery-notes/new?${key}=${id}` });
+const receive = (key: string): Step => ({ label: convertTo("goods receipt"), icon: PackageCheck, permission: "create", module: "goods-receipts", form: (id) => `/purchases/goods-receipts/new?${key}=${id}` });
+const proforma = (key: string): Step => ({ label: convertTo("pro forma"), icon: FileClock, permission: "create", form: (id) => `/sales/proformas/new?${key}=${id}` });
+const supplierProforma = (key: string): Step => ({ label: convertTo("supplier pro forma"), icon: FileClock, permission: "create", form: (id) => `/purchases/proformas/new?${key}=${id}` });
+const order = (path: string): Step => ({ label: convertTo("order"), icon: ShoppingCart, permission: "create", form: (id) => `/${path}/orders/new?quoteId=${id}` });
+/** `key`: how the form is told what it is made from. */
+const salesInvoice = (key: string): Step => ({ label: convertTo("invoice"), icon: ReceiptText, permission: "create", module: "sales", form: (id) => `/sales/invoices/new?${key}=${id}` });
+const purchaseInvoice = (key: string): Step => ({ label: convertTo("purchase invoice"), icon: ReceiptText, permission: "create", module: "purchases", form: (id) => `/purchases/invoices/new?${key}=${id}` });
 const correct: Step = { label: CANCEL_OR_CORRECT, icon: Ban, permission: "view" };
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const quoteOffers = (more: readonly StepName[]) => ({
-  draft: ["edit", "issue", "email", "pdf", "duplicate", "deleteDraft"],
+  draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"],
   sent: ["edit", "email", "pdf", "order", ...more, "deliver", "proforma", "revise", "duplicate", "accept", "decline", "cancel"],
   accepted: ["edit", "email", "pdf", "order", ...more, "deliver", "proforma", "revise", "duplicate", "reopen"],
   rejected: ["email", "pdf", "revise", "duplicate", "reopen"],
@@ -117,19 +124,19 @@ const quoteOffers = (more: readonly StepName[]) => ({
   cancelled: ["pdf", "duplicate", "reopen", "delete"],
 } satisfies Record<string, readonly StepName[]>);
 const orderOffers = (open: string, done: string) => ({
-  draft: ["edit", "issue", "email", "pdf", "proforma", "duplicate", "deleteDraft"],
-  pending_approval: ["email", "pdf", "proforma", "duplicate"],
+  draft: ["edit", "issue", "pdf", "proforma", "duplicate", "deleteDraft"],
+  pending_approval: ["pdf", "proforma", "duplicate"],
   [open]: ["edit", "email", "pdf", "invoice", "deliver", "proforma", "revise", "duplicate", "complete", "cancel"],
   [done]: ["edit", "email", "pdf", "invoice", "deliver", "proforma", "revise", "duplicate", "reopen"],
   superseded: ["email", "pdf", "duplicate", "current"],
   cancelled: ["pdf", "duplicate", "reopen", "delete"],
 } satisfies Record<string, readonly StepName[]>);
 const PROFORMA_OFFERS = {
-  draft: ["edit", "issue", "email", "pdf", "duplicate", "deleteDraft"],
+  draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"],
   sent: ["edit", "email", "pdf", "invoice", "duplicate", "cancel"],
   cancelled: ["pdf", "duplicate", "reopen", "delete"],
 } satisfies Record<string, readonly StepName[]>;
-const NOTE_OFFERS = { draft: ["edit", "issue", "email", "pdf", "deleteDraft"], posted: ["edit", "email", "pdf", "void"], void: ["pdf"] } satisfies Record<string, readonly StepName[]>;
+const NOTE_OFFERS = { draft: ["edit", "issue", "pdf", "deleteDraft"], posted: ["edit", "email", "pdf", "void"], void: ["pdf"] } satisfies Record<string, readonly StepName[]>;
 const MONEY_OFFERS = { draft: ["edit", "issue", "pdf", "deleteDraft"], posted: ["edit", "email", "pdf", "delete"], void: ["pdf", "delete"] } satisfies Record<string, readonly StepName[]>;
 /** Other money can be copied, also when it is void: its form opens filled in. */
 const OTHER_MONEY_OFFERS = { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], posted: ["edit", "pdf", "duplicate", "delete"], void: ["pdf", "duplicate"] } satisfies Record<string, readonly StepName[]>;
@@ -140,7 +147,7 @@ const otherMoney = (noun: string, copy: string): Kind => ({
     deleteDraft: deleteDraft(noun, deleteDraftBankTransactionAction), delete: deletePosted(noun, "bank_transaction"),
   },
 });
-const stockOffers = (more: readonly StepName[]) => ({ draft: ["edit", "issue", ...more, "deleteDraft"], posted: ["edit", ...more, "invoice", "void"], void: more.filter((name) => name === "pdf") } satisfies Record<string, readonly StepName[]>);
+const stockOffers = (more: readonly StepName[]) => ({ draft: ["edit", "issue", ...more.filter((name) => name === "pdf"), "deleteDraft"], posted: ["edit", ...more, "invoice", "void"], void: more.filter((name) => name === "pdf") } satisfies Record<string, readonly StepName[]>);
 
 export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
   "sales-quote": {
@@ -148,8 +155,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
     steps: {
       edit, email, pdf,
       issue: issue("Issue quote", "Sales quote issued", issueSalesQuoteAction),
-      order: { label: "Convert to order", icon: ShoppingCart, permission: "create", run: convertSalesQuoteToOrderAction, success: "Sales order created", opens: ({ orderId }) => (orderId ? `/sales/orders/${String(orderId)}` : undefined) },
-      invoice: invoice(), deliver: deliver("quoteId"), proforma: proforma("quoteId"),
+      order: order("sales"), invoice: salesInvoice("quoteId"), deliver: deliver("quoteId"), proforma: proforma("quoteId"),
       revise: revise(createSalesQuoteRevisionAction, "/sales/quotes", "quoteId"), duplicate: duplicate(duplicateSalesQuoteAction),
       accept: accept("sales quote", closeSalesQuoteAction), decline: decline("sales quote", declineSalesQuoteAction), current: current(makeSalesQuoteRevisionCurrentAction),
       reopen: reopen("sales quote", reopenSalesQuoteAction), cancel: cancel("Cancel quote", "sales quote", cancelSalesQuoteAction),
@@ -161,7 +167,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
     steps: {
       edit, email, pdf,
       issue: issue("Issue quote", "Purchase quote issued", issuePurchaseQuoteAction),
-      order: { label: "Convert to order", icon: ShoppingCart, permission: "create", run: convertPurchaseQuoteToOrderAction, success: "Purchase order created", opens: ({ orderId }) => (orderId ? `/purchases/orders/${String(orderId)}` : undefined) },
+      order: order("purchases"),
       deliver: receive("quoteId"), proforma: supplierProforma("quoteId"),
       revise: revise(createPurchaseQuoteRevisionAction, "/purchases/quotes", "quoteId"), duplicate: duplicate(duplicatePurchaseQuoteAction),
       accept: accept("purchase quote", closePurchaseQuoteAction), decline: decline("purchase quote", declinePurchaseQuoteAction), current: current(makePurchaseQuoteRevisionCurrentAction),
@@ -174,7 +180,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
     steps: {
       edit, email, pdf,
       issue: issue("Issue order", "Sales order issued", issueSalesOrderAction, { icon: CheckCircle2 }),
-      invoice: invoice(), deliver: deliver("orderId"), proforma: proforma("orderId"),
+      invoice: salesInvoice("orderId"), deliver: deliver("orderId"), proforma: proforma("orderId"),
       revise: revise(createSalesOrderRevisionAction, "/sales/orders", "orderId"), duplicate: duplicate(duplicateSalesOrderAction),
       complete: complete("sales order", "Invoices already made", closeSalesOrderAction), current: current(makeSalesOrderRevisionCurrentAction),
       reopen: reopen("sales order", reopenSalesOrderAction), cancel: cancel("Cancel order", "sales order", cancelSalesOrderAction),
@@ -186,7 +192,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
     steps: {
       edit, email, pdf,
       issue: issue("Issue order", "Purchase order issued", (businessId, id, submit) => issuePurchaseOrderAction(businessId, id, submit ? "submit_approval" : "issue"), { approvable: true }),
-      invoice: invoice(), deliver: receive("orderId"), proforma: supplierProforma("orderId"),
+      invoice: purchaseInvoice("orderId"), deliver: receive("orderId"), proforma: supplierProforma("orderId"),
       revise: revise(createPurchaseOrderRevisionAction, "/purchases/orders", "orderId"), duplicate: duplicate(duplicatePurchaseOrderAction),
       complete: complete("purchase order", "Purchase invoices and goods received", closePurchaseOrderAction), current: current(makePurchaseOrderRevisionCurrentAction),
       reopen: reopen("purchase order", reopenPurchaseOrderAction), cancel: cancel("Cancel order", "purchase order", cancelPurchaseOrderAction),
@@ -198,7 +204,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
     steps: {
       edit, email, pdf,
       issue: issue("Issue pro forma", "Pro forma invoice issued", issueSalesProformaAction),
-      invoice: invoice("Copy to invoice"), duplicate: duplicate(duplicateSalesProformaAction),
+      invoice: salesInvoice("proformaId"), duplicate: duplicate(duplicateSalesProformaAction),
       reopen: reopen("pro forma invoice", reopenSalesProformaAction), cancel: cancel("Cancel pro forma", "pro forma invoice", cancelSalesProformaAction),
       deleteDraft: deleteDraft("pro forma invoice", deleteSalesProformaAction), delete: remove("pro forma invoice", deleteSalesProformaAction),
     },
@@ -208,14 +214,14 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
     steps: {
       edit, email, pdf,
       issue: issue("Record pro forma", "Supplier pro forma recorded", issuePurchaseProformaAction),
-      invoice: invoice("Copy to purchase invoice"), duplicate: duplicate(duplicatePurchaseProformaAction),
+      invoice: purchaseInvoice("proformaId"), duplicate: duplicate(duplicatePurchaseProformaAction),
       reopen: reopen("supplier pro forma", reopenPurchaseProformaAction), cancel: cancel("Cancel pro forma", "supplier pro forma", cancelPurchaseProformaAction),
       deleteDraft: deleteDraft("supplier pro forma", deletePurchaseProformaAction), delete: remove("supplier pro forma", deletePurchaseProformaAction),
     },
   },
   "sales-invoice": {
     path: "/sales/invoices", module: "sales",
-    offers: { draft: ["edit", "issue", "email", "pdf", "duplicate", "deleteDraft"], pending_approval: ["email", "pdf", "duplicate"], posted: ["edit", "pay", "email", "pdf", "note", "duplicate", "correct"], void: ["pdf", "duplicate"] },
+    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "email", "pdf", "note", "duplicate", "correct"], void: ["pdf", "duplicate"] },
     steps: {
       edit, email, pdf, correct,
       issue: post("invoice", (businessId, id, submit) => postInvoiceAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }),
@@ -248,7 +254,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
     steps: {
       edit, email, pdf,
       issue: post("delivery note", postDeliveryNoteAction),
-      invoice: { label: "New sales invoice", icon: FileInput, permission: "create", module: "sales", form: (id) => `/sales/invoices/new?deliveryId=${id}` },
+      invoice: salesInvoice("deliveryId"),
       void: takeBack("delivery note", voidDeliveryNoteAction, `${NO_LONGER_COUNTS} Stock it moved comes back.`), deleteDraft: deleteDraft("delivery note", deleteDeliveryNoteAction),
     },
   },
@@ -257,7 +263,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
     steps: {
       edit, pdf,
       issue: post("goods receipt", postGoodsReceiptAction),
-      invoice: { label: "New purchase invoice", icon: FileInput, permission: "create", module: "purchases", form: (id) => `/purchases/invoices/new?receiptId=${id}` },
+      invoice: purchaseInvoice("receiptId"),
       void: takeBack("goods receipt", voidGoodsReceiptAction, `${NO_LONGER_COUNTS} Stock it brought goes out again.`), deleteDraft: deleteDraft("goods receipt", deleteGoodsReceiptAction),
     },
   },

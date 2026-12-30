@@ -92,3 +92,12 @@ export const customerInputSchema = z.object({
 }).transform((data) => normaliseCustomerEInvoicing(normalisePartyIdentity(data)));
 
 export type CustomerInput = z.input<typeof customerInputSchema>;
+
+/** What an e-invoice most often lacks of a customer: asked for on the E-invoice tab itself. */
+export const customerDetailsSchema = z.object({
+  trn: z.string().trim().max(20),
+  addressLine1: z.string().trim().max(255),
+  city: z.string().trim().max(120),
+  countrySubdivision: z.string().trim().max(120),
+}).partial();
+export type CustomerDetails = z.infer<typeof customerDetailsSchema>;

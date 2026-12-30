@@ -21,7 +21,7 @@ function describeTerm(term: PaymentTerm): string {
     : `${term.days} days from invoice date`;
 }
 
-/** Settings → Document defaults → Payment terms. */
+/** Settings → Payment terms. */
 export function PaymentTermsManager({ businessId, terms }: { businessId: string; terms: PaymentTerm[] }) {
   return (
     <SettingsListManager<PaymentTerm, Draft>

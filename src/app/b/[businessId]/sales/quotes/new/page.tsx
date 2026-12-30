@@ -102,7 +102,7 @@ export default async function NewQuotePage({
           expectedDate: "",
           reference: "",
           contentSections: [],
-          termsSections: defaultTermsSections(termsOptions, "quotes"),
+          termsSections: defaultTermsSections(termsOptions),
           amountsIncludeTax: Boolean(formDefaults.amountsIncludeTax),
           lines: [
             {

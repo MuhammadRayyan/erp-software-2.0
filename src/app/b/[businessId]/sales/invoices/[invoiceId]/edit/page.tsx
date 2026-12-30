@@ -29,6 +29,7 @@ import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { linePartInput } from "@/modules/documents/line-part";
 
 export default async function EditInvoicePage({ params }: { params: Promise<{ businessId: string; invoiceId: string }> }) {
   const { businessId, invoiceId } = await params;
@@ -123,6 +124,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
           itemId: line.itemId ?? "",
           description: line.description,
           ...formattedDescription(line),
+          ...linePartInput(line, documentMinorUnit),
           quantity: quantityMicrosToInput(line.quantityMicros),
           unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
           discountType: line.discountType ?? "none",

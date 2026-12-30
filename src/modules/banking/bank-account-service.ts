@@ -15,6 +15,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { isMoneyAccountUsed } from "@/modules/shared/delete-unused-service";
 import { READY_MADE_BANK_ID } from "@/core/db/business-migrations";
 import { formatIban } from "./iban";
+import { saveStartingBalance } from "./starting-balance-service";
 
 export type BankAccountRow = {
   id: string;
@@ -194,7 +195,6 @@ export function saveBankAccount(
   userId: string,
   input: BankAccountInput,
   editedId?: string,
-  options: { requireIban?: boolean } = {},
 ) {
   assertSavePermission(businessId, userId, "banking", editedId, "draft");
   const data = bankAccountInputSchema.parse(input);
@@ -213,7 +213,6 @@ export function saveBankAccount(
   if (editedId) assertUnchanged(context.sqlite, "bank_accounts", editedId, data.version, "account");
   // The type (bank or cash) is chosen when the account is created and never changes.
   if (current) data.isCashAccount = Boolean(current.is_cash_account);
-  if (options.requireIban && !data.isCashAccount && !data.iban) throw new Error("Enter the IBAN.");
   if (!data.isCashAccount && data.iban && data.iban !== current?.iban) assertIbanFree(context.sqlite, data.iban, id);
   if (!data.ledgerAccountId) {
     if (current) {
@@ -292,6 +291,7 @@ export function saveBankAccount(
     details: { currency: data.currencyCode, isActive: data.isActive, ...(editedId && current && current.name !== data.name ? { previousName: current.name } : {}) },
     sqlite: context.sqlite,
   });
+  if (data.startingBalance) saveStartingBalance(businessId, userId, data.ledgerAccountId, data.startingBalance);
   return id;
   })();
 }

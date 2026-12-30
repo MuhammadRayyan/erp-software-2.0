@@ -1,5 +1,6 @@
 import { lockDateOf } from "@/modules/accounting/services/financial-lock-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
+import { goodsMicrosSql } from "@/modules/documents/line-part";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { listActiveUnitOptions, resolveUnitId } from "@/modules/units-of-measure/uom-service";
@@ -139,7 +140,7 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
   const deliveredByLine = itemInvoiceLinesSupply(sqlite, SALES_FULFILMENT, itemId);
   const sales = (sqlite.prepare(`
     SELECT sil.id AS line_id, si.id, si.invoice_number, si.invoice_date, si.due_date, si.document_status, c.name AS customer_name,
-      sil.quantity_micros AS required_micros
+      ${goodsMicrosSql("sil")} AS required_micros
     FROM sales_invoice_lines sil
     INNER JOIN sales_invoices si ON si.id = sil.invoice_id
     INNER JOIN customers c ON c.id = si.customer_id

@@ -48,7 +48,7 @@ export default async function NewSalesProformaPage({
       <PageHeader title="New pro forma invoice" />
       <VatQuestion businessId={businessId} userId={user.id} />
       <SalesProformaForm
-        key={query.fresh ?? "new"}
+        key={[query.fresh, query.orderId, query.quoteId].join("|")}
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-proforma", null, [order ? { documentType: "sales-order", documentId: order.order.id } : { documentType: "sales-quote", documentId: quote?.quote.id }])}
         businessId={businessId}
         {...form}
@@ -71,7 +71,7 @@ export default async function NewSalesProformaPage({
           showFullValue: true,
           amountsIncludeTax: source ? Boolean(source.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
           ...documentDiscountInputOf(source ?? undefined),
-          ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: defaultTermsSections(form.termsOptions, "quotes") }),
+          ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: defaultTermsSections(form.termsOptions) }),
           lines: sourceLines.length
             ? carryLineFields(businessId, user.id, "sales_proforma_line", orderLinesFromQuote(sourceLines, currencyCode, minorUnit, defaultTax))
             : [{ itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none", discountValue: "0", taxCodeId: defaultTax, projectId: "" }],

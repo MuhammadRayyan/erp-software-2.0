@@ -2,23 +2,24 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 
-// v98, money and bank, on a business of v97: no figure moves, a completed
+// v100, money and bank, on a business of v99: no figure moves, a completed
 // reconciliation keeps its lines, currencies that documents set stay, and
 // posted payslips get the joining date that is known.
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { finishMoney, OWNER_MONEY_ACCOUNT_ID } = await import("../../src/core/db/business-migrations");
+const { finishMoney, migrateBusinessDatabase, OWNER_MONEY_ACCOUNT_ID } = await import("../../src/core/db/business-migrations");
 const { BUSINESS_BASELINE_SQL } = await import("../../src/core/db/business-baseline.generated");
 
 const seeded = await seedDemoData();
 const { sqlite } = getBusinessDb(seeded.business.id, seeded.admin.id);
 const all = (sql: string) => sqlite.prepare(sql).all();
 
-/** What finishMoney adds, taken away again. */
+/** What v100 adds, taken away again. */
 function downgrade() {
   sqlite.pragma("foreign_keys = OFF");
   sqlite.exec(`
+    DELETE FROM schema_migrations WHERE version >= 100;
     DELETE FROM bank_accounts WHERE is_owner = 1;
     ALTER TABLE bank_accounts DROP COLUMN is_owner;
     ALTER TABLE bank_transactions DROP COLUMN contact_trn;
@@ -32,7 +33,7 @@ function downgrade() {
   sqlite.pragma("foreign_keys = ON");
 }
 
-test("v98 changes no figure and keeps what it can't know better", () => {
+test("v100 changes no figure and keeps what it can't know better", () => {
   downgrade();
   const bank = sqlite.prepare("SELECT id FROM bank_accounts LIMIT 1").pluck().get() as string;
   const [entry] = sqlite.prepare("SELECT id FROM journal_entries LIMIT 1").pluck().all() as string[];
@@ -50,7 +51,8 @@ test("v98 changes no figure and keeps what it can't know better", () => {
   ]);
   const before = figures();
 
-  sqlite.transaction(() => finishMoney(sqlite))();
+  migrateBusinessDatabase(sqlite, seeded.business.id);
+  assert.equal(sqlite.prepare("SELECT name FROM schema_migrations WHERE version = 100").pluck().get(), "finish_money");
   sqlite.transaction(() => finishMoney(sqlite))();
   assert.equal(figures(), before);
   assert.equal(sqlite.prepare("SELECT COUNT(*) FROM sqlite_master WHERE name GLOB '*_party_currency_*'").pluck().get(), 0);

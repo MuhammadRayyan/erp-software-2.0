@@ -47,10 +47,9 @@ import { isNavItemAllowed, settingsNav } from "./nav-items";
 import { isNavPathVisible, resolveDefaultLandingPath, resolveNavGroups, type NavGroup, type NavLayoutGroup } from "./nav-customization";
 import { SidebarNav } from "./sidebar-nav";
 import { NotificationBell } from "./notification-bell";
-import { OPEN_SETUP_CHECKLIST_EVENT, SetupChecklistButton } from "./setup-checklist-button";
 import { cn } from "@/lib/cn";
 import { initials } from "@/lib/initials";
-import { showSetupChecklistAction } from "@/modules/onboarding/actions";
+import { showGetStartedAction } from "@/modules/onboarding/actions";
 
 type BusinessOption = { id: string; name: string };
 
@@ -62,6 +61,8 @@ type ShellProps = {
   features?: AccountFeatures;
   capabilities?: ModuleCapabilities;
   hiddenNavPaths?: readonly string[];
+  /** Of the hidden pages, those that show with their first record: the search still finds them, or nobody could make that record. */
+  waitingNavPaths?: readonly string[];
   /** The business's own menu order and groups; null for the default setup. */
   navLayout?: readonly NavLayoutGroup[] | null;
   user: {
@@ -132,7 +133,7 @@ function buildCommands(
     settings.push({
       group: "Settings",
       label: item.pageTitle ? `${item.pageTitle} › ${item.title}` : item.title,
-      hint: item.groupShortLabel,
+      hint: item.groupCategory,
       icon: item.icon,
       keywords: item.keywords,
       onSelect: () => push(item.href),
@@ -280,6 +281,7 @@ export function AppShell({
   features,
   capabilities,
   hiddenNavPaths = [],
+  waitingNavPaths = [],
   navLayout = null,
   user,
   approvalsEnabled = false,
@@ -329,14 +331,14 @@ export function AppShell({
         features,
         capabilities,
         navGroups,
-        hiddenNavPaths,
+        hiddenNavPaths.filter((path) => !waitingNavPaths.includes(path)),
         isSuperAdmin,
         isAdministrator,
         approvalsEnabled,
         requiresApproval,
         (path) => requestGuardedNavigation(path, () => router.push(path)),
       ),
-    [business, modules, features, capabilities, navGroups, hiddenNavPaths, isSuperAdmin, isAdministrator, approvalsEnabled, requiresApproval, router],
+    [business, modules, features, capabilities, navGroups, hiddenNavPaths, waitingNavPaths, isSuperAdmin, isAdministrator, approvalsEnabled, requiresApproval, router],
   );
 
   useEffect(() => {
@@ -384,6 +386,7 @@ export function AppShell({
                     features={features}
                     groups={navGroups}
                     hiddenNavPaths={hiddenNavPaths}
+              more={waitingNavPaths.length > 0}
                     counts={navCounts}
                     onNavigate={() => setMobileOpen(false)}
                   />
@@ -430,7 +433,6 @@ export function AppShell({
                 </Link>
               </Button>
             )}
-            {isAdministrator ? <SetupChecklistButton businessId={business.id} /> : null}
             {/* Every notification so far is about an approval. */}
             {approvalsEnabled && (
               <NotificationBell
@@ -463,6 +465,7 @@ export function AppShell({
               features={features}
               groups={navGroups}
               hiddenNavPaths={hiddenNavPaths}
+              more={waitingNavPaths.length > 0}
               counts={navCounts}
               collapsed={sidebarCollapsed}
             />
@@ -519,13 +522,12 @@ export function AppShell({
                     size="sm"
                     className="mt-3"
                     onClick={async () => {
-                      await showSetupChecklistAction(business.id);
+                      await showGetStartedAction(business.id);
                       setHelpOpen(false);
-                      // The top-bar setup button re-reads its status and opens its panel.
-                      window.dispatchEvent(new Event(OPEN_SETUP_CHECKLIST_EVENT));
+                      router.push(`/b/${business.id}/overview`);
                     }}
                   >
-                    Show setup checklist
+                    Show Get started
                   </Button>
                 ) : null}
               </section>

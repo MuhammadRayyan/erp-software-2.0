@@ -1,6 +1,6 @@
 /**
  * Whether the business was registered for VAT on `date` (a document's tax
- * date), from Settings → Tax: registered from the effective date, until the
+ * date), from Settings → VAT: registered from the effective date, until the
  * deregistration date (that day is no longer registered). Without either date,
  * or without a date to test, today's "VAT registered" answer stands.
  */
