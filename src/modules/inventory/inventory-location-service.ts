@@ -1,3 +1,4 @@
+import { maySeeCosts } from "./item-costs";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
@@ -40,7 +41,7 @@ export const listInventoryLocations = cache((businessId: string, userId: string,
   const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite.prepare(`SELECT l.*,
     COALESCE((SELECT SUM(quantity_delta_micros) FROM inventory_movements m WHERE m.location_id = l.id), 0) AS quantity_micros,
-    COALESCE((SELECT SUM(value_delta_minor) FROM inventory_movements m WHERE m.location_id = l.id), 0) AS value_minor,
+    ${maySeeCosts(businessId, userId) ? "COALESCE((SELECT SUM(value_delta_minor) FROM inventory_movements m WHERE m.location_id = l.id), 0)" : "0"} AS value_minor,
     (${LOCATION_IN_USE_SQL}) AS in_use
     FROM inventory_locations l ${activeOnly ? "WHERE l.is_active = 1" : ""}
     ORDER BY l.is_default DESC, l.code`).all() as Array<Record<string, unknown> & { id: string; code: string; name: string }>;
@@ -56,7 +57,7 @@ export function getInventoryLocation(businessId: string, userId: string, locatio
   const location = sqlite.prepare("SELECT * FROM inventory_locations WHERE id = ?").get(locationId) as Record<string, unknown> | undefined;
   if (!location) return null;
   const stock = sqlite.prepare(`SELECT i.id, i.sku, i.name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
-    SUM(m.quantity_delta_micros) AS quantity_micros, SUM(m.value_delta_minor) AS value_minor
+    SUM(m.quantity_delta_micros) AS quantity_micros, ${maySeeCosts(businessId, userId) ? "SUM(m.value_delta_minor)" : "0"} AS value_minor
     FROM inventory_movements m INNER JOIN inventory_items i ON i.id = m.item_id
     WHERE m.location_id = ? GROUP BY i.id HAVING quantity_micros <> 0 OR value_minor <> 0 ORDER BY i.name`)
     .all(locationId) as Record<string, unknown>[];

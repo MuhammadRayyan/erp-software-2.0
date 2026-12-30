@@ -1,3 +1,4 @@
+import { maySeeCosts } from "./item-costs";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -57,7 +58,7 @@ function parseSignedQuantity(value: string) {
 export function listStockAdjustments(businessId: string, userId: string) {
   return getBusinessDb(businessId, userId).sqlite.prepare(`
     SELECT sa.*, i.name AS item_name, i.sku, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name, l.code AS location_code,
-      COALESCE((
+      ${maySeeCosts(businessId, userId) ? "" : "0 * "}COALESCE((
         SELECT value_delta_minor
         FROM inventory_movements m
         WHERE m.source_type = 'stock_adjustment' AND m.source_id = sa.id
@@ -78,7 +79,7 @@ export function getStockAdjustment(
   const adjustment = sqlite.prepare(`
     SELECT sa.*, i.name AS item_name, i.sku, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
       i.inventory_asset_account_id, l.code AS location_code, l.name AS location_name,
-      COALESCE((
+      ${maySeeCosts(businessId, userId) ? "" : "0 * "}COALESCE((
         SELECT value_delta_minor
         FROM inventory_movements m
         WHERE m.source_type = 'stock_adjustment' AND m.source_id = sa.id
