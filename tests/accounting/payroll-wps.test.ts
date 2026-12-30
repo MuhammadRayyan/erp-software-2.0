@@ -102,6 +102,13 @@ test("fixed and variable pay, unpaid days and the total, record by record", () =
   assert.match(sif.filename, /^0000000123456\d{12}\.SIF$/);
 });
 
+test("overtime of every kind is overtime in the file, and its hours are no days of leave", () => {
+  const hours = (count: number) => ({ quantityMicros: count * 1_000_000 });
+  const payslip = slip(ali, "2035-01", [line("item-basic-salary", 500_000), line("item-overtime-pay", 15_625, hours(6)), line("item-overtime-night", 12_500, hours(4)), line("item-overtime-rest-day", 25_000, hours(8))]);
+  const [edr, evp] = records(file(pay([{ payslipId: payslip, amountMinor: 553_125 }])).content);
+  assert.deepEqual([edr.slice(7), evp.slice(7)], [["5000.00", "531.25", "0"], ["531.25", "0.00", "0.00"]]);
+});
+
 test("only what this payment pays goes in: a part payment is not sent in full", () => {
   const payslip = slip(sara, "2032-02", [line("item-basic-salary", 300_000)]);
   const first = pay([{ payslipId: payslip, amountMinor: 100_000 }]);

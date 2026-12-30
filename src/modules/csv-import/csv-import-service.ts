@@ -16,6 +16,7 @@ import { createCustomer } from "@/modules/customers/customer-service";
 import { COUNTRY_OPTIONS } from "@/modules/einvoicing/domain/codelists";
 import type { InventoryItemInput } from "@/modules/inventory/inventory-item-input";
 import { newInventoryItemInput, saveInventoryItem } from "@/modules/inventory/inventory-item-service";
+import { comesUnderPensionLaw } from "@/modules/payroll/nationality";
 import { departmentNameSchema, type EmployeeInput } from "@/modules/payroll/payroll-input";
 import { createDepartment } from "@/modules/payroll/services/department-service";
 import { saveEmployee } from "@/modules/payroll/services/employee-service";
@@ -306,18 +307,20 @@ function importEmployees(businessId: string, userId: string, sqlite: Sqlite, fie
       const text = (key: string) => (values[key] as string | undefined) ?? null;
       const department = text("department");
       const departmentId = department && (departments.get(sameName(department)) ?? createDepartment(businessId, userId, department));
-      const { annualLeaveLeft, ...rest } = values;
+      const { annualLeaveLeft, annualLeaveOn, ...rest } = values;
       try {
         const employeeId = saveEmployee(businessId, userId, {
           ...rest,
+          gratuityEligible: values.gratuityEligible ?? !comesUnderPensionLaw(text("nationality")),
           code: text("code") ?? nextCode(),
           departmentId,
           payMethod: text("payMethod") ?? (values.iban || values.molPersonId ? "wps" : "cash"),
           payItems: SALARY_COLUMNS.map(({ key, itemId }) => ({ itemId, amountMinor: Number(text(key) ?? 0) })),
           documents: DOCUMENT_COLUMNS.map(({ type, number, expiryDate }) => ({ type, number: text(number), expiryDate: text(expiryDate) })),
         } as EmployeeInput);
-        // The days left now: from today on the balance is worked out.
-        if (annualLeaveLeft) saveLeave(businessId, userId, { employeeId, type: "balance", fromDate: balanceDay(text("joiningDate"), text("leavingDate")), toDate: today, daysMicros: Math.round(Number(annualLeaveLeft) * 1_000_000) });
+        // The days left now, or on the day the file says: from then on the balance is worked out.
+        const day = (annualLeaveOn as string | undefined) ?? balanceDay(text("joiningDate"), text("leavingDate"));
+        if (annualLeaveLeft) saveLeave(businessId, userId, { employeeId, type: "balance", fromDate: day, toDate: day, daysMicros: Math.round(Number(annualLeaveLeft) * 1_000_000) });
       } catch (error) {
         throw error instanceof ZodError ? new ZodError(error.issues.map((issue) => ({ ...issue, path: [employeeColumn(issue.path)] }))) : error;
       }

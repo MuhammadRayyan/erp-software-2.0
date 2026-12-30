@@ -22,8 +22,7 @@ import { getMonthPay, previewMonthGratuity, saveEntries, savePayrollMonth, type 
 import { deletePayslipItem, movePayslipItem, savePayslipItem, setPayslipItemsActive } from "../services/payslip-item-service";
 import { deleteDraftPayslip, getPayslipDefaults, postPayslipToLedger, savePayslip, voidPayslip } from "../services/payslip-service";
 import { deleteDraftSalaryPayment, paySalaries, postDraftSalaryPayment, saveSalaryPayment, voidSalaryPayment } from "../services/salary-payment-service";
-import type { PostedDifference } from "../services/corrections";
-import { deleteSalary, getRaiseBasis, previewSalaryDifference, raiseSalaries, saveSalary, type RaiseBasis } from "../services/salary-service";
+import { deleteSalary, getRaiseBasis, previewSalaryDifference, raiseSalaries, saveSalary, type RaiseBasis, type SalaryPreview } from "../services/salary-service";
 
 /** Payroll screens show each other's figures (paid, owed, balances), so a change refreshes them all. */
 const refresh = (businessId: string) => revalidatePath(`/b/${businessId}/payroll`, "layout");
@@ -151,10 +150,10 @@ export async function raiseSalariesAction(businessId: string, input: unknown): P
 }
 
 /** What a salary starting in a month already posted leaves to pay, or what was paid above it; neither while the form is not complete. */
-export async function previewSalaryDifferenceAction(businessId: string, input: unknown): Promise<PostedDifference> {
+export async function previewSalaryDifferenceAction(businessId: string, input: unknown): Promise<SalaryPreview> {
   const { user } = await requirePermission(businessId, "payroll", "view");
   const parsed = salaryInputSchema.safeParse(input);
-  const none = { difference: null, paidAbove: null };
+  const none = { difference: null, paidAbove: null, overtime: null };
   if (!parsed.success) return none;
   try { return previewSalaryDifference(businessId, user.id, parsed.data); } catch { return none; }
 }

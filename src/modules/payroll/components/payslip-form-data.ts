@@ -6,7 +6,7 @@ import { getBusinessTodayIso } from "@/core/format";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { getClosedUpTo } from "@/modules/accounting/services/financial-lock-service";
 import { isPeriod, openDate, payslipDate } from "../payroll-periods";
-import { NEXT_PAYSLIP } from "../payroll-text";
+import { NEXT_PAYSLIP, setLaterText } from "../payroll-text";
 import { listEmployeeOptions } from "../services/employee-service";
 import { workOutSettlement, type SettlementInput } from "../services/end-of-service-service";
 import { listPayslipAccounts } from "../services/payroll-accounts";
@@ -24,7 +24,7 @@ function shared(businessId: string, userId: string, employeeId: string | null, u
     businessId, currency: currency.code, minorUnit: currency.minor_unit, lockDate: getClosedUpTo(businessId, userId),
     accounts: listPayslipAccounts(sqlite),
     // An inactive item stays on the payslip that already has it.
-    items: listPayslipItems(businessId, userId).filter((item) => item.isActive || usedItems.has(item.id)).map(({ id, name, type, accountId, kind }) => ({ id, name, type, accountId, kind })),
+    items: listPayslipItems(businessId, userId).filter((item) => item.isActive || usedItems.has(item.id)).map(({ id, name, type, accountId, kind, rateBasisPoints }) => ({ id, name, type, accountId, kind, rateBasisPoints })),
     employees: listEmployeeOptions(businessId, userId, employeeId).map((row) => ({ value: row.id, label: row.name, description: [row.code, row.designation].filter(Boolean).join(" · ") || undefined })),
   };
 }
@@ -45,7 +45,9 @@ export function newPayslipFormData(businessId: string, userId: string, query: { 
   };
   // There is one already, or a posted month is to be put right first: the settlement page says which, and what to do.
   const isBlocked = Boolean(final && (!defaults || !canMakeFinalPayslip(final.settlement)));
-  return { form: { ...data, today, initial, initialDefaults: defaults, openedAt: final ? new Date().toISOString() : undefined }, isBlocked };
+  const leave = final?.settlement.leave;
+  const leaveMissing = leave && leave.unusedDays === null && query.unusedDays === undefined && query.leaveMinor === undefined ? `${setLaterText(leave.setLater)} No unused leave is in this payslip.` : undefined;
+  return { form: { ...data, today, initial, leaveMissing, initialDefaults: defaults, openedAt: final ? new Date().toISOString() : undefined }, isBlocked };
 }
 
 export function editPayslipFormData(businessId: string, userId: string, payslipId: string) {

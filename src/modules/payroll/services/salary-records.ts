@@ -15,6 +15,8 @@ export type Salary = {
   reason: string | null;
   /** What payslips already posted fall short of it is paid with the next one. */
   payDifference: boolean;
+  /** What payslips already posted paid above it comes off the next ones. */
+  takeBack: boolean;
   createdAt: string;
   items: SalaryItem[];
 };
@@ -26,7 +28,7 @@ export const earned = (items: readonly SalaryItem[]) => addMinor(items.filter((i
 export function readSalaries(sqlite: Sqlite, employeeId?: string) {
   const where = employeeId ? "WHERE s.employee_id = ?" : "";
   const params = employeeId ? [employeeId] : [];
-  const salaries = sqlite.prepare(`SELECT s.id, s.employee_id AS employeeId, s.from_period AS fromPeriod, s.reason, s.pay_difference AS payDifference, s.created_at AS createdAt FROM employee_salaries s ${where} ORDER BY s.from_period`).all(...params) as (Omit<Salary, "items" | "payDifference"> & { payDifference: number })[];
+  const salaries = sqlite.prepare(`SELECT s.id, s.employee_id AS employeeId, s.from_period AS fromPeriod, s.reason, s.pay_difference AS payDifference, s.take_back AS takeBack, s.created_at AS createdAt FROM employee_salaries s ${where} ORDER BY s.from_period`).all(...params) as (Omit<Salary, "items" | "payDifference" | "takeBack"> & { payDifference: number; takeBack: number })[];
   const items = sqlite.prepare(`
     SELECT pay.salary_id AS salaryId, pay.item_id AS itemId, i.name, i.type, i.kind, i.account_id AS accountId, pay.amount_minor AS amountMinor
     FROM employee_salary_items pay INNER JOIN payslip_items i ON i.id = pay.item_id ${employeeId ? "INNER JOIN employee_salaries s ON s.id = pay.salary_id" : ""} ${where}
@@ -35,7 +37,7 @@ export function readSalaries(sqlite: Sqlite, employeeId?: string) {
   const itemsOf = new Map<string, SalaryItem[]>();
   for (const { salaryId, ...item } of items) itemsOf.set(salaryId, [...(itemsOf.get(salaryId) ?? []), item]);
   const byEmployee = new Map<string, Salary[]>();
-  for (const salary of salaries) byEmployee.set(salary.employeeId, [...(byEmployee.get(salary.employeeId) ?? []), { ...salary, payDifference: Boolean(salary.payDifference), items: itemsOf.get(salary.id) ?? [] }]);
+  for (const salary of salaries) byEmployee.set(salary.employeeId, [...(byEmployee.get(salary.employeeId) ?? []), { ...salary, payDifference: Boolean(salary.payDifference), takeBack: Boolean(salary.takeBack), items: itemsOf.get(salary.id) ?? [] }]);
   return byEmployee;
 }
 

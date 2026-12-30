@@ -18,6 +18,7 @@ import type { FinalPay, Settlement } from "../services/end-of-service-service";
 import { canMakeFinalPayslip, settlementAmounts } from "../settlement";
 import { periodLabel } from "../payroll-periods";
 import { finalPayDueOn } from "../payroll-rules";
+import { setLaterText } from "../payroll-text";
 import { serviceText } from "./end-of-service-text";
 import { PaidTooMuchNotice } from "./paid-too-much";
 
@@ -215,7 +216,7 @@ function Calculation({ businessId, currency, settlement, pay, joiningDate, lastD
     <>
       <p className="text-sm text-muted-foreground">{serviceText(joiningDate, lastDay)} of service{unpaidDays > 0 && `, ${countLabel(result.netServiceDays, "day")} counted`}</p>
       <PayTable businessId={businessId} currency={currency} settlement={settlement} pending={pending} advancesLeftMinor={pay.advancesLeftMinor} totalMinor={pay.netMinor} dueOn={pay.netMinor > 0 || settlement.salaryDueMinor > 0 ? finalPayDueOn(lastDay) : null} lines={[...lines, ...(none ? [{ label: "Gratuity", detail: none, minor: 0 }] : [])]} />
-      {leaveUnknown && <p className="mt-3 text-sm text-muted-foreground">Annual leave left is not known. Enter the unused days, or <DetourLink href={`/b/${businessId}/payroll/employees/${id}?tab=leave`} className="text-primary hover:underline">set the balance</DetourLink>.</p>}
+      {leaveUnknown && <p className="mt-3 text-sm text-muted-foreground">{setLaterText(settlement.leave.setLater)} Enter the unused days{settlement.leave.setLater ? "." : <>, or <DetourLink href={`/b/${businessId}/payroll/employees/${id}?tab=leave`} className="text-primary hover:underline">set the balance</DetourLink>.</>}</p>}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">Set aside already <span className="money ml-1 text-foreground">{money(setAsideMinor)}</span></p>
         {canMakeFinalPayslip(settlement) && (pending ? <Button permission="create" disabled>{label}</Button>

@@ -4,6 +4,7 @@ import { assertMutationPermission, assertSavePermission } from "@/core/permissio
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { runBatch } from "@/modules/shared/batch";
 import { canChangeMonthly, payslipItemInputSchema, type PayslipItemInput, type PayslipItemKind } from "../payroll-input";
+import { leastOvertimeRate, rateText } from "../overtime";
 import { pointGratuityItem } from "./gratuity-accrual-service";
 import { assertPayslipAccounts } from "./payroll-accounts";
 
@@ -19,6 +20,8 @@ export interface PayslipItemRecord {
   isVariable: boolean;
   isActive: boolean;
   position: number;
+  /** Of overtime: 12500 for 1.25 times the hour of the basic salary. */
+  rateBasisPoints: number | null;
 }
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
@@ -26,7 +29,7 @@ type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 export function readPayslipItems(sqlite: Sqlite, options: { activeOnly?: boolean } = {}): PayslipItemRecord[] {
   return (sqlite.prepare(`
     SELECT i.id, i.name, i.type, i.account_id AS accountId, a.name AS accountName, i.description, i.kind,
-      i.is_variable AS isVariable, i.is_active AS isActive, i.position
+      i.is_variable AS isVariable, i.is_active AS isActive, i.position, i.rate_basis_points AS rateBasisPoints
     FROM payslip_items i INNER JOIN accounts a ON a.id = i.account_id
     ${options.activeOnly ? "WHERE i.is_active = 1" : ""}
     ORDER BY i.type DESC, i.position, i.name COLLATE NOCASE
@@ -47,8 +50,8 @@ export function savePayslipItem(businessId: string, userId: string, input: Paysl
   const id = data.id || `item-${randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
   sqlite.transaction(() => {
-    const current = data.id ? sqlite.prepare("SELECT name, type, kind, is_variable AS isVariable, is_active AS isActive, account_id AS accountId FROM payslip_items WHERE id = ?").get(id) as
-      { name: string; type: string; kind: PayslipItemKind | null; isVariable: number; isActive: number; accountId: string } | undefined : undefined;
+    const current = data.id ? sqlite.prepare("SELECT name, type, kind, is_variable AS isVariable, is_active AS isActive, account_id AS accountId, rate_basis_points AS rateBasisPoints FROM payslip_items WHERE id = ?").get(id) as
+      { name: string; type: string; kind: PayslipItemKind | null; isVariable: number; isActive: number; accountId: string; rateBasisPoints: number | null } | undefined : undefined;
     if (data.id && !current) throw new Error("Payslip item not found.");
     if (current?.kind && data.type !== current.type) throw new Error("This item is used by payroll itself, so it stays an " + (current.type === "earnings" ? "earning." : "deduction."));
     if (current?.name !== data.name || current.type !== data.type) {
@@ -62,12 +65,14 @@ export function savePayslipItem(businessId: string, userId: string, input: Paysl
     }
     const variable = data.isVariable ?? Boolean(current?.isVariable);
     if (current && variable !== Boolean(current.isVariable) && !canChangeMonthly(current.kind)) throw new Error(`${current.name} is used by payroll itself, so "Changes monthly" can't be changed.`);
+    const rate = current?.kind === "overtime" ? data.rateBasisPoints ?? current.rateBasisPoints : null;
+    if (rate !== null && rate !== current?.rateBasisPoints && rate < leastOvertimeRate(id)) throw new Error(`${current!.name} is at least ${rateText(leastOvertimeRate(id))} times the basic hour (Labour Law, Article 19).`);
     // Renamed with the account it came with, it still goes where gratuity goes.
     const accountId = current?.accountId === data.accountId ? pointGratuityItem(sqlite, id) ?? data.accountId : data.accountId;
     const active = data.isActive ?? (current ? Boolean(current.isActive) : true);
     if (current) {
-      sqlite.prepare("UPDATE payslip_items SET name = ?, type = ?, account_id = ?, description = ?, is_variable = ?, is_active = ?, updated_at = ? WHERE id = ?")
-        .run(data.name, data.type, accountId, data.description, variable ? 1 : 0, active ? 1 : 0, now, id);
+      sqlite.prepare("UPDATE payslip_items SET name = ?, type = ?, account_id = ?, description = ?, is_variable = ?, is_active = ?, rate_basis_points = ?, updated_at = ? WHERE id = ?")
+        .run(data.name, data.type, accountId, data.description, variable ? 1 : 0, active ? 1 : 0, rate, now, id);
     } else {
       const { next } = sqlite.prepare("SELECT COALESCE(MAX(position), 0) + 1 AS next FROM payslip_items").get() as { next: number };
       sqlite.prepare("INSERT INTO payslip_items (id, name, type, account_id, description, is_variable, is_active, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -75,7 +80,7 @@ export function savePayslipItem(businessId: string, userId: string, input: Paysl
     }
     recordActivity(businessId, {
       userId, action: current ? "updated" : "created", entityType: "payslip_item", entityId: id, entityNumber: data.name,
-      summary: `${current ? "Updated" : "Created"} payslip item "${data.name}"`, details: { type: data.type, accountId }, sqlite,
+      summary: `${current ? "Updated" : "Created"} payslip item "${data.name}"`, details: { type: data.type, accountId, ...(rate === null ? {} : { rate: rateText(rate) }) }, sqlite,
     });
   }).immediate();
   return id;

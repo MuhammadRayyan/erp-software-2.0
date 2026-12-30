@@ -534,10 +534,10 @@ test("a salary corrected downwards says what the posted months paid above it", (
   const raise = saveSalary(b, u, save(NOV, 700_000));
   assert.equal(row(JAN, id)!.netMinor, 700_000 + 160_000);
   post(id, JAN);
-  assert.deepEqual(previewSalaryDifference(b, u, save(NOV, 700_000, raise)), { difference: null, paidAbove: null });
-  assert.deepEqual(previewSalaryDifference(b, u, save(NOV, 650_000, raise)), { difference: null, paidAbove: { amountMinor: 150_000, label: "November 2026 to January 2027" } });
+  assert.deepEqual(previewSalaryDifference(b, u, save(NOV, 700_000, raise)), { difference: null, paidAbove: null, overtime: null });
+  assert.deepEqual(previewSalaryDifference(b, u, save(NOV, 650_000, raise)), { difference: null, paidAbove: { amountMinor: 150_000, label: "November 2026 to January 2027" }, overtime: null });
   // A month on: only the months from there on, the ones before keep their salary.
-  assert.deepEqual(previewSalaryDifference(b, u, save("2027-02", 600_000)), { difference: null, paidAbove: null });
+  assert.deepEqual(previewSalaryDifference(b, u, save("2027-02", 600_000)), { difference: null, paidAbove: null, overtime: null });
   assert.deepEqual(previewSalaryDifference(b, u, save(JAN, 600_000)).paidAbove, { amountMinor: 100_000, label: "January 2027" });
   // Only the months that paid too much are named, also those a later payslip made up for.
   assert.deepEqual(previewSalaryDifference(b, u, save(NOV, 620_000, raise)).paidAbove, { amountMinor: 240_000, label: "November 2026 to January 2027" });

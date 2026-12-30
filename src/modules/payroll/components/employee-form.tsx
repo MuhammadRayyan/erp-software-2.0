@@ -29,6 +29,7 @@ import { toast } from "@/lib/toast";
 import { buildInitialCustomFieldValues, firstMissingRequiredCustomField, haveCustomFieldValuesChanged } from "@/modules/custom-fields/custom-field-display";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { createDepartmentAction, saveEmployeeAction } from "../actions/payroll-actions";
+import { comesUnderPensionLaw, nationalityOptions } from "../nationality";
 import { EMPLOYEE_DOCUMENT_LABELS, EMPLOYEE_DOCUMENT_TYPES, PAY_METHOD_LABELS, PAY_METHODS, type EmployeeDocumentType, type PayMethod } from "../payroll-input";
 import { periodLabel } from "../payroll-periods";
 import { amountOf, readAmount } from "./money-text";
@@ -91,6 +92,14 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
   const [showDocuments, setShowDocuments] = useState(initial.documents.length > 0);
   const payItems = useWatch({ control, name: "payItems" });
   const payMethod = useWatch({ control, name: "payMethod" });
+  const gratuityEligible = useWatch({ control, name: "gratuityEligible" });
+  const isPension = comesUnderPensionLaw(useWatch({ control, name: "nationality" }));
+  /** Choosing says whether there is gratuity, until the box is ticked otherwise. */
+  const chooseNationality = (nationality: string) => {
+    const [was, is] = [comesUnderPensionLaw(form.getValues("nationality")), comesUnderPensionLaw(nationality)];
+    setValue("nationality", nationality, { shouldDirty: true });
+    if (was !== is) setValue("gratuityEligible", !is, { shouldDirty: true });
+  };
 
   const itemOf = new Map(items.map((item) => [item.id, item]));
   const sum = (type: Item["type"]) => payItems.reduce((total, row) => (itemOf.get(row.itemId)?.type === type ? total + amountOf(row.amount, minorUnit) : total), 0);
@@ -174,8 +183,22 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
           <FormField label="Joining date" htmlFor="joiningDate" error={errors.joiningDate?.message}>
             <Input id="joiningDate" type="date" className={FIELD_WIDTH.sm} {...register("joiningDate")} {...fieldErrorProps("joiningDate", errors.joiningDate)} />
           </FormField>
-          <FormField label="Nationality" htmlFor="nationality" error={errors.nationality?.message}>
-            <Input id="nationality" {...register("nationality")} {...fieldErrorProps("nationality", errors.nationality)} />
+          <FormField label="Nationality" htmlFor="nationality" hint={isPension && !gratuityEligible ? "Comes under the pension law. Tick gratuity below if you pay it." : undefined} error={errors.nationality?.message}>
+            <Controller control={control} name="nationality" render={({ field }) => (
+              <Combobox
+                ref={field.ref}
+                id="nationality"
+                options={nationalityOptions(field.value)}
+                value={field.value}
+                onValueChange={chooseNationality}
+                placeholder="None"
+                allowClear
+                clearLabel="None"
+                searchable
+                emptyText="Not in the list."
+                createAction={{ label: "Use", requiresQuery: true, onTrigger: (query) => { if (query.trim()) chooseNationality(query.trim().slice(0, 80)); } }}
+              />
+            )} />
           </FormField>
           <FormField label="Phone" htmlFor="phone" error={errors.phone?.message}>
             <Input id="phone" type="tel" {...register("phone")} {...fieldErrorProps("phone", errors.phone)} />
