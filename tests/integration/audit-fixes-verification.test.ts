@@ -262,12 +262,10 @@ test("Audited Architectural & Functional Fixes Verification Suite", async (suite
     try {
       assert.throws(
         () => sqlite.prepare("UPDATE receipts SET currency_code = 'USD' WHERE id = ?").run(receiptId),
-        /Posted document currency and exchange rate are immutable/
+        /Posted document currency is immutable/
       );
-      assert.throws(
-        () => sqlite.prepare("UPDATE receipts SET exchange_rate_to_base = '3.67' WHERE id = ?").run(receiptId),
-        /Posted document currency and exchange rate are immutable/
-      );
+      // The rate may be put right: the entry is written again with it.
+      sqlite.prepare("UPDATE receipts SET exchange_rate_to_base = '3.67' WHERE id = ?").run(receiptId);
     } finally {
       sqlite.prepare("DELETE FROM receipts WHERE id = ?").run(receiptId);
     }
@@ -291,12 +289,10 @@ test("Audited Architectural & Functional Fixes Verification Suite", async (suite
     try {
       assert.throws(
         () => sqlite.prepare("UPDATE supplier_payments SET currency_code = 'USD' WHERE id = ?").run(paymentId),
-        /Posted document currency and exchange rate are immutable/
+        /Posted document currency is immutable/
       );
-      assert.throws(
-        () => sqlite.prepare("UPDATE supplier_payments SET exchange_rate_to_base = '3.67' WHERE id = ?").run(paymentId),
-        /Posted document currency and exchange rate are immutable/
-      );
+      // The rate may be put right: the entry is written again with it.
+      sqlite.prepare("UPDATE supplier_payments SET exchange_rate_to_base = '3.67' WHERE id = ?").run(paymentId);
     } finally {
       sqlite.prepare("DELETE FROM supplier_payments WHERE id = ?").run(paymentId);
     }
