@@ -1,5 +1,6 @@
 import type { DocumentVersion } from "@/modules/history/history-service";
 import { notYetOf } from "./matching-service";
+import { MATCH_SOURCE_TYPES } from "./matching-types";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -67,6 +68,8 @@ export function startReconciliation(
     if (open) {
       sqlite.prepare("UPDATE bank_reconciliations SET statement_date = ?, statement_ending_balance_minor = ?, updated_at = ? WHERE id = ?").run(data.statementDate, endingMinor, now, id);
       sqlite.prepare("DELETE FROM bank_reconciliations WHERE bank_account_id = ? AND status = 'draft' AND id <> ?").run(bankAccountId, id);
+      // With an earlier date, what was ticked after it is no longer on the statement.
+      sqlite.prepare("DELETE FROM bank_reconciliation_items WHERE reconciliation_id = ? AND statement_line_id IS NULL AND journal_entry_id IN (SELECT id FROM journal_entries WHERE date > ?)").run(id, data.statementDate);
     } else {
       sqlite.prepare(`
         INSERT INTO bank_reconciliations (
@@ -95,7 +98,7 @@ export function deleteOpenReconciliations(businessId: string, userId: string, ba
 
 /**
  * Undoes the newest completed reconciliation of an account: it is open again
- * and its lines stay matched. One that is open already gives way (it holds
+ * and its lines stay matched, its entries ticked. One that is open already gives way (it holds
  * only a date and a balance). Returns the `notYet` with which it shows the
  * figures it was completed with.
  */
@@ -111,7 +114,7 @@ export function undoReconciliation(businessId: string, userId: string, bankAccou
     if (newest.id !== reconciliationId) throw new Error(`Undo the reconciliation of ${formatDate(newest.statement_date)} first.`);
     const snapshot = getReconciliationSnapshot(businessId, userId, reconciliationId)!;
     sqlite.prepare("DELETE FROM bank_reconciliations WHERE bank_account_id = ? AND status = 'draft'").run(bankAccountId);
-    sqlite.prepare("DELETE FROM bank_reconciliation_items WHERE reconciliation_id = ?").run(reconciliationId);
+    sqlite.prepare("DELETE FROM bank_reconciliation_items WHERE reconciliation_id = ? AND statement_line_id IS NOT NULL").run(reconciliationId);
     sqlite.prepare("UPDATE bank_reconciliations SET status = 'draft', completed_at = NULL, updated_at = ? WHERE id = ?").run(new Date().toISOString(), reconciliationId);
     log(businessId, userId, sqlite, "updated", { id: bankAccountId, name: reconciliation.bank_account_name },
       `Undid the reconciliation of ${reconciliation.bank_account_name} to ${reconciliation.statement_date}`, { reconciliationId });
@@ -152,6 +155,8 @@ export type ReconciliationSnapshot = {
     matched_source_id: string; entry_number: string; journal_entry_id: string; entry_description: string | null;
   })[];
   outstanding: SnapshotEntry[];
+  /** Ticked by hand as being on the statement. */
+  ticked: SnapshotEntry[];
   /** Not on a statement either, but too old to be told apart from what was counted as reconciled. */
   olderNetMinor: number;
   unmatched: {
@@ -222,12 +227,19 @@ const SETTLED = `EXISTS (
   WHERE bri.statement_line_id = line.id AND COALESCE(done.completed_at, '') <= @asOf
 )`;
 
+/** Entries `e` ticked by hand in the reconciliation `@id`, or in one completed by `@asOf`: on a paper statement, without a bank line. */
+const TICKED = `EXISTS (
+  SELECT 1 FROM bank_reconciliation_items t INNER JOIN bank_reconciliations tr ON tr.id = t.reconciliation_id AND tr.bank_account_id = @account
+  WHERE t.statement_line_id IS NULL AND t.journal_entry_id = e.journal_entry_id AND (tr.id = @id OR (tr.status = 'completed' AND COALESCE(tr.completed_at, '') <= @asOf))
+)`;
+
 /**
  * What the bank should hold at the statement's date, against what it says.
  *
  * It begins with the balance of the last completed reconciliation, or for the
  * first one with what no imported line can show: the opening balance and the
- * entries dated before the first line. The matched lines come on top. Whatever
+ * entries dated before the first line. The matched lines and the entries ticked
+ * by hand come on top. Whatever
  * else the books hold is not on the statement yet.
  *
  * Of the entries from before the first line, the bank had not paid those
@@ -284,10 +296,13 @@ export function getReconciliationSnapshot(
     ORDER BY line.transaction_date, line.created_at, line.place
   `).all(own) as ReconciliationSnapshot["cleared"];
   // Lines the last statement had already are in its balance; its own day may have gone on after it.
-  const matchedMinor = sqlite.prepare(`
+  const ticked = sqlite.prepare(`
+    SELECT e.journal_entry_id, e.doc_id, e.amount_minor FROM (${bankEntriesSql("ba.id = @account AND je.id IN (SELECT journal_entry_id FROM bank_reconciliation_items WHERE reconciliation_id = @id AND statement_line_id IS NULL)")}) e ORDER BY e.date, e.entry_number
+  `).all({ account: at.account, id: reconciliation.id }) as { journal_entry_id: string; doc_id: string; amount_minor: number }[];
+  const matchedMinor = sum(ticked) + (sqlite.prepare(`
     SELECT COALESCE(SUM(line.amount_minor), 0) FROM (${ownLines}) line
     WHERE line.transaction_date > @since OR (line.transaction_date = @since AND line.created_at > @doneAt)
-  `).pluck().get({ ...own, since: previous?.statement_date ?? "", doneAt: previous?.completed_at ?? "" }) as number;
+  `).pluck().get({ ...own, since: previous?.statement_date ?? "", doneAt: previous?.completed_at ?? "" }) as number);
 
   // Entries no line of the period is matched with; an entry and its void cancel each other and are left out.
   const onStatement = `EXISTS (
@@ -302,10 +317,10 @@ export function getReconciliationSnapshot(
         ), '') AS is_before,
         EXISTS (SELECT 1 FROM bank_statement_match_items mi WHERE mi.bank_account_id = @account AND mi.source_type = e.doc_type AND mi.source_id = e.doc_id) AS matched_later,
         EXISTS (SELECT 1 FROM journal_entries undone WHERE undone.source_type = e.source_type || '_void' AND undone.source_id = e.source_id) AS voided_later
-      FROM (${bankEntriesSql(`ba.id = @account AND je.date <= @date AND ${STOOD}`)}) e WHERE NOT ${onStatement}
+      FROM (${bankEntriesSql(`ba.id = @account AND je.date <= @date AND ${STOOD}`)}) e WHERE NOT ${onStatement} AND NOT ${TICKED}
       ORDER BY date, entry_number
     ) WHERE left_minor <> 0 AND amount_minor <> 0
-  `).all(at) as { journal_entry_id: string; doc_id: string; amount_minor: number; posted_at: string; is_before: number; matched_later: number; voided_later: number }[];
+  `).all(own) as { journal_entry_id: string; doc_id: string; amount_minor: number; posted_at: string; is_before: number; matched_later: number; voided_later: number }[];
   const bookedLater = sqlite.prepare(`
     SELECT journal_entry_id, doc_id, -amount_minor AS amount_minor FROM (${bankEntriesSql(`ba.id = @account AND je.date > @date AND ${STOOD}`)}) e WHERE ${onStatement} AND amount_minor <> 0
   `).all(at) as { journal_entry_id: string; doc_id: string; amount_minor: number }[];
@@ -315,7 +330,9 @@ export function getReconciliationSnapshot(
     const matched = sqlite.prepare("SELECT 1 FROM bank_statement_match_items WHERE bank_account_id = ? AND source_type = ? AND source_id = ?");
     const cleared = sqlite.prepare(`SELECT 1 FROM bank_statement_match_items mi INNER JOIN bank_statement_lines line ON line.id = mi.statement_line_id
       WHERE mi.bank_account_id = @account AND mi.source_type = @type AND mi.source_id = @doc AND line.transaction_date <= @date AND ${SETTLED}`);
+    const tickedThen = sqlite.prepare(`SELECT 1 FROM (SELECT id AS journal_entry_id FROM journal_entries WHERE entry_number = @number) e WHERE ${TICKED}`);
     for (const entry of changed) {
+      if (tickedThen.get({ ...own, number: entry.entry_number })) continue;
       const settledThen = cleared.get({ ...at, type: entry.source_type, doc: entry.doc_id });
       if (entry.date > at.date) {
         if (settledThen) bookedLater.push({ journal_entry_id: entry.journal_entry_id, doc_id: entry.doc_id, amount_minor: -entry.amount_minor });
@@ -381,8 +398,35 @@ export function getReconciliationSnapshot(
     clearedBookBalanceMinor,
     differenceMinor: reconciliation.statement_ending_balance_minor - clearedBookBalanceMinor,
     cleared, outstanding: entriesOf([...open, ...others]).sort((a, b) => a.date.localeCompare(b.date) || a.entry_number.localeCompare(b.entry_number)), olderNetMinor, unmatched,
-    ignored, ignoredNetMinor: sum(ignored),
+    ticked: entriesOf(ticked), ignored, ignoredNetMinor: sum(ignored),
   };
+}
+
+/** Whether an entry of `outstanding` can be ticked by hand: not what lies before a first statement (that has its own say), nor what a later bank line shows. */
+export const canTick = (snapshot: Pick<ReconciliationSnapshot, "previous">, entry: SnapshotEntry) =>
+  (MATCH_SOURCE_TYPES as readonly string[]).includes(entry.source_type) && !entry.booked_later && !entry.matched_later && (!entry.is_before || Boolean(snapshot.previous));
+
+/** Ticks entries of an open reconciliation as being on the bank's statement, or takes the tick off. */
+export function tickEntries(businessId: string, userId: string, bankAccountId: string, reconciliationId: string, journalEntryIds: readonly string[], ticked: boolean) {
+  assertMutationPermission(businessId, userId, "banking", "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  sqlite.transaction(() => {
+    const snapshot = getReconciliationSnapshot(businessId, userId, reconciliationId, bankAccountId);
+    if (!snapshot) throw new Error("Reconciliation not found.");
+    if (snapshot.reconciliation.status !== "draft") throw new Error("This reconciliation is completed. Undo it first.");
+    if (ticked) {
+      const open = new Map(snapshot.outstanding.map((entry) => [entry.journal_entry_id, entry]));
+      const insert = sqlite.prepare("INSERT OR IGNORE INTO bank_reconciliation_items (id, reconciliation_id, statement_line_id, journal_entry_id, created_at) VALUES (?, ?, NULL, ?, ?)");
+      for (const id of journalEntryIds) {
+        const entry = open.get(id);
+        if (entry && canTick(snapshot, entry)) insert.run(randomUUID(), reconciliationId, id, new Date().toISOString());
+        else if (!snapshot.ticked.some((row) => row.journal_entry_id === id)) throw new Error("This entry changed. Load the page again.");
+      }
+    } else {
+      const remove = sqlite.prepare("DELETE FROM bank_reconciliation_items WHERE reconciliation_id = ? AND journal_entry_id = ? AND statement_line_id IS NULL");
+      for (const id of journalEntryIds) remove.run(reconciliationId, id);
+    }
+  }).immediate();
 }
 
 export function completeReconciliation(
@@ -416,7 +460,7 @@ export function completeReconciliation(
     `).run(now, now, reconciliationId);
     const waiting = snapshot.previous ? [] : beforeNotYet(snapshot);
     log(businessId, userId, context.sqlite, "reconciled", { id: bankAccountId, name: accountName },
-      `Reconciled ${accountName} to ${statementDate}`, { reconciliationId, lines: snapshot.cleared.length, ...(waiting.length ? { notYet: waiting } : {}) });
+      `Reconciled ${accountName} to ${statementDate}`, { reconciliationId, lines: snapshot.cleared.length, ...(snapshot.ticked.length ? { ticked: snapshot.ticked.length } : {}), ...(waiting.length ? { notYet: waiting } : {}) });
   }).immediate();
 }
 
@@ -429,7 +473,7 @@ export type ReconciliationRow = {
 
 export function listReconciliations(businessId: string, userId: string, bankAccountId: string) {
   return getBusinessDb(businessId, userId).sqlite.prepare(`
-    SELECT br.*, COUNT(DISTINCT bri.statement_line_id) AS item_count,
+    SELECT br.*, COUNT(DISTINCT COALESCE(bri.statement_line_id, bri.id)) AS item_count,
       br.status = 'completed' AND br.id = (SELECT id FROM bank_reconciliations WHERE bank_account_id = @account AND status = 'completed' ${NEWEST}) AS can_undo
     FROM bank_reconciliations br
     LEFT JOIN bank_reconciliation_items bri ON bri.reconciliation_id = br.id

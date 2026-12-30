@@ -863,7 +863,7 @@ export function buildDocumentTemplateData(
     status = record.payslip.documentStatus;
     partyLabel = "EMPLOYEE";
     partyName = record.employee.name;
-    partyDetails = employeeDetails(record.employee, formatDate, record.payslip.lastDay);
+    partyDetails = employeeDetails(record.payslip.documentStatus === "draft" ? record.employee : { ...record.employee, joiningDate: record.payslip.joiningDate }, formatDate, record.payslip.lastDay);
     docNotes = record.payslip.notes || undefined;
     dateLabel = formatDate(record.payslip.date);
     dueLabel = "Pay period";
