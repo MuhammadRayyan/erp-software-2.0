@@ -1,6 +1,7 @@
 import type { DocumentVersion } from "@/modules/history/history-service";
 import { notYetOf } from "./matching-service";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { isPayrollSource, maySeePay, onePayrollRow, PAYROLL_DAY } from "@/modules/accounting/services/payroll-privacy";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate } from "@/core/format";
@@ -213,6 +214,29 @@ function changedSince(sqlite: Sqlite, ledgerAccountId: string, asOf: string): Kn
   }
   return [...found.values()];
 }
+
+/**
+ * The same for a person: without the right to see what each person earns, the
+ * payroll of a day is one entry, and a matched one says nothing beside the
+ * bank's own line.
+ */
+export function getReconciliationSnapshot(...asked: Parameters<typeof readSnapshot>): ReconciliationSnapshot | null {
+  const [businessId, userId] = asked;
+  const snapshot = readSnapshot(...asked);
+  if (!snapshot || maySeePay(businessId, userId)) return snapshot;
+  const inOne = (rows: SnapshotEntry[]) => onePayrollRow(rows, (row) => ({ sourceType: row.source_type, key: `${row.date}:${row.is_before}` }), (own) => ({
+    ...own[0], ...NO_DOCUMENT, journal_entry_id: `${PAYROLL_DAY}-${own[0].date}-${own[0].is_before}`, source_type: PAYROLL_DAY, source_id: "", doc_id: "", description: null,
+    amount_minor: own.reduce((total, row) => total + row.amount_minor, 0),
+  }));
+  return {
+    ...snapshot,
+    beforeFirst: { ...snapshot.beforeFirst, entries: inOne(snapshot.beforeFirst.entries) },
+    outstanding: inOne(snapshot.outstanding),
+    cleared: snapshot.cleared.map((line) => (isPayrollSource(line.matched_source_type) ? { ...line, ...NO_DOCUMENT, entry_description: null } : line)),
+  };
+}
+const NO_DOCUMENT = { entry_number: "", number: null, name: null, reference: null };
+
 /** Whose name and words stay in payroll. */
 const PAYROLL_SOURCES = new Set(["salary_payment", "employee_advance", "employee_advance_repayment"]);
 
@@ -239,7 +263,7 @@ const SETTLED = `EXISTS (
  * booked, edited or matched later: what was imported and posted by then counts.
  * Which of the old entries were not paid yet is in its activity log entry.
  */
-export function getReconciliationSnapshot(
+function readSnapshot(
   businessId: string,
   userId: string,
   reconciliationId: string,
@@ -395,7 +419,7 @@ export function completeReconciliation(
   assertMutationPermission(businessId, userId, "banking", "post");
   const context = getBusinessDb(businessId, userId);
   context.sqlite.transaction(() => {
-    const snapshot = getReconciliationSnapshot(businessId, userId, reconciliationId, bankAccountId, notYet);
+    const snapshot = readSnapshot(businessId, userId, reconciliationId, bankAccountId, notYet);
     if (!snapshot) throw new Error("Reconciliation not found.");
     if (snapshot.reconciliation.status !== "draft") throw new Error("This reconciliation is completed already.");
     const { bank_account_name: accountName, statement_date: statementDate } = snapshot.reconciliation;

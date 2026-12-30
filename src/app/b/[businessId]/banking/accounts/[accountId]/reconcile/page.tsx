@@ -97,7 +97,7 @@ export default async function ReconcilePage({ params, searchParams }: { params: 
 
         <EntrySection title={NOT_ON_STATEMENT} count={snapshot.outstanding.length} rows={snapshot.outstanding} businessId={businessId} money={money}
           empty="Everything up to this date is on the statement."
-          action={(entry) => (open && !previous && entry.is_before && !entry.matched_later ? <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={sayNotYet(entry.doc_id, `-${entry.doc_id}`)}>At the bank before</Link></Button> : null)}
+          action={(entry) => (open && !previous && entry.doc_id && entry.is_before && !entry.matched_later ? <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={sayNotYet(entry.doc_id, `-${entry.doc_id}`)}>At the bank before</Link></Button> : null)}
           last={snapshot.olderNetMinor ? { label: "Older entries", amountMinor: snapshot.olderNetMinor } : undefined} />
       </div>
     </div>
@@ -123,7 +123,7 @@ function BeforeFirstEntries({ businessId, beforeFirst, money, notYetHref }: { bu
     <details className="min-w-0 basis-full">
       <summary className="cursor-pointer text-sm text-muted-foreground">{countLabel(beforeFirst.count, "entry", "entries")}</summary>
       <div className="mt-3">
-        <EntryTable businessId={businessId} rows={beforeFirst.entries} money={money} action={notYetHref && ((entry) => (entry.source_type === "opening_balance" ? null
+        <EntryTable businessId={businessId} rows={beforeFirst.entries} money={money} action={notYetHref && ((entry) => (entry.source_type === "opening_balance" || !entry.doc_id ? null
           : <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={notYetHref(entry.doc_id)}>{NOT_ON_STATEMENT}</Link></Button>))} />
         {beforeFirst.count > beforeFirst.entries.length && <p className="mt-2 text-xs text-muted-foreground">The newest {beforeFirst.entries.length} of {beforeFirst.count}</p>}
       </div>

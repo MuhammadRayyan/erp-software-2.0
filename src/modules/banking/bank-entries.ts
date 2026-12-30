@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { validIsoDate } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import type { DocumentListQuery } from "@/lib/list-query-params";
+import { isPayrollSource, maySeePay, PAYROLL_DAY, payrollSourceSql } from "@/modules/accounting/services/payroll-privacy";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { buildLikePattern, resolvePage, resolveSortSql } from "@/modules/shared/list-query-helpers";
 import { BANK_AMOUNT_SQL, CURRENT_ENTRIES_SQL } from "./bank-currency";
@@ -27,7 +28,7 @@ export const bankEntriesSql = (where: string) => `
     ba.id AS bank_account_id, ba.name AS bank_account_name, ba.currency_code, ba.is_cash_account,
     MIN(jl.reference) AS line_reference, MIN(jl.description) AS line_description,
     SUM(MAX(${BANK_AMOUNT_SQL}, 0)) AS money_in_minor, SUM(MAX(-(${BANK_AMOUNT_SQL}), 0)) AS money_out_minor,
-    SUM(${BANK_AMOUNT_SQL}) AS amount_minor, SUM(jl.debit_minor - jl.credit_minor) AS base_amount_minor
+    SUM(${BANK_AMOUNT_SQL}) AS amount_minor, SUM(jl.debit_minor - jl.credit_minor) AS base_amount_minor, NULL AS day_state
   FROM bank_accounts ba
   INNER JOIN journal_lines jl ON jl.account_id = ba.ledger_account_id
   INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
@@ -52,8 +53,8 @@ export const ENTRY_JOINS = `
 
 const typed = (...columns: string[]) => `COALESCE(${columns.map((column) => `NULLIF(TRIM(${column}), '')`).join(", ")}, NULL)`;
 /** Payroll shows its number only: whoever reads the bank may not see who earns what. */
-const IS_PAYROLL = "e.doc_type IN ('salary_payment', 'employee_advance', 'employee_advance_repayment')";
-const NUMBER = `COALESCE(r.receipt_number, sp.payment_number, cr.refund_number, sr.refund_number, bt.transaction_number, tr.transfer_number, sal.payment_number, ea.advance_number, CASE WHEN e.doc_type <> 'opening_balance' THEN e.entry_number END)`;
+const IS_PAYROLL = `e.doc_type IN ('${PAYROLL_DAY}', 'salary_payment', 'employee_advance', 'employee_advance_repayment')`;
+const NUMBER = `COALESCE(r.receipt_number, sp.payment_number, cr.refund_number, sr.refund_number, bt.transaction_number, tr.transfer_number, sal.payment_number, ea.advance_number, CASE WHEN e.doc_type NOT IN ('opening_balance', '${PAYROLL_DAY}') THEN e.entry_number END)`;
 const NAME = `COALESCE(c.name, s.name, ${typed("bt.contact_name")}, other.name)`;
 const REFERENCE = `COALESCE(${typed("r.reference", "sp.reference", "cr.reference", "sr.reference", "bt.reference", "tr.reference", "mj.reference")},
   CASE WHEN e.doc_type NOT IN (${MATCH_SOURCE_TYPES.map((type) => `'${type}'`).join(", ")}) THEN ${typed("e.line_reference")} END)`;
@@ -88,12 +89,27 @@ const RECONCILED = `EXISTS (
  * shows them, so nothing is said about them.
  */
 const STATE = `CASE
+  WHEN e.day_state IS NOT NULL THEN e.day_state
   WHEN ${RECONCILED} THEN 'reconciled'
   WHEN EXISTS (${MATCHED}) THEN 'matched'
   WHEN e.amount_minor = 0 OR e.doc_type = 'opening_balance' OR e.source_type <> e.doc_type
     OR EXISTS (SELECT 1 FROM journal_entries undone WHERE undone.source_type = e.source_type || '_void' AND undone.source_id = e.source_id)
     OR e.date < COALESCE((SELECT date FROM first_lines WHERE first_lines.bank_account_id = e.bank_account_id), '9999-12-31') THEN ''
   ELSE 'open' END`;
+
+/**
+ * The entries for whoever may not see what each person earns: the payroll of a
+ * day on an account is one of them, still open while anything of it is. The
+ * balances run over these, so none tells an amount in between.
+ */
+const payrollInOne = (entries: string) => `
+  WITH each AS (${entries})
+  SELECT * FROM each WHERE NOT ${payrollSourceSql("source_type")}
+  UNION ALL
+  SELECT '${PAYROLL_DAY}-' || date, '', date, MAX(posted_at), '${PAYROLL_DAY}', '', '', '${PAYROLL_DAY}', '', bank_account_id, bank_account_name, currency_code, is_cash_account, NULL, NULL,
+    SUM(money_in_minor), SUM(money_out_minor), SUM(amount_minor), SUM(base_amount_minor),
+    CASE WHEN SUM(state = 'open') THEN 'open' WHEN SUM(state = 'matched') THEN 'matched' WHEN SUM(state = 'reconciled') THEN 'reconciled' ELSE '' END
+  FROM (SELECT e.*, ${STATE} AS state FROM each e WHERE ${payrollSourceSql("e.source_type")}) GROUP BY bank_account_id, date`;
 
 export type BankEntry = EntryTexts & {
   journal_entry_id: string; entry_number: string; date: string; source_type: string; source_id: string;
@@ -109,10 +125,10 @@ export type BankEntryFilters = {
   reconciled?: "yes" | "no"; state?: string; q?: string;
 };
 
-const SEARCHABLE_TYPES = ["opening_balance", "manual_journal", ...MATCH_SOURCE_TYPES].flatMap((type) => [type, `${type}_void`]);
+const SEARCHABLE_TYPES = [PAYROLL_DAY, "opening_balance", "manual_journal", ...MATCH_SOURCE_TYPES].flatMap((type) => [type, `${type}_void`]);
 
 /** The CTE `found`: the entries of the filters, each with its balance. */
-function foundEntries(filters: BankEntryFilters) {
+function foundEntries(filters: BankEntryFilters, pay: boolean) {
   const params: Record<string, string> = {};
   const taken = [CURRENT_ENTRIES_SQL];
   const dateTo = validIsoDate(filters.dateTo);
@@ -122,8 +138,8 @@ function foundEntries(filters: BankEntryFilters) {
   const shown: string[] = [];
   const dateFrom = validIsoDate(filters.dateFrom);
   if (dateFrom) { shown.push("e.date >= @from"); params.from = dateFrom; }
-  if (filters.sourceType) { shown.push("e.source_type = @type"); params.type = filters.sourceType; }
-  if (filters.reconciled) shown.push(filters.reconciled === "yes" ? RECONCILED : `NOT ${RECONCILED}`);
+  if (filters.sourceType) { shown.push("e.source_type = @type"); params.type = !pay && isPayrollSource(filters.sourceType) ? PAYROLL_DAY : filters.sourceType; }
+  if (filters.reconciled) shown.push(`(${STATE}) ${filters.reconciled === "yes" ? "=" : "<>"} 'reconciled'`);
   if (filters.state) { shown.push(`(${STATE}) = @state`); params.state = filters.state; }
   const like = buildLikePattern(filters.q);
   if (like) {
@@ -132,7 +148,8 @@ function foundEntries(filters: BankEntryFilters) {
     params.q = like;
     shown.push(`(e.source_type IN (SELECT value FROM json_each(@types)) OR lower(CONCAT_WS(' ', ${NUMBER}, ${NAME}, ${DESCRIPTION}, ${REFERENCE})) LIKE @q ESCAPE '\\')`);
   }
-  const sql = `WITH ${FIRST_LINES}, entries AS (${bankEntriesSql(taken.join(" AND "))}),
+  const entries = bankEntriesSql(taken.join(" AND "));
+  const sql = `WITH ${FIRST_LINES}, entries AS (${pay ? entries : payrollInOne(entries)}),
     ledger AS (SELECT *, SUM(amount_minor) OVER (PARTITION BY bank_account_id ORDER BY date, entry_number) AS balance_minor FROM entries),
     found AS (SELECT e.* FROM ledger e ${like ? ENTRY_JOINS : ""} ${shown.length ? `WHERE ${shown.join(" AND ")}` : ""})`;
   return { sql, params };
@@ -156,7 +173,7 @@ function selectEntries(sqlite: Database.Database, { sql, params }: ReturnType<ty
 
 /** Every entry of the filters, newest first (`oldestFirst` for a running list). For CSV and PDF; pages take `pageBankEntries`. */
 export function listBankEntries(businessId: string, userId: string, filters: BankEntryFilters, options: { oldestFirst?: boolean } = {}) {
-  return selectEntries(getBusinessDb(businessId, userId).sqlite, foundEntries(filters), options.oldestFirst ? "date, entry_number" : NEWEST_FIRST);
+  return selectEntries(getBusinessDb(businessId, userId).sqlite, foundEntries(filters, maySeePay(businessId, userId)), options.oldestFirst ? "date, entry_number" : NEWEST_FIRST);
 }
 
 export type BankEntriesPage = ReturnType<typeof pageBankEntries>;
@@ -164,7 +181,7 @@ export type BankEntriesPage = ReturnType<typeof pageBankEntries>;
 /** One page of them, with the sums of all that match. */
 export function pageBankEntries(businessId: string, userId: string, filters: BankEntryFilters, query: Pick<DocumentListQuery, "sort" | "dir" | "page" | "pageSize">) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const found = foundEntries(filters);
+  const found = foundEntries(filters, maySeePay(businessId, userId));
   const totals = sqlite.prepare(`${found.sql} SELECT COUNT(*) AS total, COALESCE(SUM(money_in_minor), 0) AS moneyInMinor, COALESCE(SUM(money_out_minor), 0) AS moneyOutMinor FROM found`)
     .get(found.params) as { total: number; moneyInMinor: number; moneyOutMinor: number };
   const { offset, ...info } = resolvePage(totals.total, query);
