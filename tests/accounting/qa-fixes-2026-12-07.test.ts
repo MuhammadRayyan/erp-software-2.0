@@ -138,7 +138,7 @@ test("supplier list outstanding, supplier summary and statement agree with debit
   const paper = pdf("supplier-payment", advance);
   const texts = paper.lines.map((line) => `${line.description}|${line.amount}`);
   assert.ok(texts.some((text) => text.startsWith("Refunded ")), "the refund is listed");
-  assert.ok(texts.some((text) => text.startsWith("Supplier credit|") && text.includes("200.00")), "credit left = 300 − 100");
+  assert.ok(texts.some((text) => text.startsWith("Unused|") && text.includes("200.00")), "credit left = 300 − 100");
 });
 
 test("same-day customer statement lists the invoice before its credit note", () => {

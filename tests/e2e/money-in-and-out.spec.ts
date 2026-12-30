@@ -73,8 +73,8 @@ test.describe("Money in and out", () => {
     await expect(page.getByLabel("Reference", { exact: true })).toHaveValue("TT-778");
 
     await selectComboboxOption(page, page.locator("#supplierId"), supplier.name);
-    const payment = page.getByLabel(/^Amount to refund for PAY-/);
-    const note = page.getByLabel(/^Amount to refund for DN-/);
+    const payment = page.getByLabel(/^Amount to refund: PAY-/);
+    const note = page.getByLabel(/^Amount to refund: DN-/);
     // Oldest first: the 275.00 left of the payment, then the debit note.
     await expect(payment).toHaveValue("275.00");
     await expect(note).toHaveValue("25.00");
@@ -111,7 +111,7 @@ test.describe("Money in and out", () => {
     const base = `/b/${businessId}`;
     await page.goto(`${base}/purchases/payments/new?to=customer`);
     await selectComboboxOption(page, page.locator("#customerId"), customer.name);
-    const line = page.getByLabel(/^Amount to refund for REC-/);
+    const line = page.getByLabel(/^Amount to refund: REC-/);
     await line.fill("250");
     await expect(page.getByLabel(/^Amount paid/)).toHaveValue("250.00");
     await shot(page, "customer-refund-form");
@@ -120,9 +120,9 @@ test.describe("Money in and out", () => {
     const number = (await page.locator("h1.page-title").textContent())!.trim();
 
     await page.getByRole("link", { name: "Edit", exact: true }).click();
-    await expect(page.getByLabel(/^Amount to refund for REC-/)).toHaveValue("250.00");
+    await expect(page.getByLabel(/^Amount to refund: REC-/)).toHaveValue("250.00");
     await page.getByLabel(/^Amount paid/).fill("200");
-    await expect(page.getByLabel(/^Amount to refund for REC-/)).toHaveValue("200.00");
+    await expect(page.getByLabel(/^Amount to refund: REC-/)).toHaveValue("200.00");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(/\/sales\/refunds\/[0-9a-f-]{36}(\?|$)/);
     await expect(page.getByText("AED 200.00").first()).toBeVisible();
@@ -191,7 +191,7 @@ test.describe("Money in and out", () => {
     await page.goto(`${base}/sales/receipts/new?from=employee`);
     await selectComboboxOption(page, page.locator("#employeeId"), name);
     await page.getByLabel(/^Amount received/).fill("250");
-    await expect(page.getByLabel(/^Paid back for /)).toHaveValue("250.00");
+    await expect(page.getByLabel(/^Paid back: /)).toHaveValue("250.00");
     await shot(page, "employee-repayment-form");
     await page.getByRole("button", { name: "Post receipt" }).click();
     await page.waitForURL(/\/payroll\/employees\/[0-9a-f-]{36}\?tab=advances/);

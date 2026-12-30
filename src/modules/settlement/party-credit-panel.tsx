@@ -14,7 +14,7 @@ import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
-import { DialogClose, DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { DialogClose, DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { formatDate, formatMoney } from "@/core/format";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
@@ -53,7 +53,6 @@ const copy = {
     documentLabel: "invoice",
     documentPath: "sales/invoices",
     refundPath: "sales/refunds",
-    refundDescription: "Pays the credit back to the customer.",
     refundBank: "Paid from",
   },
   supplier: {
@@ -61,7 +60,6 @@ const copy = {
     documentLabel: "purchase invoice",
     documentPath: "purchases/invoices",
     refundPath: "purchases/refunds",
-    refundDescription: "The supplier pays the credit back.",
     refundBank: "Paid into",
   },
 };
@@ -268,13 +266,12 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
   return (
     <DialogRoot open={open} onOpenChange={(next) => { setOpen(next); if (next) { setError(""); setForm((current) => ({ ...current, amount: minorToCurrencyInput(unallocatedMinor, minorUnit) })); } }}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" disabled={bankAccounts.length === 0}>
+        <Button type="button" size="sm" variant="secondary" disabled={bankAccounts.length === 0}>
           <Banknote className="size-4" /> Refund
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg" aria-describedby={undefined}>
         <DialogTitle>Refund {sourceNumber}</DialogTitle>
-        <DialogDescription>{text.refundDescription}</DialogDescription>
         <form
           className="mt-4 space-y-4"
           onSubmit={(event) => {

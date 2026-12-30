@@ -49,7 +49,7 @@ export function PartyCreditBanner({ businessId, side, documentId, documentNumber
     <Callout tone="success" icon={Coins} className="mb-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p>{partyName} has <strong className="money font-semibold">{formatMoney(unusedMinor, currencyCode)}</strong> {DOCUMENT_WORDS.unused.toLowerCase()}</p>
-        <Button size="sm" loading={pending} onClick={apply}>{DOCUMENT_WORDS.useHere}</Button>
+        <Button size="sm" variant="secondary" loading={pending} onClick={apply}>{DOCUMENT_WORDS.useHere}</Button>
       </div>
     </Callout>
   );

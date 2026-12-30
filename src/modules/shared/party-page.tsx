@@ -18,7 +18,6 @@ export interface PartyFigure {
   href?: string;
 }
 
-/** The party's headline figures, one tile each; a tile with `href` opens its detail. */
 /**
  * What a customer or supplier owes, as one figure: what is open on invoices, or
  * the money of theirs that settles nothing yet; both only when there are both.
@@ -32,6 +31,7 @@ export function owedFigures(label: string, { balanceMinor, unusedMinor, currency
   ];
 }
 
+/** The party's headline figures, one tile each; a tile with `href` opens its detail. */
 export function PartyFigures({ label, figures }: { label: string; figures: PartyFigure[] }) {
   return (
     <section

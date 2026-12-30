@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
+import { LinkedError } from "@/lib/document-links";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { voidManualJournal } from "@/modules/accounting/services/manual-journal-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -41,7 +42,7 @@ export function deletePostedDocument(businessId: string, userId: string, type: D
     if (document.status === "void" && sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_id = ? LIMIT 1").get(id)) {
       throw new Error(`${document.number} was voided when a void was still an entry of its own. It stays, so that the months in between keep their figures.`);
     }
-    if (type === "receipt" || type === "supplier_payment") assertNoRefundLeft(sqlite, type, id);
+    if (type === "receipt" || type === "supplier_payment") assertNoVoidRefundLeft(sqlite, type, id);
     keepVersion(sqlite, { type, id, action: "deleted", userId });
     const last = sqlite.prepare("SELECT COALESCE(MAX(rowid), 0) FROM activity_logs").pluck().get() as number;
     // It leaves the books by the rules of a void: closed months, refunds, reconciliations and the rest.
@@ -57,9 +58,9 @@ export function deletePostedDocument(businessId: string, userId: string, type: D
   removeStoredFiles(paths.attachments, files);
 }
 
-/** A refund that was voided before refunds could be deleted still names what it paid back. */
-function assertNoRefundLeft(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], type: "receipt" | "supplier_payment", id: string) {
-  const [lines, refunds, column] = type === "receipt" ? ["customer_refund_lines", "customer_refunds", "receipt_id"] : ["supplier_refund_lines", "supplier_refunds", "supplier_payment_id"];
-  const refund = sqlite.prepare(`SELECT r.refund_number FROM ${lines} l INNER JOIN ${refunds} r ON r.id = l.refund_id WHERE l.${column} = ? LIMIT 1`).pluck().get(id) as string | undefined;
-  if (refund) throw new Error(`Refund ${refund} was taken from it. Delete that refund first.`);
+/** A refund that was voided before refunds could be deleted still names what it paid back. A posted one is refused with the void (`paidBackText`). */
+function assertNoVoidRefundLeft(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], type: "receipt" | "supplier_payment", id: string) {
+  const [lines, refunds, column, path] = type === "receipt" ? ["customer_refund_lines", "customer_refunds", "receipt_id", "sales/refunds"] : ["supplier_refund_lines", "supplier_refunds", "supplier_payment_id", "purchases/refunds"];
+  const refund = sqlite.prepare(`SELECT r.id, r.refund_number AS number FROM ${lines} l INNER JOIN ${refunds} r ON r.id = l.refund_id WHERE l.${column} = ? AND r.document_status = 'void' LIMIT 1`).get(id) as { id: string; number: string } | undefined;
+  if (refund) throw new LinkedError(`${refund.number}, which is void, still names it. Delete the refund first.`, [{ number: refund.number, path: `${path}/${refund.id}` }]);
 }
