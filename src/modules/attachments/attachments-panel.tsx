@@ -40,7 +40,8 @@ export function DocumentAttachmentsPanel({
   accept: string;
   canAttach?: boolean;
 }) {
-  const { module, label } = attachmentDocument(documentType);
+  const { label } = attachmentDocument(documentType);
+  const module = documentType === "bank_transaction" ? "expenses" : attachmentDocument(documentType).module;
   const limit = ATTACHMENT_LIMITS.perDocument;
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);

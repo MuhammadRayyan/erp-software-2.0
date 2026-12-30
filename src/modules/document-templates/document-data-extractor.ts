@@ -1,3 +1,5 @@
+import { hasActionPermission } from "@/core/permissions/permissions";
+import { scopeOfOtherMoney } from "@/modules/banking/other-money-rights";
 import { sellerTrnOn } from "@/modules/shared/document-party-snapshot";
 import { canPrint, canonicalDocumentType, isPurchase, type DocumentCapability } from "./document-capabilities";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
@@ -836,7 +838,7 @@ export function buildDocumentTemplateData(
   } else if (documentType === "money-in" || documentType === "money-out") {
     const moneyIn = documentType === "money-in";
     const record = getBankTransaction(businessId, userId, documentId);
-    if (!record || record.transaction.type !== (moneyIn ? "money_in" : "money_out")) throw new Error("Bank transaction not found");
+    if (!record || record.transaction.type !== (moneyIn ? "money_in" : "money_out") || !hasActionPermission(businessId, userId, scopeOfOtherMoney(businessId, userId, documentId), "view")) throw new Error("Bank transaction not found");
     const { transaction } = record;
     currency = String(transaction.currency_code ?? baseCurrency);
     title = moneyIn ? "RECEIPT" : "PAYMENT";

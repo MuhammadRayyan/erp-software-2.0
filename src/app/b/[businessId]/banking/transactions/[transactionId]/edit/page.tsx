@@ -1,3 +1,5 @@
+import { requireUser } from "@/core/auth/session";
+import { scopeOfOtherMoney } from "@/modules/banking/other-money-rights";
 import { recordVersion } from "@/modules/shared/record-version";
 import { MONEY_LISTS } from "@/components/documents/settlement-document-config";
 import { BankMatchNote } from "@/modules/banking/bank-match-note";
@@ -11,7 +13,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 
 export default async function EditBankTransactionPage({ params }: { params: Promise<{ businessId: string; transactionId: string }> }) {
   const { businessId, transactionId } = await params;
-  const { user, access } = await requireModule(businessId, "banking");
+  const { user, access } = await requireModule(businessId, scopeOfOtherMoney(businessId, (await requireUser()).id, transactionId));
   const record = getBankTransaction(businessId, user.id, transactionId);
   if (!record || record.transaction.document_status === "void") notFound();
   const posted = record.transaction.document_status === "posted";

@@ -7,7 +7,9 @@ import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
+import { requireUser } from "@/core/auth/session";
+import { otherMoneyScope, scopeOfOtherMoney } from "./other-money-rights";
+import { requireSavePermission, requirePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import { bankAccountInputSchema } from "./bank-account-input";
 import { accountWithSameName, saveBankAccount, setBankAccountsActive } from "./bank-account-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
@@ -70,8 +72,9 @@ export async function saveBankTransactionAction(
   let before: string | undefined;
   let openedLines: string;
   try {
-    const { user } = await requireSavePermission(businessId, "banking", transactionId, intent);
     const parsed = bankTransactionInputSchema.safeParse(input);
+    const { id: userId } = await requireUser();
+    const { user } = await requireSavePermission(businessId, otherMoneyScope(businessId, userId, parsed.data?.type ?? "money_in", transactionId), transactionId, intent);
     if (!parsed.success) return { error: "Check the bank transaction fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]> };
     type = parsed.data.type;
     before = recordStatus(businessId, user.id, "bank_transactions", transactionId);
@@ -98,7 +101,8 @@ function refreshMoney(businessId: string) {
 /** Posts a draft from its page. */
 export async function postDraftBankTransactionAction(businessId: string, transactionId: string): Promise<{ error?: string }> {
   try {
-    const { user } = await requirePermission(businessId, "banking", "post");
+    const { id: userId } = await requireUser();
+    const { user } = await requirePermission(businessId, scopeOfOtherMoney(businessId, userId, transactionId), "post");
     postDraftBankTransaction(businessId, user.id, transactionId);
   } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be posted.") }; }
   refreshMoney(businessId);
@@ -107,7 +111,8 @@ export async function postDraftBankTransactionAction(businessId: string, transac
 
 export async function deleteDraftBankTransactionAction(businessId: string, transactionId: string) {
   try {
-    const { user } = await requirePermission(businessId, "banking", "delete");
+    const { id: userId } = await requireUser();
+    const { user } = await requireDeleteDraftPermission(businessId, scopeOfOtherMoney(businessId, userId, transactionId), transactionId);
     deleteDraftBankTransaction(businessId, user.id, transactionId);
     revalidatePath(`/b/${businessId}/banking`, "layout");
     return {};

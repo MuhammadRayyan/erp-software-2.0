@@ -11,6 +11,8 @@ import { cashInHand } from "./cash-in-hand";
 import { moneyAccounts, startingAccount } from "./money-accounts";
 import type { BankTransactionInput } from "./bank-transaction-input";
 import { bankTransactionApprovalLimits, bankTransactionToInput, getBankTransaction } from "./bank-transaction-service";
+import { hasActionPermission } from "@/core/permissions/permissions";
+import { scopeOfOtherMoney } from "./other-money-rights";
 import { getStatementLine } from "./statement-service";
 
 type TransactionRecord = NonNullable<ReturnType<typeof getBankTransaction>>;
@@ -54,7 +56,7 @@ export function offeredInput(input: BankTransactionInput, { bankAccounts, counte
 /** A new one like `transactionId` (also a void one), for today: without the bank's reference, its bank line and its own emirate. */
 export function copiedBankTransactionInput(businessId: string, userId: string, form: FormData, transactionId: string, type: BankTransactionInput["type"]): BankTransactionInput | null {
   const record = getBankTransaction(businessId, userId, transactionId);
-  if (!record || record.transaction.type !== type) return null;
+  if (!record || record.transaction.type !== type || !hasActionPermission(businessId, userId, scopeOfOtherMoney(businessId, userId, transactionId), "view")) return null;
   const { transaction } = record;
   const date = getBusinessTodayIso();
   const input = bankTransactionToInput(record);
@@ -74,7 +76,7 @@ export function newBankTransactionInput(
   { bankAccounts, taxCodes }: Pick<FormData, "bankAccounts" | "taxCodes">,
   start: { type: "money_in" | "money_out"; bankAccountId?: string; statementLineId?: string; date?: string; amount?: string; reference?: string; description?: string },
 ): BankTransactionInput {
-  const line = start.statementLineId ? getStatementLine(businessId, userId, start.statementLineId) : undefined;
+  const line = start.statementLineId && hasActionPermission(businessId, userId, "banking", "view") ? getStatementLine(businessId, userId, start.statementLineId) : undefined;
   const type = line ? (line.amount_minor > 0 ? "money_in" : "money_out") : start.type;
   const date = line?.transaction_date ?? (start.date || getBusinessTodayIso());
   const description = line?.description ?? start.description ?? "";

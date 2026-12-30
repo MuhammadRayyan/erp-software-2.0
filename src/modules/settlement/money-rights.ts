@@ -1,6 +1,7 @@
 import "server-only";
 
 import { MONEY_FORM_KINDS, type MoneyFormKind, type MoneyListName } from "@/components/documents/settlement-document-config";
+import type { PermissionScope } from "@/core/permissions/module-access";
 import { hasActionPermission, type BusinessAccess } from "@/core/permissions/permissions";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
 
@@ -18,7 +19,9 @@ const OFFERED: Record<MoneyListName, MoneyFormKind[]> = {
  */
 export function moneyKinds(businessId: string, userId: string, access: BusinessAccess, list: MoneyListName) {
   const offered = OFFERED[list].map((value) => {
-    const kind = MONEY_FORM_KINDS.find((entry) => entry.value === value)!;
+    const found = MONEY_FORM_KINDS.find((entry) => entry.value === value)!;
+    // Who buys may enter an expense.
+    const kind = { ...found, module: (value === "other" && list === "payments" ? "expenses" : found.module) as PermissionScope };
     const may = (action: "create" | "post") => hasActionPermission(businessId, userId, kind.module, action);
     let missing: "create" | "post" | null = null;
     if (value === "employee" && list === "receipts") {

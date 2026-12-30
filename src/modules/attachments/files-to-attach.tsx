@@ -45,7 +45,7 @@ export function useFilesToAttach({ businessId, documentType, accept, busy, putBa
 }): { field: ReactNode; waiting: boolean; finish: (saved: SavedAnswer) => Promise<true> } {
   const router = useRouter();
   const pathname = usePathname();
-  const mayAttach = useActionPermission("edit", attachmentDocument(documentType).module) && accept !== undefined;
+  const mayAttach = useActionPermission("edit", documentType === "bank_transaction" ? "expenses" : attachmentDocument(documentType).module) && accept !== undefined;
   const inputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState("");

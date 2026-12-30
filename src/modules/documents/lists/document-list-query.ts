@@ -29,7 +29,7 @@ export type DocumentListSource<Row extends { id: string }> = {
   /** Whose view right opens the list (and export right its CSV). */
   scope: PermissionScope;
   /** The rows, as `d`: a table or a subquery. A function where the person sees only what their own modules (`may`) allow. */
-  table: string | ((may: May) => string);
+  table: string | ((may: May, userId: string) => string);
   joins?: string;
   /** Figures worked out in code, joined as tables of a WITH clause. */
   lookup?: (sqlite: Sqlite, may: May) => { sql: string; params: unknown[] };
@@ -115,7 +115,7 @@ export function queryDocumentList<Row extends { id: string }>(
   const { sqlite } = getBusinessDb(businessId, userId);
   const may: May = (module) => hasActionPermission(businessId, userId, module, action);
   const lookup = source.lookup?.(sqlite, may) ?? { sql: "", params: [] };
-  const table = typeof source.table === "string" ? source.table : source.table(may);
+  const table = typeof source.table === "string" ? source.table : source.table(may, userId);
   const from = `FROM ${table} d ${source.joins ?? ""}`;
   const { where, params } = whereOf(source as DocumentListSource<never>, query);
 

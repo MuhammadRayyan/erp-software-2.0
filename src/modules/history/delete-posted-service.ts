@@ -1,3 +1,4 @@
+import { scopeOfOtherMoney } from "@/modules/banking/other-money-rights";
 import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
@@ -34,7 +35,8 @@ const TAKE_OUT: Record<DeletableType, (businessId: string, userId: string, id: s
 const isMoney = (type: DeletableType): type is MoneyType => ["receipt", "supplier_payment", "customer_refund", "supplier_refund"].includes(type);
 
 export function deletePostedDocument(businessId: string, userId: string, type: DeletableType, id: string) {
-  const { label, table, number: numberColumn, module } = HISTORY_DOCUMENTS[type];
+  const { label, table, number: numberColumn } = HISTORY_DOCUMENTS[type];
+  const module = type === "bank_transaction" ? scopeOfOtherMoney(businessId, userId, id) : HISTORY_DOCUMENTS[type].module;
   assertMutationPermission(businessId, userId, module, "delete");
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   let files: string[] = [];
