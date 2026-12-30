@@ -1144,6 +1144,8 @@ export function finishWalkthrough(sqlite: Database.Database) {
  *    overtime stand beside it, on the same account. Hours go into the
  *    quantity_micros that month entries and payslip lines have already; an
  *    amount typed before stays an amount.
+ *  - employee_salaries.take_back: what payslips already posted paid above the
+ *    salary comes off the next ones. Off for every salary there is.
  */
 export function finishEmployees(sqlite: Database.Database) {
   const leave = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'employee_leave'").pluck().get() as string;
@@ -1171,6 +1173,7 @@ export function finishEmployees(sqlite: Database.Database) {
     `);
   }
 
+  addColumnIfMissing(sqlite, "employee_salaries", "take_back", "INTEGER NOT NULL DEFAULT 0 CHECK (take_back IN (0, 1))");
   addColumnIfMissing(sqlite, "payslip_items", "rate_basis_points", "INTEGER");
   const now = new Date().toISOString();
   const overtime = sqlite.prepare("SELECT id, name, position FROM payslip_items WHERE kind = 'overtime' ORDER BY id = 'item-overtime-pay' DESC, rowid LIMIT 1").get() as { id: string; name: string; position: number } | undefined;

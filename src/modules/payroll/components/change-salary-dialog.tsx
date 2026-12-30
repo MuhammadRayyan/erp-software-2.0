@@ -17,6 +17,7 @@ import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import { previewSalaryDifferenceAction, saveSalaryAction } from "../actions/payroll-actions";
 import { periodLabel } from "../payroll-periods";
+import { MAX_TAKE_BACK_SHARE } from "../payroll-rules";
 import { calculateUaeEosb } from "../services/eosb-calculator";
 import type { SalaryItem } from "../services/pay-lines";
 import type { PostedDifference } from "../services/corrections";
@@ -27,7 +28,7 @@ export type SalaryDialogEmployee = { id: string; name: string; joiningDate: stri
 
 const percent = (part: number, whole: number) => `${part > 0 ? "+" : ""}${Math.round((part / whole) * 1000) / 10}%`;
 
-export type KnownSalary = { id: string; fromPeriod: string; reason: string | null; payDifference: boolean; items: readonly SalaryItem[] };
+export type KnownSalary = { id: string; fromPeriod: string; reason: string | null; payDifference: boolean; takeBack: boolean; items: readonly SalaryItem[] };
 
 /**
  * A salary from a month on. The month says what it is compared with, the
@@ -67,11 +68,13 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
     setFrom(period);
     setReason((current) => (touched && current ? current : at(period)?.reason ?? ""));
     setPayDifference(at(period)?.payDifference ?? true);
+    setTakeBack(at(period)?.takeBack ?? false);
     // Amounts already typed stay.
     if (!touched) setRowsState(rowsFor(period));
   };
   const [{ difference, paidAbove }, setPosted] = useState<PostedDifference>({ difference: null, paidAbove: null });
   const [payDifference, setPayDifference] = useState(salary?.payDifference ?? true);
+  const [takeBack, setTakeBack] = useState(salary?.takeBack ?? false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -103,7 +106,7 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
     setError("");
     let input;
     try {
-      input = { id: salary?.id, employeeId: employee.id, fromPeriod: from, reason, payDifference: difference ? payDifference : Boolean(salary?.payDifference), items: rows.map((row) => ({ itemId: row.itemId, amountMinor: readAmount(row.amount, minorUnit, itemOf.get(row.itemId)?.name ?? "Amount") })) };
+      input = { id: salary?.id, employeeId: employee.id, fromPeriod: from, reason, payDifference: difference ? payDifference : Boolean(salary?.payDifference), takeBack: paidAbove ? takeBack : Boolean(salary?.takeBack), items: rows.map((row) => ({ itemId: row.itemId, amountMinor: readAmount(row.amount, minorUnit, itemOf.get(row.itemId)?.name ?? "Amount") })) };
     } catch (problem) {
       return setError(actionErrorMessage(problem, "Check the amounts."));
     }
@@ -154,7 +157,8 @@ export function ChangeSalaryDialog({ businessId, employee, salaries, editId, fro
           <FormField label="Reason" htmlFor="salary-reason"><Input id="salary-reason" maxLength={200} value={reason} onChange={(event) => setReason(event.target.value)} /></FormField>
           {before.length > 0 && gratuityNext !== gratuityNow && <p className="text-sm text-muted-foreground">Gratuity owed so far changes from {money(gratuityNow)} to {money(gratuityNext)}.</p>}
           {before.length > 0 && total < totalNow && <Callout tone="warning">Paying less needs the employee&apos;s written consent and a changed contract at MOHRE.</Callout>}
-          {paidAbove && <Callout tone="warning">{paidAbove.label} {paidAbove.label.includes(" to ") ? "were" : "was"} posted with {money(paidAbove.amountMinor)} more than this salary. It is not taken back.</Callout>}
+          {paidAbove && <Callout tone="warning">{paidAbove.label} {paidAbove.label.includes(" to ") ? "were" : "was"} posted with {money(paidAbove.amountMinor)} more than this salary.</Callout>}
+          {paidAbove && <CheckboxField checked={takeBack} onCheckedChange={(value) => setTakeBack(value === true)} label={`Take it off the next payslips, at most ${MAX_TAKE_BACK_SHARE}% of the pay each month`} />}
           {difference && <CheckboxField checked={payDifference} onCheckedChange={(value) => setPayDifference(value === true)} label={`Pay the difference of ${money(difference.amountMinor)} for ${difference.label} with the next payslip`} />}
           <FormError message={error} />
         </div>

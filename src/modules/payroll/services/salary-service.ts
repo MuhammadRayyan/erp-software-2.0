@@ -5,6 +5,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { hoursText } from "../overtime";
 import { raiseInputSchema, salaryInputSchema, type RaiseInput, type SalaryInput } from "../payroll-input";
 import { periodLabel, shiftPeriod } from "../payroll-periods";
+import { MAX_TAKE_BACK_SHARE, takeBackLimit } from "../payroll-rules";
 import { previewDifference, readCorrections, type PostedDifference } from "./corrections";
 import { basicOf, correctionText, daysText, type SalaryItem } from "./pay-lines";
 import { earned, readSalaries, salaryFor, thisPeriod, type Salary } from "./salary-records";
@@ -42,11 +43,11 @@ export function listEmployeeSalaries(businessId: string, userId: string, employe
 }
 
 /** Writes the amounts of one salary; zeros are left out. Runs inside the caller's transaction. */
-export function writeSalary(sqlite: Sqlite, userId: string, input: { id?: string; employeeId: string; fromPeriod: string; reason?: string | null; payDifference?: boolean; items: readonly { itemId: string; amountMinor: number }[] }) {
+export function writeSalary(sqlite: Sqlite, userId: string, input: { id?: string; employeeId: string; fromPeriod: string; reason?: string | null; payDifference?: boolean; takeBack?: boolean; items: readonly { itemId: string; amountMinor: number }[] }) {
   const now = new Date().toISOString();
   const id = input.id ?? randomUUID();
-  if (input.id) sqlite.prepare("UPDATE employee_salaries SET from_period = ?, reason = ?, pay_difference = ?, updated_at = ? WHERE id = ?").run(input.fromPeriod, input.reason ?? null, input.payDifference ? 1 : 0, now, id);
-  else sqlite.prepare("INSERT INTO employee_salaries (id, employee_id, from_period, reason, pay_difference, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, input.employeeId, input.fromPeriod, input.reason ?? null, input.payDifference ? 1 : 0, userId, now, now);
+  if (input.id) sqlite.prepare("UPDATE employee_salaries SET from_period = ?, reason = ?, pay_difference = ?, take_back = ?, updated_at = ? WHERE id = ?").run(input.fromPeriod, input.reason ?? null, input.payDifference ? 1 : 0, input.takeBack ? 1 : 0, now, id);
+  else sqlite.prepare("INSERT INTO employee_salaries (id, employee_id, from_period, reason, pay_difference, take_back, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, input.employeeId, input.fromPeriod, input.reason ?? null, input.payDifference ? 1 : 0, input.takeBack ? 1 : 0, userId, now, now);
   sqlite.prepare("DELETE FROM employee_salary_items WHERE salary_id = ?").run(id);
   const find = sqlite.prepare("SELECT kind FROM payslip_items WHERE id = ?");
   const add = sqlite.prepare("INSERT INTO employee_salary_items (id, salary_id, item_id, amount_minor, position) VALUES (?, ?, ?, ?, ?)");
@@ -75,7 +76,7 @@ function planSalary(sqlite: Sqlite, input: SalaryInput) {
   if (before.some((salary) => salary.fromPeriod === data.fromPeriod && salary.id !== data.id)) throw new Error(`${person.name} already has a salary from ${periodLabel(data.fromPeriod)}. Edit that one instead.`);
   const items = new Map((sqlite.prepare("SELECT id AS itemId, name, type, kind, account_id AS accountId FROM payslip_items").all() as Omit<SalaryItem, "amountMinor">[]).map((item) => [item.itemId, item]));
   const next: Salary = {
-    id: data.id ?? "new", employeeId: person.id, fromPeriod: data.fromPeriod, reason: null, payDifference: true, createdAt: "",
+    id: data.id ?? "new", employeeId: person.id, fromPeriod: data.fromPeriod, reason: null, payDifference: true, takeBack: false, createdAt: "",
     items: data.items.flatMap((row) => (items.has(row.itemId) && row.amountMinor > 0 ? [{ ...items.get(row.itemId)!, amountMinor: row.amountMinor }] : [])),
   };
   return { data, person, isNew: !current, since: current && current.fromPeriod < data.fromPeriod ? current.fromPeriod : data.fromPeriod, after: [...before.filter((salary) => salary !== current), next].sort((a, b) => a.fromPeriod.localeCompare(b.fromPeriod)) };
@@ -133,7 +134,7 @@ export function raiseSalaries(businessId: string, userId: string, input: RaiseIn
     if (!now || !basic) throw new Error("An employee has no basic salary yet. Enter their salary on their own page first.");
     // A salary already starting in that month is the one that changes.
     const id = now.fromPeriod === fromPeriod ? now.id : undefined;
-    return { id, employeeId, fromPeriod, reason: reason ?? (id ? now.reason : null), payDifference, items: now.items.map((item) => ({ itemId: item.itemId, amountMinor: item === basic ? basicMinor : item.amountMinor })) };
+    return { id, employeeId, fromPeriod, reason: reason ?? (id ? now.reason : null), payDifference, takeBack: id ? now.takeBack : false, items: now.items.map((item) => ({ itemId: item.itemId, amountMinor: item === basic ? basicMinor : item.amountMinor })) };
   }));
 }
 
@@ -147,7 +148,7 @@ function saveSalaries(businessId: string, userId: string, inputs: readonly Salar
     // Pay amounts stay in payroll, not in the log.
     recordActivity(businessId, {
       userId, action: "updated", entityType: "employee", entityId: person.id, entityNumber: person.code || person.name,
-      summary: `${isNew ? "Set" : "Corrected"} the salary of "${person.name}" from ${periodLabel(data.fromPeriod)}${data.reason ? ` (${data.reason})` : ""}`, sqlite,
+      summary: `${isNew ? "Set" : "Corrected"} the salary of "${person.name}" from ${periodLabel(data.fromPeriod)}${data.reason ? ` (${data.reason})` : ""}${data.takeBack ? "; what was paid above it comes off the next payslips" : ""}`, sqlite,
     });
     return id;
   })).immediate();
@@ -206,11 +207,13 @@ export function listEmployeeAdjustments(businessId: string, userId: string, empl
   const last = sqlite.prepare("SELECT MAX(period) FROM payslips WHERE employee_id = ? AND document_status = 'posted'").pluck().get(employeeId) as string | null;
   // What the next payslip makes up for by itself.
   const next = last ? shiftPeriod(last, 1) : "";
+  const monthlyMinor = last ? earned(salaryFor(readSalaries(sqlite, employeeId).get(employeeId) ?? [], next)?.items ?? []) : 0;
   const { difference, earlier = [] } = (last ? readCorrections(sqlite, next, { employeeId }).get(employeeId) : undefined) ?? {};
   const planned = { period: next, payslipId: null, payslipNumber: null, status: "planned" as const };
   return [
     ...(difference?.amountMinor ? [{ ...planned, id: "difference", item: "Salary Difference", description: difference.label, type: "earnings" as const, amountMinor: difference.amountMinor }] : []),
-    ...earlier.map((correction) => ({ ...planned, id: `correction-${correction.period}`, item: correctionText(correction), description: null, type: correction.amountMinor > 0 ? "earnings" as const : "deduction" as const, amountMinor: Math.abs(correction.amountMinor) })),
+    // The month takes a part of a large one; the rest waits for the ones after it.
+    ...earlier.map((correction) => ({ ...planned, id: `correction-${correction.period}`, item: correctionText(correction), description: -correction.amountMinor > takeBackLimit(monthlyMinor) ? `At most ${MAX_TAKE_BACK_SHARE}% of the pay each month` : null, type: correction.amountMinor > 0 ? "earnings" as const : "deduction" as const, amountMinor: Math.abs(correction.amountMinor) })),
     ...own,
   ];
 }

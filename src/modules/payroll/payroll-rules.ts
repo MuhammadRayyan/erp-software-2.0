@@ -1,6 +1,10 @@
 /**
  * UAE payroll limits the screens point out (checked 27 Dec 2026). None is
- * enforced: a lawful exception is the employer's to judge.
+ * enforced: a lawful exception is the employer's to judge. By itself the app
+ * keeps to the first two, and whoever makes the payslip can change it.
+ *  - Article 25(1)(b): what was paid too much may be taken back, at most a
+ *    fifth of the wage at a time (read 30 Dec 2026). A final payslip is free
+ *    of it (Executive Regulation, Article 29).
  *  - Labour Law (Federal Decree-Law 33 of 2021), Article 25(2): all deductions
  *    together may not pass half of the wage. A loan needs written consent and
  *    carries no interest (25(1)(a)).
@@ -17,7 +21,11 @@ import { roundMinorRatio } from "@/modules/accounting/calculations/money";
 import { shiftPeriod } from "./payroll-periods";
 
 export const MAX_DEDUCTION_SHARE = 50;
+export const MAX_TAKE_BACK_SHARE = 20;
 export const WPS_PAID_SHARE = 85;
+
+/** The most of a month's wage that comes off by itself for money paid too much before. */
+export const takeBackLimit = (wageMinor: number) => Math.max(0, Math.floor((wageMinor * MAX_TAKE_BACK_SHARE) / 100));
 
 /** The day the wages of a month are due. */
 export const wagesDueOn = (period: string) => `${shiftPeriod(period, 1)}-01`;
@@ -25,10 +33,14 @@ export const wagesDueOn = (period: string) => `${shiftPeriod(period, 1)}-01`;
 /** The day everything has to be paid to somebody who left. */
 export const finalPayDueOn = (lastDay: string) => addDaysIso(lastDay, 14);
 
-/** The wage earned (pay less unpaid leave, which was never earned; end-of-service gratuity counted apart as well) and what is deducted from it. */
-export function wageOf(lines: readonly { type: string; itemKind: string | null; amountMinor: number }[]) {
+/**
+ * The wage earned (pay less unpaid leave, which was never earned; end-of-service
+ * gratuity counted apart as well) and what is deducted from it: also what an
+ * earlier month than `period`, the payslip's own, paid too much: this one was worked.
+ */
+export function wageOf(lines: readonly { type: string; itemKind: string | null; amountMinor: number; correctsPeriod?: string | null }[], period?: string) {
   const sum = (matches: (line: (typeof lines)[number]) => boolean) => lines.reduce((total, line) => (matches(line) ? total + line.amountMinor : total), 0);
-  const unpaid = sum((line) => line.type === "deduction" && line.itemKind === "unpaid_leave");
+  const unpaid = sum((line) => line.type === "deduction" && line.itemKind === "unpaid_leave" && (!line.correctsPeriod || line.correctsPeriod === period));
   const gratuityMinor = sum((line) => line.type === "earnings" && line.itemKind === "gratuity");
   return { wageMinor: sum((line) => line.type === "earnings") - unpaid, gratuityMinor, deductionsMinor: sum((line) => line.type === "deduction") - unpaid };
 }

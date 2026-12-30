@@ -149,7 +149,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   /** Unpaid leave and unused leave paid out have days, overtime has hours: they count, not only the amount. */
   const unitOf = (itemId: string) => (["unpaid_leave", "leave_salary"].includes(kindOf(itemId) ?? "") ? "days" as const : rateOf(itemId) ? "hours" as const : null);
   const rateOf = (itemId: string) => items.find((item) => item.id === itemId)?.rateBasisPoints ?? null;
-  const note = deductionNote(wageOf(lines.map((line) => ({ type: line.type, itemKind: kindOf(line.itemId), amountMinor: amountOf(line.amount, minorUnit) }))), defaults?.payMethod);
+  const note = deductionNote(wageOf(lines.map((line) => ({ type: line.type, itemKind: kindOf(line.itemId), amountMinor: amountOf(line.amount, minorUnit), correctsPeriod: line.correctsPeriod })), period), defaults?.payMethod);
   /** Days of leave and hours of overtime fill in the amount and the wording; both can still be changed. */
   const typeDays = (line: Line, days: string) => {
     const count = Number(days);

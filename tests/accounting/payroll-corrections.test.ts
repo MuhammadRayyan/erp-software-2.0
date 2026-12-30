@@ -133,7 +133,9 @@ test("each day is worth what its own month paid", () => {
     const away = employee();
     post(away, month);
     unpaid(away, from, to);
-    assert.equal(row(shiftPeriod(month, 1), away).netMinor, 0, month);
+    // A fifth of the pay each month: five months of 180,000 are the whole of it.
+    const periods = [1, 2, 3, 4, 5, 6].map((months) => shiftPeriod(month, months));
+    assert.deepEqual(periods.map((period) => { const { netMinor } = row(period, away); post(away, period); return netMinor; }), [720_000, 720_000, 720_000, 720_000, 720_000, 900_000], month);
   }
   // More than a payslip can carry waits for the one after it.
   const cut = employee();
@@ -141,8 +143,8 @@ test("each day is worth what its own month paid", () => {
   unpaid(cut, "2026-01-01", "2026-01-31");
   unpaid(cut, "2026-02-01", "2026-02-10");
   const [february] = post(cut, FEB);
-  assert.deepEqual(linesOf(february).slice(1), [["Unpaid Leave / Absence (10 days)", -300_000], ["Part of: Unpaid leave, January 2026 (31 days)", -600_000]]);
-  assert.equal(row(MAR, cut).netMinor, 600_000);
+  assert.deepEqual(linesOf(february).slice(1), [["Unpaid Leave / Absence (10 days)", -300_000], ["Part of: Unpaid leave, January 2026 (31 days)", -120_000]]);
+  assert.deepEqual([row(MAR, cut).netMinor, linesOf(post(cut, MAR)[0])[1]], [720_000, ["Part of: Unpaid leave, January 2026 (26.87 days)", -180_000]]);
 });
 
 test("a last working day that moves: more days are paid, fewer are taken back, whatever was posted before", () => {
@@ -321,6 +323,105 @@ test("the ledger names no employee: more people read it than may see salaries", 
   const texts = sqlite.prepare("SELECT description FROM journal_lines UNION ALL SELECT description FROM journal_entries").pluck().all() as string[];
   assert.ok(texts.length > 15 && texts.some((text) => text.includes("PS-0001")));
   assert.deepEqual(texts.filter((text) => /Zebedee|EMP-/.test(text)), []);
+});
+
+test("money paid too much comes off by a fifth of the pay a month, an advance beside it up to half in all", () => {
+  const { b, employee, post, unpaid, row, linesOf, make, finalForm, clean } = books("A fifth LLC");
+  const bankAccountId = saveBankAccount(b, u, { name: "Bank", currencyCode: "AED", isActive: true } as never) as string;
+  // 4,500.00 a month; 20 days of January entered once it is posted: 3,000.00.
+  const ann = employee(450_000, { payMethod: "bank" });
+  post(ann, JAN);
+  unpaid(ann, "2026-01-01", "2026-01-20");
+  saveAdvance(b, u, { employeeId: ann, date: "2026-02-01", amountMinor: 200_000, deductFrom: FEB, bankAccountId } as never, "post");
+  // 900.00 of the days, and 1,350.00 of the 2,000.00 given: half of the pay.
+  const february = make(ann, FEB, false);
+  assert.deepEqual(linesOf(february), [["Basic Salary", 450_000], ["Part of: Unpaid leave, January 2026 (20 days)", -90_000], ["Advance ADV-0001", -135_000]]);
+  assert.equal(row(FEB, ann).note, null, "the draft has all it can take by itself");
+  postPayslipToLedger(b, u, february);
+  assert.deepEqual([MAR, APR].map((period) => linesOf(post(ann, period)[0]).slice(1)), [
+    [["Part of: Unpaid leave, January 2026 (14 days)", -90_000], ["Advance ADV-0001", -65_000]], [["Part of: Unpaid leave, January 2026 (8 days)", -90_000]],
+  ]);
+  assert.deepEqual([row("2026-05", ann).netMinor, row("2026-06", ann).netMinor], [420_000, 420_000], "300.00 are left, whichever month is made");
+  // More can be typed on the payslip, and the final one takes all.
+  assert.equal(signed(finalForm(ann, "2026-05-31").lines.filter((entry) => !isGratuity(entry))), 420_000);
+  const { lines } = getPayslipDefaults(b, u, ann, "2026-05");
+  savePayslip(b, u, { employeeId: ann, period: "2026-05", date: "2026-05-31", lines, autoPost: true } as never);
+  assert.equal(row("2026-06", ann).netMinor, 450_000);
+  const ben = employee(450_000, { payMethod: "bank" });
+  post(ben, JAN);
+  unpaid(ben, "2026-01-01", "2026-01-20");
+  assert.equal(signed(finalForm(ben, "2026-02-28").lines.filter((entry) => !isGratuity(entry))), 150_000);
+  const all = getPayslipDefaults(b, u, ben, FEB).lines.map((entry) => (entry.correctsPeriod ? { ...entry, amountMinor: 300_000, quantityMicros: 20 * DAY } : entry));
+  const typed = savePayslip(b, u, { employeeId: ben, period: FEB, date: "2026-02-28", lines: all } as never);
+  assert.equal(row(FEB, ben).note, "The deductions are more than half of the pay, the most the Labour Law allows.");
+  postPayslipToLedger(b, u, typed);
+  assert.equal(row(MAR, ben).netMinor, 450_000);
+  clean();
+});
+
+test("nothing is left to take from in a month away; the rest is not forgotten after a year", () => {
+  const { employee, post, unpaid, row } = books("Long LLC");
+  const ann = employee(300_000, { payMethod: "bank" });
+  post(ann, "2025-01", "2025-02", "2025-03");
+  // Three months away, entered late: 9,000.00, at 600.00 a month.
+  unpaid(ann, "2025-01-01", "2025-03-31");
+  unpaid(ann, "2025-06-01", "2025-06-30");
+  const net = Array.from({ length: 18 }, (_, index) => shiftPeriod("2025-04", index)).map((period) => { const { netMinor, status } = row(period, ann); if (status !== "no_salary") post(ann, period); return netMinor; });
+  assert.deepEqual(net, [240_000, 240_000, 0, ...Array.from({ length: 13 }, () => 240_000), 300_000, 300_000]);
+});
+
+test("a salary lowered for months already posted is taken back only when it is asked for", () => {
+  const { b, employee, post, raise, row, paid, clean, linesOf } = books("Lowered LLC");
+  const lower = (employeeId: string, amountMinor: number, takeBack: boolean, fromPeriod = JAN) => saveSalary(b, u, {
+    id: listEmployeeSalaries(b, u, employeeId).find((salary) => salary.fromPeriod === fromPeriod)?.id, employeeId, fromPeriod, payDifference: true, takeBack, items: [{ itemId: BASIC, amountMinor }],
+  });
+  const preview = (employeeId: string, amountMinor: number) => previewSalaryDifference(b, u, { id: listEmployeeSalaries(b, u, employeeId).find((salary) => salary.fromPeriod === JAN)!.id, employeeId, fromPeriod: JAN, items: [{ itemId: BASIC, amountMinor }] } as never).paidAbove;
+  // 6,200 since 2023, posted for January and February; 7,000 from January with its difference; then 6,500 after all.
+  const ann = employee(620_000, { payMethod: "bank" });
+  post(ann, JAN, FEB);
+  raise(ann, JAN, 700_000);
+  assert.equal(row(MAR, ann).netMinor, 700_000 + 160_000);
+  post(ann, MAR);
+  assert.deepEqual(preview(ann, 650_000), { amountMinor: 150_000, label: "January 2026 to March 2026" });
+  lower(ann, 650_000, false);
+  assert.equal(row(APR, ann).netMinor, 650_000, "by itself nothing is taken back");
+  lower(ann, 650_000, true);
+  // 1,500.00 in all, 1,300.00 is a fifth of 6,500.00.
+  assert.deepEqual(linesOf(post(ann, APR)[0]), [["Basic Salary", 650_000], ["Part of: Salary paid too much, March 2026", -130_000]]);
+  assert.equal(row("2026-05", ann).netMinor, 630_000);
+  post(ann, "2026-05", "2026-06");
+  assert.equal(paid(), 6 * 650_000);
+  // The tick taken out again, or 7,000 after all: it is paid back.
+  lower(ann, 650_000, false);
+  assert.equal(row("2026-07", ann).netMinor, 800_000);
+  lower(ann, 650_000, true);
+  assert.equal(row("2026-07", ann).netMinor, 650_000);
+  clean();
+});
+
+test("what is taken back of a lowered salary goes by the days and the leave, and by what the payslip really paid", () => {
+  const { b, employee, post, unpaid, row, line, byHand, finalForm } = books("Lowered parts LLC");
+  const lower = (employeeId: string, amountMinor: number) => saveSalary(b, u, { employeeId, fromPeriod: JAN, takeBack: true, items: [{ itemId: BASIC, amountMinor }] });
+  // Three unpaid days in January: 27 of 30 parts of 300.00.
+  const ann = employee(900_000);
+  unpaid(ann, "2026-01-05", "2026-01-07");
+  post(ann, JAN);
+  lower(ann, 870_000);
+  assert.equal(row(FEB, ann).netMinor, 870_000 - 27_000);
+  // Leave entered late as well: due are 24 of 30 parts of 8,700.00, paid were 27 of 9,000.00.
+  unpaid(ann, "2026-01-12", "2026-01-14");
+  assert.equal(row(FEB, ann).netMinor, 870_000 - (810_000 - 696_000));
+  // Corrected on the payslip already.
+  const ben = employee(900_000);
+  byHand(ben, JAN, [line(BASIC, 870_000)], { id: post(ben, JAN)[0] });
+  lower(ben, 870_000);
+  assert.equal(row(FEB, ben).netMinor, 870_000);
+  // A final payslip takes it all.
+  const cid = employee(900_000);
+  post(cid, JAN);
+  lower(cid, 500_000);
+  assert.equal(row(FEB, cid).netMinor, 400_000);
+  assert.equal(signed(finalForm(cid, "2026-02-28").lines.filter((entry) => !isGratuity(entry))), 100_000);
 });
 
 /** Repeatable numbers from a seed. */

@@ -76,6 +76,8 @@ export const salaryInputSchema = z.object({
   items: salaryItems.refine((rows) => rows.some((row) => row.amountMinor > 0), "Enter at least one amount"),
   /** Pay what months already posted fall short by with the next payslip. */
   payDifference: z.boolean().default(false),
+  /** Take what months already posted paid above it off the next payslips. */
+  takeBack: z.boolean().default(false),
 });
 export type SalaryInput = z.input<typeof salaryInputSchema>;
 

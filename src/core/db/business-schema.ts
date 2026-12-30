@@ -3138,8 +3138,10 @@ export const employeeSalaries = sqliteTable(
     createdBy: text("created_by"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    /** What payslips already posted paid above it comes off the next ones. */
+    takeBack: integer("take_back", { mode: "boolean" }).notNull().default(false),
   },
-  (table) => [uniqueIndex("employee_salary_period_idx").on(table.employeeId, table.fromPeriod), check("employee_salary_pay_difference", sql`${table.payDifference} IN (0, 1)`)],
+  (table) => [uniqueIndex("employee_salary_period_idx").on(table.employeeId, table.fromPeriod), check("employee_salary_pay_difference", sql`${table.payDifference} IN (0, 1)`), check("employee_salary_take_back", sql`${table.takeBack} IN (0, 1)`)],
 );
 
 export const employeeSalaryItems = sqliteTable(

@@ -19,7 +19,9 @@ import { countedLeave } from "./unpaid-days";
  * changes after it is posted, the month is worked out again, compared with
  * what it was made from, and the difference goes on the next payslip:
  *  - a raise entered for months already paid, when it asks for its difference:
- *    one line for all of them. Pay is never taken back for a lower salary.
+ *    one line for all of them.
+ *  - a lower salary entered for months already paid, when it is to be taken
+ *    back (`takeBack`): by itself it never is.
  *  - leave or a first or last day that changed: a line for each month, which
  *    names the month it corrects (payslip_lines.corrects_period).
  * Nothing of it is stored before a payslip has it, so correcting or deleting
@@ -79,11 +81,26 @@ export type CorrectionOptions = {
   since?: string;
 };
 
-function readSources(sqlite: Sqlite, period: string, { employeeId, employeeIds, exceptPayslipId = "" }: CorrectionOptions, since = shiftPeriod(period, -12)) {
-  const params = { except: exceptPayslipId, since, until: period, ...(employeeId ? { employee: employeeId } : employeeIds ? { employees: JSON.stringify(employeeIds) } : {}) };
+/**
+ * How far back of the usual twelve months somebody's corrections go: to a salary
+ * that is taken back, and to a month the payslips of the last twelve were still
+ * taking back in parts.
+ */
+function readReach(sqlite: Sqlite, since: string, employeeId?: string) {
+  const who = employeeId ? "AND employee_id = @employee" : "";
+  return new Map((sqlite.prepare(`
+    SELECT employee_id AS id, MIN(period) AS period FROM (
+      SELECT employee_id, from_period AS period FROM employee_salaries WHERE take_back = 1 ${who}
+      UNION ALL SELECT p.employee_id, l.corrects_period FROM payslip_lines l INNER JOIN payslips p ON p.id = l.payslip_id WHERE l.corrects_period < @since AND p.period >= @since AND p.document_status <> 'void' ${who.replace("employee_id", "p.employee_id")}
+    ) GROUP BY employee_id HAVING MIN(period) < @since
+  `).all({ since, ...(employeeId ? { employee: employeeId } : {}) }) as { id: string; period: string }[]).map((row) => [row.id, row.period]));
+}
+
+function readSources(sqlite: Sqlite, period: string, { employeeId, employeeIds, exceptPayslipId = "" }: CorrectionOptions, since: string, reach: ReadonlyMap<string, string> = new Map()) {
+  const params = { except: exceptPayslipId, since, until: period, reach: JSON.stringify([...reach]), ...(employeeId ? { employee: employeeId } : employeeIds ? { employees: JSON.stringify(employeeIds) } : {}) };
   const who = employeeId ? "AND p.employee_id = @employee" : employeeIds ? "AND p.employee_id IN (SELECT value FROM json_each(@employees))" : "";
-  // A raise can reach further back than the leave and the dates looked at.
-  const window = "p.period <= @until AND (p.period >= @since OR p.period >= (SELECT MIN(s.from_period) FROM employee_salaries s WHERE s.employee_id = p.employee_id AND s.pay_difference = 1))";
+  // A raise can reach further back than the leave and the dates looked at, and so can what is taken back in parts.
+  const window = "p.period <= @until AND (p.period >= @since OR p.period >= (SELECT MIN(s.from_period) FROM employee_salaries s WHERE s.employee_id = p.employee_id AND s.pay_difference = 1) OR p.period >= (SELECT r.value ->> 1 FROM json_each(@reach) r WHERE r.value ->> 0 = p.employee_id))";
   const months = sqlite.prepare(`
     SELECT p.employee_id AS employeeId, p.period, MAX(p.salary_minor) AS salaryMinor, MAX(CASE WHEN p.salary_minor > 0 THEN p.paid_days END) AS paidDays, MAX(CASE WHEN p.salary_minor > 0 THEN p.leave_micros END) AS leaveMicros,
       COALESCE(SUM(CASE WHEN i.kind = 'unpaid_leave' AND l.corrects_period IS NULL THEN l.quantity_micros END), 0) AS takenMicros, COALESCE(SUM(CASE WHEN i.kind = 'unpaid_leave' AND l.corrects_period IS NULL THEN l.amount_minor END), 0) AS takenMinor
@@ -158,25 +175,37 @@ function correctionsOf(person: Person, salaries: readonly Salary[], sources: Sou
     overpaidMinor: paidSince.some((line) => line.period > period) ? Math.max(0, -left) : 0,
     label: labelOf(short),
   };
+  /** What a month was made for above the salary that is valid in it now, for days of it: never beyond what its payslip, perhaps corrected by hand, really paid. */
+  const overOf = (month: PostedMonth, days: number, unpaid: number) => {
+    const target = earned(salaryFor(salaries, month.period)?.items ?? []);
+    const paidDays = month.paidDays ?? employedDays(month.period, person.joiningDate, person.leavingDate);
+    return month.salaryMinor <= target ? 0 : Math.min(partOfMonth(month.salaryMinor - target, month.period, days, unpaid), Math.max(0, paidFor(month) - partOfMonth(target, month.period, paidDays, 0)));
+  };
   // The other way round, for whoever is told before a salary is corrected: made for more than the salary now says, and differences paid beyond what was short.
   const touched = options.above === undefined ? [] : worked.filter((month) => month.period >= options.above! && month.days > 0);
-  const made = touched.map((month) => ({ period: month.period, overMinor: partOfMonth(Math.max(0, month.salaryMinor - earned(salaryFor(salaries, month.period)?.items ?? [])), month.period, month.days, month.takenMicros) }));
+  const made = touched.map((month) => ({ period: month.period, overMinor: overOf(month, month.days, month.takenMicros) }));
   /** A later payslip made up for the month, and by more than it was short. */
   const madeUp = (at: string) => left < 0 && at >= first! && paidSince.some((line) => line.period > at);
   const above = touched.length ? { amountMinor: addMinor(made.map((month) => month.overMinor)) - left, label: labelOf(made.filter((month) => month.overMinor > 0 || madeUp(month.period))) } : null;
 
-  // Leave and dates, month by month.
+  // Differences paid beyond what the months were short, once the raise was lowered to be taken back: they belong to the month that paid them last.
+  const isTakenBack = (at: string) => salaryFor(salaries, at)?.takeBack === true;
+  const payer = left < 0 && !difference.overpaidMinor ? worked.findLast((month) => paidSince.some((line) => line.period === month.period)) ?? worked.at(-1) : undefined;
+  const beyond = payer && worked.some((month) => month.period >= first! && month.period <= payer.period && isTakenBack(month.period)) ? { period: payer.period, amountMinor: -left } : null;
+
+  // Leave, dates and salaries taken back, month by month.
   const until = lastDay ?? person.leavingDate;
   let unpaidMicros = 0;
   const earlier: MonthCorrection[] = [];
-  const add = (monthPeriod: string, owedMinor: number, days: { unpaidMicros: number; employed: number }) => {
+  const add = (monthPeriod: string, timeMinor: number, days: { unpaidMicros: number; employed: number }, overMinor = 0) => {
+    const owedMinor = timeMinor - overMinor;
     const done = sources.corrected.find((line) => line.period === monthPeriod);
     const amountMinor = owedMinor - (done?.amountMinor ?? 0);
     const micros = days.unpaidMicros - (done?.micros ?? 0);
     unpaidMicros += micros;
     if (!amountMinor) return;
-    const reason = days.employed === 0 ? (micros !== 0 && (micros > 0) === (amountMinor < 0) ? "leave" as const : "other" as const)
-      : done ? "other" as const
+    const reason = overMinor && !timeMinor && !micros && !days.employed ? (amountMinor < 0 ? "salary" as const : "other" as const) : days.employed === 0 ? (micros !== 0 && !overMinor && (micros > 0) === (amountMinor < 0) ? "leave" as const : "other" as const)
+      : done || overMinor ? "other" as const
         : days.employed < 0 && amountMinor < 0 && micros <= 0 && until?.startsWith(monthPeriod) ? "after_last_day" as const : (days.employed > 0) === (amountMinor > 0) ? "days" as const : "other" as const;
     earlier.push({ period: monthPeriod, amountMinor, reason, micros: reason === "leave" ? Math.abs(micros) : reason === "days" ? Math.abs(days.employed) * DAY : null, lastDay: reason === "after_last_day" ? until : null });
   };
@@ -184,8 +213,9 @@ function correctionsOf(person: Person, salaries: readonly Salary[], sources: Sou
     const { period: at, days, takenMicros: taken } = month;
     const now = employedDays(at, person.joiningDate, until);
     const { unchanged, fewest: few, most: many } = countedLeave(month, sources.recorded(at, until), now);
+    const over = (days: number, unpaid: number) => (isTakenBack(at) ? overOf(month, days, unpaid) : 0) + (beyond?.period === at ? beyond.amountMinor : 0);
     if (unchanged) {
-      add(at, 0, { unpaidMicros: 0, employed: 0 });
+      add(at, 0, { unpaidMicros: 0, employed: 0 }, over(days, taken));
       continue;
     }
     const paid = partOfMonth(month.full, at, days, taken);
@@ -197,7 +227,7 @@ function correctionsOf(person: Person, salaries: readonly Salary[], sources: Sou
       const gap = partOfMonth(month.full, at, now, used) - (paidFor(month) - month.takenMinor) - partOfMonth(month.raise, at, days, taken);
       owed = owed < 0 ? Math.min(0, Math.max(owed, gap)) : Math.max(0, Math.min(owed, gap));
     }
-    add(at, owed, { unpaidMicros: used - taken, employed: now - days });
+    add(at, owed, { unpaidMicros: used - taken, employed: now - days }, over(now, used));
   }
   // The month being made, when another payslip corrected it before (it was voided and is made again): that comes back here.
   if (period >= joined && !months.some((month) => month.period === period) && !sources.months.some((month) => month.period === period)) add(period, 0, { unpaidMicros: 0, employed: 0 });
@@ -207,22 +237,23 @@ function correctionsOf(person: Person, salaries: readonly Salary[], sources: Sou
 /** What a payslip of the month makes up for, per employee; those with nothing are left out. */
 export function readCorrections(sqlite: Sqlite, period: string, options: CorrectionOptions = {}): Map<string, Corrections> {
   const since = options.since ?? shiftPeriod(period, -12);
+  const reach = readReach(sqlite, since, options.employeeId);
   const paidLater = options.lastDay && options.employeeId ? new Set(sqlite.prepare(`SELECT p.period FROM payslips p WHERE p.employee_id = ? AND p.period > ? AND p.document_status = 'posted' AND p.salary_minor > 0 AND ${payslipPaidSql("p")} > 0`).pluck().all(options.employeeId, period) as string[]) : undefined;
-  const { months, corrected, differences } = readSources(sqlite, paidLater?.size ? [...paidLater].sort().at(-1)! : period, options, since);
+  const { months, corrected, differences } = readSources(sqlite, paidLater?.size ? [...paidLater].sort().at(-1)! : period, options, since, reach);
   const ids = [...new Set([...months, ...corrected, ...differences].map((row) => row.employeeId))];
   if (!ids.length) return new Map();
   const people = sqlite.prepare("SELECT id, joining_date AS joiningDate, leaving_date AS leavingDate FROM employees WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(ids)) as Person[];
   const salaries = readSalaries(sqlite, options.employeeId);
-  const recorded = recordedUnpaidLeave(sqlite, { since, until: period, employeeId: options.employeeId });
+  const recorded = recordedUnpaidLeave(sqlite, { since: [since, ...reach.values()].sort()[0], until: period, employeeId: options.employeeId });
   const [monthsOf, correctedOf, differencesOf] = [groupByEmployee(months), groupByEmployee(corrected), groupByEmployee(differences)];
   const moved = (person: Person) => (monthsOf.get(person.id) ?? []).some((month) => month.paidDays !== null && month.paidDays !== employedDays(month.period, person.joiningDate, options.lastDay ?? person.leavingDate));
-  const matters = people.filter((person) => options.lastDay || moved(person) || salaries.get(person.id)?.some((salary) => salary.payDifference));
+  const matters = people.filter((person) => options.lastDay || moved(person) || salaries.get(person.id)?.some((salary) => salary.payDifference || salary.takeBack));
   const linesOf = groupByEmployee(readSalaryLines(sqlite, matters.map((person) => person.id), options.exceptPayslipId));
   return new Map(people.flatMap((person): [string, Corrections][] => {
     const result = correctionsOf(person, salaries.get(person.id) ?? [], {
       months: monthsOf.get(person.id) ?? [], lines: linesOf.get(person.id) ?? [], corrected: correctedOf.get(person.id) ?? [], differences: differencesOf.get(person.id) ?? [],
       recorded: (month, lastDay) => recorded(person.id, month, lastDay), paidLater,
-    }, period, { lastDay: options.lastDay, since });
+    }, period, { lastDay: options.lastDay, since: reach.get(person.id) ?? since });
     return result.difference.amountMinor || result.difference.overpaidMinor || result.earlier.length || result.unpaidMicros ? [[person.id, result]] : [];
   }));
 }

@@ -218,7 +218,7 @@ export function getPayslipDefaults(businessId: string, userId: string, employeeI
   const salaryDone = final ? others.find(({ lines }) => holdsSalary(employee, lines, variable)) : undefined;
   const salary = !salaryDone ? month() : salaryDone.status === "posted" ? [...differenceLine(items, difference), ...correctionLines(items, earlier, basicAccountOf(employee))] : [];
   const pay = [...salary, ...(final?.lines ?? [])].sort((a, b) => Number(a.type === "deduction") - Number(b.type === "deduction"));
-  const lines = [...pay, ...advanceLines(advances, pay, itemOfKind(items, "advance")?.id ?? null, final ? { all: true } : { typed: readEntries(sqlite, period, employeeId).get(employeeId)?.advances })];
+  const lines = [...pay, ...advanceLines(advances, pay, itemOfKind(items, "advance")?.id ?? null, final ? { all: true } : { typed: readEntries(sqlite, period, employeeId).get(employeeId)?.advances, period })];
   // Switched off, but still part of this employee's pay.
   const inactiveItems = items.filter((entry) => !entry.isActive && lines.some((line) => line.itemId === entry.id)).map(({ id, name, type, accountId, kind, rateBasisPoints }) => ({ id, name, type, accountId, kind, rateBasisPoints }));
   /** The month's salary is on this draft, and so not among the lines of a final payslip. */

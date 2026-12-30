@@ -138,9 +138,10 @@ function draftNote({ employee, payslip, pay, advances }: Person) {
   const has = new Map<string, number>();
   for (const line of payslip!.lines) if (line.itemId && !line.correctsPeriod) has.set(line.itemId, (has.get(line.itemId) ?? 0) + line.amountMinor);
   const salary = new Set(employee.payItems.map((item) => item.itemId));
+  const tookBackMinor = -netOf(payslip!.lines.filter((line) => line.correctsPeriod && line.correctsPeriod !== pay.period));
   const missing = [
     // What earlier months are still owed counts the lines of this draft already: whatever is left came later.
-    ...payLines(pay).filter((line) => line.itemId && (line.correctsPeriod || (has.get(line.itemId) !== line.amountMinor && (salary.has(line.itemId) || !has.has(line.itemId))))).map((line) => line.description),
+    ...payLines({ ...pay, tookBackMinor }).filter((line) => line.itemId && (line.correctsPeriod || (has.get(line.itemId) !== line.amountMinor && (salary.has(line.itemId) || !has.has(line.itemId))))).map((line) => line.description),
     ...advances.filter((advance) => advance.proposedMinor > 0 && !payslip!.lines.some((line) => line.advanceId === advance.id)).map((advance) => `Advance ${advance.advanceNumber}`),
   ];
   return missing.length ? `This draft was made before these changes: ${missing.join(", ")}.` : null;
@@ -179,7 +180,7 @@ const payslipOf = (payslip: StoredPayslip) => ({
 function noteOf(person: Person, lines: readonly PayslipDraftLine[], netMinor: number, period: string, money: (minor: number) => string) {
   const { employee, payslip, pay } = person;
   if (netMinor < 0) return "The deductions are more than the pay.";
-  const law = deductionNote(wageOf(lines), employee.payMethod);
+  const law = deductionNote(wageOf(lines, period), employee.payMethod);
   if (payslip) return draftNote(person) ?? law;
   if (employee.payItems.length === 0) return employee.firstSalary ? `The salary starts in ${periodLabel(employee.firstSalary)}.` : lines.length ? "No salary is set: only what was typed is paid." : "No salary is set.";
   if (employee.leavingDate && employee.leavingDate <= periodEnd(period)) return `Last working day ${formatDate(employee.leavingDate)}. The final payslip with gratuity and unused leave is made under End of service.`;
