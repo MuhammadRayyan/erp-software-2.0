@@ -23,7 +23,7 @@ export type InventoryItemRow = {
   sku: string | null;
   name: string;
   unit_name: string;
-  item_type: string;
+  track_stock: number | boolean;
   sales_price_minor: number | null;
   purchase_price_minor: number | null;
   quantity_micros: number;
@@ -34,8 +34,8 @@ export type InventoryItemRow = {
   is_active: number | boolean;
 };
 
-/** A service, unless something of it is left in stock from before services were told apart. */
-const noStock = (item: InventoryItemRow) => item.item_type === "S" && Number(item.quantity_micros) === 0;
+/** Not tracked, and nothing of it left from before. */
+const noStock = (item: InventoryItemRow) => !item.track_stock && Number(item.quantity_micros) === 0;
 
 export function InventoryItemTable({
   businessId,

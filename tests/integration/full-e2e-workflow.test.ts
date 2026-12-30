@@ -140,6 +140,7 @@ test("Comprehensive ERP Full In-Depth Functional & Financial Verification", asyn
     assert.ok(locationId);
 
     itemId = saveInventoryItem(businessId, adminId, {
+      trackStock: true,
       name: "High Performance Server Blade X10",
       sku: "SRV-X10",
       description: "Enterprise Server Blade",

@@ -142,7 +142,7 @@ test("find & recode offers what each document's own form allows, and refuses the
 
 test("the account of an item comes from the item: its line can't be recoded", () => {
   const x = books();
-  const item = idOf(saveInventoryItem(x.b, u, { sku: "PUMP", name: "Pump", unitId: x.pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10", salesAccountId: SALES, inventoryAssetAccountId: STOCK, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
+  const item = idOf(saveInventoryItem(x.b, u, { trackStock: true, sku: "PUMP", name: "Pump", unitId: x.pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10", salesAccountId: SALES, inventoryAssetAccountId: STOCK, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
   x.bill([{ amount: "10", itemId: item }, { amount: "5" }]);
   const lines = F.findRecodableLines(x.b, u, {});
   assert.deepEqual(lines.map((line) => line.isStock).sort(), [false, true]);

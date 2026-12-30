@@ -321,10 +321,10 @@ export type OutstandingLine = {
  */
 export function outstandingLines(sqlite: Sqlite, side: FulfilmentSide, itemId?: string): OutstandingLine[] {
   const result: OutstandingLine[] = [];
-  const services = new Set(sqlite.prepare("SELECT id FROM inventory_items WHERE item_type = 'S'").pluck().all() as string[]);
+  const untracked = new Set(sqlite.prepare("SELECT id FROM inventory_items WHERE track_stock = 0").pluck().all() as string[]);
   const add = (source: OutstandingLine["source"], lines: readonly GroupedLine[], doneByLine: ReadonlyMap<string, number>) => {
     for (const line of lines) {
-      if (!line.itemId || line.asCost || services.has(line.itemId)) continue;
+      if (!line.itemId || line.asCost || untracked.has(line.itemId)) continue;
       const doneMicros = doneByLine.get(line.id) ?? 0;
       const leftMicros = Math.max(0, line.quantityMicros - doneMicros);
       if (leftMicros > 0) result.push({ lineId: line.id, documentId: line.parentId, source, itemId: line.itemId, quantityMicros: line.quantityMicros, doneMicros, leftMicros });

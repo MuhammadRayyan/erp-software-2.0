@@ -133,6 +133,7 @@ test("Without a second location no stock screen names one; a new item takes open
 
   await page.goto(`/b/${businessId}/inventory/items/new`);
   await page.getByLabel(/^Item name/).fill("Opening stock item");
+  await page.getByRole("checkbox", { name: "Track stock", exact: true }).click();
   await page.getByRole("checkbox", { name: "Opening stock", exact: true }).click();
   await expect(page.locator("#openingQuantity")).toBeFocused();
   await expect(page.locator("#openingLocationId")).toHaveCount(0);
@@ -197,8 +198,11 @@ test("Stock moves between locations from the item and the location page, and a t
 
   // Location now shows, prefilled with the default one.
   await page.goto(`/b/${businessId}/sales/delivery-notes/new`);
+  await expect(page.getByRole("checkbox", { name: "Update stock" })).toHaveCount(0); // not before an item is in stock
+  await selectComboboxOption(page, page.getByLabel("Line 1 inventory item"), "Opening stock item");
   await expect(page.locator("#locationId")).toContainText("Main Warehouse");
   await page.goto(`/b/${businessId}/inventory/items/new`);
+  await page.getByRole("checkbox", { name: "Track stock", exact: true }).click();
   await page.getByRole("checkbox", { name: "Opening stock", exact: true }).click();
   await expect(page.locator("#openingLocationId")).toContainText("Main Warehouse");
 

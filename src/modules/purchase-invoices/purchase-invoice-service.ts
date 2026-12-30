@@ -467,7 +467,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     ? context.sqlite.prepare(`SELECT id, code, name FROM projects WHERE id IN (${projectIds.map(() => '?').join(',')})`).all(...projectIds) as { id: string; code: string; name: string }[]
     : [];
   const itemRows = lineItemIds.length > 0
-    ? context.sqlite.prepare(`SELECT id, sku, name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name, item_type AS itemType FROM inventory_items WHERE id IN (${lineItemIds.map(() => '?').join(',')})`).all(...lineItemIds) as { id: string; sku: string | null; name: string; unit_name: string; itemType: string }[]
+    ? context.sqlite.prepare(`SELECT id, sku, name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name, item_type AS itemType, track_stock AS trackStock FROM inventory_items WHERE id IN (${lineItemIds.map(() => '?').join(',')})`).all(...lineItemIds) as { id: string; sku: string | null; name: string; unit_name: string; itemType: string; trackStock: number }[]
     : [];
 
   const accountById = new Map(accounts.map((row) => [row.id, row]));
@@ -484,7 +484,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
   const order = header.invoice.purchaseOrderId ? context.sqlite.prepare("SELECT id, order_number, status FROM purchase_orders WHERE id = ?").get(header.invoice.purchaseOrderId) as { id: string; order_number: string; status: string } | undefined : undefined;
   // Stock on the bill is received once posted goods receipts (against the bill or its order) cover every item. What it booked as a cost is in no stock.
   const billedByItem = new Map<string, number>();
-  for (const line of lines) if (line.itemId && itemById.get(line.itemId)?.itemType !== "S" && accountById.get(line.expenseAccountId)?.type !== "expense") billedByItem.set(line.itemId, (billedByItem.get(line.itemId) ?? 0) + line.quantityMicros);
+  for (const line of lines) if (line.itemId && itemById.get(line.itemId)?.trackStock && accountById.get(line.expenseAccountId)?.type !== "expense") billedByItem.set(line.itemId, (billedByItem.get(line.itemId) ?? 0) + line.quantityMicros);
   const receivedByItem = new Map(
     (context.sqlite.prepare(
       `SELECT grl.item_id, SUM(grl.quantity_micros) AS received_micros FROM goods_receipt_lines grl
@@ -620,9 +620,9 @@ export function savePurchaseInvoice(
   // The order is linked by its field only; a number typed in the reference never links.
   const effectivePurchaseOrderId = data.purchaseOrderId || ("purchaseOrderId" in input ? null : currentHeader?.purchaseOrderId) || null;
   const replacedId = currentHeader ? currentHeader.replacesInvoiceId : options?.replacesInvoiceId;
-  // What is received already decides where an item goes, whatever its type is by now.
+  // What is received already decides where an item goes, whether or not it is tracked by now.
   const itemAccounts = billItemAccounts(context.sqlite, data.lines.map((line) => line.itemId), {
-    billIds: [invoiceId, replacedId].filter((id) => id != null), receiptId: data.goodsReceiptId, orderId: effectivePurchaseOrderId, postedLines: posted.lines,
+    billIds: [invoiceId, replacedId].filter((id) => id != null), receiptId: data.goodsReceiptId, orderId: effectivePurchaseOrderId, postedLines: posted.lines, posted: currentHeader?.documentStatus === "posted",
   });
   const postedLines = currentHeader?.documentStatus === "posted" ? posted.lines : onDueSide(context.sqlite, posted.lines, itemAccounts);
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion, postedLines, itemAccounts });

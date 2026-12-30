@@ -74,7 +74,7 @@ const CONFIG = {
   },
 } as const;
 
-type Item = { id: string; sku: string | null; name: string; description: string | null; salesPriceMinor: number | null; purchasePriceMinor: number | null };
+type Item = { id: string; sku: string | null; name: string; description: string | null; salesPriceMinor: number | null; purchasePriceMinor: number | null; trackStock: boolean };
 type Project = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[]; customerName?: string | null };
 
 export type StockDocumentFormProps = {
@@ -95,6 +95,8 @@ export type StockDocumentFormProps = {
   termsOptions: TermsSectionOption[];
   /** The business keeps stock, or this document moved some. Off: proof only, and no word about stock. */
   stockKept: boolean;
+  /** This document moved stock: its form always says so. Else only once an item on it is tracked. */
+  movedStock: boolean;
   /** This person may post stock. */
   stockAvailable: boolean;
   currencies: { code: string; minorUnit: number }[];
@@ -133,6 +135,7 @@ export function StockDocumentForm({
   invoices,
   termsOptions,
   stockKept,
+  movedStock,
   stockAvailable,
   currencies,
   baseCurrency,
@@ -156,7 +159,10 @@ export function StockDocumentForm({
   const plainPrice = useMemo(() => ({ field: price.field, label: price.label, shown: pricesShown }), [price.field, price.label, pricesShown]);
 
   const partyId: string = useWatch({ control, name: party.field }) || "";
-  const updatesStock = Boolean(useWatch({ control, name: "updatesStock" }));
+  const tracked = useMemo(() => new Set(items.filter((item) => item.trackStock).map((item) => item.id)), [items]);
+  const hasStockItem = useWatch({ control, name: "lines", compute: (lines: { itemId?: string }[] | undefined) => Boolean(lines?.some((line) => tracked.has(line.itemId ?? ""))) });
+  const asksStock = stockKept && (movedStock || hasStockItem);
+  const updatesStock = Boolean(useWatch({ control, name: "updatesStock" })) && asksStock;
   // A goods receipt has no currency of its own: its costs are in the base currency.
   const currencyCode = (useWatch({ control, name: "currencyCode" }) as string | undefined) || baseCurrency;
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
@@ -176,7 +182,7 @@ export function StockDocumentForm({
     if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
     const missing = extras.missingRequired();
     if (missing) return refuseSave(setError, setServerError, `"${missing}" is required.`);
-    const result = await saveAnswer(config.save(businessId, documentId ?? null, { ...values, ...extras.payload(), ...(usesLocations && values.updatesStock ? {} : { locationId: "" }) }, intent));
+    const result = await saveAnswer(config.save(businessId, documentId ?? null, { ...values, ...extras.payload(), ...(usesLocations && updatesStock ? {} : { locationId: "" }) }, intent));
     if (!result) return;
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     const message = sectionServerError(result.fieldErrors) ?? result.error;
@@ -276,7 +282,7 @@ export function StockDocumentForm({
               />
             </div>
           )}
-          {stockKept && (stockAvailable || updatesStock) && (
+          {asksStock && (stockAvailable || updatesStock) && (
             <Controller
               control={control}
               name="updatesStock"

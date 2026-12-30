@@ -608,7 +608,7 @@ test("Expired is worked out from Valid until: on the badge, in the filter and th
 // ---------------------------------------------------------------- goods typed as text
 
 let skus = 0;
-const item = () => id(saveInventoryItem(b, u, { sku: `ONCE-${++skus}`, name: `Item ${skus}`, unitId: sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get(), salesPrice: "20", purchasePrice: "10", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
+const item = () => id(saveInventoryItem(b, u, { trackStock: true, sku: `ONCE-${++skus}`, name: `Item ${skus}`, unitId: sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get(), salesPrice: "20", purchasePrice: "10", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
 const deliver = (source: object, change: (lines: { description: string; quantity: string }[]) => unknown[] = (lines) => lines) => {
   const input = newDeliveryNoteInput(b, u, source);
   return saveDeliveryNote(b, u, { ...input, locationId, updatesStock: false, lines: change(input.lines as never) } as never, "post");

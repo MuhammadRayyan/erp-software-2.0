@@ -85,6 +85,7 @@ const bill = (lines: Line[] = [work], extra: object = {}, intent: "draft" | "pos
 const receipt = (invoiceId: string, amount: string) => createReceipt(b, u, { customerId, date: today, bankAccountId: BANK, amount, allocations: [{ invoiceId, amount }] } as never).id;
 const payment = (billId: string, amount: string, extra: object = {}) => createSupplierPayment(b, u, { supplierId, date: today, bankAccountId: BANK, amount, allocations: [{ invoiceId: billId, amount }], ...extra } as never).id;
 const newItem = (name: string) => idOf(saveInventoryItem(b, u, {
+  trackStock: true,
   sku: `CNC-${randomUUID().slice(0, 6)}`, name, unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: INCOME, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));

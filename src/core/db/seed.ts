@@ -378,7 +378,7 @@ export async function seedDemoData() {
       sku, name, description: "Compact Phase 4 demo inventory item", unitId: unitName,
       salesPrice, purchasePrice, salesAccountId: settings.defaultSalesAccountId,
       inventoryAssetAccountId: settings.defaultInventoryAssetAccountId,
-      costOfSalesAccountId: settings.defaultCostOfSalesAccountId, isActive: true,
+      costOfSalesAccountId: settings.defaultCostOfSalesAccountId, isActive: true, trackStock: true,
     });
   }
   const copperId = ensureInventoryItem("COPPER-CABLE", "Copper Cable", "m", "5.00", "3.00");

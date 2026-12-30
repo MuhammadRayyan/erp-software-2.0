@@ -150,6 +150,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     // Setup inventory item and initial stock via goods receipt
     const locId = saveInventoryLocation(businessId, userId, { name: "Main Hub", code: "HUB-1" });
     const itemId = saveInventoryItem(businessId, userId, {
+      trackStock: true,
       name: "Enterprise Server Node",
       sku: "SRV-NODE-01",
       unitId: "ea",
@@ -407,6 +408,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
       sqlite.prepare("SELECT id FROM tax_codes LIMIT 1").get()) as { id: string };
     const locId = saveInventoryLocation(businessId, userId, { name: "Purchasing Warehouse", code: "WH-2" });
     const itemId = saveInventoryItem(businessId, userId, {
+      trackStock: true,
       name: "DDR5 ECC RAM 64GB",
       sku: "RAM-DDR5-64G",
       unitId: "pcs",

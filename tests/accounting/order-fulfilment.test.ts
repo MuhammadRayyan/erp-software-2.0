@@ -50,6 +50,7 @@ const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck()
 let skus = 0;
 /** A fresh item, so no demo document touches its figures. */
 const newItem = (name: string) => id(saveInventoryItem(businessId, userId, {
+  trackStock: true,
   sku: `FUL-${++skus}`, name, unitId, salesPrice: "20.00", purchasePrice: "10.00",
   salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));

@@ -337,8 +337,8 @@ test("the purchase quote page lists its orders with what each is billed", () => 
 
 test("goods: a closed order still receives; editing it after a receipt keeps the receipt's lines; no quantity limits", () => {
   const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get() as string;
-  const itemId = id(saveInventoryItem(businessId, userId, { sku: "STEEL-12", name: "Steel bar 12mm", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
-  const otherItem = id(saveInventoryItem(businessId, userId, { sku: "STEEL-16", name: "Steel bar 16mm", unitId, salesPrice: "30.00", purchasePrice: "15.00", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
+  const itemId = id(saveInventoryItem(businessId, userId, { trackStock: true, sku: "STEEL-12", name: "Steel bar 12mm", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
+  const otherItem = id(saveInventoryItem(businessId, userId, { trackStock: true, sku: "STEEL-16", name: "Steel bar 16mm", unitId, salesPrice: "30.00", purchasePrice: "15.00", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
   const location = getDefaultInventoryLocation(businessId, userId)!;
   const orderId = newOrder([{ itemId, description: "Steel bar 12mm", quantity: "10", unitPrice: "10" }]);
   billFromOrder(orderId, "remaining");

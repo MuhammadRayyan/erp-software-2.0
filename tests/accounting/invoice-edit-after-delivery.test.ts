@@ -34,6 +34,7 @@ const otherCustomer = createCustomer(businessId, userId, { name: "Other Customer
 const supplierId = idOf(createSupplier(businessId, userId, { name: "Edit Supplier" } as never));
 const otherSupplier = idOf(createSupplier(businessId, userId, { name: "Other Supplier" } as never));
 const newItem = (name: string) => idOf(saveInventoryItem(businessId, userId, {
+  trackStock: true,
   sku: `EDL-${randomUUID().slice(0, 6)}`, name, unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));

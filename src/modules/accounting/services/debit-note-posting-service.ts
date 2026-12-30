@@ -21,7 +21,7 @@ type PostedDebitNoteLine = { id?: string; expenseAccountId: string; taxCodeId: s
 
 function buildJournalForDebitNote(sqlite: Database.Database, note: PostedDebitNote, noteLines: PostedDebitNoteLine[], goods: ReadonlyMap<string, DebitedGoods>) {
   const convertedLines = convertDocumentLinesToBase(noteLines, note.rate).lines;
-  const settings = sqlite.prepare(`SELECT accounts_payable_account_id, input_vat_account_id, vat_output_account_id, realized_fx_gain_account_id, realized_fx_loss_account_id FROM business_accounting_settings WHERE id = 'default'`).get() as { accounts_payable_account_id: string; input_vat_account_id: string; vat_output_account_id: string | null; realized_fx_gain_account_id: string | null; realized_fx_loss_account_id: string | null } | undefined;
+  const settings = sqlite.prepare(`SELECT accounts_payable_account_id, input_vat_account_id, vat_output_account_id, realized_fx_gain_account_id, realized_fx_loss_account_id, inventory_adjustment_account_id FROM business_accounting_settings WHERE id = 'default'`).get() as { accounts_payable_account_id: string; input_vat_account_id: string; vat_output_account_id: string | null; realized_fx_gain_account_id: string | null; realized_fx_loss_account_id: string | null; inventory_adjustment_account_id: string | null } | undefined;
   if (!settings?.accounts_payable_account_id) throw new Error("Accounts payable account is not configured.");
   if (!settings.input_vat_account_id) throw new Error("Input VAT account is not configured.");
   const taxRows = sqlite.prepare("SELECT id, vat_category, is_recoverable, sales_tax_account_id, purchase_tax_account_id FROM tax_codes").all() as { id: string; vat_category: string | null; is_recoverable: number; sales_tax_account_id: string | null; purchase_tax_account_id: string | null }[];
@@ -45,7 +45,8 @@ function buildJournalForDebitNote(sqlite: Database.Database, note: PostedDebitNo
         addProjectAmount(expenseCredits, item.inventoryAccountId, null, item.neverMinor);
         addProjectAmount(expenseCredits, item.costAccountId, projectId, neverMinor - item.neverMinor);
       }
-      addProjectAmount(expenseCredits, line.expenseAccountId, line.itemId ? null : projectId, amountMinor - neverMinor);
+      // Goods wait on the account of stock adjustments without a project; what the bill had as a cost comes off its project.
+      addProjectAmount(expenseCredits, line.expenseAccountId, line.itemId && line.expenseAccountId === settings.inventory_adjustment_account_id ? null : projectId, amountMinor - neverMinor);
     }
     if (line.baseTaxAmountMinor > 0) {
       if (taxCode?.is_recoverable) {

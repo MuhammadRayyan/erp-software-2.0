@@ -9,12 +9,13 @@ import { formatQuantityMicros } from "./inventory-format";
 /**
  * What a purchase invoice puts on the inventory account is what its goods
  * receipts bring into stock: the ledger and the stock value stay the same
- * amount although an item changes between goods and service. So
+ * amount although "Track stock" is turned on or off in between. So
  *
  *  - an item that a receipt brought into stock is booked there, also when it
- *    is a service by the time the bill comes;
+ *    isn't tracked any more by the time the bill comes;
  *  - what a bill booked as a cost is in no stock: a receipt of it is proof
- *    only, also when the item is goods by then.
+ *    only, also when the item is tracked by then;
+ *  - what came on paper only, before the bill, is a cost on that bill.
  */
 
 type Sqlite = Database.Database;
@@ -54,12 +55,13 @@ type PostedItemLine = { itemId: string | null; accountId: string };
 /**
  * The account each item of a bill belongs on: its own (`ITEM_PURCHASE_ACCOUNT_SQL`),
  * unless the bill's receipts, or those of its order that no other bill has, say
- * otherwise. `billIds`: the bill, and the one it is a corrected copy of, whose
+ * otherwise. What a posted bill has as a cost stays one when it is edited
+ * (`posted`); its corrected copy goes where the item belongs now. `billIds`: the bill, and the one it is a corrected copy of, whose
  * receipts it takes over; `postedLines`: as that was posted.
  */
-export function billItemAccounts(sqlite: Sqlite, itemIds: readonly (string | null | undefined)[], bill: { billIds: readonly string[]; receiptId?: string; orderId: string | null; postedLines: readonly PostedItemLine[] }): Map<string, string> {
-  const items = sqlite.prepare(`SELECT id, item_type AS itemType, inventory_asset_account_id AS stock, cost_of_sales_account_id AS cost, ${ITEM_PURCHASE_ACCOUNT_SQL} AS own
-      FROM inventory_items WHERE id IN (SELECT value FROM json_each(?))`).all(JSON.stringify([...new Set(itemIds.filter(Boolean))])) as { id: string; itemType: string; stock: string; cost: string; own: string }[];
+export function billItemAccounts(sqlite: Sqlite, itemIds: readonly (string | null | undefined)[], bill: { billIds: readonly string[]; receiptId?: string; orderId: string | null; postedLines: readonly PostedItemLine[]; posted?: boolean }): Map<string, string> {
+  const items = sqlite.prepare(`SELECT id, track_stock AS trackStock, inventory_asset_account_id AS stock, cost_of_sales_account_id AS cost, ${ITEM_PURCHASE_ACCOUNT_SQL} AS own
+      FROM inventory_items WHERE id IN (SELECT value FROM json_each(?))`).all(JSON.stringify([...new Set(itemIds.filter(Boolean))])) as { id: string; trackStock: number; stock: string; cost: string; own: string }[];
   if (!items.length) return new Map();
   const received = sqlite.prepare(`SELECT grl.item_id AS itemId, MAX(${MOVED}) AS moved FROM goods_receipts gr INNER JOIN goods_receipt_lines grl ON grl.goods_receipt_id = gr.id
       WHERE gr.document_status = 'posted' AND grl.item_id IS NOT NULL AND (gr.purchase_invoice_id IN (SELECT value FROM json_each(@bills)) OR gr.id = @receipt) GROUP BY 1`)
@@ -70,8 +72,8 @@ export function billItemAccounts(sqlite: Sqlite, itemIds: readonly (string | nul
   const wasCost = new Set(bill.postedLines.filter((line) => typeOf(line.accountId) === "expense").map((line) => line.itemId));
   return new Map(items.map((item) => {
     if (own.get(item.id) || (order && order.intoStock(item.id) > order.asGoods(item.id))) return [item.id, item.stock];
-    // Goods that came while the bill had them as a cost don't come again.
-    if (item.itemType !== "S" && wasCost.has(item.id) && (own.has(item.id) || (order?.onPaper(item.id) ?? 0) > 0)) return [item.id, item.cost];
+    // What came and is in no stock doesn't come again.
+    if (item.trackStock && (own.has(item.id) || (order && order.onPaper(item.id) > order.asCost(item.id)) || (bill.posted && wasCost.has(item.id)))) return [item.id, item.cost];
     return [item.id, item.own];
   }));
 }
@@ -125,7 +127,7 @@ export function linesBilledAsCost(sqlite: Sqlite, lines: readonly ReceiptLine[],
 export function notStockedNotice(sqlite: Sqlite, receiptId: string): string | null {
   const rows = sqlite.prepare(`SELECT DISTINCT i.name, pi.internal_number AS bill FROM goods_receipts gr
       INNER JOIN goods_receipt_lines grl ON grl.goods_receipt_id = gr.id AND NOT ${MOVED}
-      INNER JOIN inventory_items i ON i.id = grl.item_id AND i.item_type <> 'S'
+      INNER JOIN inventory_items i ON i.id = grl.item_id AND i.track_stock = 1
       INNER JOIN purchase_invoices pi ON pi.document_status = 'posted' AND CASE WHEN gr.purchase_invoice_id IS NULL THEN pi.purchase_order_id = gr.purchase_order_id ELSE pi.id = gr.purchase_invoice_id END
       INNER JOIN purchase_invoice_lines pil ON pil.purchase_invoice_id = pi.id AND pil.item_id = i.id AND NOT ${onInventorySql("pil")}
       WHERE gr.id = ? AND gr.document_status = 'posted' AND gr.updates_stock = 1 ORDER BY grl.position`).all(receiptId) as { name: string; bill: string }[];

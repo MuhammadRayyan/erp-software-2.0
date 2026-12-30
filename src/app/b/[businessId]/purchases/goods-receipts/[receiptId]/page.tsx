@@ -36,7 +36,7 @@ export default async function GoodsReceiptPage({ params }: {
       number={number}
       status={status}
       date={String(document.date)}
-      location={document.updates_stock && document.location_code ? `${document.location_code} ${document.location_name}` : null}
+      location={(status === "posted" ? record.movedStock : document.updates_stock) && document.location_code ? `${document.location_code} ${document.location_name}` : null}
       party={{ name: String(document.supplier_name), href: `/b/${businessId}/suppliers/${document.supplier_id}` }}
       linked={[
         { key: "quote", label: "Purchase quote", id: document.purchase_quote_id, number: document.quote_number, path: "purchases/quotes" },

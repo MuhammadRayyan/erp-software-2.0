@@ -1,7 +1,7 @@
 import { keepVersion } from "@/modules/history/history-service";
 import type Database from "better-sqlite3";
 import { addMinor } from "../calculations/money";
-import { addAmount, addProjectAmount, keptAccountIds, ProjectAmount } from "./posting-helpers";
+import { addAmount, addProjectAmount, costAccountCheck, keptAccountIds, ProjectAmount } from "./posting-helpers";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import { storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
@@ -100,6 +100,7 @@ function buildJournalForPurchaseInvoice(sqlite: Database.Database, invoice: Post
   if (!settings.input_vat_account_id) throw new Error("Input VAT account is not configured.");
   const taxRows = sqlite.prepare("SELECT id, vat_category, is_recoverable, sales_tax_account_id, purchase_tax_account_id FROM tax_codes").all() as { id: string; vat_category: string | null; is_recoverable: number; sales_tax_account_id: string | null; purchase_tax_account_id: string | null }[];
   const taxById = new Map(taxRows.map((row) => [row.id, row]));
+  const isCost = costAccountCheck(sqlite);
   const expenseDebits = new Map<string, ProjectAmount>();
   const taxDebits = new Map<string, number>();
   const taxCredits = new Map<string, number>();
@@ -108,7 +109,7 @@ function buildJournalForPurchaseInvoice(sqlite: Database.Database, invoice: Post
     if (!line.expenseAccountId) throw new Error("Purchase invoice line has no expense or inventory asset account.");
     const taxCode = taxById.get(line.taxCodeId);
     const nonRecoverableTax = taxCode?.is_recoverable ? 0 : line.baseTaxAmountMinor;
-    addProjectAmount(expenseDebits, line.expenseAccountId, line.itemId ? null : line.projectId ?? null, line.baseNetAmountMinor + nonRecoverableTax);
+    addProjectAmount(expenseDebits, line.expenseAccountId, line.itemId && !isCost(line.expenseAccountId) ? null : line.projectId ?? null, line.baseNetAmountMinor + nonRecoverableTax);
     if (line.baseTaxAmountMinor > 0) {
       if (taxCode?.is_recoverable) {
         const accountId = taxCode.purchase_tax_account_id ?? settings.input_vat_account_id;

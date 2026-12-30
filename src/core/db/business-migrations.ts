@@ -561,6 +561,12 @@ export const businessMigrations = [
     name: "finish_walkthrough",
     up: finishWalkthrough,
   },
+  {
+    // An item is kept in stock only when its "Track stock" is ticked.
+    version: 99,
+    name: "track_stock",
+    up: migrateTrackStock,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -1133,6 +1139,16 @@ export function migrateDatedSalaries(sqlite: Database.Database) {
 /** v98: each module adds its own function here until the version is released. */
 export function finishWalkthrough(sqlite: Database.Database) {
   finishEmployees(sqlite);
+}
+
+/**
+ * inventory_items.track_stock: on for goods that ever moved (opening stock is
+ * a movement too), off for the others and for services. Entries, movements and
+ * the accounts of posted lines stay as they are.
+ */
+export function migrateTrackStock(sqlite: Database.Database) {
+  addColumnIfMissing(sqlite, "inventory_items", "track_stock", "INTEGER NOT NULL DEFAULT 0");
+  sqlite.exec("UPDATE inventory_items SET track_stock = 1 WHERE item_type <> 'S' AND EXISTS (SELECT 1 FROM inventory_movements m WHERE m.item_id = inventory_items.id)");
 }
 
 /**

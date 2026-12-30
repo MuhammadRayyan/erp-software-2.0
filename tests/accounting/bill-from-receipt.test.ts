@@ -52,6 +52,7 @@ const supplierId = newSupplier("Receipt Supplier LLC");
 const customerId = idOf(createCustomer(businessId, userId, { name: "Receipt Customer", isActive: true } as never));
 const projectId = idOf(createProject(businessId, userId, { name: "Tower", code: "TWR", customerId, status: "active" } as never));
 const newItem = (name: string, purchasePrice = "10") => idOf(saveInventoryItem(businessId, userId, {
+  trackStock: true,
   sku: `BFR-${randomUUID().slice(0, 6)}`, name, unitId, salesPrice: "20", purchasePrice,
   salesAccountId: "acct-sales-4000", inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));

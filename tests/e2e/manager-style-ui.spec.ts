@@ -256,6 +256,7 @@ test.describe("Manager-style UI", () => {
     }
     for (const [path, boxes] of forms) {
       await page.goto(`/b/${businessId}${path}`);
+      if (path === "/inventory/items/new") await page.getByRole("checkbox", { name: "Track stock", exact: true }).click();
       for (const name of boxes) {
         const box = page.locator("main").getByRole("checkbox", { name, exact: true });
         await expect(box, `${path}: ${name}`).toBeVisible();

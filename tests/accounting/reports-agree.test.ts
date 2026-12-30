@@ -359,7 +359,7 @@ test("Sales by item: an order invoiced in parts counts its goods once", () => {
   const { b, sqlite } = books;
   const customer = books.customer("Contractor");
   const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get();
-  const item = idOf(saveInventoryItem(b, user, { sku: "GEN", name: "Generator", unitId, salesPrice: "2618.93", purchasePrice: "1000", salesAccountId: SALES, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
+  const item = idOf(saveInventoryItem(b, user, { trackStock: true, sku: "GEN", name: "Generator", unitId, salesPrice: "2618.93", purchasePrice: "1000", salesAccountId: SALES, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
   const order = (quantity: string) => orders.saveSalesOrder(b, user, { customerId: customer, date: ago(30), lines: [
     { itemId: item, description: "Generator", quantity, unitPrice: "2618.93", discountType: "none", discountValue: "0", taxCodeId: VAT_SALES },
     { description: "Transport", quantity: "1", unitPrice: "1821.64", discountType: "none", discountValue: "0", taxCodeId: VAT_SALES },

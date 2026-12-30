@@ -51,6 +51,7 @@ const supplierId = idOf(createSupplier(b, u, { name: "Link Supplier" } as never)
 const projectId = idOf(createProject(b, u, { name: "Marina Tower", code: "MAR", customerId, status: "active" } as never));
 
 const newItem = (name: string) => idOf(saveInventoryItem(b, u, {
+  trackStock: true,
   sku: `LNK-${randomUUID().slice(0, 6)}`, name, unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: INCOME, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));

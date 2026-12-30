@@ -138,8 +138,8 @@ export function reallocateCategoryVat<T extends { id: string; taxCodeId: string;
   return lines;
 }
 
-/** Where buying an item goes: goods into inventory, a service straight into its cost, since it is never in stock. */
-export const ITEM_PURCHASE_ACCOUNT_SQL = "CASE WHEN item_type = 'S' THEN cost_of_sales_account_id ELSE inventory_asset_account_id END";
+/** Where buying an item goes: into inventory when its stock is tracked, else straight into its cost. */
+export const ITEM_PURCHASE_ACCOUNT_SQL = "CASE WHEN track_stock = 1 THEN inventory_asset_account_id ELSE cost_of_sales_account_id END";
 
 export function calculateLines(
   sqlite: any,
