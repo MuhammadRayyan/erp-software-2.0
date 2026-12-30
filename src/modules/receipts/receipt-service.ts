@@ -2,6 +2,7 @@ import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { countEdits } from "@/modules/history/history-service";
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
+import type { CloseAs } from "@/modules/settlement/closed-rest";
 import { allocationEngine } from "@/modules/settlement/settlement-engine";
 import {
   applySettlementDocumentCredit,
@@ -139,6 +140,10 @@ type ReceiptDetailRecord = {
   base_amount_minor: number;
   released_carrying_amount_minor: number;
   realized_fx_amount_minor: number;
+  closed_minor: number;
+  base_closed_minor: number;
+  closed_as: CloseAs | null;
+  closed_document_id: string | null;
   reference: string | null;
   description: string | null;
   document_status: "draft" | "pending_approval" | "posted" | "void";

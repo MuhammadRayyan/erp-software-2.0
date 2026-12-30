@@ -5,9 +5,8 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { createHash, randomUUID } from "node:crypto";
 import { refuseChanged } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
-import Decimal from "decimal.js";
 import { formatDate, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
-import { convertToBase, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { convertToBase, impliedRate, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { bankAccountCurrency, type BankCurrency } from "./bank-currency";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
@@ -29,12 +28,6 @@ function spotRate(sqlite: Sqlite, currency: BankCurrency, date: string) {
   } catch {
     return null;
   }
-}
-
-function impliedRate(baseMinor: number, baseMinorUnit: number, foreignMinor: number, foreignMinorUnit: number) {
-  return new Decimal(baseMinor).div(new Decimal(10).pow(baseMinorUnit))
-    .div(new Decimal(foreignMinor).div(new Decimal(10).pow(foreignMinorUnit)))
-    .toDecimalPlaces(8).toString();
 }
 
 /**

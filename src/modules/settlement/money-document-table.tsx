@@ -117,7 +117,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         cell: ({ row: { original: row } }: Cell) => <DocumentRowMenu row={row} />,
       },
     ];
-  }, [baseCurrency, businessId, config, foreign, page.customFields]);
+  }, [baseCurrency, businessId, config, foreign, kindOf, page.customFields]);
 
   const csvColumns = useMemo(() => [
     { header: `${config.numberHeader} #`, accessorKey: "number" },
@@ -131,7 +131,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
     { header: "Currency", accessorKey: "currencyCode" },
     { header: `In ${baseCurrency}`, accessorFn: (row: MoneyDocumentRow) => minorToDecimalString(row.baseMinor, baseCurrency) },
     { header: "Status", accessorFn: (row: MoneyDocumentRow) => statusLabel(row.status) },
-  ], [baseCurrency, config]);
+  ], [baseCurrency, config, kindOf]);
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
   const table = useTable({

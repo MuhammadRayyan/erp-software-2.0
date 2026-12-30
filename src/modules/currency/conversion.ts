@@ -91,6 +91,11 @@ export function roundCurrencyAmount(value: Decimal.Value, minorUnit: number) {
   return new Decimal(value).toDecimalPlaces(minorUnit, Decimal.ROUND_HALF_UP).toFixed(minorUnit);
 }
 
+/** The rate two amounts of the same money stand for: base-currency units for one foreign unit. */
+export function impliedRate(baseMinor: number, baseMinorUnit: number, foreignMinor: number, foreignMinorUnit: number) {
+  return new Decimal(baseMinor).div(powerOfTen(baseMinorUnit)).div(new Decimal(foreignMinor).div(powerOfTen(foreignMinorUnit))).toDecimalPlaces(12).toFixed();
+}
+
 /** rate_to_base is always base-currency units for one foreign-currency unit. */
 export function convertToBase(
   foreignAmountMinor: number,

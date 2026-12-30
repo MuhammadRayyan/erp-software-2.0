@@ -30,7 +30,7 @@ import { RefundForm } from "./refund-form";
 import { getRefundFormData } from "./refund-form-data";
 
 export type MoneyFormQuery = Partial<Record<
-  "made" | "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "rate" | "date" | "reference" | "description"
+  "made" | "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "rate" | "bankAmount" | "date" | "reference" | "description"
   /** Other money to make a copy of. */
   | "copyOf",
   string
@@ -79,6 +79,7 @@ function startingValues(context: Context, kind: MoneyKind, options: FormOptions,
     exchangeRateDate: foreign ? "" : date,
     exchangeRateSource: foreign ? "" as const : "Base" as const,
     ...typedRate(currencyCode, date, context),
+    bankAmount: foreign && query.currency === currencyCode ? query.bankAmount ?? "" : "",
     reference: query.reference ?? "",
     description: query.description ?? "",
   };

@@ -7,7 +7,7 @@ import type { DocumentLink } from "@/lib/document-links";
 import type { HeldMoneyField, MoneyLock } from "@/modules/settlement/settlement-edit-lock";
 import { NoneYet } from "@/components/none-yet";
 import { partyOptions } from "@/components/documents/party-options";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useWatch, type Resolver } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
 import { saveAnswer } from "@/lib/action-result";
@@ -38,6 +38,8 @@ import {
   type DocumentCurrencyOption,
   type DocumentRateOption,
 } from "@/modules/currency/document-currency-fields";
+import { BankAmountField } from "@/modules/currency/bank-amount-field";
+import { ClosedRestChoice, useAskToClose } from "./closed-rest-choice";
 import { MoneyKindSwitch, type MoneyKindChoice } from "./money-kind-switch";
 import {
   allocateFifo,
@@ -64,6 +66,10 @@ export type SettlementFormValues = {
   exchangeRateToBase: string;
   exchangeRateDate: string;
   exchangeRateSource: string;
+  /** What arrived in the account in the base currency, as typed; empty while it follows from the rate. */
+  bankAmount: string;
+  /** What becomes of the rest of an invoice paid a little less; empty: still owed. */
+  closeAs: string;
   allocations: Record<string, string>;
   /** The one invoice it was opened from. */
   firstDocumentId?: string;
@@ -86,6 +92,8 @@ export type SettlementSubmitPayload = {
   exchangeRateToBase: string;
   exchangeRateDate: string;
   exchangeRateSource: string;
+  bankAmount: string;
+  closeAs: string;
   allocations: { invoiceId: string; amount: string }[];
 } & DocumentExtras;
 
@@ -119,8 +127,8 @@ const EMPLOYEE = {
   counterpartyKind: "employee",
   chooseCounterparty: "Choose an employee",
 } as const;
-const MONEY_IN = { bankLabel: "Paid into", amountLabel: "Amount received", totalLabel: "Total received" };
-const MONEY_OUT = { bankLabel: "Paid from", amountLabel: "Amount paid", totalLabel: "Total paid" };
+const MONEY_IN = { bankLabel: "Paid into", bankAmountLabel: "Arrived in", amountLabel: "Amount received", totalLabel: "Total received" };
+const MONEY_OUT = { bankLabel: "Paid from", bankAmountLabel: "Taken from", amountLabel: "Amount paid", totalLabel: "Total paid" };
 const REFUND = {
   sectionTitle: "Refund details",
   dateLabel: "Refund date",
@@ -240,6 +248,8 @@ export interface SettlementAllocationFormProps {
   editing?: { posted: boolean; /** Paid back already, so not unused any more. */ refundedMinor?: number; /** What of it can't be changed any more (`moneyEditLock`): those fields are grey. */ lock?: MoneyLock | null };
   formExtras?: DocumentFormExtras;
   cancelHref: string;
+  /** Recorded from a bank line: its amount is what the account shows. */
+  fromLine?: boolean;
   onSubmitAction: (payload: SettlementSubmitPayload) => Promise<SettlementSubmitResult>;
 }
 
@@ -326,6 +336,7 @@ export function SettlementAllocationForm({
   editing,
   formExtras,
   cancelHref,
+  fromLine = false,
   onSubmitAction,
 }: SettlementAllocationFormProps) {
   const copy = COPY[kind];
@@ -367,7 +378,10 @@ export function SettlementAllocationForm({
   const exchangeRateToBase = useWatch({ control, name: "exchangeRateToBase" }) || "";
   const exchangeRateDate = useWatch({ control, name: "exchangeRateDate" }) || "";
   const exchangeRateSource = useWatch({ control, name: "exchangeRateSource" }) || "";
+  const bankAmount = useWatch({ control, name: "bankAmount" }) || "";
+  const closeAs = useWatch({ control, name: "closeAs" }) || "";
   const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
+  const { ask: askToClose, dialog: closeQuestion } = useAskToClose();
   const settlementDate = useWatch({ control, name: "date" }) || "";
   const rawWatchedAllocations = useWatch({ control, name: "allocations" });
   const watchedAllocations = useMemo(() => rawWatchedAllocations ?? {}, [rawWatchedAllocations]);
@@ -428,11 +442,24 @@ export function SettlementAllocationForm({
   /** The invoices, and what was paid back already, take more than there is. */
   const tooMuchText = (usedMinor: number, amountMinor: number) => `The invoices ${refundedMinor > 0 ? "and refunds " : ""}take ${formatMoney(usedMinor + refundedMinor, currencyCode, minorUnit)}, more than the ${formatMoney(amountMinor, currencyCode, minorUnit)} ${copy.refund ? "" : copy.moneyTyped}.`;
 
+  const baseMinorUnit = currencies.find((c) => c.code === currency)?.minorUnit ?? 2;
+  // Euros into a dirham account: the statement says dirhams. A refund goes by the rate.
+  const asksBankAmount = !refund && currencyCode !== currency && Boolean(selectedBankAccountId) && !accountCurrency(selectedBankAccountId);
+  const setRate = useCallback((rate: { exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: string }) => {
+    for (const field of ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] as const) setValue(field, rate[field], { shouldDirty: true });
+  }, [setValue]);
+
+  // Everything received is used, and one invoice is still short of it: what becomes of the rest?
+  const paid = filteredDocuments.map((doc) => ({ doc, minor: safeParseMinorAmount(watchedAllocations[doc.id], doc.minorUnit) })).filter((row) => row.minor > 0);
+  const shortOnes = paid.filter((row) => row.minor < row.doc.balanceMinor);
+  const short = !refund && !heldLines && refundedMinor === 0 && totalAmountMinor > 0 && totalAllocatedMinor === totalAmountMinor && shortOnes.length === 1 ? shortOnes[0] : null;
+  const restMinor = short ? short.doc.balanceMinor - short.minor : 0;
+
   /** An amount as the chosen account pays it; null until there is a rate for it. */
   function inAccountCurrency(amount: string) {
     const minor = safeParseMinorAmount(amount, minorUnit);
     if ((accountCurrency(selectedBankAccountId) ?? currency) === currencyCode) return minor;
-    return hasRate(exchangeRateToBase) ? convertToBase(minor, minorUnit, currencies.find((c) => c.code === currency)?.minorUnit ?? 2, exchangeRateToBase) : null;
+    return hasRate(exchangeRateToBase) ? convertToBase(minor, minorUnit, baseMinorUnit, exchangeRateToBase) : null;
   }
 
   /** Opened from one invoice, that one is paid first. */
@@ -481,12 +508,24 @@ export function SettlementAllocationForm({
       ? currencyCode
       : openForCounterparty[0]?.currencyCode ?? currencyCode;
     rowsByHand.current = false;
-    if (amountByHand.current) spread(watchedAmount, documentsOf(documents, newId, targetCode));
+    const amount = carryLine(targetCode);
+    if (amountByHand.current) spread(amount, documentsOf(documents, newId, targetCode));
     else setValue("amount", "", { shouldDirty: true });
     if (targetCode !== currencyCode) switchCurrency(targetCode);
   }
 
+  /** The amount in the currency it changes to. A bank line in dirhams stays what arrived: the euros are those of the invoices. */
+  function carryLine(code: string) {
+    if (!fromLine || code === currencyCode || accountCurrency(selectedBankAccountId)) return watchedAmount;
+    const [amount, arrived] = currencyCode === currency ? ["", watchedAmount] : [bankAmount, ""];
+    amountByHand.current = Boolean(amount);
+    setValue("amount", amount, { shouldDirty: true });
+    setValue("bankAmount", arrived, { shouldDirty: true });
+    return amount;
+  }
+
   function switchCurrency(code: string) {
+    if (!fromLine) setValue("bankAmount", "");
     setValue("currencyCode", code, { shouldDirty: true });
     setValue("exchangeRateToBase", code === currency ? "1" : "");
     setValue("exchangeRateDate", code === currency ? settlementDate : "");
@@ -507,7 +546,8 @@ export function SettlementAllocationForm({
   function startLinesIn(code: string) {
     setValue("allocations", {}, { shouldDirty: true });
     rowsByHand.current = false;
-    if (amountByHand.current) spread(watchedAmount, documentsOf(documents, counterpartyId, code));
+    const amount = carryLine(code);
+    if (amountByHand.current) spread(amount, documentsOf(documents, counterpartyId, code));
     else setValue("amount", "", { shouldDirty: true });
   }
 
@@ -553,7 +593,13 @@ export function SettlementAllocationForm({
       return;
     }
 
+    if (asksBankAmount && !hasRate(values.exchangeRateToBase)) return setError("bankAmount", { message: "Enter the amount on the bank statement" });
     if (await currencyFields.current?.confirmRate() === false) return;
+    const closing = heldLines ? initial.closeAs : short ? values.closeAs : "";
+    if (short && closing && closing !== initial.closeAs && !(await askToClose({
+      as: closing, number: short.doc.documentNumber, amount: formatMoney(restMinor, currencyCode, minorUnit),
+      baseMinor: currencyCode === currency ? restMinor : hasRate(values.exchangeRateToBase) ? convertToBase(restMinor, minorUnit, baseMinorUnit, values.exchangeRateToBase) : null,
+    }))) return;
     const result = await saveAnswer(onSubmitAction({
       counterpartyId: values.counterpartyId,
       bankAccountId: values.bankAccountId,
@@ -565,6 +611,8 @@ export function SettlementAllocationForm({
       exchangeRateToBase: values.exchangeRateToBase,
       exchangeRateDate: values.exchangeRateDate,
       exchangeRateSource: values.exchangeRateSource,
+      bankAmount: asksBankAmount ? values.bankAmount : "",
+      closeAs: closing,
       allocations: finalAllocations,
       ...extras.payload(),
     }));
@@ -595,9 +643,10 @@ export function SettlementAllocationForm({
         <MoneyKindSwitch
           choice={choice}
           typed={() => {
-            const { currencyCode, description, ...values } = form.getValues();
+            const { currencyCode, description, closeAs: _closeAs, bankAmount: arrived, ...values } = form.getValues();
+            void _closeAs;
             // An employee's receipt has no description: one typed before waits in the address.
-            return { ...values, currency: currencyCode, rate: values.exchangeRateSource === "Typed" ? values.exchangeRateToBase : "", description: isPayroll ? undefined : description };
+            return { ...values, bankAmount: asksBankAmount ? arrived : "", currency: currencyCode, rate: values.exchangeRateSource === "Typed" ? values.exchangeRateToBase : "", description: isPayroll ? undefined : description };
           }}
           onSwitch={form.unfinished.forget}
         />
@@ -664,10 +713,15 @@ export function SettlementAllocationForm({
             exchangeRateDate={exchangeRateDate}
             exchangeRateSource={exchangeRateSource}
             relevantDate={settlementDate}
-            disabled={editing?.posted}
+            lockCurrency={editing?.posted}
+            // What was paid back goes by the rate it came in at, and a refund keeps its own.
+            disabled={editing?.posted && (Boolean(refund) || refundedMinor > 0 || heldAmount)}
+            keepRate={editing?.posted}
+            hide={asksBankAmount ? { field: "bankAmount", what: "rate" } : undefined}
             bankRate
             onChange={(field, val, byHand) => {
               if (field === "currencyCode" && val !== currencyCode) {
+                if (!fromLine) setValue("bankAmount", "");
                 startLinesIn(val);
                 const own = accountCurrency(selectedBankAccountId);
                 if (own && own !== val) setValue("bankAccountId", (bankAccounts.find((a) => a.currencyCode === val) ?? bankAccounts.find((a) => !a.currencyCode))?.id ?? "", { shouldDirty: true });
@@ -696,6 +750,24 @@ export function SettlementAllocationForm({
             />
             <FieldError name="amount" message={errors.amount?.message} />
           </div>
+
+          {asksBankAmount && <BankAmountField
+            id="bankAmount"
+            label={`${copy.bankAmountLabel} ${bankAccounts.find((a) => a.id === selectedBankAccountId)?.name ?? "the bank"}`}
+            baseCurrencyCode={currency}
+            baseMinorUnit={baseMinorUnit}
+            currencyCode={currencyCode}
+            minorUnit={minorUnit}
+            amountMinor={totalAmountMinor}
+            rate={exchangeRateToBase}
+            rateDate={exchangeRateDate}
+            date={settlementDate}
+            value={bankAmount}
+            readOnly={heldAmount || (editing?.posted && refundedMinor > 0)}
+            error={errors.bankAmount?.message}
+            onChange={(value) => setValue("bankAmount", value, { shouldDirty: true, shouldValidate: isSubmitted })}
+            onRate={setRate}
+          />}
 
           <div className="space-y-1.5">
             <div className="mb-0.5 flex items-center gap-1.5">
@@ -892,6 +964,17 @@ export function SettlementAllocationForm({
           </div>
         )}
 
+        {short && (
+          <div className="mt-4">
+            <ClosedRestChoice
+              side={kind === "customer_receipt" ? "customer" : "supplier"}
+              rest={`${short.doc.documentNumber}: ${formatMoney(restMinor, currencyCode, minorUnit)} left`}
+              value={closeAs}
+              onChange={(value) => setValue("closeAs", value, { shouldDirty: true })}
+            />
+          </div>
+        )}
+
         {refund && counterpartyId && filteredDocuments.length > 0 && totalAmountMinor > totalCreditMinor && (
           <Callout tone="danger" icon={AlertTriangle} role="alert" className="mt-3">
             {refund.tooMuch(formatMoney(totalAmountMinor, currencyCode, minorUnit), counterpartyName)}
@@ -933,6 +1016,7 @@ export function SettlementAllocationForm({
           </Button>
         )}
       </DocumentFormFooter>
+      {closeQuestion}
     </form>
     </>
   );

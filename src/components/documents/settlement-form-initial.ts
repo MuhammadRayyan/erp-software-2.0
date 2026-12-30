@@ -13,6 +13,8 @@ type SettlementInputLike = {
   exchangeRateToBase?: string;
   exchangeRateDate?: string;
   exchangeRateSource?: string;
+  bankAmount?: string;
+  closeAs?: string;
   allocations?: { invoiceId?: string; amount?: string }[];
 };
 
@@ -48,6 +50,8 @@ export function settlementFormInitial(
     exchangeRateToBase: initial.exchangeRateToBase ?? "1",
     exchangeRateDate: initial.exchangeRateDate ?? "",
     exchangeRateSource: initial.exchangeRateSource ?? "",
+    bankAmount: initial.bankAmount ?? "",
+    closeAs: initial.closeAs ?? "",
     allocations,
     firstDocumentId: singleDocumentId || undefined,
   };
@@ -65,6 +69,8 @@ export function settlementPayloadFields(payload: SettlementSubmitPayload) {
     exchangeRateToBase: payload.exchangeRateToBase,
     exchangeRateDate: payload.exchangeRateDate,
     exchangeRateSource: payload.exchangeRateSource,
+    bankAmount: payload.bankAmount,
+    closeAs: payload.closeAs,
     allocations: payload.allocations,
     ...(payload.customFields ? { customFields: payload.customFields } : {}),
     /** The one settled document when there is exactly one allocation. */

@@ -1,6 +1,7 @@
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
 import { DetourLink } from "@/components/detour-link";
+import { closedText } from "@/modules/settlement/closed-words";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { findChequeForSettlement } from "@/modules/banking/pdc-service";
@@ -122,6 +123,11 @@ export default async function ReceiptViewPage({ params }: {
           <p className="money mt-3 text-xl font-semibold">
             {formatMoney(Number(receipt.amount_minor), String(receipt.currency_code))}
           </p>
+          {receipt.closed_minor > 0 && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {closedText(receipt.closed_as)} <span className="money">{formatMoney(receipt.closed_minor, String(receipt.currency_code))}</span>
+            </p>
+          )}
           {String(receipt.currency_code) !== access.business.currency && (
             <p className="mt-1 text-sm text-muted-foreground">
               Bank {formatMoney(Number(receipt.base_amount_minor), access.business.currency)} at 1 {String(receipt.currency_code)} = {String(receipt.exchange_rate_to_base)} {access.business.currency} · Exchange difference {formatMoney(Number(receipt.realized_fx_amount_minor), access.business.currency)}

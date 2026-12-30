@@ -21,6 +21,7 @@ import {
 } from "./party-credit-input";
 import { moneyAccounts, startingAccount, takesCurrency } from "@/modules/banking/money-accounts";
 import { REFUND_LINES } from "./refund-sql";
+import { LinkedError } from "@/lib/document-links";
 import { allocationFxBeside, applySettlementCredit, creditAllocationFxLines, getOpenState } from "./settlement-service";
 
 export { getCreditState, type CreditSourceKind, type CreditState, type NoteCreditState, type PartySide } from "./credit-sources";
@@ -253,6 +254,10 @@ export function removeCreditAllocation(
     if (allocation.source_status !== "posted") throw new Error(`${allocation.source_number} is not posted, so there is nothing to take off.`);
     if (kind === "note" && allocation.note_source_document_id === allocation.document_id) {
       throw new Error(`${allocation.source_number} was issued against ${allocation.document_number}. Edit or void the note instead.`);
+    }
+    if (kind === "payment") {
+      const closed = sqlite.prepare(`SELECT closed_minor AS minor FROM ${s.table} WHERE id = ?`).get(allocation.source_id) as { minor: number };
+      if (closed.minor) throw new LinkedError(`${allocation.source_number} also closed ${formatMinor(sqlite, closed.minor, allocation.currency_code)} that wasn't paid. Choose "Still owed" on it first.`, [{ number: allocation.source_number, path: `${creditSourcePath(side, "payment", allocation.source_id)}/edit` }]);
     }
     const allocationDate = [allocation.source_date, allocation.document_date].sort().at(-1)!;
     assertDateNotLocked(sqlite, allocationDate, "Removing an allocation");

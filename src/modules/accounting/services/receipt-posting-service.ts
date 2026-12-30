@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import type { ClosedRest } from "@/modules/settlement/closed-rest";
 import { postTransaction, settlementBankCurrencyAmount, type JournalLineInput } from "./posting-service";
 
 export function postReceipt(
@@ -12,6 +13,7 @@ export function postReceipt(
     baseAmountMinor: number;
     releasedCarryingAmountMinor: number;
     realizedFxAmountMinor: number;
+    closed?: ClosedRest | null;
   },
 ) {
   const settings = sqlite.prepare(`
@@ -50,6 +52,14 @@ export function postReceipt(
       reference: receipt.receiptNumber,
     },
   ];
+  if (receipt.closed?.baseMinor) {
+    lines.push({
+      accountId: receipt.closed.accountId,
+      description: `Rest closed with ${receipt.receiptNumber}`,
+      debitMinor: receipt.closed.baseMinor,
+      reference: receipt.receiptNumber,
+    });
+  }
   if (receipt.realizedFxAmountMinor > 0) {
     lines.push({
       accountId: settings.realized_fx_gain_account_id!,

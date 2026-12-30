@@ -80,6 +80,7 @@ export function ReceiptForm({
       initial={formInitial}
       editing={editing}
       formExtras={formExtras}
+      fromLine={Boolean(statementLineId)}
       onSubmitAction={async (payload) => {
         const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
         const input = { ...fields, customerId: payload.counterpartyId, invoiceId: singleDocumentId, statementLineId };

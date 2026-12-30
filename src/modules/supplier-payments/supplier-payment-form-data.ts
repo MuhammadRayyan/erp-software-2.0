@@ -1,4 +1,5 @@
 import "server-only";
+import { paidPart } from "@/modules/settlement/closed-rest";
 import { listHeldCheques } from "@/modules/banking/invoice-cheques";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
@@ -41,7 +42,7 @@ export function getSupplierPaymentFormData(businessId: string, userId: string, b
 }
 
 /** A payment as the form's starting values. */
-export function supplierPaymentToInput({ payment, allocations }: PaymentRecord, minorUnit: number) {
+export function supplierPaymentToInput({ payment, allocations }: PaymentRecord, minorUnit: number, baseMinorUnit = 2) {
   return {
     supplierId: payment.supplier_id,
     date: payment.date,
@@ -51,8 +52,11 @@ export function supplierPaymentToInput({ payment, allocations }: PaymentRecord, 
     exchangeRateToBase: payment.exchange_rate_to_base,
     exchangeRateDate: payment.exchange_rate_date,
     exchangeRateSource: payment.exchange_rate_source as "Base" | "Manual" | "CBUAE" | "Typed",
+    // Typed from the bank statement it stands on the form as it was typed; else it follows from the rate.
+    bankAmount: payment.exchange_rate_source === "Typed" ? minorToCurrencyInput(payment.base_amount_minor, baseMinorUnit) : "",
+    closeAs: payment.closed_as ?? "" as const,
     reference: payment.reference ?? "",
     description: payment.description ?? "",
-    allocations: allocations.map((row) => ({ invoiceId: row.invoice_id, amount: minorToCurrencyInput(row.amount_minor, minorUnit) })),
+    allocations: allocations.map((row) => ({ invoiceId: row.invoice_id, amount: minorToCurrencyInput(paidPart(payment, row), minorUnit) })),
   };
 }

@@ -31,7 +31,7 @@ export default async function EditPaymentPage({ params }: { params: Promise<{ bu
       <SupplierPaymentForm
         businessId={businessId}
         {...form}
-        initial={supplierPaymentToInput(record, minorUnitOf(record.payment.currency_code))}
+        initial={supplierPaymentToInput(record, minorUnitOf(record.payment.currency_code), minorUnitOf(access.business.currency))}
       />
     </div>
   );

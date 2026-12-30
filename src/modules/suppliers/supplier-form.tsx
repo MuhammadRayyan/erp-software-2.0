@@ -20,17 +20,20 @@ import { saveAnswer } from "@/lib/action-result";
 import { createSupplierAction, updateSupplierAction } from "./actions";
 import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicingError } from "@/modules/shared/party-identity-fields";
 import { supplierInputSchema, type SupplierInput } from "./supplier-input";
+import { PartyCurrencyField, type PartyCurrencies } from "@/modules/currency/party-currency-field";
 import { PaymentTermField } from "@/modules/payment-terms/components/payment-term-field";
 import type { PaymentTermRules } from "@/modules/payment-terms/terms";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 
-export function SupplierForm({ businessId, supplierId, initial, paymentTerms, customFields = [], customFieldValues, onCreated, onCancel }: {
+export function SupplierForm({ businessId, supplierId, initial, paymentTerms, currencies, customFields = [], customFieldValues, onCreated, onCancel }: {
   businessId: string;
   supplierId?: string;
   initial: SupplierInput;
   /** The list of Settings and the default. */
   paymentTerms: PaymentTermRules;
+  /** Those of the business, for the currency field. */
+  currencies?: PartyCurrencies;
   customFields?: CustomFieldInputDefinition[];
   customFieldValues?: Record<string, string>;
   /** In a dialog: called with the new supplier instead of opening its page. */
@@ -119,6 +122,7 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
         <h2 className="text-base font-semibold">Additional options</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <PaymentTermField control={control} setValue={form.setValue} rules={paymentTerms} initialDays={initial?.paymentTermsId ? 0 : Number(initial?.paymentTermsDays ?? 0)} />
+          <PartyCurrencyField control={control} setValue={form.setValue} currencies={currencies} />
           <FormRevealField control={form.control} setValue={form.setValue} names={["notes"]} label="Notes" className="sm:col-span-2" contentClassName={FIELD_WIDTH.lg}>
             <Textarea id="notes" aria-label="Notes" rows={4} {...register("notes")} {...fieldErrorProps("notes", errors.notes)} />
             <FieldError name="notes" message={errors.notes?.message} />

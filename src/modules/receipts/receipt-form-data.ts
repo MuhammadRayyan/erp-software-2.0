@@ -1,4 +1,5 @@
 import "server-only";
+import { paidPart } from "@/modules/settlement/closed-rest";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listHeldCheques } from "@/modules/banking/invoice-cheques";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
@@ -41,7 +42,7 @@ export function getReceiptFormData(businessId: string, userId: string, baseCurre
 }
 
 /** A receipt as the form's starting values. */
-export function receiptToInput({ receipt, allocations }: ReceiptRecord, minorUnit: number) {
+export function receiptToInput({ receipt, allocations }: ReceiptRecord, minorUnit: number, baseMinorUnit = 2) {
   return {
     customerId: receipt.customer_id,
     date: receipt.date,
@@ -51,8 +52,11 @@ export function receiptToInput({ receipt, allocations }: ReceiptRecord, minorUni
     exchangeRateToBase: receipt.exchange_rate_to_base,
     exchangeRateDate: receipt.exchange_rate_date,
     exchangeRateSource: receipt.exchange_rate_source as "Base" | "Manual" | "CBUAE" | "Typed",
+    // Typed from the bank statement it stands on the form as it was typed; else it follows from the rate.
+    bankAmount: receipt.exchange_rate_source === "Typed" ? minorToCurrencyInput(receipt.base_amount_minor, baseMinorUnit) : "",
+    closeAs: receipt.closed_as ?? "" as const,
     reference: receipt.reference ?? "",
     description: receipt.description ?? "",
-    allocations: allocations.map((row) => ({ invoiceId: row.invoice_id, amount: minorToCurrencyInput(row.amount_minor, minorUnit) })),
+    allocations: allocations.map((row) => ({ invoiceId: row.invoice_id, amount: minorToCurrencyInput(paidPart(receipt, row), minorUnit) })),
   };
 }
