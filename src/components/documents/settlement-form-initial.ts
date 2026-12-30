@@ -1,4 +1,6 @@
+import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import type { SettlementSubmitPayload } from "./settlement-allocation-form";
+import { safeParseMinorAmount, type SettlementOpenDocument } from "./settlement-allocation-math";
 
 /** The fields a receipt or supplier-payment input shares (party id aside). */
 type SettlementInputLike = {
@@ -17,11 +19,11 @@ type SettlementInputLike = {
 /**
  * A receipt / supplier-payment input → the allocation form's starting values.
  * With no allocation list, a single prefilled document (`singleDocumentId`,
- * e.g. from "Record payment" on an invoice) gets the whole amount.
+ * e.g. from "Record payment" on an invoice) gets it, as far as something is due on it (`documents`).
  */
 export function settlementFormInitial(
   initial: SettlementInputLike,
-  { partyId, singleDocumentId, currency }: { partyId?: string | null; singleDocumentId?: string | null; currency: string },
+  { partyId, singleDocumentId, documents = [], currency }: { partyId?: string | null; singleDocumentId?: string | null; documents?: readonly SettlementOpenDocument[]; currency: string },
 ) {
   const allocations: Record<string, string> = {};
   if (initial.allocations?.length) {
@@ -29,7 +31,8 @@ export function settlementFormInitial(
       if (allocation.invoiceId && allocation.amount) allocations[allocation.invoiceId] = allocation.amount;
     }
   } else if (singleDocumentId && initial.amount) {
-    allocations[singleDocumentId] = initial.amount;
+    const due = documents.find((document) => document.id === singleDocumentId);
+    allocations[singleDocumentId] = due && safeParseMinorAmount(initial.amount, due.minorUnit) > due.balanceMinor ? minorToCurrencyInput(due.balanceMinor, due.minorUnit) : initial.amount;
   }
   return {
     counterpartyId: partyId ?? "",

@@ -4,8 +4,9 @@ import { useMemo } from "react";
 import type { MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import { SettlementAllocationForm } from "@/components/documents/settlement-allocation-form";
 import { settlementFormInitial, settlementPayloadFields } from "@/components/documents/settlement-form-initial";
-import { MONEY_LISTS, REFUND_CONFIG } from "@/components/documents/settlement-document-config";
+import { MONEY_LISTS, MONEY_DOCUMENTS } from "@/components/documents/settlement-document-config";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
+import type { MoneyLock } from "./settlement-edit-lock";
 import type { RefundInput } from "./party-credit-input";
 import { createRefundAction, updateRefundAction } from "./refund-actions";
 
@@ -23,17 +24,18 @@ export type CreditOption = {
 };
 
 /** A refund: the receipt and payment form, with the party's credits in place of open invoices. */
-export function RefundForm({ businessId, side, currency, parties, credits, bankAccounts, currencies, rates, initial, editing, choice, statementLineId }: {
+export function RefundForm({ businessId, side, currency, parties, credits, bankAccounts, cash, currencies, rates, initial, editing, choice, statementLineId }: {
   businessId: string;
   side: "customer" | "supplier";
   currency: string;
   parties: Option[];
   credits: CreditOption[];
   bankAccounts: Option[];
+  cash: Record<string, number>;
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
   initial: RefundInput;
-  editing?: { id: string; posted: boolean; version: string; heldByBank: boolean };
+  editing?: { id: string; posted: boolean; version: string; lock: MoneyLock | null };
   choice?: MoneyKindChoice;
   /** The bank statement line it is recorded from. */
   statementLineId?: string;
@@ -56,9 +58,10 @@ export function RefundForm({ businessId, side, currency, parties, credits, bankA
       counterparties={parties}
       documents={documents}
       bankAccounts={bankAccounts}
+      cash={side === "customer" ? cash : undefined}
       currencies={currencies}
       rates={rates}
-      cancelHref={`/b/${businessId}${editing ? `${REFUND_CONFIG[side].basePath}/${editing.id}` : MONEY_LISTS[side === "customer" ? "payments" : "receipts"].basePath}`}
+      cancelHref={`/b/${businessId}${editing ? `${MONEY_DOCUMENTS[`${side}-refund`].basePath}/${editing.id}` : MONEY_LISTS[side === "customer" ? "payments" : "receipts"].basePath}`}
       initial={formInitial}
       editing={editing}
       onSubmitAction={async (payload) => {

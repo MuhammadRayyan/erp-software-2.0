@@ -1,9 +1,9 @@
 import "server-only";
+import { moneyEditLock } from "./settlement-edit-lock";
 import { getBusinessDb } from "@/core/db/business";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
-import { getBankMatch } from "@/modules/banking/matching-service";
 import { getCreditState, listOpenCredits, type PartySide } from "./credit-sources";
 import { refundVersion, type RefundRecord } from "./refund-service";
 import { getSettlementFormOptions, keeping } from "./settlement-form-data";
@@ -31,7 +31,7 @@ export function getRefundFormData(businessId: string, userId: string, side: Part
   return {
     ...options,
     minorUnitOf,
-    editing: refund && { id: refund.id, posted: refund.document_status === "posted", heldByBank: Boolean(getBankMatch(businessId, userId, side === "customer" ? "customer_refund" : "supplier_refund", refund.id)?.reconciliation), version: refundVersion(sqlite, side, refund.id) },
+    editing: refund && { id: refund.id, posted: refund.document_status === "posted", lock: moneyEditLock(sqlite, `${side}_refund`, { id: refund.id, number: refund.refund_number, date: refund.date, documentStatus: refund.document_status, currencyCode: refund.currency_code }), version: refundVersion(sqlite, side, refund.id) },
     parties: keeping([...parties, ...inactive].map(({ id, name }) => ({ id, name })), refund && { id: refund.party_id, name: refund.party_name }),
     credits: [...rest, ...open].map((credit) => ({
       kind: credit.kind,

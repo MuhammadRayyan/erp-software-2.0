@@ -59,7 +59,7 @@ const CONFIG: NoteDocumentFormConfig = {
     noPartyText: "Select a customer first.",
     balanceWord: "creditable",
     maximumLabel: "Maximum credit",
-    maximumInfo: "Any part the invoice no longer owes (for example, already paid) becomes customer credit you can apply or refund.",
+    maximumInfo: "What the invoice no longer owes, because it was paid, stays unused: put it on another invoice or pay it back.",
   },
   dateLabel: "Credit note date",
   showTaxDate: false,

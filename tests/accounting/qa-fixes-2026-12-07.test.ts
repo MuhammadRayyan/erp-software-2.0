@@ -102,14 +102,14 @@ test("a supplier who owes money: the list, its total and the page show the same 
   assert.equal(getSupplierAccountingSummary(businessId, adminId, cancelled).outstandingMinor, -33_600);
 
   const list = listSuppliersPaginated(businessId, adminId, { q: "QA Below", sort: "outstanding", dir: "asc" });
-  assert.equal(list.summary.totalOutstandingMinor, -23_600, "the total is what the rows add up to");
+  assert.equal(list.summary.totalOwedMinor, -23_600, "the total is what the rows add up to");
   assert.deepEqual(list.rows.map((row) => row.name), ["QA Below Cancelled", "QA Below Owing"], "sorted by the figure shown");
   const node = createElement(NuqsTestingAdapter, null, createElement(SupplierTable, { businessId, currency: "AED", suppliers: list.rows, summary: list.summary }));
   const provider: Parameters<typeof PermissionsProvider>[0] = { capabilities: {} as never, isAdministrator: true, children: createElement(TooltipProvider, null, node) };
   const text = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, createElement(PathnameContext.Provider, { value: "/" }, createElement(PermissionsProvider, provider))))
     .replaceAll("<!-- -->", "").replace(/<[^>]+>/g, " ").replace(/[\s\u00a0]+/g, " ");
   assert.match(text, /QA Below Cancelled .*?[-−]AED 336\.00/);
-  assert.match(text, /Total outstanding: [-−]AED 236\.00/);
+  assert.match(text, /You owe: [-−]AED 236\.00/);
 });
 
 test("supplier list outstanding, supplier summary and statement agree with debit notes and refunds; payment paper shows the refund", () => {
@@ -127,8 +127,8 @@ test("supplier list outstanding, supplier summary and statement agree with debit
   // 1000 + 500 − 100 (debit note) − 300 (payment) + 100 (refund) = 1,200.00
   const summary = getSupplierAccountingSummary(businessId, adminId, supplierId);
   assert.equal(summary.outstandingMinor, 120_000);
-  const row = listSuppliersPaginated(businessId, adminId, { q: "QA Outstanding Supplier" }).rows[0] as unknown as { total_purchased_minor: number; total_paid_minor: number };
-  assert.equal(row.total_purchased_minor - row.total_paid_minor, 120_000);
+  const row = listSuppliersPaginated(businessId, adminId, { q: "QA Outstanding Supplier" }).rows[0];
+  assert.equal(row.balance_minor, 120_000);
   const lines = getSupplierStatement(businessId, adminId, supplierId) as unknown as { balanceMinor: number; reference: string | null; source_type: string }[];
   assert.deepEqual(lines.slice(0, 2).map((line) => line.source_type), ["purchase_invoice", "purchase_invoice"], "same-day invoices come before what settles them");
   assert.ok(lines.every((line) => line.balanceMinor >= 0), "the running balance never goes negative");

@@ -9,7 +9,9 @@ import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getReceipt } from "@/modules/receipts/receipt-service";
-import { ReceiptViewActions } from "@/modules/receipts/receipt-view-actions";
+import { SettlementDocumentViewActions } from "@/components/documents/settlement-document-actions";
+import { getBusinessDb } from "@/core/db/business";
+import { moneyDeleteLock } from "@/modules/settlement/settlement-edit-lock";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
 import { getBankMatch } from "@/modules/banking/matching-service";
 import { voidMatchText } from "@/modules/banking/words";
@@ -25,7 +27,7 @@ import { DocumentViewLayout } from "@/modules/document-templates/components/docu
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
-import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
+import { UnusedMoney, UsedFor } from "@/modules/settlement/party-credit-panel";
 import { getSettlementEmailDefaults } from "@/modules/settlement/settlement-email";
 
 export default async function ReceiptViewPage({ params }: {
@@ -127,7 +129,19 @@ export default async function ReceiptViewPage({ params }: {
           )}
         </>}
       >
-        <ReceiptViewActions voidNote={voidMatchText(getBankMatch(businessId, user.id, "receipt", receiptId))} businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.invoice_number)} emailDefaults={emailDefaults} />
+        <SettlementDocumentViewActions
+          kind="sales-receipt"
+          businessId={businessId}
+          documentId={receiptId}
+          documentNumber={number}
+          status={status}
+          journalEntryId={primaryJournal?.id}
+          listHref={`/b/${businessId}/sales/receipts`}
+          reopensDocuments={record.allocations.map((allocation) => allocation.invoice_number)}
+          bankNote={voidMatchText(getBankMatch(businessId, user.id, "receipt", receiptId))}
+          deleteLock={moneyDeleteLock(getBusinessDb(businessId, user.id).sqlite, "receipt", { id: receiptId, number, date: receipt.date, documentStatus: status, currencyCode: receipt.currency_code })}
+          emailDefaults={emailDefaults}
+        />
       </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
@@ -138,11 +152,7 @@ export default async function ReceiptViewPage({ params }: {
         />
       </div>
 
-      {creditPanel && (
-        <div className="no-print">
-          <PartyCreditPanel businessId={businessId} side="customer" today={getBusinessTodayIso()} {...creditPanel} />
-        </div>
-      )}
+      {creditPanel && <UnusedMoney businessId={businessId} side="customer" today={getBusinessTodayIso()} {...creditPanel} />}
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}
@@ -153,7 +163,7 @@ export default async function ReceiptViewPage({ params }: {
         extraTabs={attachmentsTab(businessId, user.id, access, "receipt", receiptId)}
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
-          {!creditPanel && (
+          {creditPanel ? <UsedFor businessId={businessId} side="customer" {...creditPanel} /> : (
             <SettlementAllocations
               documentLabel="Sales invoice"
               currencyCode={String(receipt.currency_code)}

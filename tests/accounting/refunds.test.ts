@@ -156,7 +156,7 @@ test("what a refund refuses, and nothing is left behind", () => {
   const next = pluck<number>("SELECT customer_refund_next_number FROM business_accounting_settings");
   const mine = from("payment", receipt.id, "50.00");
   const cases: [ReturnType<typeof from>[], object, RegExp][] = [
-    [[from("payment", receipt.id, "100.01")], {}, /Only AED 100\.00 of REC-\d+ is available to refund/],
+    [[from("payment", receipt.id, "100.01")], {}, /Only AED 100\.00 of REC-\d+ is unused/],
     [[mine, mine], {}, /is listed twice/],
     [[mine, from("payment", theirs.id, "10.00")], {}, /belongs to another customer/],
     [[mine, from("payment", abroad.id, "10.00")], {}, /is in USD\. Make a separate refund for each currency/],
@@ -328,7 +328,7 @@ approvalTest("approval: a refund to a customer follows the rule of payments, one
 
   // Meanwhile part of the credit goes elsewhere: approving checks again.
   const quick = refund("customer", [from("payment", receipt.id, "200.00")]);
-  assert.throws(() => approveDocumentRequest(b, clerk.userId, request.id), /Only AED 800\.00 of REC-\d+ is available/);
+  assert.throws(() => approveDocumentRequest(b, clerk.userId, request.id), /Only AED 800\.00 of REC-\d+ is unused/);
   assert.deepEqual([asked(pending.id)?.status, status("customer", pending.id)], ["pending", "pending_approval"]);
   refunds.voidRefund(b, u, "customer", quick.id);
   approveDocumentRequest(b, clerk.userId, request.id);
@@ -402,7 +402,7 @@ test("a credit note covers its invoice again when the money is taken off: voided
     assert.deepEqual([owed(paid), left("customer", "note", note)], [0, 105_000]);
     takeOff(receipt.id, who);
     assert.deepEqual([owed(paid), left("customer", "note", note)], [0, 0], "still settled, by the note");
-    assert.match(summaries(note).at(-1)!, /^Applied AED 1,050\.00 of CN-\d+ credit to INV-\d+, which it was issued against$/);
+    assert.match(summaries(note).at(-1)!, /^Used AED 1,050\.00 of CN-\d+ on INV-\d+, which it was issued against$/);
     assert.match(summaries(paid).at(-1)!, /which was open again$/);
     sound();
   }

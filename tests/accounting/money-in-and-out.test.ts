@@ -23,7 +23,7 @@ Object.assign(process.env, {
 const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external.js");
 const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external.js");
 const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
-const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+const { PathnameContext, PathParamsContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
 const { auth } = await import("../../src/core/auth/auth");
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
@@ -119,7 +119,8 @@ const html = (userId: string, pathname: string, node: ReactNode) => {
   const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", approvalsEnabled: approvalsEnabled(), requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
   return renderNode(createElement(AppRouterContext.Provider, { value: {} as never },
     createElement(PathnameContext.Provider, { value: pathname },
-      createElement(SearchParamsContext.Provider, { value: new URLSearchParams() }, createElement(PermissionsProvider, permissions)))));
+      createElement(PathParamsContext.Provider, { value: { businessId: b } },
+        createElement(SearchParamsContext.Provider, { value: new URLSearchParams() }, createElement(PermissionsProvider, permissions))))));
 };
 const newPage = (list: "receipts" | "payments", query: Record<string, string>, userId = u) =>
   asUser(userId, () => MoneyFormPage({ list, params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve(query) }), "render");
@@ -332,8 +333,12 @@ approvalTest("a kind the person may not record is not offered; with one left the
   assert.match(await form("receipts", { from: "supplier" }, seller), /open this page/);
 
   const teller = await member({ banking: ["view", "create"], purchases: ["view", "create"] });
-  const page = await form("payments", {}, teller);
-  assert.deepEqual(kindsOf(page), [], "purchases without post can't pay, and no approval is asked of them");
+  const undecided = await form("payments", {}, teller);
+  assert.deepEqual(kindsOf(undecided), ["Supplier", "Other"], "purchases without post can't pay: the supplier is shown, and nothing is chosen for them");
+  assert.match(undecided, /<button[^>]*disabled=""[^>]*>Supplier</);
+  assert.ok(undecided.includes("Supplier: needs the right to post") && !undecided.includes("Save draft"), "nobody is led to Other");
+  const page = await form("payments", { to: "other" }, teller);
+  assert.deepEqual(kindsOf(page), ["Supplier", "Other*"]);
   assert.ok(/<label[^>]*>Name</.test(page) && page.includes("Save draft") && !page.includes("Post payment"), "other money can be kept as a draft");
 
   const maker = await member({ sales: ["view", "create", "edit"], purchases: ["view", "create", "edit"] }, { requiresApproval: true });
@@ -595,11 +600,13 @@ test("a receipt or payment being edited shows what was refunded, and offers only
   const payment = createSupplierPayment(b, u, { ...base, supplierId: seller, amount: "1300.00" } as never);
   const editReceipt = async () => plain(await html(u, "/x", await asUser(u, () => EditReceiptPage({ params: Promise.resolve({ businessId: b, receiptId: receipt.id }) }), "render")));
   const editPayment = async () => plain(await html(u, "/x", await asUser(u, () => EditPaymentPage({ params: Promise.resolve({ businessId: b, paymentId: payment.id }) }), "render")));
-  for (const text of [await editReceipt(), await editPayment()]) assert.ok(!text.includes("Refunded") && /credit AED 1,300\.00/.test(text), text);
+  for (const text of [await editReceipt(), await editPayment()]) assert.ok(!text.includes("Refunded") && /Unused AED 1,300\.00/.test(text), text);
   refund("customer", receipt.id, "100.00");
   refund("supplier", payment.id, "100.00");
-  assert.match(await editReceipt(), /Refunded AED 100\.00 Customer credit AED 1,200\.00/);
-  assert.match(await editPayment(), /Refunded AED 100\.00 Supplier credit AED 1,200\.00/);
+  assert.match(await editReceipt(), /Refunded AED 100\.00 Unused AED 1,200\.00/);
+  assert.match(await editPayment(), /Refunded AED 100\.00 Unused AED 1,200\.00/);
   for (const text of [await editReceipt(), await editPayment()]) assert.ok(!text.includes("Includes AED"), "said once");
+  assert.match(await editReceipt(), /AED 100\.00 of REC-\d+ was paid back with CRF-\d+ ?, so the customer stays\./);
+  assert.match(await editPayment(), /AED 100\.00 of PAY-\d+ was paid back with SRF-\d+ ?, so the supplier stays\./);
   assert.deepEqual(computeAllocationTotals("13", { a: "12.01" }, [{ id: "a", documentNumber: "a", counterpartyId: "p", invoiceDate: DAY, dueDate: "", totalMinor: 5_000, balanceMinor: 5_000, currencyCode: "AED", minorUnit: 2 }], 2, 100), { totalAmountMinor: 1_300, totalAllocatedMinor: 1_201, unallocatedMinor: 0, isOverAllocated: true });
 });

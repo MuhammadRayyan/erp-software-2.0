@@ -1,73 +1,56 @@
 "use client";
 
-import { ApplyAdvanceCreditDialog } from "@/components/documents/apply-advance-credit-dialog";
-import { applyPartyCreditAction } from "./party-credit-actions";
-
-export type PartyCreditItem = {
-  kind: "payment" | "note";
-  sourceId: string;
-  number: string;
-  date: string;
-  currencyCode: string;
-  unallocatedMinor: number;
-};
+import { useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Coins } from "lucide-react";
+import { useActionPermission } from "@/components/permissions-provider";
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { formatMoney } from "@/core/format";
+import { saveAnswer } from "@/lib/action-result";
+import { andList } from "@/lib/and-list";
+import { toast } from "@/lib/toast";
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
+import { applyAllCreditAction, undoAppliedCreditAction } from "./party-credit-actions";
 
 /**
- * Offers a party's unallocated credit (from receipts/payments and from
- * credit/debit notes) on an open invoice or bill.
+ * On an open invoice: the unused money of its customer or supplier, which one
+ * click puts on it, oldest first. To use one receipt or note, or only a part
+ * of it, one starts from that document. Only for people who may do it.
  */
-export function PartyCreditBanner({
-  businessId,
-  side,
-  documentId,
-  documentNumber,
-  balanceMinor,
-  currencyCode,
-  minorUnit,
-  credits,
-}: {
+export function PartyCreditBanner({ businessId, side, documentId, documentNumber, partyName, currencyCode, unusedMinor }: {
   businessId: string;
   side: "customer" | "supplier";
   documentId: string;
   documentNumber: string;
-  balanceMinor: number;
+  partyName: string;
   currencyCode: string;
-  minorUnit: number;
-  credits: PartyCreditItem[];
+  unusedMinor: number;
 }) {
-  const customer = side === "customer";
+  const router = useRouter();
+  const canPost = useActionPermission("post", side === "customer" ? "sales" : "purchases");
+  const [pending, startTransition] = useTransition();
+  if (!canPost) return null;
+
+  const apply = () => startTransition(async () => {
+    const { error, applied } = await saveAnswer(applyAllCreditAction(businessId, side, documentId));
+    if (error || !applied) return void toast.error(error ?? "The money could not be used.");
+    const undo = async () => {
+      const result = await saveAnswer(undoAppliedCreditAction(businessId, side, documentId, applied.used.map(({ kind, allocationId, amountMinor }) => ({ kind, allocationId, amountMinor }))));
+      if (result.error) toast.error(result.error);
+      else toast.success(`Taken off ${documentNumber} again`);
+      router.refresh();
+    };
+    toast.success(`${formatMoney(applied.totalMinor, applied.currencyCode)} used from ${andList(applied.used.map((row) => row.number))}`, { action: { label: "Undo", onClick: () => void undo() } });
+    router.refresh();
+  });
+
   return (
-    <ApplyAdvanceCreditDialog
-      balanceMinor={balanceMinor}
-      currencyCode={currencyCode}
-      minorUnit={minorUnit}
-      items={credits.map((credit) => ({
-        id: `${credit.kind}:${credit.sourceId}`,
-        number: credit.number,
-        date: credit.date,
-        currencyCode: credit.currencyCode,
-        unallocatedAmountMinor: credit.unallocatedMinor,
-      }))}
-      labels={{
-        bannerTitle: customer ? "Customer credit available" : "Supplier credit available",
-        bannerDescription: (formattedPool) => (
-          <><strong className="font-semibold text-foreground">{formattedPool}</strong> unallocated</>
-        ),
-        triggerLabel: "Apply credit",
-        dialogTitle: `Apply credit to ${documentNumber}`,
-        dialogDescription: customer ? "Settle this invoice from the customer's credit." : "Settle this purchase invoice from the supplier's credit.",
-        selectLabel: "Credit",
-        missingSelectionError: "Choose the credit to apply.",
-        openBalanceLabel: "Invoice balance:",
-        exceedOpenBalanceLabel: "invoice balance",
-        unallocatedCreditLabel: "Available:",
-        exceedAvailableCreditLabel: "available credit",
-        submitLabel: "Apply credit",
-      }}
-      onApply={(selectedId, amount) => {
-        const [kind, sourceId] = selectedId.split(":") as ["payment" | "note", string];
-        return applyPartyCreditAction(businessId, side, { sourceKind: kind, sourceId, documentId, amount });
-      }}
-    />
+    <Callout tone="success" icon={Coins} className="mb-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p>{partyName} has <strong className="money font-semibold">{formatMoney(unusedMinor, currencyCode)}</strong> {DOCUMENT_WORDS.unused.toLowerCase()}</p>
+        <Button size="sm" loading={pending} onClick={apply}>{DOCUMENT_WORDS.useHere}</Button>
+      </div>
+    </Callout>
   );
 }

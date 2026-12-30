@@ -2,7 +2,8 @@ import "server-only";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { getBusinessDb } from "@/core/db/business";
 import { settlementAccounts } from "@/modules/banking/money-accounts";
-import { getBankMatch } from "@/modules/banking/matching-service";
+import { cashInHand } from "@/modules/banking/cash-in-hand";
+import { moneyEditLock } from "./settlement-edit-lock";
 import { settlementVersion, type SettlementConfig } from "./settlement-service";
 
 /** `row` first when the list has lost it: an edited document keeps what it uses, active or not. */
@@ -20,6 +21,7 @@ export function getSettlementFormOptions(
   const minorUnits = new Map(settings.currencies.map((currency) => [currency.code, currency.minor_unit]));
   return {
     currency: baseCurrency,
+    cash: cashInHand(businessId, userId),
     minorUnitOf: (code: string) => minorUnits.get(code) ?? 2,
     currencies: settings.currencies
       .filter((currency) => currency.is_active || currency.code === current?.currency_code)
@@ -43,11 +45,15 @@ export const ownShares = (status: string, allocations: readonly { invoice_id: st
   new Map(allocations.map((row) => [row.invoice_id, status === "posted" ? row.amount_minor : 0]));
 
 /** What the edit form is told about the document it edits. */
-export const settlementEditing = (businessId: string, userId: string, config: SettlementConfig, record: { id: string; document_status: string; refunded_amount_minor: number }) => ({
-  id: record.id,
-  posted: record.document_status === "posted",
-  refundedMinor: record.refunded_amount_minor,
-  /** Reconciled: date, account and amount stay (`BankMatchNote` says why). */
-  heldByBank: Boolean(getBankMatch(businessId, userId, config.partyType === "customer" ? "receipt" : "supplier_payment", record.id)?.reconciliation),
-  version: settlementVersion(getBusinessDb(businessId, userId).sqlite, config, record.id),
-});
+export function settlementEditing(businessId: string, userId: string, config: SettlementConfig, record: { id: string; number: string; date: string; currency_code: string; bank_account_id: string; amount_minor: number; document_status: string; refunded_amount_minor: number }) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const posted = record.document_status === "posted";
+  return {
+    id: record.id,
+    posted,
+    refundedMinor: record.refunded_amount_minor,
+    /** What of it can't be changed any more, and why. */
+    lock: moneyEditLock(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", { id: record.id, number: record.number, date: record.date, documentStatus: record.document_status, currencyCode: record.currency_code }),
+    version: settlementVersion(sqlite, config, record.id),
+  };
+}

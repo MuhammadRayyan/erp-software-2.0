@@ -20,7 +20,7 @@ export function getSupplierPaymentFormData(businessId: string, userId: string, b
   return {
     ...options,
     minorUnitOf,
-    editing: payment && settlementEditing(businessId, userId, supplierPaymentConfig, payment),
+    editing: payment && settlementEditing(businessId, userId, supplierPaymentConfig, { ...payment, number: payment.payment_number }),
     // An inactive one can still be paid or pay what is open (`partyOptions`).
     suppliers: listAllSuppliers(businessId, userId).map(({ id, name, isActive }) => ({ id, name, isActive })),
     invoices: invoices.map((invoice) => ({

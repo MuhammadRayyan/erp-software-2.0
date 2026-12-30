@@ -33,6 +33,7 @@ import {
   voidSettlementDocument,
   type SettlementDocumentDefinition,
 } from "./settlement-document-service";
+import { closedMoneyText } from "./settlement-edit-lock";
 import type { SettlementEngine } from "./settlement-engine";
 
 /**
@@ -139,7 +140,7 @@ function planRefund(sqlite: Database.Database, side: PartySide, { partyId, date,
     if (date < state.date) throw new Error(`The refund cannot be dated before ${state.number}.`);
     if (share.amountMinor <= 0) throw new Error("Refund amount must be greater than zero.");
     if (share.amountMinor > state.unallocatedMinor) {
-      throw new Error(`Only ${formatMinor(sqlite, state.unallocatedMinor, state.currencyCode)} of ${state.number} is available to refund.`);
+      throw new Error(`Only ${formatMinor(sqlite, state.unallocatedMinor, state.currencyCode)} of ${state.number} is unused.`);
     }
     const baseMinor = index === shares.length - 1 ? baseLeftMinor : toBase(share.amountMinor);
     baseLeftMinor -= baseMinor;
@@ -293,8 +294,6 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       if (current.document_status === "pending_approval") throw new Error("This refund is waiting for approval. Withdraw or reject it to draft before editing.");
       if (data.version && data.version !== refundVersion(sqlite, side, id)) refuseChanged(sqlite, id, "refund");
       const posted = current.document_status === "posted";
-      if (posted) assertDateNotLocked(sqlite, current.date, label);
-      assertDateNotLocked(sqlite, data.date, label);
       const kept = posted ? storedRate(sqlite, current) : undefined;
       if (kept && ((data.currencyCode && data.currencyCode !== kept.currencyCode)
         || (kept.exchangeRateSource !== "Base" && data.exchangeRateToBase && Number(data.exchangeRateToBase) !== Number(kept.exchangeRateToBase)))) {
@@ -318,6 +317,9 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       };
       if (!moneyChanged && !linesChanged) return { updated: { ...result, changed: false, amendment: null, settled: null }, reapplied: [] };
 
+      const closed = posted ? closedMoneyText(sqlite, current.date) : null;
+      if (closed) throw new Error(closed);
+      assertDateNotLocked(sqlite, data.date, label);
       if (posted) releaseStatementMatchesForChange(sqlite, type, id, { accountOrAmount: bankChanged, from: current.date, to: terms.date });
 
       // Its own lines no longer count against the credits when the new ones are checked.

@@ -1,6 +1,7 @@
 import { getBusinessDb } from "@/core/db/business";
 import { resolveBaseCurrencyCode } from "./currency-fallback";
 import { getBusinessTodayIso } from "@/core/format";
+import { partyBalancesSql } from "@/modules/shared/party-balances";
 import { BROUGHT_FORWARD } from "./report-periods";
 
 /**
@@ -335,7 +336,7 @@ export function getPartyAging(
   };
 }
 
-/** All-time base-currency totals of the party's posted documents, payments, notes and refunds. */
+/** All-time base-currency totals of the party's posted documents, payments, notes and refunds, and what is owed now as the ledger has it: payments come in at the bank's rate, so the totals alone would miss exchange gains and losses. */
 export function getPartyBaseTotals(businessId: string, userId: string, config: PartyStatementConfig, partyId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const total = (table: string, column: string) =>
@@ -347,5 +348,6 @@ export function getPartyBaseTotals(businessId: string, userId: string, config: P
   const payments = total(config.payments.table, "base_amount_minor");
   const notes = total(config.notes.table, "base_total_minor");
   const refunds = total(config.refunds.table, "released_carrying_amount_minor");
-  return { documents, payments, notes, refunds, outstanding: documents - payments - notes + refunds };
+  const balance = sqlite.prepare(partyBalancesSql(config.partyColumn === "customer_id" ? "customer" : "supplier", true)).get(partyId) as { balance_minor: number } | undefined;
+  return { documents, payments, notes, refunds, outstanding: balance?.balance_minor ?? 0 };
 }

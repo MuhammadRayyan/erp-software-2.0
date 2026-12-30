@@ -24,7 +24,7 @@ import { DocumentDetails } from "@/components/documents/document-details";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getNoteCreditPanelData } from "@/modules/settlement/party-credit-service";
-import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
+import { UnusedMoney, UsedFor } from "@/modules/settlement/party-credit-panel";
 import { getBusinessTodayIso } from "@/core/format";
 import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
 import { eInvoiceSourceLock, getEInvoicePanel } from "@/modules/einvoicing/einvoice-service";
@@ -114,11 +114,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
       </PageHeader>
       {customerDetailsChanged(businessId, user.id, "sales_credit_note", creditNoteId) && <CustomerChangedNotice businessId={businessId} source="sales_credit_note" documentId={creditNoteId} />}
       <EInvoiceAttentionNotice panel={eInvoice} />
-      {creditPanel && (
-        <div className="no-print">
-          <PartyCreditPanel businessId={businessId} side="customer" today={getBusinessTodayIso()} {...creditPanel} />
-        </div>
-      )}
+      {creditPanel && <UnusedMoney businessId={businessId} side="customer" today={getBusinessTodayIso()} {...creditPanel} />}
 
       <DocumentViewLayout
         data={viewBundle.data}
@@ -130,6 +126,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
         extraTabs={[...(eInvoiceTab ? [eInvoiceTab] : []), ...attachmentsTab(businessId, user.id, access, "sales_credit_note", creditNoteId)]}
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
+          {creditPanel && <UsedFor businessId={businessId} side="customer" {...creditPanel} />}
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "sales_credit_note", id: creditNoteId }]} />
           <DocumentHistory businessId={businessId} userId={user.id} type="sales_credit_note" id={creditNoteId} />
         </DocumentDetails>

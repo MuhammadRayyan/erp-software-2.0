@@ -20,7 +20,7 @@ export function getReceiptFormData(businessId: string, userId: string, baseCurre
   return {
     ...options,
     minorUnitOf,
-    editing: receipt && settlementEditing(businessId, userId, receiptConfig, receipt),
+    editing: receipt && settlementEditing(businessId, userId, receiptConfig, { ...receipt, number: receipt.receipt_number }),
     // An inactive one can still be paid or pay what is open (`partyOptions`).
     customers: listCustomers(businessId, userId, true).map(({ id, name, isActive }) => ({ id, name, isActive })),
     invoices: invoices.map((invoice) => ({

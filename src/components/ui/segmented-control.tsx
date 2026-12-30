@@ -9,6 +9,8 @@ export interface SegmentedOption<T extends string> {
   label: React.ReactNode;
   /** Tooltip text, e.g. when the label is a short code. */
   title?: string;
+  /** Greyed: it can't be chosen. */
+  disabled?: boolean;
 }
 
 /**
@@ -45,7 +47,8 @@ export function SegmentedControl<T extends string>({
     const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
     if (!step) return;
     event.preventDefault();
-    const next = (index + step + options.length) % options.length;
+    let next = (index + step + options.length) % options.length;
+    while (options[next].disabled && next !== index) next = (next + step + options.length) % options.length;
     refs.current[next]?.focus();
     onValueChange(options[next].value);
   };
@@ -70,13 +73,14 @@ export function SegmentedControl<T extends string>({
             type="button"
             role="radio"
             aria-checked={selected}
+            disabled={option.disabled}
             title={option.title}
             data-state={selected ? "active" : "inactive"}
-            tabIndex={selected || (selectedIndex === -1 && index === 0) ? 0 : -1}
+            tabIndex={selected || (selectedIndex === -1 && index === options.findIndex((entry) => !entry.disabled)) ? 0 : -1}
             onClick={() => onValueChange(option.value)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
-              "relative z-10 inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-[6px] font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+              "relative z-10 inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-[6px] font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted-foreground",
               size === "sm" ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-[13px]",
               "data-[state=active]:bg-surface-raised data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-xs",
               "group-data-[indicator=ready]/segmented:data-[state=active]:bg-transparent group-data-[indicator=ready]/segmented:data-[state=active]:shadow-none",

@@ -4,8 +4,8 @@ import { Callout } from "@/components/ui/callout";
 import type { EditLock, HeldField } from "@/modules/documents/engine/invoice-edit-lock";
 
 /** Why fields of the form are grey and what to do instead: one line above it. */
-export function EditLockNotice({ lock }: { lock: EditLock | null | undefined }) {
-  return lock ? <Callout className="mb-5"><LinkedText text={lock.text} links={lock.links} /></Callout> : null;
+export function EditLockNotice({ lock }: { lock: Pick<EditLock, "text" | "links"> | null | undefined }) {
+  return lock?.text ? <Callout className="mb-5"><LinkedText text={lock.text} links={lock.links} /></Callout> : null;
 }
 
 /** Whether one of these groups of fields is held. */

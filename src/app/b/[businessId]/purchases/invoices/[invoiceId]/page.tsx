@@ -16,7 +16,7 @@ import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
 import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
-import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
+import { formatDate, formatMoney } from "@/core/format";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { goodsReceiptLinesFromSource } from "@/modules/inventory/goods-receipt-service";
 import { getCorrectionLinks, moneyAfterCancelling } from "@/modules/documents/engine/cancel-or-correct";
@@ -39,6 +39,7 @@ import { DocumentJournalEntries } from "@/modules/accounting/components/document
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listPartyCredits } from "@/modules/settlement/party-credit-service";
 import { PartyCreditBanner } from "@/modules/settlement/party-credit-banner";
+import { notesOf, PaidWith } from "@/modules/settlement/paid-with";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentHistory } from "@/modules/history/components/document-history";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
@@ -70,7 +71,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
   );
 
   const availableCredits = invoice.documentStatus === "posted" && record.balanceMinor > 0
-    ? listPartyCredits(businessId, user.id, "supplier", supplier.id, { applicableToDocumentId: invoiceId }).filter((c) => c.currencyCode === currency)
+    ? listPartyCredits(businessId, user.id, "supplier", supplier.id).filter((c) => c.currencyCode === currency)
     : [];
 
   const facts = documentFacts(businessId, user.id, "purchase-invoice", invoiceId);
@@ -172,16 +173,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
       )}
       {cashWarning && <Callout tone="warning" className="mb-5">{cashWarning}</Callout>}
       {availableCredits.length > 0 && (
-        <PartyCreditBanner
-          businessId={businessId}
-          side="supplier"
-          documentId={invoiceId}
-          documentNumber={invoice.internalNumber}
-          balanceMinor={record.balanceMinor}
-          currencyCode={currency}
-          minorUnit={getCurrencyMinorUnit(currency)}
-          credits={availableCredits.map((c) => ({ kind: c.kind, sourceId: c.sourceId, number: c.number, date: c.date, currencyCode: c.currencyCode, unallocatedMinor: c.unallocatedMinor }))}
-        />
+        <PartyCreditBanner businessId={businessId} side="supplier" documentId={invoiceId} documentNumber={invoice.internalNumber} partyName={supplier.name} currencyCode={currency} unusedMinor={availableCredits.reduce((sum, credit) => sum + credit.unallocatedMinor, 0)} />
       )}
       <DocumentViewLayout
         data={viewBundle.data}
@@ -193,20 +185,14 @@ export default async function PurchaseInvoiceViewPage({ params }: {
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_invoice", invoiceId)}
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
-          <RelatedDocuments
-            title="Payments"
-            numberLabel="Payment"
-            basePath={`/b/${businessId}/purchases/payments`}
-            rows={record.payments.map((payment) => ({ id: payment.id, number: payment.paymentNumber, date: payment.date, reference: payment.reference, allocatedMinor: payment.allocatedMinor }))}
-            columns={["reference", "allocated"]}
-            currency={currency}
-          />
+          <PaidWith businessId={businessId} side="supplier" documentNumber={invoice.internalNumber} currency={currency} payments={record.payments.map((payment) => ({ ...payment, number: payment.paymentNumber }))} notes={record.debitNotes} />
           <RelatedDocuments
             title="Debit notes"
             numberLabel="Debit note"
             basePath={`/b/${businessId}/purchases/debit-notes`}
-            rows={record.debitNotes.map((note) => ({ ...note, amountMinor: note.totalMinor }))}
+            rows={notesOf(record.debitNotes).map((note) => ({ ...note, amountMinor: note.totalMinor }))}
             columns={["status", "amount", "allocated"]}
+            allocatedLabel="Taken off this invoice"
             currency={currency}
           />
           <RelatedDocuments

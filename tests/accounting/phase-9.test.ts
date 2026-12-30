@@ -210,7 +210,7 @@ test("Phase 9 settlement loss, gain, reversal, and currency guardrails", async (
       currencyCode: "EUR", exchangeRateToBase: "4.000000", exchangeRateDate: "2033-01-03", exchangeRateSource: "Manual",
       customerId: foreignCustomer.id, invoiceId: openInvoice.id, date: "2033-01-03", bankAccountId: accounting.default_bank_account_id,
       amount: "1.00", reference: "PHASE9-CROSS-CURRENCY", description: "Must fail",
-    }), /EUR Receipt can only allocate EUR invoices/);
+    }), /EUR receipt can only pay EUR invoices/);
   });
 });
 

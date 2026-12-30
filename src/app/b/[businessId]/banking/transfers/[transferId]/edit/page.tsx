@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { requirePermission } from "@/core/permissions/require-module";
 import { getBusinessDb } from "@/core/db/business";
 import { BankTransferForm } from "@/modules/banking/bank-transfer-form";
+import { cashInHand } from "@/modules/banking/cash-in-hand";
 import { moneyAccounts } from "@/modules/banking/money-accounts";
 import { bankTransferEditLock, bankTransferToInput, getBankTransfer } from "@/modules/banking/bank-transfer-service";
 
@@ -22,7 +23,7 @@ export default async function EditBankTransferPage({ params }: { params: Promise
       <Breadcrumbs businessId={businessId} items={[{ label: "Accounts", href: `/b/${businessId}/banking/accounts` }, { label: number, href: `/b/${businessId}/banking/transfers/${transferId}` }, { label: "Edit" }]} />
       <PageHeader title={`Edit transfer ${number}`} />
       <BankMatchNote businessId={businessId} userId={user.id} type="bank_transfer" id={transferId} />
-      <BankTransferForm businessId={businessId} transferId={transferId} editLock={bankTransferEditLock(businessId, user.id, transferId)} currency={access.business.currency} accounts={accounts} initial={initial} />
+      <BankTransferForm businessId={businessId} transferId={transferId} editLock={bankTransferEditLock(businessId, user.id, transferId)} currency={access.business.currency} accounts={accounts} cash={cashInHand(businessId, user.id)} initial={initial} />
     </div>
   );
 }

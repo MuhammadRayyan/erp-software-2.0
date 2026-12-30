@@ -133,7 +133,7 @@ test.describe("Money in and out", () => {
 
     // The customer's page says what is left of the credit.
     await page.goto(`${base}/customers/${customer.id}?tab=credit`);
-    await expect(page.getByRole("region", { name: "Customer credit" })).toContainText("50.00");
+    await expect(page.getByRole("region", { name: "Unused" })).toContainText("50.00");
   });
 
   test("other money carries a name and shows in the list", async ({ page }) => {
@@ -197,5 +197,27 @@ test.describe("Money in and out", () => {
     await page.waitForURL(/\/payroll\/employees\/[0-9a-f-]{36}\?tab=advances/);
     await expect(page.getByText("AED 350.00").first()).toBeVisible();
     await shot(page, "employee-advances");
+  });
+
+  test("the dollar account is in the list from the start and brings its currency along", async ({ page }) => {
+    const { getBusinessDb } = await import("../../src/core/db/business");
+    const { getSystemSqlite } = await import("../../src/core/db/system");
+    const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
+    const businessId = demoBusinessId();
+    const admin = getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").pluck().get("admin@demo.local") as string;
+    const id = saveBankAccount(businessId, admin, { name: `Dollars ${Date.now()}`, currencyCode: "USD", isActive: true } as never);
+    const dollars = getBusinessDb(businessId, admin).sqlite.prepare("SELECT ledger_account_id FROM bank_accounts WHERE id = ?").pluck().get(id) as string;
+
+    await page.goto(`/b/${businessId}/purchases/payments/new`);
+    const [account, currency] = [page.locator("#bankAccountId"), page.locator("#currencyCode")];
+    const started = (await account.innerText()).trim();
+    await expect(currency).toContainText("AED");
+    await selectComboboxOption(page, account, dollars);
+    await expect(currency).toContainText("USD");
+    await selectComboboxOption(page, account, started);
+    await expect(currency).toContainText("AED");
+
+    await page.goto(`/b/${businessId}/banking/transfers/new`);
+    await expect(page.locator("#toBankAccountId")).toContainText("Choose destination");
   });
 });

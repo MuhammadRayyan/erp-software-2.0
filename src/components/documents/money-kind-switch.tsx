@@ -9,8 +9,11 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 export type MoneyKindChoice = {
   label: string;
   param: "from" | "to";
-  value: string;
-  options: { value: string; label: string }[];
+  /** Null: nothing chosen yet. */
+  value: string | null;
+  options: { value: string; label: string; /** Greyed: shown, but this person may not record it. */ disabled?: boolean }[];
+  /** Why some are greyed. */
+  hint?: string;
 };
 
 /** What was typed so far; it goes along to the other form. What a form has no field for waits in the address for the next one. */
@@ -18,7 +21,8 @@ export type MoneyTyped = { date: string; bankAccountId: string; reference: strin
 
 export function MoneyKindSwitch({ choice, typed, onSwitch }: {
   choice: MoneyKindChoice;
-  typed: () => MoneyTyped;
+  /** Left out while there is no form yet. */
+  typed?: () => MoneyTyped;
   /** Runs before the form makes way for the other one. */
   onSwitch?: () => void;
 }) {
@@ -31,7 +35,7 @@ export function MoneyKindSwitch({ choice, typed, onSwitch }: {
     if (next === value) return;
     setValue(next);
     const query = new URLSearchParams({ [choice.param]: next });
-    const { date, bankAccountId, amount, currency, rate, reference, description } = typed();
+    const { date, bankAccountId, amount, currency, rate, reference, description } = typed?.() ?? ({} as Partial<MoneyTyped>);
     for (const [key, text] of Object.entries({ date, bankAccountId, amount, currency, rate, reference, description })) {
       const value = text ?? search.get(key);
       if (value) query.set(key, value);
@@ -48,6 +52,7 @@ export function MoneyKindSwitch({ choice, typed, onSwitch }: {
     <div className="space-y-1.5">
       <div className="text-[13px] font-medium text-foreground">{choice.label}</div>
       <SegmentedControl options={choice.options} value={value} onValueChange={change} ariaLabel={choice.label} size="md" />
+      {choice.hint && <p className="text-xs text-muted-foreground">{choice.hint}</p>}
     </div>
   );
 }

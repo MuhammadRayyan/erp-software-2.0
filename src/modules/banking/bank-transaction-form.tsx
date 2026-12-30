@@ -30,6 +30,7 @@ import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { Callout } from "@/components/ui/callout";
 import { cn } from "@/lib/cn";
+import { CashShort } from "./cash-short";
 import { hasTaxedLine, OtherTaxDate } from "@/components/documents/other-tax-date";
 
 const DIRECTION_OPTIONS = [
@@ -41,7 +42,16 @@ const SUPPLY_EMIRATE_OPTIONS = [
   ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] })),
 ];
 
-export function BankTransactionForm({ businessId, transactionId, bankAccounts, rates, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, other, posted = false, editLock }: {
+/** What the lines come to; one that isn't an amount yet counts as nothing. */
+const sumOf = (lines: readonly ({ amount?: string } | undefined)[], minorUnit: number) => lines.reduce((sum, line) => {
+  try {
+    return sum + parseCurrencyAmountToMinor(line?.amount ?? "0", minorUnit);
+  } catch {
+    return sum;
+  }
+}, 0);
+
+export function BankTransactionForm({ businessId, transactionId, bankAccounts, cash, rates, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, other, posted = false, editLock }: {
   businessId: string; transactionId?: string;
   /** `transactionId` is posted: saving posts it again under its number. */
   posted?: boolean;
@@ -50,6 +60,8 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
   /** Base currency; amounts are entered in the selected bank account's currency. */
   currency: string;
   bankAccounts: { id: string; name: string; /** Null in the business's own currency. */ currencyCode: string | null }[];
+  /** What is in each cash box (`cashInHand`). */
+  cash: Record<string, number>;
   rates: DocumentRateOption[];
   counterAccounts: { id: string; name: string; type: string }[];
   taxCodes: { id: string; name: string; rateBasisPoints: number; direction: string; vatCategory: string | null }[];
@@ -71,13 +83,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
   const currency = bankAccounts.find((account) => account.id === selectedBankAccountId)?.currencyCode ?? baseCurrency;
   const [date, taxDate, exchangeRateToBase, exchangeRateDate, exchangeRateSource] = useWatch({ control, name: ["date", "taxDate", "exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] });
   const minorUnit = getCurrencyMinorUnit(currency);
-  const totalMinor = watchedLines.reduce((sum, line) => {
-    try {
-      return sum + parseCurrencyAmountToMinor(line?.amount ?? "0", minorUnit);
-    } catch {
-      return sum;
-    }
-  }, 0);
+  const totalMinor = sumOf(watchedLines, minorUnit);
   // Made from a bank line, it has to be what the line is; once posted, a change frees the line.
   const fromLine = Boolean(initial.statementLineId) && !posted;
   const limit = fromLine ? null : approvalLimits[type];
@@ -150,6 +156,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, r
           )}
         />
         <FieldError name="bankAccountId" message={errors.bankAccountId?.message} />
+        {type === "money_out" && <CashShort cash={cash} accountId={selectedBankAccountId} name={bankAccounts.find((account) => account.id === selectedBankAccountId)?.name} amountMinor={totalMinor} ownMinor={posted && initial.type === "money_out" && selectedBankAccountId === initial.bankAccountId ? sumOf(initial.lines, minorUnit) : 0} currency={currency} />}
       </div>
       {!other && <div className="space-y-1.5"><Label htmlFor="type" required>Type</Label><FormSelect control={control} name="type" id="type" ariaLabel="Type" options={DIRECTION_OPTIONS} /></div>}
       <div className="space-y-1.5"><Label htmlFor="date" required>Date</Label><Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} /><FieldError name="date" message={errors.date?.message} /></div>

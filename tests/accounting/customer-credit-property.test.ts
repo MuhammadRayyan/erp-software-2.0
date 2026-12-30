@@ -57,6 +57,7 @@ const { getComparativeBalanceSheet, getTrialBalance } = await import("../../src/
 const { getOpenState } = await import("../../src/modules/settlement/settlement-service");
 const {
   applyPartyCredit, getCreditState, getPartyCreditOverview,
+  applyAllCredit, undoAppliedCredit,
   removeCreditAllocation, voidCustomerRefund, voidSupplierRefund, getCreditActivity,
 } = await import("../../src/modules/settlement/party-credit-service");
 
@@ -301,7 +302,7 @@ function checkInvariants(run: Run) {
       const statement = (side === "customer" ? getCustomerStatement : getSupplierStatement)(businessId, adminId, partyId, run.currency).at(-1)?.balanceMinor ?? 0;
       if (statement !== openForeign - creditForeign) fail(run, `8-statement-${side}`, `${side} ${partyId}: statement ${statement} != open ${openForeign} - credit ${creditForeign}`);
       const { outstandingMinor } = (side === "customer" ? getCustomerAccountingSummary : getSupplierAccountingSummary)(businessId, adminId, partyId);
-      if (run.currency === "AED" && outstandingMinor !== ledger) fail(run, `8-outstanding-${side}`, `${side} ${partyId}: outstanding ${outstandingMinor} != ledger ${ledger}`);
+      if (outstandingMinor !== ledger) fail(run, `8-outstanding-${side}`, `${side} ${partyId}: outstanding ${outstandingMinor} != ledger ${ledger}`);
 
       const overview = getPartyCreditOverview(businessId, adminId, side, partyId).totalBaseMinor;
       const agingCredit = -(side === "customer" ? arRows : apRows)
@@ -390,6 +391,22 @@ function applyCredit(run: Run) {
   run.log.push(`apply(src#${run.sources.indexOf(source)}, doc#${run.docs.indexOf(doc)}, ${amount})`);
   const result = applyPartyCredit(businessId, adminId, source.side, { sourceKind: source.kind, sourceId: source.id, documentId: doc.id, amount });
   return result;
+}
+
+/** All unused money of the party on one document, and half the time Undo, after which every amount is as before. */
+function applyAll(run: Run) {
+  const open = run.docs.filter((d) => openOf(d) > 0 && docStatus(d).s === "posted" && run.sources.some((s) => s.side === d.side && s.partyId === d.partyId && (getCreditState(sqlite, s.side, s.kind, s.id)?.unallocatedMinor ?? 0) > 0));
+  const doc = open.length ? pick(open) : null; if (!doc) return false;
+  const amounts = () => JSON.stringify([openOf(doc), ...run.sources.filter((s) => s.partyId === doc.partyId).map((s) => { const state = getCreditState(sqlite, s.side, s.kind, s.id); return state && [state.unallocatedMinor, state.allocatedMinor]; })]);
+  const before = amounts();
+  run.log.push(`applyAll(doc#${run.docs.indexOf(doc)})`);
+  const { used, totalMinor } = applyAllCredit(businessId, adminId, doc.side, doc.id);
+  if (openOf(doc) < 0 || totalMinor !== used.reduce((sum, row) => sum + row.amountMinor, 0)) fail(run, "9-apply-all", `open ${openOf(doc)}, used ${totalMinor}`);
+  if (chance(0.5)) return true;
+  run.log[run.log.length - 1] += " and undo";
+  undoAppliedCredit(businessId, adminId, doc.side, doc.id, used);
+  if (amounts() !== before) fail(run, "9-undo", `${before} -> ${amounts()}`);
+  return true;
 }
 
 /** One to three credits of the same party as this one, each with an amount (sometimes too much). */
@@ -574,6 +591,7 @@ const operations: Array<[string, number, (run: Run) => unknown]> = [
   ["createDoc", 18, (run) => createDoc(run, randomSide())],
   ["createPayment", 16, (run) => createPayment(run, randomSide())],
   ["applyCredit", 14, applyCredit],
+  ["applyAll", 7, applyAll],
   ["refund", 9, refund],
   ["editRefund", 5, editRefund],
   ["editPayment", 6, editPayment],

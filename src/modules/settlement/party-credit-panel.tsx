@@ -16,9 +16,12 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { DialogClose, DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
-import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
+import { formatDate, formatMoney } from "@/core/format";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
-import { applyPartyCreditAction, removeCreditAllocationAction } from "./party-credit-actions";
+import { DetailsSection, DetailsTable } from "@/components/documents/document-details";
+import { KEEP_IT } from "@/lib/undo-words";
+import { applyPartyCreditAction } from "./party-credit-actions";
+import { TakeOffButton } from "./take-off-button";
 import { createRefundAction } from "./refund-actions";
 import { saveAnswer } from "@/lib/action-result";
 
@@ -42,9 +45,6 @@ export type PartyCreditPanelProps = {
   bankAccounts: Array<{ id: string; name: string }>;
   /** Where a refund starts: the account the money came into. */
   startAccountId: string;
-  applications: Array<{ allocationId: string; documentId: string; documentNumber: string; date: string; amountMinor: number; isSource: boolean }>;
-  refunds: Array<{ id: string; refundNumber: string; date: string; amountMinor: number; documentStatus: string; reference: string | null; bankAccountName: string }>;
-  removals: Array<{ id: string; documentId: string; documentNumber: string; amountMinor: number; removedAt: string }>;
 };
 
 const copy = {
@@ -67,105 +67,89 @@ const copy = {
 };
 
 /**
- * Where a credit source's value went: the documents it settles, refunds and
- * removed applications, with Apply / Refund for what is still unallocated.
- * Used on receipts, supplier payments, credit notes and debit notes.
+ * What a receipt, payment, credit note or debit note has left, with what can
+ * be done with it. Nothing when nothing is left: where it went stands in
+ * Details (`UsedFor`).
  */
-export function PartyCreditPanel(props: PartyCreditPanelProps) {
-  const { businessId, side, kind, currencyCode, minorUnit, unallocatedMinor } = props;
+export function UnusedMoney(props: PartyCreditPanelProps) {
+  const { side, currencyCode, minorUnit, unallocatedMinor } = props;
+  const canPost = useActionPermission("post", copy[side].module);
+  const canRefund = useCanRefund(copy[side].module);
+  if (unallocatedMinor <= 0) return null;
+  return (
+    <section aria-label={DOCUMENT_WORDS.unused} className="no-print mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised p-4 text-sm">
+      <p>{DOCUMENT_WORDS.unused} <span className="money ml-1 text-base font-semibold">{formatMoney(unallocatedMinor, currencyCode, minorUnit)}</span></p>
+      {(canPost || canRefund) && (
+        <div className="flex flex-wrap gap-2">
+          {canPost && <ApplyCreditDialog {...props} />}
+          {canRefund && <RefundDialog {...props} />}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Where its money went, on the Details tab: the invoices, each with Remove, and what was paid back. */
+export function UsedFor({ businessId, side, kind, sourceNumber, currencyCode, minorUnit, applications, refunds }: Pick<PartyCreditPanelProps, "businessId" | "side" | "kind" | "sourceNumber" | "currencyCode" | "minorUnit"> & {
+  applications: Array<{ allocationId: string; documentId: string; documentNumber: string; /** The supplier's own number. */ theirNumber: string | null; date: string; amountMinor: number; isSource: boolean }>;
+  refunds: Array<{ id: string; refundNumber: string; date: string; amountMinor: number; documentStatus: string; reference: string | null; bankAccountName: string }>;
+}) {
   const text = copy[side];
   const router = useRouter();
-  const canPost = useActionPermission("post", text.module);
-  const canRefund = useCanRefund(text.module);
   const canVoid = useActionPermission("delete", text.module);
   const [pending, startTransition] = useTransition();
   const [voidTarget, setVoidTarget] = useState<{ id: string; refundNumber: string } | null>(null);
-  const [removeTarget, setRemoveTarget] = useState<{ allocationId: string; documentNumber: string; amountMinor: number } | null>(null);
   const [confirmError, setConfirmError] = useState("");
   const money = (amountMinor: number) => formatMoney(amountMinor, currencyCode, minorUnit);
-  const title = kind === "payment" ? DOCUMENT_WORDS.usedFor : side === "customer" ? "Customer credit" : "Supplier credit";
-  const hasRows = props.applications.length > 0 || props.refunds.length > 0 || props.removals.length > 0;
-
-  if (kind === "note" && unallocatedMinor <= 0 && props.refunds.length === 0 && props.removals.length === 0 && !props.applications.some((row) => !row.isSource)) return null;
+  const link = "tabular font-medium text-primary hover:underline";
 
   return (
-    <section aria-label={title} className="mb-5 rounded-lg border border-border bg-surface-raised p-4 text-sm">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h2 className="font-semibold">{title}</h2>
-          {unallocatedMinor > 0 && (
-            <p className="mt-0.5 text-muted-foreground">Unallocated <span className="money font-semibold text-foreground">{money(unallocatedMinor)}</span></p>
-          )}
-        </div>
-        {unallocatedMinor > 0 && (canPost || canRefund) && (
-          <div className="flex flex-wrap gap-2">
-            {canPost && <ApplyCreditDialog {...props} />}
-            {canRefund && <RefundDialog {...props} />}
-          </div>
-        )}
-      </div>
-      {hasRows && (
-        <div className="mt-4 overflow-x-auto">
-          <table className="data-table">
-            <thead><tr><th>{kind === "payment" ? "Document" : DOCUMENT_WORDS.usedFor}</th><th>Date</th><th className="text-right!">Amount</th><th /></tr></thead>
-            <tbody>
-              {props.applications.map((row) => (
-                <tr key={`a-${row.allocationId}`}>
-                  <td>
-                    {row.isSource ? "Settles source " : kind === "payment" ? "" : "Applied to "}
-                    <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/${text.documentPath}/${row.documentId}`}>{row.documentNumber}</Link>
-                  </td>
-                  <td>{formatDate(row.date)}</td>
-                  <td className="money text-right">{money(row.amountMinor)}</td>
-                  <td className="text-right">
-                    {!row.isSource && canPost && (
-                      <Button press type="button" size="sm" variant="ghost" disabled={pending}
-                        onClick={() => { setConfirmError(""); setRemoveTarget({ allocationId: row.allocationId, documentNumber: row.documentNumber, amountMinor: row.amountMinor }); }}>
-                        Remove
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {props.refunds.map((row) => (
-                <tr key={`r-${row.id}`}>
-                  <td>
-                    Refund <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/${text.refundPath}/${row.id}`}>{row.refundNumber}</Link> · {row.bankAccountName}
-                    {row.reference ? <span className="text-muted-foreground"> · {row.reference}</span> : null}
-                    {row.documentStatus !== "posted" ? <span className="ml-2"><StatusBadge status={row.documentStatus} /></span> : null}
-                  </td>
-                  <td>{formatDate(row.date)}</td>
-                  <td className="money text-right">{money(row.amountMinor)}</td>
-                  <td className="text-right">
-                    {row.documentStatus === "posted" && canVoid && (
-                      <Button press type="button" size="sm" variant="ghost" disabled={pending}
-                        onClick={() => { setConfirmError(""); setVoidTarget({ id: row.id, refundNumber: row.refundNumber }); }}>
-                        Delete
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {props.removals.map((row) => (
-                <tr key={`x-${row.id}`} className="text-muted-foreground">
-                  <td>
-                    Removed from <Link className="tabular hover:underline" href={`/b/${businessId}/${text.documentPath}/${row.documentId}`}>{row.documentNumber}</Link>
-                  </td>
-                  <td>{formatDate(getBusinessDateIso(row.removedAt))}</td>
-                  <td className="money text-right line-through">{money(row.amountMinor)}</td>
-                  <td />
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+    <DetailsSection title={DOCUMENT_WORDS.usedFor} hidden={!applications.length && !refunds.length}>
+      <DetailsTable className="data-table min-w-table-sm">
+        <thead><tr><th>Document</th><th>Date</th><th className="text-right!">Amount</th><th><span className="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+          {applications.map((row) => (
+            <tr key={row.allocationId}>
+              <td>
+                {kind === "note" && (row.isSource ? "Taken off " : "Used on ")}
+                <Link className={link} href={`/b/${businessId}/${text.documentPath}/${row.documentId}`}>{row.documentNumber}</Link>
+                {row.theirNumber && <span className="text-muted-foreground"> · {row.theirNumber}</span>}
+              </td>
+              <td>{formatDate(row.date)}</td>
+              <td className="money text-right">{money(row.amountMinor)}</td>
+              <td className="text-right">
+                {!row.isSource && <TakeOffButton businessId={businessId} side={side} kind={kind} allocationId={row.allocationId} sourceNumber={sourceNumber} documentNumber={row.documentNumber} amount={money(row.amountMinor)} />}
+              </td>
+            </tr>
+          ))}
+          {refunds.map((row) => (
+            <tr key={row.id}>
+              <td>
+                Refund <Link className={link} href={`/b/${businessId}/${text.refundPath}/${row.id}`}>{row.refundNumber}</Link> · {row.bankAccountName}
+                {row.reference ? <span className="text-muted-foreground"> · {row.reference}</span> : null}
+                {row.documentStatus !== "posted" ? <span className="ml-2"><StatusBadge status={row.documentStatus} /></span> : null}
+              </td>
+              <td>{formatDate(row.date)}</td>
+              <td className="money text-right">{money(row.amountMinor)}</td>
+              <td className="text-right">
+                {row.documentStatus === "posted" && canVoid && (
+                  <Button press type="button" size="sm" variant="ghost" disabled={pending}
+                    onClick={() => { setConfirmError(""); setVoidTarget({ id: row.id, refundNumber: row.refundNumber }); }}>
+                    Delete
+                  </Button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </DetailsTable>
       <ConfirmDialog
         open={voidTarget !== null}
         onOpenChange={(next) => { if (!next) setVoidTarget(null); }}
         title={`Delete refund ${voidTarget?.refundNumber ?? ""}?`}
-        description="The amount goes back to the unused credit. Its history keeps a copy."
+        description={`The amount is unused on ${sourceNumber} again. The refund's history keeps a copy.`}
         confirmLabel="Delete refund"
+        cancelLabel={KEEP_IT}
         tone="danger"
         record={voidTarget?.id}
         pending={pending}
@@ -185,36 +169,11 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
           });
         }}
       />
-      <ConfirmDialog
-        open={removeTarget !== null}
-        onOpenChange={(next) => { if (!next) setRemoveTarget(null); }}
-        title={`Remove from ${removeTarget?.documentNumber ?? ""}?`}
-        description={removeTarget ? `${removeTarget.documentNumber} opens again by ${money(removeTarget.amountMinor)} and the amount returns to the unallocated credit.` : undefined}
-        confirmLabel="Remove"
-        tone="danger"
-        pending={pending}
-        error={confirmError}
-        onConfirm={() => {
-          const target = removeTarget;
-          if (!target) return;
-          startTransition(async () => {
-            const result = await saveAnswer(removeCreditAllocationAction(businessId, side, kind, target.allocationId));
-            if (result.error) {
-              setConfirmError(result.error);
-              return;
-            }
-            setRemoveTarget(null);
-            toast.success("Taken off");
-            router.refresh();
-          });
-        }}
-      />
-    </section>
+    </DetailsSection>
   );
 }
 
 export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumber, currencyCode, minorUnit, unallocatedMinor, openDocuments }: Pick<PartyCreditPanelProps, "businessId" | "side" | "kind" | "sourceId" | "sourceNumber" | "currencyCode" | "minorUnit" | "unallocatedMinor" | "openDocuments">) {
-  const text = copy[side];
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [documentId, setDocumentId] = useState(openDocuments[0]?.id ?? "");
@@ -222,7 +181,6 @@ export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumb
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
   const selected = openDocuments.find((row) => row.id === documentId) ?? openDocuments[0];
-  const maxMinor = selected ? Math.min(selected.openMinor, unallocatedMinor) : 0;
 
   function reset(nextId: string) {
     const target = openDocuments.find((row) => row.id === nextId) ?? openDocuments[0];
@@ -236,12 +194,11 @@ export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumb
     <DialogRoot open={open} onOpenChange={(next) => { setOpen(next); if (next) { setError(""); reset(documentId); } }}>
       <DialogTrigger asChild>
         <Button type="button" size="sm" variant="secondary">
-          <ArrowRightLeft className="size-4" /> Apply
+          <ArrowRightLeft className="size-4" /> {DOCUMENT_WORDS.useOnInvoice}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-lg">
-        <DialogTitle>Apply {sourceNumber}</DialogTitle>
-        <DialogDescription>Settle an open {text.documentLabel} of the same {side}.</DialogDescription>
+      <DialogContent className="max-w-lg" aria-describedby={undefined}>
+        <DialogTitle>Use {sourceNumber} on {side === "customer" ? "an invoice" : "a purchase invoice"}</DialogTitle>
         <form
           className="mt-4 space-y-4"
           onSubmit={(event) => {
@@ -254,29 +211,29 @@ export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumb
                 return;
               }
               setOpen(false);
-              toast.success("Credit applied");
+              toast.success(`Used on ${selected?.number ?? "the invoice"}`);
               router.refresh();
             });
           }}
         >
           {error && <FormError message={error} />}
           <div className="space-y-1.5">
-            <Label htmlFor={`creditDocument-${sourceId}`} required>Open {text.documentLabel}</Label>
+            <Label htmlFor={`creditDocument-${sourceId}`} required>{side === "customer" ? "Invoice" : "Purchase invoice"}</Label>
             <Select searchable
               id={`creditDocument-${sourceId}`}
-              ariaLabel={`Open ${text.documentLabel}`}
+              ariaLabel={side === "customer" ? "Invoice" : "Purchase invoice"}
               value={selected?.id ?? ""}
               onValueChange={reset}
-              options={openDocuments.map((row) => ({ value: row.id, label: `${row.number} (${formatDate(row.date)}) · Open ${formatMoney(row.openMinor, currencyCode, minorUnit)}` }))}
+              options={openDocuments.map((row) => ({ value: row.id, label: `${row.number} (${formatDate(row.date)}) · ${DOCUMENT_WORDS.balanceDue} ${formatMoney(row.openMinor, currencyCode, minorUnit)}` }))}
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor={`creditAmount-${sourceId}`} required>Amount ({currencyCode}) · max {formatMoney(maxMinor, currencyCode, minorUnit)}</Label>
+            <Label htmlFor={`creditAmount-${sourceId}`} required>Amount ({currencyCode})</Label>
             <Input id={`creditAmount-${sourceId}`} type="number" className="money text-right" value={amount} onChange={(event) => setAmount(event.target.value)} required />
           </div>
           <div className="flex justify-end gap-2">
             <DialogClose asChild><Button press type="button" variant="ghost">Cancel</Button></DialogClose>
-            <Button type="submit" disabled={pending || !selected}>{pending && <LoaderCircle className="size-4 animate-spin" />} Apply credit</Button>
+            <Button type="submit" disabled={pending || !selected}>{pending && <LoaderCircle className="size-4 animate-spin" />} Use it</Button>
           </div>
         </form>
       </DialogContent>

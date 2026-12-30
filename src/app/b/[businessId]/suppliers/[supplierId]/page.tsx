@@ -1,3 +1,4 @@
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { termLabel } from "@/modules/payment-terms/terms";
 import { DetourLink } from "@/components/detour-link";
@@ -27,7 +28,7 @@ import { getSupplierAccountingSummary } from "@/modules/reports/supplier-stateme
 import { PartyStatementPanel } from "@/modules/reports/party-statement-panel";
 import { listSupplierPayments } from "@/modules/supplier-payments/supplier-payment-service";
 import { getSupplier } from "@/modules/suppliers/supplier-service";
-import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
+import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, owedFigures, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
 import { partyAddressLines } from "@/modules/shared/party-identity";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 
@@ -68,11 +69,10 @@ export default async function SupplierPage({ params, searchParams }: {
     <PartyFigures
       label="Supplier accounting summary"
       figures={[
-        { label: "Outstanding", value: formatMoney(summary.outstandingMinor, currency), href: summary.outstandingMinor ? tabHref("statement") : undefined },
+        ...owedFigures(DOCUMENT_WORDS.youOwe, { balanceMinor: summary.outstandingMinor, unusedMinor: credit.totalBaseMinor, currency, owedHref: tabHref("statement"), unusedHref: tabHref("credit") }),
         { label: "Total purchased", value: formatMoney(summary.totalPurchasedMinor, currency), href: tabHref("transactions") },
         { label: "Total paid", value: formatMoney(summary.totalPaidMinor - summary.totalRefundedMinor, currency), href: `${pageHref}?tab=transactions&view=payments` },
         { label: "Debit notes", value: formatMoney(summary.totalDebitedMinor, currency), href: `${pageHref}?tab=transactions&view=debit-notes` },
-        { label: "Unused credit", value: formatMoney(credit.totalBaseMinor, currency), href: credit.sources.length ? tabHref("credit") : undefined },
       ]}
     />
     <TabNav className="mb-5" ariaLabel="Supplier sections" active={tab} items={visibleTabs.map((key) => ({ key, label: TAB_LABELS[key], href: tabHref(key) }))} />
