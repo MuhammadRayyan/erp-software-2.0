@@ -267,7 +267,7 @@ test("an e-invoice that was sent still locks everything", () => {
   const id = post("sales", undefined, { invoiceDate: today, dueDate: today });
   sqlite.prepare("DELETE FROM einvoice_documents WHERE source_id = ?").run(id);
   sqlite.prepare("INSERT INTO einvoice_documents (id, source_type, source_id, document_type, uuid, specification_version, status, created_at, updated_at) VALUES (?, 'sales_invoice', ?, 'invoice', ?, '1.0.5', 'Accepted', ?, ?)").run(randomUUID(), id, randomUUID(), today, today);
-  assert.throws(() => edit("sales", id, undefined, { invoiceDate: today, dueDate: day(9) }), /delivered as an e-invoice and can no longer be changed\. Use Cancel or correct on the invoice\./);
+  assert.throws(() => edit("sales", id, undefined, { invoiceDate: today, dueDate: day(9) }), /Delivered as an e-invoice\. To change it: Cancel or correct\./);
 });
 
 test("the void in the lists leaves emailed and paid invoices to Cancel or correct", () => {

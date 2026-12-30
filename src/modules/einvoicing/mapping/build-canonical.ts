@@ -46,6 +46,8 @@ type HeaderRow = {
   reference: string | null; currency_code: string; exchange_rate_to_base: string; document_status: string;
   subtotal_minor: number; tax_minor: number; total_minor: number; amounts_include_tax: number; calculation_version: number;
   terms: string | null; einvoice_transaction_flags_json: string | null; draft_number: string | null;
+  /** The name the paper prints: the one it was posted with. */
+  seller_legal_name: string | null;
   payment_means_code?: string | null; payment_bank_account_id?: string | null; subject?: string | null;
   einvoice_reason_code?: string | null; reason?: string | null; source_invoice_id?: string | null;
   base_subtotal_minor: number; base_tax_minor: number; base_total_minor: number; sales_order_id?: string | null;
@@ -60,7 +62,7 @@ type LineRow = {
   document_discount_net_minor: number; document_discount_tax_minor: number; document_discount_gross_minor: number;
   item_id: string | null; item_name: string | null; item_sku: string | null; item_type: string | null; hs_code: string | null; service_accounting_code: string | null;
   unit_code: string | null; unit_name: string | null; unece_code: string | null;
-  vat_category: VatCategory | null; rate_basis_points: number; exemption_reason_code: string | null; is_export: number | null;
+  tax_code_id: string | null; tax_code_name: string | null; vat_category: VatCategory | null; rate_basis_points: number; exemption_reason_code: string | null; is_export: number | null;
 };
 
 const AED_DECIMALS = 2;
@@ -77,7 +79,7 @@ function readHeader(sqlite: Database.Database, sourceType: EInvoiceSourceType, s
       SELECT id, invoice_number AS number, customer_id, invoice_date AS issue_date, tax_date, due_date, reference, currency_code,
         exchange_rate_to_base, document_status, subtotal_minor, tax_minor, total_minor, amounts_include_tax, calculation_version,
         terms, einvoice_transaction_flags_json, payment_means_code, payment_bank_account_id, subject, draft_number,
-        base_subtotal_minor, base_tax_minor, base_total_minor, sales_order_id,
+        base_subtotal_minor, base_tax_minor, base_total_minor, sales_order_id, seller_legal_name,
         (SELECT minor_unit FROM currencies WHERE code = sales_invoices.currency_code) AS minor_unit,
         (SELECT base_currency_code FROM business_currency_settings WHERE id = 'default') AS base_currency_code
       FROM sales_invoices WHERE id = ?
@@ -87,7 +89,7 @@ function readHeader(sqlite: Database.Database, sourceType: EInvoiceSourceType, s
     SELECT id, credit_note_number AS number, customer_id, date AS issue_date, tax_date, NULL AS due_date, reference, currency_code,
       exchange_rate_to_base, document_status, subtotal_minor, tax_minor, total_minor, amounts_include_tax, calculation_version,
       terms, einvoice_transaction_flags_json, einvoice_reason_code, reason, source_invoice_id, draft_number,
-      base_subtotal_minor, base_tax_minor, base_total_minor,
+      base_subtotal_minor, base_tax_minor, base_total_minor, seller_legal_name,
       (SELECT minor_unit FROM currencies WHERE code = sales_credit_notes.currency_code) AS minor_unit,
       (SELECT base_currency_code FROM business_currency_settings WHERE id = 'default') AS base_currency_code
     FROM sales_credit_notes WHERE id = ?
@@ -101,7 +103,7 @@ function readLines(sqlite: Database.Database, sourceType: EInvoiceSourceType, so
     SELECT l.id, l.position, l.description, l.quantity_micros, l.unit_price_minor, l.net_amount_minor, l.tax_amount_minor,
       l.gross_amount_minor, l.document_discount_net_minor, l.document_discount_tax_minor, l.document_discount_gross_minor, l.item_id, i.name AS item_name, i.sku AS item_sku, i.item_type, i.hs_code, i.service_accounting_code,
       u.code AS unit_code, u.name AS unit_name, u.unece_code,
-      t.vat_category, t.rate_basis_points, t.exemption_reason_code, t.is_export
+      t.id AS tax_code_id, t.name AS tax_code_name, t.vat_category, t.rate_basis_points, t.exemption_reason_code, t.is_export
     FROM ${table} l
     LEFT JOIN inventory_items i ON i.id = l.item_id
     LEFT JOIN units_of_measure u ON u.id = COALESCE(l.unit_id, (SELECT id FROM units_of_measure WHERE is_default = 1))
@@ -164,13 +166,16 @@ function vatOf(line: Pick<LineRow, "vat_category" | "rate_basis_points" | "exemp
   } as const;
 }
 
-type LineFactsRow = Pick<LineRow, "description" | "item_id" | "item_name" | "item_sku" | "item_type" | "hs_code" | "service_accounting_code" | "unit_code" | "unit_name" | "unece_code" | "vat_category" | "rate_basis_points" | "exemption_reason_code">;
+type LineFactsRow = Pick<LineRow, "description" | "item_id" | "item_name" | "item_sku" | "item_type" | "hs_code" | "service_accounting_code" | "unit_code" | "unit_name" | "unece_code" | "tax_code_id" | "tax_code_name" | "vat_category" | "rate_basis_points" | "exemption_reason_code">;
+
+/** UN/ECE "one": what a unit without a code of its own is sent as. */
+const UNIT_ONE = "C62";
 
 /** The unit, item and VAT facts of a line: what the readiness rules read (lineIssues). */
-function lineFacts(row: LineFactsRow, sellerVatRegistered: boolean): Pick<CanonicalLine, "unitCode" | "unitLabel" | "item" | "vat"> {
+function lineFacts(row: LineFactsRow, sellerVatRegistered: boolean): Pick<CanonicalLine, "unitCode" | "unitLabel" | "item" | "vat" | "taxCode"> {
   const itemType = row.item_id && (row.item_type === "G" || row.item_type === "S" || row.item_type === "B") ? row.item_type : null;
   return {
-    unitCode: cleanIdentifier(row.unece_code),
+    unitCode: cleanIdentifier(row.unece_code) ?? UNIT_ONE,
     unitLabel: cleanText(row.unit_code) ?? cleanText(row.unit_name),
     item: {
       name: itemName(row),
@@ -182,6 +187,7 @@ function lineFacts(row: LineFactsRow, sellerVatRegistered: boolean): Pick<Canoni
       itemId: row.item_id,
     },
     vat: vatOf(row, sellerVatRegistered),
+    taxCode: row.tax_code_id ? { id: row.tax_code_id, name: cleanText(row.tax_code_name) ?? "" } : null,
   };
 }
 
@@ -196,7 +202,7 @@ export function draftLineFacts(
   sellerVatRegistered: boolean,
 ) {
   const item = sqlite.prepare("SELECT id AS item_id, name AS item_name, sku AS item_sku, item_type, hs_code, service_accounting_code FROM inventory_items WHERE id = ?");
-  const taxCode = sqlite.prepare("SELECT vat_category, rate_basis_points, exemption_reason_code, is_export FROM tax_codes WHERE id = ?");
+  const taxCode = sqlite.prepare("SELECT id AS tax_code_id, name AS tax_code_name, vat_category, rate_basis_points, exemption_reason_code, is_export FROM tax_codes WHERE id = ?");
   const unit = sqlite.prepare("SELECT code AS unit_code, name AS unit_name, unece_code FROM units_of_measure WHERE is_default = 1").get() as Pick<LineRow, "unit_code" | "unit_name" | "unece_code"> | undefined;
   return lines.map((line, index) => {
     const itemRow = line.itemId ? item.get(line.itemId) as Partial<LineFactsRow> | undefined : undefined;
@@ -204,7 +210,7 @@ export function draftLineFacts(
     const row: LineFactsRow = {
       description: line.description ?? "", item_id: null, item_name: null, item_sku: null, item_type: null, hs_code: null, service_accounting_code: null,
       unit_code: unit?.unit_code ?? null, unit_name: unit?.unit_name ?? null, unece_code: unit?.unece_code ?? null,
-      vat_category: null, rate_basis_points: 0, exemption_reason_code: null, ...itemRow, ...taxRow,
+      tax_code_id: null, tax_code_name: null, vat_category: null, rate_basis_points: 0, exemption_reason_code: null, ...itemRow, ...taxRow,
     };
     return { id: String(index + 1), ...lineFacts(row, sellerVatRegistered), isExport: Boolean(taxRow?.is_export), vatCategory: row.vat_category };
   });
@@ -219,6 +225,8 @@ export function buildCanonicalDocument(
   sqlite: Database.Database,
   input: {
     sourceType: EInvoiceSourceType; sourceId: string; uuid: string; settings: EInvoiceSettings; now?: Date;
+    /** For a business whose profile has no name of its own (readSellerParty). */
+    businessName?: string | null;
     /** The customer as the document prints him, when he has other details now (`buyer-details.ts`): paper and e-invoice name the same one. */
     paper?: { legalName: string; trn: string; /** Null: his present one. */ address: CanonicalAddress | null } | null;
   },
@@ -232,7 +240,9 @@ export function buildCanonicalDocument(
   const corrected = input.sourceType === "sales_credit_note" && header.source_invoice_id
     ? sqlite.prepare("SELECT COALESCE(NULLIF(tax_date, ''), invoice_date) AS date FROM sales_invoices WHERE id = ?").get(header.source_invoice_id) as { date: string } | undefined
     : undefined;
-  const { vatRegistered, ...seller } = readSellerParty(sqlite, input.settings, corrected?.date ?? taxDate);
+  const { vatRegistered, ...seller } = readSellerParty(sqlite, input.settings, corrected?.date ?? taxDate, input.businessName);
+  // The paper keeps the name the business had when it was posted; the e-invoice says the same one.
+  if (header.document_status === "posted") seller.legalName = cleanText(header.seller_legal_name) ?? seller.legalName;
   // BTAE-02: the document is an export when one of its lines carries a tax code ticked "Export"
   // (MoF Guidelines V2.1 §18.2.2: the supply decides, never the buyer's country alone). The flags are
   // independent indicators, so one export line is enough (§18.3.2).
@@ -277,6 +287,7 @@ export function buildCanonicalDocument(
       allowance: allowanceMinor > 0 ? { amount: amount(allowanceMinor), reasonCode: "95", reason: "Discount" } : null,
       item: facts.item,
       vat: facts.vat,
+      taxCode: facts.taxCode,
       lineVatAed: aed(inAed.tax),
       lineAmountAed: aed(inAed.net + inAed.tax),
     };

@@ -1,3 +1,4 @@
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { termLabel } from "@/modules/payment-terms/terms";
 import { DetourLink } from "@/components/detour-link";
@@ -30,7 +31,7 @@ import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoice
 import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
 import { quoteStatus } from "@/modules/documents/quote-status";
 import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
-import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
+import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, owedFigures, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
 import { partyAddressLines } from "@/modules/shared/party-identity";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { BUYER_DELIVERY_OPTIONS } from "@/modules/einvoicing/domain/codelists/buyer-delivery";
@@ -73,11 +74,10 @@ export default async function CustomerPage({ params, searchParams }: {
     <PartyFigures
       label="Customer accounting summary"
       figures={[
-        { label: "Outstanding", value: formatMoney(summary.outstandingMinor, currency), href: summary.outstandingMinor ? tabHref("statement") : undefined },
+        ...owedFigures(DOCUMENT_WORDS.owesYou, { balanceMinor: summary.outstandingMinor, unusedMinor: credit.totalBaseMinor, currency, owedHref: tabHref("statement"), unusedHref: tabHref("credit") }),
         { label: "Total invoiced", value: formatMoney(summary.totalInvoicedMinor, currency), href: tabHref("transactions") },
         { label: "Total received", value: formatMoney(summary.totalReceivedMinor - summary.totalRefundedMinor, currency), href: `${pageHref}?tab=transactions&view=receipts` },
         { label: "Credit notes", value: formatMoney(summary.totalCreditedMinor, currency), href: `${pageHref}?tab=transactions&view=credit-notes` },
-        { label: "Unused credit", value: formatMoney(credit.totalBaseMinor, currency), href: credit.sources.length ? tabHref("credit") : undefined },
       ]}
     />
     <TabNav className="mb-5" ariaLabel="Customer sections" active={tab} items={visibleTabs.map((key) => ({ key, label: TAB_LABELS[key], href: tabHref(key) }))} />

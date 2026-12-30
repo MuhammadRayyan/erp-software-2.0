@@ -150,7 +150,7 @@ export function logReappliedCredit(businessId: string, userId: string, sqlite: D
     const details = { documentId: row.documentId, noteId: row.noteId, amountMinor: row.amountMinor, currency: row.currencyCode };
     recordActivity(businessId, {
       userId, action: "updated", entityType: t.noteEntityType, entityId: row.noteId, entityNumber: row.noteNumber,
-      summary: `Applied ${amount} of ${row.noteNumber} credit to ${row.documentNumber}, which it was issued against`, details, sqlite,
+      summary: `Used ${amount} of ${row.noteNumber} on ${row.documentNumber}, which it was issued against`, details, sqlite,
     });
     recordActivity(businessId, {
       userId, action: "updated", entityType: t.documentEntityType, entityId: row.documentId, entityNumber: row.documentNumber,

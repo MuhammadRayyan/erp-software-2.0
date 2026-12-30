@@ -169,9 +169,11 @@ export function updateBusinessProfile(
     ? normalizeEmirateToSlug(data.stateOrEmirate) || (data.stateOrEmirate.trim() || null)
     : undefined;
 
+  let previousName: string | null = null;
   sqlite.transaction(() => {
     assertUnchanged(sqlite, "business_profile", "default", data.version, "business profile");
     const existing = db.select().from(businessProfile).where(eq(businessProfile.id, "default")).get();
+    previousName = (existing?.tradingName || existing?.legalName)?.trim() || null;
     let taxRow: { vat_registered: number; trn: string | null; default_supply_emirate: string | null } | undefined;
     try {
       taxRow = sqlite
@@ -337,9 +339,9 @@ export function updateBusinessProfile(
     });
   }).immediate();
 
-  // 1. Sync primary business name to system DB if tradingName or legalName provided
+  // The list of businesses says the same name. Only when it was changed here: an imported copy keeps its "(Imported)".
   const preferredName = (data.tradingName || data.legalName)?.trim();
-  if (preferredName && preferredName.length >= 2) {
+  if (preferredName && preferredName.length >= 2 && preferredName !== previousName) {
     try {
       getSystemDb()
         .update(businesses)

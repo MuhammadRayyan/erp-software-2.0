@@ -327,7 +327,7 @@ test("record receipt on an invoice: clicking until the panel is gone records one
 test("refund of a receipt: clicking until the dialog is gone posts one refund", async ({ page }) => {
   const mark = `Repeat refund ${Date.now()}`;
   await (await open(page, RECEIPT, mark)).click();
-  await page.getByRole("region", { name: "Used for" }).getByRole("button", { name: "Refund", exact: true }).click();
+  await page.getByRole("region", { name: "Unused" }).getByRole("button", { name: "Refund", exact: true }).click();
   const dialog = page.getByRole("dialog");
   // Part of the receipt, so a second refund would not be refused for its amount.
   await dialog.getByLabel(/^Amount/).fill("5");

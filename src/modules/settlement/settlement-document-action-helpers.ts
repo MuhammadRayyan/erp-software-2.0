@@ -1,3 +1,4 @@
+import { errorLinks, type DocumentLink } from "@/lib/document-links";
 import { openSaved } from "@/lib/open-saved";
 import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { z } from "zod";
@@ -51,6 +52,8 @@ export type SettlementActionTarget = {
 
 export type SettlementActionResult = {
   error?: string;
+  /** The documents the refusal names. */
+  links?: DocumentLink[];
   fieldErrors?: Record<string, string[]>;
   /** Set when afterSave is "stay" (e.g. the Record Payment side sheet). */
   saved?: { id: string; number: string; documentStatus: string };
@@ -122,7 +125,7 @@ export async function updateSettlementDocumentAction<Data>(
   try {
     update(user.id, parsed.data);
   } catch (error) {
-    return { error: actionErrorMessage(error, target.messages.updateFailed) };
+    return { error: actionErrorMessage(error, target.messages.updateFailed), links: errorLinks(error) };
   }
   // The invoices it settled before and settles now, and the statement line it may have been matched to.
   revalidateBusinessDocument(businessId, target.section, [documentId], [{ layout: target.invoices }, { layout: "banking" }, ...APPROVALS_AND_OVERVIEW, ...(target.related ?? [])]);

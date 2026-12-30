@@ -32,6 +32,7 @@ export async function createBusinessAction(input: unknown): Promise<ActionResult
       if (addressLine1 || city || emirate) {
         updateBusinessProfile(business.id, user.id, {
           legalName: basics.name,
+          tradingName: basics.name,
           addressLine1,
           city,
           ...(emirate ? { stateOrEmirate: emirate } : {}),

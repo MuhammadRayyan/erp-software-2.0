@@ -368,10 +368,12 @@ test("the forms and pages of money: Post for whoever may, no dead end for whoeve
         assert.match(markup, /Post (receipt|payment|refund)/, `${list} ${kind}`);
       }
     }
-    // Their own forms are the ones that can be kept as a draft; a receipt, payment or refund is not offered.
+    // What takes the right to post is greyed with the reason, and nothing is chosen for them; other money can be kept as a draft.
     const theirs = await form(list, typist);
     assert.doesNotMatch(theirs, /approv/i);
-    assert.ok(theirs.includes("Save draft") && !/Post (receipt|payment|refund)/.test(theirs));
+    assert.ok(theirs.includes("Needs the right to post") && !/Save draft|Post (receipt|payment|refund)/.test(theirs));
+    const other = await form(list, typist, { [param]: "other" });
+    assert.ok(other.includes("Needs the right to post") && other.includes("Save draft") && !/Post (receipt|payment|refund)/.test(other));
     const refused = await form(list, typist, { [param]: "customer" });
     assert.ok(refused.includes("open this page") && refused.includes("Go back") && !/approv/i.test(refused));
   }

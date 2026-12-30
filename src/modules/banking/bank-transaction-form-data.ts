@@ -7,6 +7,7 @@ import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-servic
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { correctedCopyRate } from "@/modules/currency/validation";
 import { listProjectOptions } from "@/modules/projects/project-service";
+import { cashInHand } from "./cash-in-hand";
 import { moneyAccounts, startingAccount } from "./money-accounts";
 import type { BankTransactionInput } from "./bank-transaction-input";
 import { bankTransactionApprovalLimits, bankTransactionToInput, getBankTransaction } from "./bank-transaction-service";
@@ -27,6 +28,7 @@ export function getBankTransactionFormData(businessId: string, userId: string, p
   const currencies = new Set(bankAccounts.map((account) => account.currencyCode));
   return {
     bankAccounts,
+    cash: cashInHand(businessId, userId),
     // Only of the currencies of the accounts, so usually none.
     rates: getCurrencySettings(businessId, userId).rates.filter((rate) => currencies.has(rate.currency_code))
       .map((rate) => ({ id: rate.id, currencyCode: rate.currency_code, rateDate: rate.rate_date, rateToBase: rate.rate_to_base, source: rate.source, sourceReference: rate.source_reference })),

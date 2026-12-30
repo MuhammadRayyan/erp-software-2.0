@@ -9,7 +9,9 @@ import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getSupplierPayment } from "@/modules/supplier-payments/supplier-payment-service";
-import { SupplierPaymentViewActions } from "@/modules/supplier-payments/supplier-payment-view-actions";
+import { SettlementDocumentViewActions } from "@/components/documents/settlement-document-actions";
+import { getBusinessDb } from "@/core/db/business";
+import { moneyDeleteLock } from "@/modules/settlement/settlement-edit-lock";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
 import { getBankMatch } from "@/modules/banking/matching-service";
 import { voidMatchText } from "@/modules/banking/words";
@@ -25,7 +27,7 @@ import { DocumentViewLayout } from "@/modules/document-templates/components/docu
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
-import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
+import { UnusedMoney, UsedFor } from "@/modules/settlement/party-credit-panel";
 import { getSettlementEmailDefaults } from "@/modules/settlement/settlement-email";
 
 export default async function SupplierPaymentViewPage({ params }: {
@@ -127,7 +129,19 @@ export default async function SupplierPaymentViewPage({ params }: {
           )}
         </>}
       >
-        <SupplierPaymentViewActions voidNote={voidMatchText(getBankMatch(businessId, user.id, "supplier_payment", paymentId))} businessId={businessId} paymentId={paymentId} paymentNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.internal_number)} emailDefaults={emailDefaults} />
+        <SettlementDocumentViewActions
+          kind="supplier-payment"
+          businessId={businessId}
+          documentId={paymentId}
+          documentNumber={number}
+          status={status}
+          journalEntryId={primaryJournal?.id}
+          listHref={`/b/${businessId}/purchases/payments`}
+          reopensDocuments={record.allocations.map((allocation) => allocation.internal_number)}
+          bankNote={voidMatchText(getBankMatch(businessId, user.id, "supplier_payment", paymentId))}
+          deleteLock={moneyDeleteLock(getBusinessDb(businessId, user.id).sqlite, "supplier_payment", { id: paymentId, number, date: payment.date, documentStatus: status, currencyCode: payment.currency_code })}
+          emailDefaults={emailDefaults}
+        />
       </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
@@ -138,11 +152,7 @@ export default async function SupplierPaymentViewPage({ params }: {
         />
       </div>
 
-      {creditPanel && (
-        <div className="no-print">
-          <PartyCreditPanel businessId={businessId} side="supplier" today={getBusinessTodayIso()} {...creditPanel} />
-        </div>
-      )}
+      {creditPanel && <UnusedMoney businessId={businessId} side="supplier" today={getBusinessTodayIso()} {...creditPanel} />}
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}
@@ -153,7 +163,7 @@ export default async function SupplierPaymentViewPage({ params }: {
         extraTabs={attachmentsTab(businessId, user.id, access, "supplier_payment", paymentId)}
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
-          {!creditPanel && (
+          {creditPanel ? <UsedFor businessId={businessId} side="supplier" {...creditPanel} /> : (
             <SettlementAllocations
               documentLabel="Purchase invoice"
               currencyCode={String(payment.currency_code)}

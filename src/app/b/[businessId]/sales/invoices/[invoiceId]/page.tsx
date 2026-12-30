@@ -12,7 +12,7 @@ import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
-import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
+import { formatDate, formatMoney } from "@/core/format";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { deliverableLines } from "@/modules/inventory/stock-document-form-data";
 import { deliveryLinkRights } from "@/modules/documents/engine/delivery-links";
@@ -33,10 +33,12 @@ import { DocumentJournalEntries } from "@/modules/accounting/components/document
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listPartyCredits } from "@/modules/settlement/party-credit-service";
 import { PartyCreditBanner } from "@/modules/settlement/party-credit-banner";
+import { notesOf, PaidWith } from "@/modules/settlement/paid-with";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
-import { eInvoiceSourceLock, getEInvoicePanel } from "@/modules/einvoicing/einvoice-service";
+import { eInvoiceSourceLock, getEInvoicePanel, missingOnDraft } from "@/modules/einvoicing/einvoice-service";
+import { MissingDetailsLine } from "@/modules/einvoicing/ui/missing-details";
 import { DocumentHistory } from "@/modules/history/components/document-history";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
 import { listSalesProformasFor } from "@/modules/sales-proformas/proforma-service";
@@ -63,7 +65,7 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
   );
 
   const availableCredits = invoice.documentStatus === "posted" && record.balanceMinor > 0
-    ? listPartyCredits(businessId, user.id, "customer", customer.id, { applicableToDocumentId: invoiceId }).filter((c) => c.currencyCode === currency)
+    ? listPartyCredits(businessId, user.id, "customer", customer.id).filter((c) => c.currencyCode === currency)
     : [];
 
   const facts = documentFacts(businessId, user.id, "sales-invoice", invoiceId);
@@ -94,7 +96,7 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
   const emailDefaults = buildDocumentEmailDefaults(emailContext, emailContext.to, { businessId, userId: user.id });
   const eInvoice = getEInvoicePanel(businessId, user.id, "sales_invoice", invoice.id);
   const eInvoiceLock = eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id);
-  const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_invoice", sourceId: invoice.id, editHref: `/b/${businessId}/sales/invoices/${invoice.id}/edit` });
+  const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_invoice", sourceId: invoice.id, number: invoice.invoiceNumber, editHref: `/b/${businessId}/sales/invoices/${invoice.id}/edit` });
   return (
     <div className="page-container">
       <Breadcrumbs
@@ -157,17 +159,9 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
       <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} money={moneyAfterCancelling(businessId, user.id, "sales", invoiceId, record.cancelledBy)} noteLabel="credit note" notesPath={`/b/${businessId}/sales/credit-notes`} invoicesPath={`/b/${businessId}/sales/invoices`} links={corrections} />
       {record.cancelledBy.length === 0 && customerDetailsChanged(businessId, user.id, "sales_invoice", invoiceId) && <CustomerChangedNotice businessId={businessId} source="sales_invoice" documentId={invoiceId} />}
       <EInvoiceAttentionNotice panel={eInvoice} />
+      <MissingDetailsLine businessId={businessId} missing={missingOnDraft(businessId, user.id, "sales_invoice", invoiceId)} editHref={`/b/${businessId}/sales/invoices/${invoiceId}/edit`} className="no-print mb-4" />
       {availableCredits.length > 0 && (
-        <PartyCreditBanner
-          businessId={businessId}
-          side="customer"
-          documentId={invoiceId}
-          documentNumber={invoice.invoiceNumber}
-          balanceMinor={record.balanceMinor}
-          currencyCode={currency}
-          minorUnit={getCurrencyMinorUnit(currency)}
-          credits={availableCredits.map((c) => ({ kind: c.kind, sourceId: c.sourceId, number: c.number, date: c.date, currencyCode: c.currencyCode, unallocatedMinor: c.unallocatedMinor }))}
-        />
+        <PartyCreditBanner businessId={businessId} side="customer" documentId={invoiceId} documentNumber={invoice.invoiceNumber} partyName={customer.name} currencyCode={currency} unusedMinor={availableCredits.reduce((sum, credit) => sum + credit.unallocatedMinor, 0)} />
       )}
       <DocumentViewLayout
         data={viewBundle.data}
@@ -179,20 +173,14 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
         extraTabs={[...(eInvoiceTab ? [eInvoiceTab] : []), ...attachmentsTab(businessId, user.id, access, "sales_invoice", invoiceId)]}
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
-          <RelatedDocuments
-            title="Receipts"
-            numberLabel="Receipt"
-            basePath={`/b/${businessId}/sales/receipts`}
-            rows={record.receipts.map((receipt) => ({ id: receipt.id, number: receipt.receiptNumber, date: receipt.date, reference: receipt.reference, allocatedMinor: receipt.allocatedMinor }))}
-            columns={["reference", "allocated"]}
-            currency={currency}
-          />
+          <PaidWith businessId={businessId} side="customer" documentNumber={invoice.invoiceNumber} currency={currency} payments={record.receipts.map((receipt) => ({ ...receipt, number: receipt.receiptNumber }))} notes={record.creditNotes} />
           <RelatedDocuments
             title="Credit notes"
             numberLabel="Credit note"
             basePath={`/b/${businessId}/sales/credit-notes`}
-            rows={record.creditNotes.map((note) => ({ ...note, amountMinor: note.totalMinor }))}
+            rows={notesOf(record.creditNotes).map((note) => ({ ...note, amountMinor: note.totalMinor }))}
             columns={["status", "amount", "allocated"]}
+            allocatedLabel="Taken off this invoice"
             currency={currency}
           />
           <RelatedDocuments

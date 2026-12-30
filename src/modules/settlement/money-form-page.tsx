@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { ReactNode } from "react";
-import type { MoneyKindChoice } from "@/components/documents/money-kind-switch";
+import { MoneyKindSwitch, type MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import { MONEY_LISTS, type MoneyFormKind, type MoneyListName } from "@/components/documents/settlement-document-config";
 import { PageBackLink } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
@@ -165,8 +165,10 @@ export async function MoneyFormPage({ list, params, searchParams }: {
   const { label, param, kinds } = FORMS[list];
   const { offered, allowed } = moneyKinds(businessId, user.id, access, list);
   const asked = offered.find((kind) => kind.value === query[param]);
-  const kind = asked ? allowed.find((entry) => entry === asked) : allowed[0];
-  if (!kind) {
+  const shown = offered.filter((entry) => !entry.missing || entry.greyed);
+  // What most money is comes first. Where that takes a right the person hasn't, nothing is chosen for them.
+  const kind = asked ? allowed.find((entry) => entry === asked) : shown[0]?.greyed ? undefined : allowed[0];
+  if (asked ? !kind : !allowed.length) {
     return <PermissionDenied {...missingMoneyRight(businessId, user.id, asked ? [asked] : offered)} returnHref={`/b/${businessId}/overview`} readOnlyMessage={access.readOnly ? accountReadOnlyMessage(access.account) : undefined} />;
   }
 
@@ -174,13 +176,17 @@ export async function MoneyFormPage({ list, params, searchParams }: {
     ? getBusinessDb(businessId, user.id).sqlite.prepare("SELECT id, ledger_account_id FROM bank_accounts WHERE ? IN (id, ledger_account_id)").get(query.bankAccountId) as Context["bank"]
     : undefined;
   const listHref = `/b/${businessId}${config.basePath}`;
-  const { form, invoice } = kinds[kind.value]({
+  const choice: MoneyKindChoice | undefined = shown.length > 1 ? {
+    label, param, value: kind?.value ?? null, options: shown.map((entry) => ({ value: entry.value, label: entry.label, disabled: entry.greyed })),
+    hint: shown.some((entry) => entry.greyed) ? "Needs the right to post" : undefined,
+  } : undefined;
+  const { form, invoice }: Loaded = !kind ? { form: choice && <MoneyKindSwitch choice={choice} /> } : kinds[kind.value]({
     businessId,
     userId: user.id,
     baseCurrency: access.business.currency,
     query,
     bank,
-    choice: allowed.length > 1 ? { label, param, value: kind.value, options: allowed.map((entry) => ({ value: entry.value, label: entry.label })) } : undefined,
+    choice,
     listHref,
   });
 
@@ -189,7 +195,7 @@ export async function MoneyFormPage({ list, params, searchParams }: {
       <PageBackLink businessId={businessId} href={invoice?.href ?? listHref}>{invoice?.number ?? `${config.numberHeader}s`}</PageBackLink>
       <PageHeader title={`Record ${config.noun}`} />
       {/* The other kind is another form, with what was typed carried over in the address. */}
-      <div key={kind.value}>{form}</div>
+      <div key={kind?.value ?? "none"}>{form}</div>
     </div>
   );
 }

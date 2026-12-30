@@ -4,10 +4,12 @@ import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/core/permissions/require-module";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
-import { applyPartyCreditInputSchema, creditSourceKindSchema } from "./party-credit-input";
+import { applyPartyCreditInputSchema, creditSourceKindSchema, usedCreditSchema } from "./party-credit-input";
 import {
+  applyAllCredit,
   applyPartyCredit,
   removeCreditAllocation,
+  undoAppliedCredit,
   type PartySide,
 } from "./party-credit-service";
 
@@ -43,7 +45,35 @@ export async function applyPartyCreditAction(businessId: string, sideInput: Part
     if (!parsed.success) return { error: "Check the amount and document.", fieldErrors: formatZodFieldErrors(parsed.error) };
     applyPartyCredit(businessId, user.id, side, parsed.data);
   } catch (error) {
-    return failure(error, "The credit could not be applied.");
+    return failure(error, "The money could not be used.");
+  }
+  revalidateCredit(businessId, side);
+  return {};
+}
+
+/** All unused money of the customer or supplier on this invoice, oldest first; the answer is what Undo needs. */
+export async function applyAllCreditAction(businessId: string, sideInput: PartySide, documentId: string): Promise<PartyCreditActionResult & { applied?: ReturnType<typeof applyAllCredit> }> {
+  const side = sideOf(sideInput);
+  let applied;
+  try {
+    const { user } = await requirePermission(businessId, moduleOf(side), "post");
+    applied = applyAllCredit(businessId, user.id, side, String(documentId));
+  } catch (error) {
+    return failure(error, "The money could not be used.");
+  }
+  revalidateCredit(businessId, side);
+  return { applied };
+}
+
+export async function undoAppliedCreditAction(businessId: string, sideInput: PartySide, documentId: string, usedInput: unknown): Promise<PartyCreditActionResult> {
+  const side = sideOf(sideInput);
+  const used = usedCreditSchema.safeParse(usedInput);
+  if (!used.success) return { error: "It could not be undone." };
+  try {
+    const { user } = await requirePermission(businessId, moduleOf(side), "post");
+    undoAppliedCredit(businessId, user.id, side, String(documentId), used.data);
+  } catch (error) {
+    return failure(error, "It could not be undone.");
   }
   revalidateCredit(businessId, side);
   return {};
@@ -57,12 +87,12 @@ export async function removeCreditAllocationAction(
 ): Promise<PartyCreditActionResult> {
   const side = sideOf(sideInput);
   const kind = creditSourceKindSchema.safeParse(kindInput);
-  if (!kind.success) return { error: "Unknown credit source." };
+  if (!kind.success) return { error: "Unknown document." };
   try {
     const { user } = await requirePermission(businessId, moduleOf(side), "post");
     removeCreditAllocation(businessId, user.id, side, kind.data, allocationId);
   } catch (error) {
-    return failure(error, "The allocation could not be removed.");
+    return failure(error, "It could not be taken off.");
   }
   revalidateCredit(businessId, side);
   return {};

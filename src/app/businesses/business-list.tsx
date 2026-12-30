@@ -218,11 +218,8 @@ function BusinessMenu({ business, canMoveUp, canMoveDown, moving, onMove }: { bu
           }
         }}
       >
-        <DialogContent>
+        <DialogContent aria-describedby={undefined}>
           <DialogTitle>Rename business</DialogTitle>
-          <DialogDescription>
-            This changes the display name only. Its isolated database identity stays the same.
-          </DialogDescription>
           <form onSubmit={rename}>
             <div className="mt-5 space-y-1.5">
               <Label htmlFor={`rename-${business.id}`} required>Business name</Label>

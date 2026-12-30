@@ -1,7 +1,6 @@
 "use client";
 
 import { SettingsListManager } from "@/components/settings-list-manager";
-import { Badge } from "@/components/ui/badge";
 import { Combobox } from "@/components/ui/combobox";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -15,8 +14,8 @@ const UNECE_OPTIONS = UNECE_UNITS.map((unit) => ({ value: unit.code, label: `${u
 
 type Draft = { code: string; name: string; uneceCode: string };
 
-/** Settings → Document defaults → Units of measure. Code and name are fixed once created; the e-invoice code can change. */
-export function UomManager({ businessId, units }: { businessId: string; units: UnitOfMeasure[] }) {
+/** Settings → Document defaults → Units of measure. Code and name are fixed once created; the e-invoice code can change, and is there only while e-invoicing is on. */
+export function UomManager({ businessId, units, eInvoicing }: { businessId: string; units: UnitOfMeasure[]; eInvoicing: boolean }) {
   async function setActive(ids: string[], active: boolean): Promise<BatchActionResult> {
     const errors: BatchActionResult["errors"] = [];
     for (const id of ids) {
@@ -34,8 +33,7 @@ export function UomManager({ businessId, units }: { businessId: string; units: U
       noun={{ one: "unit", many: "units" }}
       row={(unit) => ({
         title: unit.name,
-        description: [unit.code, unit.uneceCode ? `E-invoice code ${unit.uneceCode}` : null].filter(Boolean).join(" · "),
-        badges: unit.uneceCode ? null : <Badge tone="warning" className="text-xs">Needs e-invoice code</Badge>,
+        description: [unit.code, eInvoicing && unit.uneceCode ? `E-invoice code ${unit.uneceCode}` : null].filter(Boolean).join(" · "),
       })}
       isDefault={(unit) => unit.isDefault}
       makeDefault={(unit) => setDefaultUnitAction(businessId, unit.id)}
@@ -48,7 +46,8 @@ export function UomManager({ businessId, units }: { businessId: string; units: U
       editor={{
         empty: () => ({ code: "", name: "", uneceCode: "" }),
         fromItem: (unit) => ({ code: unit.code, name: unit.name, uneceCode: unit.uneceCode ?? "" }),
-        validate: (draft) => (!draft.code.trim() || !draft.name.trim() || !draft.uneceCode ? "Enter the code, name and e-invoice code." : undefined),
+        canEdit: eInvoicing,
+        validate: (draft) => (!draft.code.trim() || !draft.name.trim() ? "Enter the code and name." : undefined),
         save: (draft, id) =>
           id ? setUnitUneceCodeAction(businessId, id, draft.uneceCode) : createUnitOfMeasureAction(businessId, draft.code, draft.name, draft.uneceCode),
         render: (draft, setDraft, { isNew }) => (
@@ -61,14 +60,19 @@ export function UomManager({ businessId, units }: { businessId: string; units: U
                 <Input id="uom-name" value={draft.name} disabled={!isNew} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
               </FormField>
             </div>
-            <FormField label="E-invoice code (UN/ECE)" htmlFor="uom-unece" required>
-              <Combobox
-                id="uom-unece"
-                value={draft.uneceCode}
-                onValueChange={(uneceCode) => setDraft((current) => ({ ...current, uneceCode }))}
-                options={UNECE_OPTIONS}
-              />
-            </FormField>
+            {eInvoicing && (
+              <FormField label="E-invoice code" htmlFor="uom-unece">
+                <Combobox
+                  id="uom-unece"
+                  value={draft.uneceCode}
+                  onValueChange={(uneceCode) => setDraft((current) => ({ ...current, uneceCode }))}
+                  options={UNECE_OPTIONS}
+                  placeholder="C62 — one"
+                  allowClear
+                  clearLabel="C62 — one"
+                />
+              </FormField>
+            )}
           </>
         ),
       }}

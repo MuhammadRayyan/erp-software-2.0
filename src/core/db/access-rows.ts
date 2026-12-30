@@ -23,6 +23,7 @@ function prepareQueries(db: SystemDb) {
       .innerJoin(memberships, and(eq(memberships.businessId, businesses.id), eq(memberships.userId, sql.placeholder("userId"))))
       .where(and(eq(businesses.id, sql.placeholder("businessId")), eq(businesses.archived, false), ne(businesses.status, "trash")))
       .prepare(),
+    name: db.select({ name: businesses.name }).from(businesses).where(eq(businesses.id, sql.placeholder("businessId"))).prepare(),
   };
 }
 
@@ -41,3 +42,6 @@ export const getUserRow = cache((userId: string) => queries().user.get({ userId 
 
 /** A business that is neither archived nor in the trash, with this person's membership of it. */
 export const getMembershipRow = cache((businessId: string, userId: string) => queries().membership.get({ businessId, userId }));
+
+/** A business's name in the list of businesses, for work that runs for nobody in particular. */
+export const getBusinessName = cache((businessId: string): string | null => queries().name.get({ businessId })?.name ?? null);

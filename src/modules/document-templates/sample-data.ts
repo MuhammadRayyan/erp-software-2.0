@@ -115,8 +115,8 @@ export function getSampleData(
   // Settlements and payslips: amounts only, adding up to the same total as an untaxed document's lines.
   const amountLine = (description: string, major: string, sign = "", note?: string) => ({ description, note, quantity: "1", unitPrice: formatMajorMoney(major, currency), amount: `${sign}${formatMajorMoney(major, currency)}` });
   const amountLines: Record<string, DocumentTemplateData["lines"]> = {
-    "sales-receipt": [amountLine("Invoice INV-2026-0040", "17500", "", "Cloud ERP implementation"), amountLine("Customer credit", "4450")],
-    "supplier-payment": [amountLine("Invoice SI-5521", "17500", "", "Our no. BILL-2026-0031"), amountLine("Supplier credit", "4450")],
+    "sales-receipt": [amountLine("Invoice INV-2026-0040", "17500", "", "Cloud ERP implementation"), amountLine("Unused", "4450")],
+    "supplier-payment": [amountLine("Invoice SI-5521", "17500", "", "Our no. BILL-2026-0031"), amountLine("Unused", "4450")],
     payslip: [amountLine("Basic salary", "17500"), amountLine("Housing allowance", "4950"), amountLine("Salary advance", "500", "-")],
     "employee-advance": [amountLine("Salary advance", "21950")],
   };

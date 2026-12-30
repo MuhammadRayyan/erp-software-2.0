@@ -68,6 +68,7 @@ export type InvoiceNote = {
   totalMinor: number;
   /** What the note settles of this invoice; null when it is not applied to it. */
   allocatedMinor: number | null;
+  allocationId: string | null;
   /** Issued against this invoice, not only applied to it. */
   issued: boolean;
 };
@@ -89,7 +90,7 @@ export function draftNoteNeedsApprover(businessId: string, userId: string, side:
 export function listInvoiceNotes(sqlite: Sqlite, side: NoteSide, invoiceId: string): InvoiceNote[] {
   const rows = sqlite.prepare(`
     SELECT n.id, n.${side.numberColumn} AS number, n.${side.dateColumn} AS date, n.document_status AS status,
-      n.total_minor AS totalMinor, a.amount_minor AS allocatedMinor, COALESCE(n.${side.invoiceColumn} = ?, 0) AS issued
+      n.total_minor AS totalMinor, a.id AS allocationId, a.amount_minor AS allocatedMinor, COALESCE(n.${side.invoiceColumn} = ?, 0) AS issued
     FROM ${side.notes} n
     LEFT JOIN ${side.allocations} a ON a.${side.allocationNote} = n.id AND a.${side.allocationInvoice} = ?
     WHERE n.id IN (

@@ -150,6 +150,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
             title: "E-invoicing",
             tab: "einvoicing",
             keywords: "einvoicing e-invoicing einvoice peppol pint asp provider fta submission electronic invoice",
+            module: "einvoicing",
           },
         ],
       },

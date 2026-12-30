@@ -274,6 +274,20 @@ export function updateCustomer(
   checkEInvoicesAgain(businessId, userId);
 }
 
+/** "Private person": the customer gets no e-invoice, so none of his invoices waits for a TRN any more. */
+export function markCustomerPrivate(businessId: string, userId: string, customerId: string) {
+  assertMutationPermission(businessId, userId, "sales", "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const customer = sqlite.prepare("SELECT name, einvoice_party_kind AS kind FROM customers WHERE id = ?").get(customerId) as { name: string; kind: string | null } | undefined;
+  if (!customer) throw new Error("Customer not found.");
+  if (customer.kind === "consumer") return;
+  sqlite.transaction(() => {
+    sqlite.prepare("UPDATE customers SET einvoice_party_kind = 'consumer', updated_at = ? WHERE id = ?").run(new Date().toISOString(), customerId);
+    recordActivity(businessId, { userId, action: "updated", entityType: "customer", entityId: customerId, entityNumber: customer.name, summary: `Customer ${customer.name} is a private person: no e-invoices`, sqlite });
+  }).immediate();
+  checkEInvoicesAgain(businessId, userId);
+}
+
 /** Activates or deactivates several customers at once (inactive customers are hidden from pickers). */
 export function setCustomersActive(businessId: string, userId: string, ids: readonly string[], active: boolean) {
   assertMutationPermission(businessId, userId, "sales", "edit");

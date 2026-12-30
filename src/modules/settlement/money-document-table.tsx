@@ -1,21 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
-import { BookOpenText, ContactRound, Landmark, MoreHorizontal, Truck } from "lucide-react";
 import { BatchDocumentActions } from "@/components/batch/batch-document-actions";
 import { selectionColumn } from "@/components/batch/selection-column";
 import { useColumns } from "@/components/columns-dropdown";
 import { MONEY_KINDS, MONEY_LISTS, type MoneyListName } from "@/components/documents/settlement-document-config";
+import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
 import { useActionPermission, useStatusOptions } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { TableTotalsBar, renderMultiCurrencyString } from "@/components/table-totals-bar";
-import { Button } from "@/components/ui/button";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import Link from "@/components/ui/link";
 import { serverListTableFeatures } from "@/components/ui/table-features";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
@@ -26,12 +24,29 @@ import { customFieldColumns } from "@/modules/custom-fields/custom-field-display
 import { exportDocumentListAction } from "@/modules/documents/lists/document-list-actions";
 import type { DocumentListPage } from "@/modules/documents/lists/document-list-query";
 import type { MoneyDocumentRow } from "@/modules/documents/lists/document-list-sources";
+import type { StepName } from "@/modules/documents/document-steps";
 import { batchMoneyDocumentsAction } from "./money-list-actions";
 import { totalIn } from "@/modules/documents/document-words";
 
 type Cell = { row: { original: MoneyDocumentRow } };
 const STATUSES = ["posted", "pending_approval", "draft", "void"].map((value) => ({ value, label: statusLabel(value) }));
 const kindOf = (row: MoneyDocumentRow) => MONEY_KINDS.find((kind) => kind.value === row.kind)!.label;
+
+/** What each kind of row is, for its menu (`document-steps.ts`). */
+const ROW_KINDS = {
+  receipts: { customer: "sales-receipt", supplier: "supplier-refund", other: "money-in" },
+  payments: { customer: "customer-refund", supplier: "supplier-payment", other: "money-out" },
+} as const;
+
+/** Most void ones were voided the old way and can't be deleted: their page knows and says so. */
+const withoutOf = (row: MoneyDocumentRow): readonly StepName[] => (row.status === "void" ? ["delete"] : []);
+
+/** The menus of a list with rows of several kinds: one inside the other. */
+function MoneyRowMenus({ list, businessId, children }: { list: MoneyListName; businessId: string; children: ReactNode }) {
+  return MONEY_KINDS.reduce((inside, { value }) => (
+    <DocumentRowMenus<MoneyDocumentRow> businessId={businessId} kind={ROW_KINDS[list][value]} only={(row) => row.kind === value} without={withoutOf}>{inside}</DocumentRowMenus>
+  ), children);
+}
 
 /** The Receipts and Payments lists: money of customers, suppliers and others, each with its own page behind it. */
 export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serverSnapshot }: {
@@ -97,7 +112,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         enableSorting: false,
         enableHiding: false,
         meta: { className: "w-14 text-right" },
-        cell: ({ row: { original: row } }: Cell) => <MoneyRowActions businessId={businessId} row={row} />,
+        cell: ({ row: { original: row } }: Cell) => <DocumentRowMenu row={row} />,
       },
     ];
   }, [baseCurrency, businessId, config, foreign, page.customFields]);
@@ -183,6 +198,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         </ActiveFiltersRow>
       )}
 
+      <MoneyRowMenus list={list} businessId={businessId}>
       <ListTableCard>
         <DataTable
           table={table}
@@ -211,6 +227,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         )}
         <ClientListPagination info={page} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </ListTableCard>
+      </MoneyRowMenus>
       <BatchDocumentActions
         selected={selected}
         totalCount={rows.length}
@@ -227,37 +244,5 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         deleteDrafts={runBatch("deleteDraft")}
       />
     </>
-  );
-}
-
-/** Row menu: the customer's or supplier's profile and statement, or the bank account of other money. */
-function MoneyRowActions({ businessId, row }: { businessId: string; row: MoneyDocumentRow }) {
-  const customer = row.kind === "customer";
-  const partyHref = `/b/${businessId}/${customer ? "customers" : "suppliers"}/${row.partyId}`;
-  const PartyIcon = customer ? ContactRound : Truck;
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${row.number}`}>
-          <MoreHorizontal className="size-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        {row.partyId ? (
-          <>
-            <DropdownMenuItem asChild>
-              <Link href={partyHref}><PartyIcon className="size-4 text-muted-foreground" /> {kindOf(row)} profile</Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem asChild>
-              <Link href={`${partyHref}?tab=statement`}><BookOpenText className="size-4 text-muted-foreground" /> {kindOf(row)} statement</Link>
-            </DropdownMenuItem>
-          </>
-        ) : (
-          <DropdownMenuItem asChild>
-            <Link href={`/b/${businessId}/banking/accounts/${row.bankAccountId}`}><Landmark className="size-4 text-muted-foreground" /> Bank account</Link>
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }

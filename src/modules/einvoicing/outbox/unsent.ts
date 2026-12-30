@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { runImmediateTransaction } from "@/core/db/business";
+import { statusSql } from "@/modules/einvoicing/domain/status";
 import type { EInvoiceStatus } from "./document-service";
 import { JOB_SUBMIT } from "./job-kinds";
 
@@ -43,8 +44,8 @@ export function holdWaitingEInvoices(
   });
 }
 
-/** E-invoices of posted documents that have not gone to the provider yet (see UNSENT_STATUSES). */
+/** E-invoices of posted documents that have not gone to the provider yet (see UNSENT_STATUSES). Practice ones never will. */
 export function countUnsentEInvoices(sqlite: Database.Database): number {
-  const row = sqlite.prepare(`SELECT COUNT(*) AS n FROM einvoice_documents WHERE status IN (${list(UNSENT_STATUSES)})`).get() as { n: number };
+  const row = sqlite.prepare(`SELECT COUNT(*) AS n FROM einvoice_documents d WHERE status IN (${list(UNSENT_STATUSES)}) AND ${statusSql("d").real}`).get() as { n: number };
   return row.n;
 }

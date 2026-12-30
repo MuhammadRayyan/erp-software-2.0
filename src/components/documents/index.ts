@@ -7,7 +7,6 @@ export * from "./settlement-allocation-math";
 export * from "./settlement-allocation-form";
 export * from "./document-flow-stepper";
 export * from "./document-revision-switcher";
-export * from "./apply-advance-credit-dialog";
 export * from "./searchable-item-select";
 export * from "./grid/document-grid-types";
 export * from "./grid/document-grid";

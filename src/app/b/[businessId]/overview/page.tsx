@@ -105,7 +105,7 @@ export default async function OverviewPage({
   const preferences = !isChartView ? listPreferences(businessId, user.id) : {};
   const serverRange = !isChartView ? decodeServerRange(preferences) : undefined;
 
-  // All 4 primary cards: Posted Sales, Outstanding Receivables, Overdue, and Bank & Cash
+  // All 4 primary cards: posted sales, what customers owe, overdue, and Bank & Cash
   const allCards: KpiCardData[] = !isChartView
     ? [
         {
@@ -121,7 +121,7 @@ export default async function OverviewPage({
         {
           id: "outstanding",
           icon: "receivables",
-          label: "Outstanding receivables",
+          label: "Customers owe you",
           value: formatMoney(invoiceMetrics?.outstandingBaseMinor ?? 0, currency),
           note: countLabel(invoiceMetrics?.openCount ?? 0, "open invoice"),
           caption: "as of today",

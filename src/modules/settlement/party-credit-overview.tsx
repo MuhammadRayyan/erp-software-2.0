@@ -1,5 +1,6 @@
 "use client";
 
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import Link from "@/components/ui/link";
 import { useActionPermission } from "@/components/permissions-provider";
 import { formatDate, formatMoney } from "@/core/format";
@@ -25,12 +26,12 @@ export type PartyCreditOverviewSource = {
 };
 
 const paths = {
-  customer: { payment: "sales/receipts", note: "sales/credit-notes", refund: "sales/refunds", module: "sales" as const, title: "Customer credit" },
-  supplier: { payment: "purchases/payments", note: "purchases/debit-notes", refund: "purchases/refunds", module: "purchases" as const, title: "Supplier credit" },
+  customer: { payment: "sales/receipts", note: "sales/credit-notes", refund: "sales/refunds", module: "sales" as const },
+  supplier: { payment: "purchases/payments", note: "purchases/debit-notes", refund: "purchases/refunds", module: "purchases" as const },
 };
 
 /**
- * A party's unused credit and where it comes from: one row per receipt /
+ * A party's unused money and where it comes from: one row per receipt /
  * payment / note that still has some, with its amount, what was used or
  * refunded, and what is left. The rows add up to the party's credit.
  */
@@ -54,9 +55,9 @@ export function PartyCreditOverview({
   const canRefund = useCanRefund(text.module);
   if (sources.length === 0) return null;
   return (
-    <section aria-label={text.title} className="data-panel mb-5">
+    <section aria-label={DOCUMENT_WORDS.unused} className="data-panel mb-5">
       <div className="flex h-12 items-center justify-between border-b border-border px-4">
-        <h2 className="font-semibold">{text.title}</h2>
+        <h2 className="font-semibold">{DOCUMENT_WORDS.unused}</h2>
         <span className="money font-semibold">{formatMoney(totalBaseMinor, baseCurrencyCode)}</span>
       </div>
       <div className="overflow-x-auto">
@@ -68,7 +69,7 @@ export function PartyCreditOverview({
               <th className="text-right!">Amount</th>
               <th className="text-right!">Used</th>
               <th className="text-right!">Refunded</th>
-              <th className="text-right!">Available</th>
+              <th className="text-right!">{DOCUMENT_WORDS.unused}</th>
               <th />
             </tr>
           </thead>

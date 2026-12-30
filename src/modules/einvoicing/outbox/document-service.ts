@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { cancelJobs, enqueueOrExpediteJob } from "@/core/jobs/job-queue";
 import { formatDate } from "@/core/format";
+import { getBusinessName } from "@/core/db/access-rows";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { bringBuyerUpToDate, buyerDiffers, logBuyerDetails } from "@/modules/documents/engine/buyer-details";
@@ -214,7 +215,7 @@ function buildAndStore(
 
   const uuid = existing?.uuid ?? randomUUID();
   const paper = paperBuyer(sqlite, input, existing);
-  const { document, context } = buildCanonicalDocument(sqlite, { sourceType: input.sourceType, sourceId: input.sourceId, uuid, settings, now: input.now, paper });
+  const { document, context } = buildCanonicalDocument(sqlite, { sourceType: input.sourceType, sourceId: input.sourceId, uuid, settings, now: input.now, paper, businessName: getBusinessName(input.businessId) });
   const why: NotApplicable | null = settings.startDate && document.issueDate < settings.startDate
     ? { code: "before_start", reason: `Dated before e-invoicing started (${formatDate(settings.startDate)}).` }
     : notApplicable(document, context);

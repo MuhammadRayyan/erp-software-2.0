@@ -33,6 +33,8 @@ export interface SettingsListRow {
 export interface SettingsListEditor<T, D> {
   /** The draft for a new item. */
   empty: () => D;
+  /** Whether an existing item has anything to edit (default: yes). */
+  canEdit?: boolean;
   /** The draft for editing an existing item. */
   fromItem: (item: T) => D;
   /** The dialog's fields. */
@@ -162,12 +164,13 @@ export function SettingsListManager<T, D>({
                     {setActive ? <RowActiveMenuItem id={getId(item)} active={active} noun={noun} setActive={setActive} /> : null}
                   </>
                 ) : null;
+              const opens = canEdit && editor.canEdit !== false;
               return (
                 <li
                   key={getId(item)}
                   data-settings-row={name}
-                  className={cn("flex items-center gap-3 px-4 py-3 transition-colors duration-100", canEdit && "cursor-pointer hover:bg-surface-muted/60")}
-                  onClick={canEdit ? (event) => { if (isRowOpenClick(event)) open(item); } : undefined}
+                  className={cn("flex items-center gap-3 px-4 py-3 transition-colors duration-100", opens && "cursor-pointer hover:bg-surface-muted/60")}
+                  onClick={opens ? (event) => { if (isRowOpenClick(event)) open(item); } : undefined}
                 >
                   <div className={cn("min-w-0 flex-1", !active && "opacity-60")}>
                     <div className="flex flex-wrap items-center gap-2">
@@ -181,7 +184,7 @@ export function SettingsListManager<T, D>({
                   <ListRowActions
                     name={name}
                     disabled={pending}
-                    onEdit={() => open(item)}
+                    onEdit={opens ? () => open(item) : undefined}
                     onDelete={
                       remove && (remove.can?.(item) ?? true)
                         ? () =>

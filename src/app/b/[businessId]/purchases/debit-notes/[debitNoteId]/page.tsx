@@ -26,7 +26,7 @@ import { DocumentDetails } from "@/components/documents/document-details";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getNoteCreditPanelData } from "@/modules/settlement/party-credit-service";
-import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
+import { UnusedMoney, UsedFor } from "@/modules/settlement/party-credit-panel";
 import { getBusinessTodayIso } from "@/core/format";
 
 export default async function DebitNoteViewPage({ params }: {
@@ -144,11 +144,7 @@ export default async function DebitNoteViewPage({ params }: {
           })}
         </Callout>
       )}
-      {creditPanel && (
-        <div className="no-print">
-          <PartyCreditPanel businessId={businessId} side="supplier" today={getBusinessTodayIso()} {...creditPanel} />
-        </div>
-      )}
+      {creditPanel && <UnusedMoney businessId={businessId} side="supplier" today={getBusinessTodayIso()} {...creditPanel} />}
 
       <DocumentViewLayout
         data={viewBundle.data}
@@ -160,6 +156,7 @@ export default async function DebitNoteViewPage({ params }: {
         extraTabs={attachmentsTab(businessId, user.id, access, "debit_note", debitNoteId)}
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
+          {creditPanel && <UsedFor businessId={businessId} side="supplier" {...creditPanel} />}
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "debit_note", id: debitNoteId }]} />
           <DocumentHistory businessId={businessId} userId={user.id} type="debit_note" id={debitNoteId} />
         </DocumentDetails>

@@ -32,14 +32,14 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
   function offered(name: StepName, status: string): boolean {
     const step = steps[name];
     if (!step || !offersOf(kind, status).includes(name)) return false;
-    if (name === "edit") return mayEdit(status);
+    if (name === "edit") return mayEdit(status, module);
     if (name === "pay") return canRecordPayment;
     if (name === "correct") return may("delete", module) || may("post", module);
     if (name === "issue" && submits) return may("edit", module);
     if (name === "email" && !emailOn) return false;
     return may(step.permission, step.module ?? module);
   }
-  const stepOf = (name: StepName): Step => (name === "issue" && submits ? { ...steps.issue!, label: "Submit for approval" } : steps[name]!);
+  const stepOf = (name: StepName): Step => (name === "issue" && submits ? { ...steps.issue!, label: "Submit for approval", permission: "edit" } : steps[name]!);
 
   /** Said on a draft this person can't post or issue. */
   const hintOf = (status: string) => (steps.issue && offersOf(kind, status).includes("issue") && !offered("issue", status) ? someoneElseCan(module, steps.issue.label) : undefined);
@@ -90,9 +90,11 @@ export const DocumentRowMenu = ({ row }: { row: RowDocument }) => use(RowMenus)(
  * confirmation window for all of them. `without`: steps this row's own figures
  * rule out. `onPay` and `onCorrect` open the windows the table has for them.
  */
-export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, without, onPay, onCorrect, more, children }: {
+export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, only, without, onPay, onCorrect, more, children }: {
   businessId: string;
   kind: DocumentKind;
+  /** In a list of several kinds, one inside the other: the rows this one is for. */
+  only?: (row: Row) => boolean;
   without?: (row: Row) => readonly StepName[];
   onPay?: (row: Row) => void;
   onCorrect?: (row: Row) => void;
@@ -101,6 +103,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, wi
   children: ReactNode;
 }) {
   const router = useRouter();
+  const around = use(RowMenus);
   const { offered, stepOf, run, page, may } = useDocumentSteps(businessId, kind);
   const [asked, setAsked] = useState<{ name: StepName; row: Row } | null>(null);
   const [asking, setAsking] = useState(false);
@@ -145,6 +148,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, wi
   };
 
   const menu = (row: Row) => {
+    if (only && !only(row)) return around(row as never);
     const left = without?.(row) ?? [];
     const groups = STEP_GROUPS.map((names) => names.filter((name) => !left.includes(name) && offered(name, row.status)));
     const own = more && may("create") ? more(row) : [];

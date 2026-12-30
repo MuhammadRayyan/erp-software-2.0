@@ -5,6 +5,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { kickBackgroundRunner } from "@/core/jobs/runner";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { eInvoicingAllowedForAccount } from "@/modules/einvoicing/account-module";
 import { PAYMENT_MEANS_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
 import { SELLER_REGISTRATION_TYPE_CODES } from "@/modules/einvoicing/domain/codelists/registration-types";
 import { queueRefresh } from "@/modules/einvoicing/outbox/queue-refresh";
@@ -89,9 +90,14 @@ export function readEInvoiceSettings(sqlite: Database.Database): EInvoiceSetting
   };
 }
 
-/** True when posting creates e-invoice documents. */
+/** The one answer to "is e-invoicing on?": posting makes e-invoices, and the app shows them and asks for their details. */
 export function eInvoicingActive(settings: EInvoiceSettings) {
   return settings.enabled && settings.aspEnvironment !== "disabled";
+}
+
+/** The same for a page: while it is off, here or for the whole account, no form, list or setting outside of E-invoicing mentions it. */
+export function eInvoicingOn(businessId: string, userId: string): boolean {
+  return eInvoicingActive(getEInvoiceSettings(businessId, userId)) && eInvoicingAllowedForAccount(businessId);
 }
 
 export function getEInvoiceSettings(businessId: string, userId: string): EInvoiceSettings {
@@ -139,9 +145,9 @@ function resetDocumentsForEnvironmentChange(sqlite: Database.Database, from: EIn
       SET status = 'Ready', environment = ?, attempt_count = 0, next_attempt_at = NULL, lease_until = NULL,
         provider_key = NULL, provider_environment = NULL, provider_document_id = NULL, exchange_status = NULL, reporting_status = NULL,
         rejection_stage = NULL, submitted_at = NULL, accepted_at = NULL, rejected_at = NULL,
-        last_error = ?, updated_at = ?
-      WHERE environment = ? AND status IN ('Queued', 'Submitting', 'Submitted', 'Accepted', 'Rejected', 'Failed')
-    `).run(to, `Reset after switching from the ${from} environment; earlier attempts are kept in the log.`, nowIso, from).changes;
+        last_error = NULL, updated_at = ?
+      WHERE environment = ? AND status IN ('Queued', 'Submitting', 'Submitted', 'Accepted', 'Rejected', 'Failed', 'Held')
+    `).run(to, nowIso, from).changes;
     sqlite.prepare(`
       UPDATE background_jobs SET status = 'dead', last_error = 'Cancelled: e-invoicing environment changed', updated_at = ?, finished_at = ?
       WHERE kind LIKE 'einvoice.%' AND status IN ('pending', 'running', 'failed')

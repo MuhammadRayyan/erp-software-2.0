@@ -1,5 +1,6 @@
 "use client";
 
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { useMemo, type ReactNode } from "react";
 import { PartyTable, type PartyTableConfig, type PartyTableExtraColumn } from "@/modules/shared/party-table";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
@@ -10,10 +11,10 @@ import type { SupplierListSummary } from "./supplier-service";
 
 type SupplierRow = {
   id: string; name: string; email: string | null; is_active: number;
-  total_purchased_minor: number; total_paid_minor: number;
+  balance_minor: number;
 };
 
-type SupplierTableRow = { id: string; name: string; email: string | null; isActive: boolean; outstandingMinor: number };
+type SupplierTableRow = { id: string; name: string; email: string | null; isActive: boolean; owedMinor: number };
 
 const CONFIG: PartyTableConfig = {
   noun: "supplier",
@@ -47,7 +48,7 @@ export function SupplierTable({
         name: supplier.name,
         email: supplier.email,
         isActive: Boolean(supplier.is_active),
-        outstandingMinor: supplier.total_purchased_minor - supplier.total_paid_minor,
+        owedMinor: supplier.balance_minor,
       })),
     [suppliers],
   );
@@ -56,10 +57,10 @@ export function SupplierTable({
     () => [
       {
         id: "outstanding",
-        label: "Outstanding",
+        label: DOCUMENT_WORDS.youOwe,
         numeric: true,
-        cell: (row) => <span className="money">{formatMoney(row.outstandingMinor, currency)}</span>,
-        csv: (row) => minorToDecimalString(row.outstandingMinor, currency),
+        cell: (row) => <span className="money">{formatMoney(row.owedMinor, currency)}</span>,
+        csv: (row) => minorToDecimalString(row.owedMinor, currency),
       },
     ],
     [currency],
@@ -73,9 +74,9 @@ export function SupplierTable({
       extraColumns={extraColumns}
       extraMetrics={[
         {
-          label: "Total outstanding",
-          value: formatMoney(summary.totalOutstandingMinor, currency),
-          tone: summary.totalOutstandingMinor > 0 ? "danger" : "default",
+          label: DOCUMENT_WORDS.youOwe,
+          value: formatMoney(summary.totalOwedMinor, currency),
+          tone: summary.totalOwedMinor > 0 ? "danger" : "default",
         },
       ]}
       summary={summary}
