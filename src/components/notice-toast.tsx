@@ -12,12 +12,16 @@ let leaving = "";
  * A form that is saved or cancelled gives its place in the history to the page
  * it was opened from, which is then there twice: the first Back would show the
  * same page again. One step back brings the two together. Browsers that don't
- * tell which page came before keep both.
+ * tell which page came before keep both, and so does a page that was loaded in
+ * full twice: the step back would load it a third time and undo a click made
+ * meanwhile.
  */
 function dropRepeatedPage() {
-  const { navigation } = window as { navigation?: { currentEntry: { index: number; key: string; url: string | null } | null; entries(): { url: string | null }[] } };
+  const { navigation } = window as { navigation?: { currentEntry: { index: number; key: string; url: string | null } | null; entries(): { url: string | null; sameDocument: boolean }[] } };
   const here = navigation?.currentEntry;
-  if (!here?.url || here.index === 0 || here.key === leaving || navigation?.entries()[here.index - 1]?.url !== here.url) return;
+  if (!here?.url || here.index === 0 || here.key === leaving) return;
+  const before = navigation?.entries()[here.index - 1];
+  if (before?.url !== here.url || !before.sameDocument) return;
   leaving = here.key;
   window.history.back();
 }

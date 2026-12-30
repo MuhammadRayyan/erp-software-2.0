@@ -371,3 +371,29 @@ test("a rate typed by hand is a change of the form; one the app fills in is not"
     await expect(rate).toHaveValue("43.0");
   }
 });
+
+test("a business opened twice by its address is not loaded a third time by itself", async ({ page }) => {
+  const loads: string[] = [];
+  page.on("request", (request) => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) loads.push(request.url()); });
+  await page.goto(`${own.base}/overview`);
+  await page.goto(own.base);
+  await at(page, "/overview");
+  await page.waitForTimeout(1_500);
+  // The overview, the business's address and the overview it leads to.
+  expect(loads).toHaveLength(3);
+});
+
+test("a list opened while a new form is still starting stays open", async ({ page }) => {
+  const cdp = await page.context().newCDPSession(page);
+  for (const rate of [1, 4]) {
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate });
+    for (let round = 0; round < 3; round++) {
+      await page.goto(`${own.base}/sales/invoices/new`, { waitUntil: "domcontentloaded" });
+      const account = page.getByLabel("Line 1 sales account", { exact: true });
+      await account.click();
+      await expect(account).toHaveAttribute("aria-expanded", "true");
+      await page.waitForTimeout(1_000);
+      await expect(account).toHaveAttribute("aria-expanded", "true");
+    }
+  }
+});
