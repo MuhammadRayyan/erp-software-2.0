@@ -13,6 +13,11 @@ export type MadeDocument = { quoteId: string; number: string; path: string };
 /** `sent`: its invoice went out as an e-invoice and can't change any more. */
 export type LooseDocument = MadeDocument & { id: string; kind: "invoice" | "proforma" | "delivery"; status: string; partyId: string; currencyCode: string | null; sent: boolean };
 
+/** What an invoice's e-invoice says, when it has one. */
+export type EInvoiceFacts = { eStatus: EInvoiceStatus | null; eStage: string | null };
+/** Its e-invoice went out (or is on its way), so an order neither takes the invoice nor gives it back. One the provider refused never went out. */
+export const wentOut = ({ eStatus, eStage }: EInvoiceFacts) => Boolean(eStatus && locksSource({ status: eStatus, rejectionStage: eStage }));
+
 export const QUOTE_SIDES = {
   sales: { order: SALES_ORDER_SIDE, fulfilment: SALES_FULFILMENT, base: "sales", proformas: "sales_proformas", proformaInvoice: "sales_invoice_id", deliveryPath: "delivery-notes" },
   purchases: { order: PURCHASE_ORDER_SIDE, fulfilment: PURCHASE_FULFILMENT, base: "purchases", proformas: "purchase_proformas", proformaInvoice: "purchase_invoice_id", deliveryPath: "goods-receipts" },
@@ -31,6 +36,7 @@ export function invoicesOfQuotesSql(side: QuoteSide, ofQuote: (column: string) =
   if (o.quoteColumn) return `made(id, quoteId) AS (SELECT i.id, i.${o.quoteColumn} FROM ${o.invoices} i WHERE ${ofQuote(`i.${o.quoteColumn}`)})`;
   return `RECURSIVE made(id, quoteId) AS (
       SELECT p.${proformaInvoice}, p.${link} FROM ${proformas} p WHERE ${ofQuote(`p.${link}`)} AND p.${proformaInvoice} IS NOT NULL
+      UNION SELECT i.id, p.${link} FROM ${proformas} p INNER JOIN ${o.invoices} i ON i.${o.invoiceProforma} = p.id AND i.${o.party} = p.${o.party} WHERE ${ofQuote(`p.${link}`)}
       UNION SELECT d.${f.documentInvoice}, d.${link} FROM ${f.documents} d WHERE ${ofQuote(`d.${link}`)} AND d.${f.documentInvoice} IS NOT NULL AND d.document_status <> 'void'
       UNION SELECT r.id, made.quoteId FROM ${o.invoices} r INNER JOIN made ON r.${o.replaces} = made.id)`;
 }
@@ -58,9 +64,9 @@ export function madeWithoutOrder(sqlite: Sqlite, side: QuoteSide, quoteId?: stri
         WHERE ${ofQuote(`d.${link}`)} AND d.${o.invoiceOrder} IS NULL AND d.document_status <> 'void'
           AND NOT EXISTS (SELECT 1 FROM ${o.invoices} i WHERE i.id = d.${f.documentInvoice} AND i.${o.invoiceOrder} IS NOT NULL)
     ) x LEFT JOIN einvoice_documents e ON e.source_type = '${side === "sales" ? "sales_invoice" : ""}' AND e.source_id = x.invoiceId
-    ORDER BY x.position, x.created_at`).all(quoteId ? { quote: quoteId } : {}) as (Omit<LooseDocument, "sent"> & { eStatus: EInvoiceStatus | null; eStage: string | null })[];
+    ORDER BY x.position, x.created_at`).all(quoteId ? { quote: quoteId } : {}) as (Omit<LooseDocument, "sent"> & EInvoiceFacts)[];
   return rows.map(({ quoteId: ofId, id, number, path, kind, status, partyId, currencyCode, eStatus, eStage }) => ({
-    quoteId: ofId, id, number, path, kind, status, partyId, currencyCode, sent: Boolean(eStatus && locksSource({ status: eStatus, rejectionStage: eStage })),
+    quoteId: ofId, id, number, path, kind, status, partyId, currencyCode, sent: wentOut({ eStatus, eStage }),
   }));
 }
 

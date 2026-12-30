@@ -5,7 +5,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { shortList } from "@/lib/and-list";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { quoteFamilySql } from "@/modules/documents/engine/document-sql";
-import { invoicesOfQuotesSql, madeWithoutOrder, QUOTE_SIDES, type LooseDocument, type QuoteSide } from "@/modules/documents/engine/made-from-quote";
+import { madeWithoutOrder, QUOTE_SIDES, wentOut, type EInvoiceFacts, type LooseDocument, type QuoteSide } from "@/modules/documents/engine/made-from-quote";
 import { syncOrderInvoicing } from "@/modules/documents/engine/order-invoicing";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
 import { rebuildInvoicesMovedToOrder } from "@/modules/einvoicing/outbox/document-service";
@@ -87,6 +87,10 @@ export function takeQuoteDocuments(sqlite: Sqlite, side: QuoteSide, orderId: str
   if (!order?.quoteId || (order.status !== o.open && order.status !== o.done)) return [];
   const { takes } = quoteDocumentsBeside(sqlite, side, orderId);
   for (const document of takes) link(sqlite, side, actor, order, document, orderId);
+  if (takes.length) {
+    sqlite.prepare(`UPDATE ${o.orders} SET taken_from_quote_json = (SELECT json_group_array(value) FROM (SELECT value FROM json_each(COALESCE(taken_from_quote_json, '[]')) UNION SELECT value FROM json_each(?))) WHERE id = ?`)
+      .run(JSON.stringify(takes.map((document) => document.id)), orderId);
+  }
   rebuildEInvoices(sqlite, side, actor, takes, orderId);
   return takes.map((document) => document.number);
 }
@@ -101,25 +105,23 @@ export function sayingWhatItTook(businessId: string, userId: string, side: Quote
 }
 
 /**
- * What an order took from its quote, by document: it is older than the order,
- * or a kept version shows it without one. Not what went out as an e-invoice
- * since: that can't change.
+ * What an order took from its quote and still has, by document: any revision
+ * of it says so itself (`taken_from_quote_json`). Not what went out as an
+ * e-invoice since: that can't change.
  */
 export function takenFromQuote(sqlite: Sqlite, side: QuoteSide, orderId: string): Pick<LooseDocument, "id" | "kind" | "number">[] {
   const order = loadOrder(sqlite, side, orderId);
   if (!order?.quoteId) return [];
   const { order: o, fulfilment: f, proformas } = QUOTE_SIDES[side];
-  const types = TABLES(side);
-  const link = o.quote.column;
-  const ofQuote = (column: string) => `${column} IN (${quoteFamilySql(o.quote.table, "@quote")})`;
-  const before = (row: string, type: string) => `(${row}.created_at < (SELECT MIN(created_at) FROM ${o.orders} WHERE COALESCE(root_order_id, id) = @root)
-    OR EXISTS (SELECT 1 FROM document_history h WHERE h.document_type = '${type}' AND h.document_id = ${row}.id AND json_type(h.snapshot_json, '$.header') = 'object' AND json_extract(h.snapshot_json, '$.header.${o.invoiceOrder}') IS NULL))`;
-  const notSent = (invoiceId: string) => (side === "sales" ? `AND NOT EXISTS (SELECT 1 FROM einvoice_documents e WHERE e.source_type = 'sales_invoice' AND e.source_id = ${invoiceId} AND e.status IN ('Queued', 'Submitting', 'Submitted', 'Accepted', 'Rejected', 'Failed', 'Held'))` : "");
-  return sqlite.prepare(`WITH ${invoicesOfQuotesSql(side, ofQuote)}
-    SELECT 'invoice' AS kind, si.id, si.${o.invoiceNumber} AS number FROM ${o.invoices} si WHERE si.${o.invoiceOrder} = @order AND si.id IN (SELECT id FROM made) AND ${before("si", types.invoice.type)} ${notSent("si.id")}
-    UNION ALL SELECT 'proforma', p.id, p.proforma_number FROM ${proformas} p WHERE p.${o.invoiceOrder} = @order AND ${ofQuote(`p.${link}`)} AND ${before("p", types.proforma.type)}
-    UNION ALL SELECT 'delivery', d.id, d.${f.documentNumber} FROM ${f.documents} d WHERE d.${f.documentOrder} = @order AND ${ofQuote(`d.${link}`)} AND ${before("d", types.delivery.type)} ${notSent(`d.${f.documentInvoice}`)}`)
-    .all({ order: orderId, quote: order.quoteId, root: order.rootId }) as Pick<LooseDocument, "id" | "kind" | "number">[];
+  const taken = "IN (SELECT t.value FROM family, json_each(family.taken) t)";
+  const rows = sqlite.prepare(`WITH family(taken) AS (SELECT taken_from_quote_json FROM ${o.orders} WHERE COALESCE(root_order_id, id) = @root AND taken_from_quote_json IS NOT NULL)
+    SELECT x.kind, x.id, x.number, e.status AS eStatus, e.rejection_stage AS eStage FROM (
+      SELECT 'invoice' AS kind, id, ${o.invoiceNumber} AS number, id AS invoiceId FROM ${o.invoices} WHERE ${o.invoiceOrder} = @order AND id ${taken} AND document_status <> 'void'
+      UNION ALL SELECT 'proforma', id, proforma_number, NULL FROM ${proformas} WHERE ${o.invoiceOrder} = @order AND id ${taken}
+      UNION ALL SELECT 'delivery', id, ${f.documentNumber}, ${f.documentInvoice} FROM ${f.documents} WHERE ${f.documentOrder} = @order AND id ${taken} AND document_status <> 'void'
+    ) x LEFT JOIN einvoice_documents e ON e.source_type = '${side === "sales" ? "sales_invoice" : ""}' AND e.source_id = x.invoiceId`)
+    .all({ order: orderId, root: order.rootId }) as (Pick<LooseDocument, "id" | "kind" | "number"> & EInvoiceFacts)[];
+  return rows.filter((row) => !wentOut(row)).map(({ id, kind, number }) => ({ id, kind, number }));
 }
 
 /** The order is being cancelled: what it took belongs to the quote again. Inside that transaction, before what still holds the order is looked at. */

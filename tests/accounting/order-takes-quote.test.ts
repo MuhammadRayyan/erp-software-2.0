@@ -96,6 +96,47 @@ test("what was made from the order itself still holds it, and nothing went back 
   assert.equal(orderOf("sales_invoices", invoiceId), orderId);
 });
 
+test("what was made between drafting and issuing the order goes back too: a draft invoice, a pro forma, a delivery note", () => {
+  const quoteId = quote();
+  const start = salesInvoiceStart(b, u, { quoteId })!;
+  const orderId = order(quoteId, "draft");
+  const draftId = si.createInvoice(b, u, start.initial as never, "draft");
+  const proformaId = id(spf.saveSalesProforma(b, u, { customerId, date: today, salesQuoteId: quoteId, lines: [line(VAT)] } as never, "issue"));
+  const noteId = id(saveDeliveryNote(b, u, { customerId, date: today, salesQuoteId: quoteId, updatesStock: false, lines: [{ description: "Work", quantity: "0.4" }] } as never, "post"));
+  so.issueSalesOrder(b, u, orderId);
+  const linked = () => [orderOf("sales_invoices", draftId), orderOf("sales_proformas", proformaId), orderOf("delivery_notes", noteId)];
+  assert.deepEqual(linked(), [orderId, orderId, orderId]);
+  assert.deepEqual([O(orderId).state.cancelBlock, O(orderId).state.returnsToQuote.length], [null, 3]);
+  // One that is made from the order itself stays with it.
+  const own = id(spf.saveSalesProforma(b, u, { customerId, date: today, salesQuoteId: quoteId, salesOrderId: orderId, lines: [line(VAT)] } as never, "issue"));
+  so.cancelSalesOrder(b, u, orderId);
+  assert.deepEqual([...linked(), orderOf("sales_proformas", own)], [null, null, null, orderId]);
+});
+
+test("an invoice the provider refused is taken over and given back; one the tax authority refused stays where it is", () => {
+  const eInvoice = (invoiceId: string, status: string, stage: string | null) => {
+    sqlite.prepare("DELETE FROM einvoice_documents WHERE source_id = ?").run(invoiceId);
+    sqlite.prepare("INSERT INTO einvoice_documents (id, source_type, source_id, document_type, uuid, specification_version, status, rejection_stage, environment, validation_json, attempt_count, created_at, updated_at) VALUES (?, 'sales_invoice', ?, 'invoice', ?, '1', ?, ?, 'sandbox', '{}', 1, 'x', 'x')")
+      .run(`e-${invoiceId}`, invoiceId, `e-${invoiceId}`, status, stage);
+  };
+  const refused = quote();
+  const invoiceId = invoiced(refused, "40");
+  eInvoice(invoiceId, "Rejected", "provider");
+  const orderId = order(refused);
+  assert.equal(orderOf("sales_invoices", invoiceId), orderId);
+  assert.equal(O(orderId).state.cancelBlock, null);
+  so.cancelSalesOrder(b, u, orderId);
+  assert.equal(orderOf("sales_invoices", invoiceId), null);
+
+  // It went out after the order took it: it can't change, so it holds the order.
+  const sent = quote();
+  const gone = invoiced(sent, "40");
+  const holding = order(sent);
+  eInvoice(gone, "Rejected", "exchange");
+  assert.match(O(holding).state.cancelBlock!.text, /invoiced on this order/);
+  assert.throws(() => so.cancelSalesOrder(b, u, holding));
+});
+
 test("not with a second order, for another customer, in another currency, or once it is sent as an e-invoice", () => {
   const two = quote();
   const loose = invoiced(two, "40");
