@@ -26,8 +26,8 @@ import { DocumentDetails } from "@/components/documents/document-details";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getNoteCreditPanelData } from "@/modules/settlement/party-credit-service";
-import { UnusedMoney, UsedFor } from "@/modules/settlement/party-credit-panel";
-import { getBusinessTodayIso } from "@/core/format";
+import { UnusedMoney } from "@/modules/settlement/unused-money";
+import { UsedFor } from "@/modules/settlement/used-for";
 
 export default async function DebitNoteViewPage({ params }: {
   params: Promise<{ businessId: string; debitNoteId: string }>;
@@ -144,7 +144,7 @@ export default async function DebitNoteViewPage({ params }: {
           })}
         </Callout>
       )}
-      {creditPanel && <UnusedMoney businessId={businessId} side="supplier" today={getBusinessTodayIso()} {...creditPanel} />}
+      {creditPanel && <UnusedMoney businessId={businessId} side="supplier" of={{ partyId: creditPanel.partyId, currencyCode: creditPanel.currencyCode, source: { kind: creditPanel.kind, sourceId: creditPanel.sourceId } }} minorUnit={creditPanel.minorUnit} unusedMinor={creditPanel.unallocatedMinor} canUse={creditPanel.canUse} />}
 
       <DocumentViewLayout
         data={viewBundle.data}

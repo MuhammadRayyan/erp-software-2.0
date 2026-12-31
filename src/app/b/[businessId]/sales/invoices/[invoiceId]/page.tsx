@@ -161,7 +161,7 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
       <EInvoiceAttentionNotice panel={eInvoice} />
       <MissingDetailsLine businessId={businessId} missing={missingOnDraft(businessId, user.id, "sales_invoice", invoiceId)} editHref={`/b/${businessId}/sales/invoices/${invoiceId}/edit`} className="no-print mb-4" />
       {availableCredits.length > 0 && (
-        <PartyCreditBanner businessId={businessId} side="customer" documentId={invoiceId} documentNumber={invoice.invoiceNumber} partyName={customer.name} currencyCode={currency} unusedMinor={availableCredits.reduce((sum, credit) => sum + credit.unallocatedMinor, 0)} />
+        <PartyCreditBanner businessId={businessId} side="customer" documentId={invoiceId} partyName={customer.name} currencyCode={currency} unusedMinor={availableCredits.reduce((sum, credit) => sum + credit.unallocatedMinor, 0)} />
       )}
       <DocumentViewLayout
         data={viewBundle.data}

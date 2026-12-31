@@ -39,7 +39,7 @@ test.describe("Customer credit", () => {
     const { businessId, customerId, invoiceId, receiptId, receiptNumber } = await overpaidCustomer();
 
     // One figure on the customer's page, and where it comes from.
-    await page.goto(`/b/${businessId}/customers/${customerId}?tab=credit`);
+    await page.goto(`/b/${businessId}/customers/${customerId}`);
     const figures = page.getByRole("region", { name: "Customer accounting summary" });
     await expect(figures).toContainText("Unused");
     await expect(figures).not.toContainText("Owes you");
@@ -58,10 +58,10 @@ test.describe("Customer credit", () => {
     await unused.getByRole("button", { name: "Refund" }).click();
     const refundDialog = page.getByRole("dialog");
     await refundDialog.getByLabel(/^Amount/).fill("500");
-    await refundDialog.getByRole("button", { name: "Post refund" }).click();
+    await refundDialog.getByRole("button", { name: "Refund", exact: true }).click();
     await expect(unused).toContainText("1,500.00");
     await page.getByRole("tab", { name: "Details" }).click();
-    await expect(page.getByRole("region", { name: "Used for" })).toContainText(/Refund CRF-\d+/);
+    await expect(page.getByRole("region", { name: "Used for" })).toContainText(/Refund PAY-\d+/);
     await shot(page, "03-receipt-details");
 
     // The refund is in the way of deleting it: named and linked, without a button that would be refused.
@@ -69,7 +69,7 @@ test.describe("Customer credit", () => {
     await page.getByRole("menuitem", { name: "Delete" }).click();
     const refusal = page.getByRole("alertdialog").or(page.getByRole("dialog"));
     await expect(refusal).toContainText("Delete the refund first");
-    await expect(refusal.getByRole("link", { name: /^CRF-/ })).toBeVisible();
+    await expect(refusal.getByRole("link", { name: /^PAY-/ })).toBeVisible();
     await expect(refusal.getByRole("button", { name: "Delete" })).toHaveCount(0);
     await shot(page, "04-delete-refused");
     await refusal.getByRole("button", { name: "Close" }).first().click();

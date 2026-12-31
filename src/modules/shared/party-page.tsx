@@ -23,11 +23,11 @@ export interface PartyFigure {
  * the money of theirs that settles nothing yet; both only when there are both.
  * `balanceMinor` is the ledger's, the one less the other.
  */
-export function owedFigures(label: string, { balanceMinor, unusedMinor, currency, owedHref, unusedHref }: { balanceMinor: number; unusedMinor: number; currency: string; owedHref: string; unusedHref: string }): PartyFigure[] {
+export function owedFigures(label: string, { balanceMinor, unusedMinor, currency, owedHref }: { balanceMinor: number; unusedMinor: number; currency: string; owedHref: string }): PartyFigure[] {
   const owedMinor = balanceMinor + unusedMinor;
   return [
     ...(owedMinor !== 0 || unusedMinor === 0 ? [{ label, value: formatMoney(owedMinor, currency), href: owedMinor ? owedHref : undefined }] : []),
-    ...(unusedMinor !== 0 ? [{ label: DOCUMENT_WORDS.unused, value: formatMoney(unusedMinor, currency), href: unusedHref }] : []),
+    ...(unusedMinor !== 0 ? [{ label: DOCUMENT_WORDS.unused, value: formatMoney(unusedMinor, currency) }] : []),
   ];
 }
 
