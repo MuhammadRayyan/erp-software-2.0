@@ -324,9 +324,14 @@ const recordedFromLine = z.object({ statementLineId: z.string().min(1) });
  */
 export function matchRecordedLine(businessId: string, userId: string, input: unknown, sourceType: MatchSourceType, sourceIds: readonly string[]): boolean {
   const line = recordedFromLine.safeParse(input);
-  if (!line.success) return false;
+  return line.success && matchRecordedMoney(businessId, userId, line.data.statementLineId, sourceIds.map((sourceId) => ({ sourceType, sourceId })));
+}
+
+/** The same for money that was recorded as more than one kind of document. */
+export function matchRecordedMoney(businessId: string, userId: string, statementLineId: string, sources: Parameters<typeof confirmStatementMatches>[3]): boolean {
+  if (!statementLineId) return false;
   try {
-    confirmStatementMatches(businessId, userId, line.data.statementLineId, sourceIds.map((sourceId) => ({ sourceType, sourceId })));
+    confirmStatementMatches(businessId, userId, statementLineId, sources);
     return true;
   } catch {
     return false;

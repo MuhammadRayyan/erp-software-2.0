@@ -82,15 +82,15 @@ test.describe("Money in and out", () => {
     await note.fill("100");
     await expect(page.getByLabel(/^Amount received/)).toHaveValue("375.00");
     await page.getByLabel(/^Amount received/).fill("400");
-    await expect(page.getByText(`is more than ${supplier.name} owes you.`)).toBeVisible();
-    await shot(page, "supplier-refund-too-much");
-    await expect(page.getByRole("button", { name: "Post refund" })).toBeDisabled();
+    // More than they owe: asked, not refused.
+    await expect(page.getByText(/^What is the AED .* for\?$/)).toBeVisible();
+    await shot(page, "supplier-refund-more");
     await page.getByLabel(/^Amount received/).fill("375");
-    await page.getByRole("button", { name: "Post refund" }).click();
+    await page.getByRole("button", { name: "Post receipt" }).click();
 
     await page.waitForURL(/\/purchases\/refunds\/[0-9a-f-]{36}/);
     const number = (await page.locator("h1.page-title").textContent())!.trim();
-    expect(number).toMatch(/^SRF-\d+$/);
+    expect(number).toMatch(/^REC-\d+$/);
     await expect(page.getByText("AED 375.00").first()).toBeVisible();
     await shot(page, "supplier-refund-page");
     await page.getByRole("tab", { name: "Details", exact: true }).click();
@@ -115,7 +115,7 @@ test.describe("Money in and out", () => {
     await line.fill("250");
     await expect(page.getByLabel(/^Amount paid/)).toHaveValue("250.00");
     await shot(page, "customer-refund-form");
-    await page.getByRole("button", { name: "Post refund" }).click();
+    await page.getByRole("button", { name: "Post payment" }).click();
     await page.waitForURL(/\/sales\/refunds\/[0-9a-f-]{36}/);
     const number = (await page.locator("h1.page-title").textContent())!.trim();
 
@@ -132,7 +132,7 @@ test.describe("Money in and out", () => {
     await shot(page, "payments-list");
 
     // The customer's page says what is left of the credit.
-    await page.goto(`${base}/customers/${customer.id}?tab=credit`);
+    await page.goto(`${base}/customers/${customer.id}`);
     await expect(page.getByRole("region", { name: "Unused" })).toContainText("50.00");
   });
 
