@@ -41,7 +41,9 @@ export interface DocumentViewLayoutProps {
   pdfUrl?: string;
   documentNumber?: string;
   children?: React.ReactNode;
-  defaultView?: "document" | "operations";
+  defaultView?: string;
+  /** Stands first and is open first: the paper a supplier wrote. */
+  leadTab?: DocumentViewTab;
   extraTabs?: DocumentViewTab[];
   /** The document's PDF template choice. */
   templatePicker?: DocumentTemplatePickerData;
@@ -77,14 +79,15 @@ export function DocumentViewLayout({
   settings,
   variant,
   children,
-  defaultView = "document",
+  leadTab,
+  defaultView = leadTab?.value ?? "document",
   extraTabs = [],
   templatePicker,
 }: DocumentViewLayoutProps) {
   // The open tab lives in the URL (?tab=…): header badges link straight to a tab and a reload keeps it.
   const searchParams = useSearchParams();
   const requested = searchParams.get(DOCUMENT_TAB_PARAM);
-  const tabValues = ["document", ...(children ? ["operations"] : []), ...extraTabs.map((tab) => tab.value)];
+  const tabValues = [...(leadTab ? [leadTab.value] : []), "document", ...(children ? ["operations"] : []), ...extraTabs.map((tab) => tab.value)];
   const activeTab = requested && tabValues.includes(requested) ? requested : defaultView;
   const setActiveTab = (next: string) => {
     const params = new URLSearchParams(window.location.search);
@@ -93,7 +96,7 @@ export function DocumentViewLayout({
     const query = params.toString();
     window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
   };
-  const extraTab = extraTabs.find((tab) => tab.value === activeTab);
+  const extraTab = [...(leadTab ? [leadTab] : []), ...extraTabs].find((tab) => tab.value === activeTab);
   const [zoom, setZoom] = useState<"fit" | "75" | "100" | null>(null);
   // Unsaved print-field choices show at once; the next settings from the server replace them.
   const [preview, setPreview] = useState<{ base: TemplateSettings; value: TemplateSettings } | null>(null);
@@ -132,6 +135,12 @@ export function DocumentViewLayout({
           onValueChange={setActiveTab}
         >
           <TabsList aria-label="Document view modes">
+            {leadTab && (
+              <TabsTrigger value={leadTab.value} className="gap-2">
+                {leadTab.icon}
+                <span>{leadTab.label}</span>
+              </TabsTrigger>
+            )}
             <TabsTrigger value="document" className="gap-2">
               <FileText className="size-3.5" />
               <span>Document</span>

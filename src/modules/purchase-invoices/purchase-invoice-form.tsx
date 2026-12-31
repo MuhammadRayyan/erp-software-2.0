@@ -184,7 +184,7 @@ export function PurchaseInvoiceForm({
   const partBusy = useRef("");
   const meanwhile = useMadeMeanwhile<InvoicePartOf | null>({ setValue, orderField: "purchaseOrderId", setLines: replace, onFilled: () => { partBusy.current = ""; setServerError(""); } });
   const part = meanwhile.partOf ?? partOf;
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions, behindMore: true });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -383,7 +383,7 @@ export function PurchaseInvoiceForm({
           </Held>
 
           <div className="space-y-1.5">
-            <Label htmlFor="supplierInvoiceNumber" required>Supplier invoice no.</Label>
+            <Label htmlFor="supplierInvoiceNumber">Supplier invoice no.</Label>
             <Input
               id="supplierInvoiceNumber"
               {...register("supplierInvoiceNumber")}
@@ -478,14 +478,6 @@ export function PurchaseInvoiceForm({
               />
             </div>
           </Held>
-
-          <div className="space-y-1.5 md:col-span-2">
-            <Label htmlFor="reference">
-              Reference
-            </Label>
-            <Input id="reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} />
-            <FieldError name="reference" message={errors.reference?.message as string | undefined} />
-          </div>
 
           <FormRevealField control={control} setValue={setValue} names={["subject"]} label="Subject" className="md:col-span-3 self-end" contentClassName={FIELD_WIDTH.lg}>
             <Input id="subject" aria-label="Subject" {...register("subject")} {...fieldErrorProps("subject", errors.subject)} />
