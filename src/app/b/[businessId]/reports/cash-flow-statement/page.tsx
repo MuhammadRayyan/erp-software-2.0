@@ -1,3 +1,4 @@
+import { openWithPeriod } from "@/modules/reports/report-start";
 import { Fragment } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
@@ -8,16 +9,17 @@ import { getCashFlowStatement, type CashFlowLine } from "@/modules/reports/cash-
 import { countLaterEntries } from "@/modules/reports/later-entries";
 import { PeriodReportShell } from "@/modules/reports/trade-report-page";
 
-type Query = { dateFrom?: string; dateTo?: string; viewId?: string };
+type Query = { dateFrom?: string; dateTo?: string };
 
 export default async function CashFlowStatementPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<Query> }) {
   const { businessId } = await params;
   const query = await searchParams;
   const { dateFrom, dateTo } = query;
   const { user, access } = await requireModule(businessId, "financials");
+  openWithPeriod(access.business, user.id, "cash-flow-statement", query);
   const { currency } = access.business;
   const statement = getCashFlowStatement(businessId, user.id, { dateFrom, dateTo });
-  const period = new URLSearchParams(Object.entries({ dateFrom, dateTo }).filter((entry): entry is [string, string] => Boolean(entry[1])));
+  const period = new URLSearchParams({ dateFrom: dateFrom ?? "", dateTo: dateTo ?? "" });
   const money = (minor: number) => formatMoney(minor, currency);
   const line = ({ key, name, amountMinor }: CashFlowLine, className = "") => (
     <tr key={key}>

@@ -7,21 +7,19 @@ import { validIsoDate } from "@/core/dates";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import { getTrialBalance } from "@/modules/reports/report-service";
-import { listSavedReports } from "@/modules/reports/saved-report-service";
 import { sortByChart } from "@/modules/accounting/chart-layout";
 import { getChartLayout } from "@/modules/accounting/services/account-group-service";
 import { BackLink } from "@/components/back-link";
 import { countLaterEntries } from "@/modules/reports/later-entries";
 import { LaterEntries } from "@/components/reports/report-notes";
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
-import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 
 export default async function TrialBalancePage({
   params,
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ throughDate?: string; viewId?: string }>;
+  searchParams: Promise<{ throughDate?: string }>;
 }) {
   const { businessId } = await params;
   const query = await searchParams;
@@ -30,7 +28,6 @@ export default async function TrialBalancePage({
   const report = getTrialBalance(businessId, user.id, throughDate);
   const layout = getChartLayout(businessId, user.id);
   const accounts = sortByChart(report.accounts, layout.groups, layout.membership);
-  const savedViews = listSavedReports(businessId, user.id, "trial_balance");
   const balanced = report.debitMinor === report.creditMinor;
 
   return (
@@ -45,14 +42,6 @@ export default async function TrialBalancePage({
           </Badge>
         }
       >
-        <SavedReportToolbar
-          businessId={businessId}
-          reportType="trial_balance"
-          currentConfig={{ throughDate }}
-          savedViews={savedViews}
-          activeViewId={query.viewId}
-          basePath={`/b/${businessId}/reports/trial-balance`}
-        />
         <ReportExportButtons businessId={businessId} report="trial-balance" />
       </PageHeader>
       <ReportFilterBar>

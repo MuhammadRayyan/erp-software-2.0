@@ -1,3 +1,5 @@
+import { openWithPeriod } from "@/modules/reports/report-start";
+import { ReportPeriod } from "@/components/reports/report-period";
 import { ReportBody } from "@/components/reports/report-notes";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { PageHeader } from "@/components/page-header";
@@ -19,8 +21,6 @@ import {
   type VatCategory,
 } from "@/modules/tax/uae-vat-config";
 import { getVatDetailFilterOptions, getVatTransactionDetail, NO_EMIRATE, vatDetailTotals } from "@/modules/tax/vat-report-service";
-import { listSavedReports } from "@/modules/reports/saved-report-service";
-import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 import { openableLinks } from "@/modules/accounting/services/source-links";
 import { Select } from "@/components/ui/select";
 import { ListPagination } from "@/components/list-pagination";
@@ -45,12 +45,13 @@ export default async function VatTransactionsPage({
   const { businessId } = await params;
   const { page, pageSize, ...query } = await searchParams;
   const { user, access } = await requireModule(businessId, "financials");
+  // A VAT period has its own days.
+  if (!query.periodId) openWithPeriod(access.business, user.id, "vat-transactions", query);
   const found = getVatTransactionDetail(businessId, user.id, query);
   const totals = vatDetailTotals(found);
   const { rows, info, searchParams: pageParams } = pageRows(found, { ...query, page, pageSize });
   const links = openableLinks(businessId, user.id);
   const options = getVatDetailFilterOptions(businessId, user.id);
-  const savedViews = listSavedReports(businessId, user.id, "vat_transactions");
   const detailQuery = new URLSearchParams(
     Object.entries(query).filter((entry): entry is [string, string] => Boolean(entry[1])),
   ).toString();
@@ -60,16 +61,8 @@ export default async function VatTransactionsPage({
 
   return <div className="page-container">
     <BackLink href={backHref}>Back</BackLink>
-    <PageHeader title="VAT transaction detail">
+    <PageHeader title="VAT transactions">
       <div className="flex flex-wrap items-center gap-2">
-        <SavedReportToolbar
-          businessId={businessId}
-          reportType="vat_transactions"
-          currentConfig={query}
-          savedViews={savedViews}
-          activeViewId={query.viewId}
-          basePath={`/b/${businessId}/reports/vat-transactions`}
-        />
         <Button permission={"export"} asChild variant="secondary">
           <a href={`/api/businesses/${businessId}/tax/vat/export?type=detail&${detailQuery}`}>
             <Download className="size-4" /> Export
@@ -83,8 +76,7 @@ export default async function VatTransactionsPage({
       {query.bucket && <input type="hidden" name="bucket" value={query.bucket} />}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1"><Label htmlFor="periodId">VAT period</Label><Select searchable key={query.periodId ?? ""} id="periodId" name="periodId" ariaLabel="VAT period" defaultValue={query.periodId ?? ""} options={[{ value: "", label: "Custom / all dates" }, ...options.periods.map((period) => ({ value: period.id, label: period.period_reference }))]} /></div>
-        <div className="space-y-1"><Label htmlFor="dateFrom">Tax date from</Label><Input id="dateFrom" name="dateFrom" type="date" defaultValue={query.dateFrom ?? ""} /></div>
-        <div className="space-y-1"><Label htmlFor="dateTo">Tax date to</Label><Input id="dateTo" name="dateTo" type="date" defaultValue={query.dateTo ?? ""} /></div>
+        <ReportPeriod from={query.dateFrom} to={query.dateTo} />
         <div className="space-y-1"><Label htmlFor="taxCodeId">Tax code</Label><Select searchable key={query.taxCodeId ?? ""} id="taxCodeId" name="taxCodeId" ariaLabel="Tax code" defaultValue={query.taxCodeId ?? ""} options={[{ value: "", label: "All tax codes" }, ...options.taxCodes.map((code) => ({ value: code.id, label: code.name }))]} /></div>
         <div className="space-y-1"><Label htmlFor="category">Category</Label><Select key={query.category ?? ""} id="category" name="category" ariaLabel="Category" defaultValue={query.category ?? ""} options={[{ value: "", label: "All categories" }, ...vatCategories.map((category) => ({ value: category, label: vatCategoryLabels[category] }))]} /></div>
         <div className="space-y-1"><Label htmlFor="direction">Sales or purchases</Label><Select key={query.direction ?? ""} id="direction" name="direction" ariaLabel="Sales or purchases" defaultValue={query.direction ?? ""} options={[{ value: "", label: "Sales and purchases" }, ...(["sales", "purchases"] as const).map((direction) => ({ value: direction, label: taxDirectionLabels[direction] }))]} /></div>

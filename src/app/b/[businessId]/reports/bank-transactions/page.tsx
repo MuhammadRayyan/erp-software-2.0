@@ -1,3 +1,4 @@
+import { openWithPeriod } from "@/modules/reports/report-start";
 import { ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
 import { ReportPeriod } from "@/components/reports/report-period";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
@@ -48,13 +49,13 @@ export default async function BankTransactionsReportPage({
 }) {
   const { businessId } = await params;
   const query = await searchParams;
-  const { user } = await requireModule(businessId, "banking");
-  await requireModule(businessId, "banking");
+  const { user, access } = await requireModule(businessId, "banking");
+  openWithPeriod(access.business, user.id, "bank-transactions", query);
 
   const accounts = listBankAccounts(businessId, user.id);
   const several = !query.bankAccountId;
   const filters = bankReportFilters(query);
-  const single = new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""));
+  const single = new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => typeof entry[1] === "string" && (entry[1] !== "" || entry[0] === "dateFrom")));
   const { rows, ...info } = pageBankEntries(businessId, user.id, filters, {
     page: parsePageParam(single.get("page") ?? undefined), pageSize: sanitizePageSize(Number(single.get("pageSize")), REPORT_PAGE_SIZE),
   });

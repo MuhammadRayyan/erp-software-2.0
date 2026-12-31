@@ -61,6 +61,8 @@ type AccountRow = {
   moneyAccount?: boolean;
   /** Why it can't be deleted ("it has transactions"), or null. */
   inUse?: string | null;
+  /** Built in for something the business doesn't use: folded away. */
+  unused?: boolean;
   /** Up to today. */
   balanceMinor?: number;
   /** What the entries dated ahead add to it. */
@@ -113,6 +115,8 @@ export function AccountManager({
   const [groupError, setGroupError] = useState("");
   const [arranging, setArranging] = useState(false);
   const [hideZero, setHideZero] = useState(false);
+  const [showUnused, setShowUnused] = useState(false);
+  const unusedCount = accounts.filter((account) => account.unused).length;
 
   const arranged = useMemo(() => arrangeByGroups(accounts, groups), [accounts, groups]);
 
@@ -132,10 +136,10 @@ export function AccountManager({
   }, [arranged, accounts]);
 
   const shownAccounts = useMemo(
-    () => new Set(accounts.filter((account) => !hideZero || balanceOf(account) !== 0 || account.laterMinor).map((account) => account.id)),
-    [accounts, hideZero],
+    () => new Set(accounts.filter((account) => (showUnused || !account.unused) && (!hideZero || balanceOf(account) !== 0 || account.laterMinor)).map((account) => account.id)),
+    [accounts, hideZero, showUnused],
   );
-  const isGroupShown = (group: ArrangedGroup<AccountRow>) => !hideZero || group.rows.some((row) => shownAccounts.has(row.id));
+  const isGroupShown = (group: ArrangedGroup<AccountRow>) => (group.rows.length ? group.rows.some((row) => shownAccounts.has(row.id)) : !hideZero);
   const shownGroups = new Set(arranged.filter((group) => group.id && isGroupShown(group)).map((group) => group.id as string));
 
   function openEditor(account?: AccountRow) {
@@ -389,6 +393,7 @@ export function AccountManager({
     <>
       <ListToolbar>
         <CheckboxField className="text-xs" checked={hideZero} onCheckedChange={(checked) => setHideZero(checked === true)} label="Hide zero balances" />
+        {unusedCount > 0 && <CheckboxField className="text-xs" checked={showUnused} onCheckedChange={(checked) => setShowUnused(checked === true)} label={`Show unused accounts (${unusedCount})`} />}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <RowHeightButton />
           <Button permission="edit" variant="secondary" onClick={() => setArranging(true)}><ArrowUpDown className="size-4" /> Arrange</Button>

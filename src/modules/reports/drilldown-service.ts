@@ -228,6 +228,7 @@ function drilldown(businessId: string, userId: string, params: DrilldownParams):
 
     const qs = new URLSearchParams();
     if (params.periodId) qs.set("periodId", params.periodId);
+    else qs.set("dateFrom", "");
     if (params.bucket) qs.set("bucket", params.bucket);
     if (params.emirate) {
       qs.set("emirate", params.emirate);
@@ -245,7 +246,7 @@ function drilldown(businessId: string, userId: string, params: DrilldownParams):
       title: label,
       subtitle: "",
       fullReportHref: `/b/${businessId}/reports/vat-transactions?${qs.toString()}`,
-      fullReportLabel: "Open VAT transaction detail",
+      fullReportLabel: "Open VAT transactions",
       totalNetMinor: addMinor(rows.map((row) => row.netMinor)),
       columns: [{ title: "Net", key: "debitMinor" }, { title: "VAT", key: "creditMinor" }],
       rows,

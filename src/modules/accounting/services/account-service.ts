@@ -1,3 +1,5 @@
+import { accountUses } from "@/modules/accounting/services/account-visibility";
+import { isSummaryAccountVisible } from "@/modules/reports/overview-summary";
 import { BANK_AND_CASH } from "@/modules/banking/words";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
@@ -331,6 +333,7 @@ export function listAccountsWithBalances(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const inUse = accountsInUse(sqlite);
   const idle = idleExchangeAccounts(sqlite);
+  const useOf = accountUses(sqlite);
   const rows = sqlite
     .prepare(`
       SELECT a.id, a.name, a.type, a.subtype, a.is_system as isSystem,
@@ -368,6 +371,8 @@ export function listAccountsWithBalances(businessId: string, userId: string) {
       isActive: Boolean(r.isActive),
       moneyAccount: Boolean(r.moneyAccount),
       inUse: inUse.get(r.id) ?? null,
+      /** Built in for something this business doesn't use, and nothing was ever booked on it. */
+      unused: !isSummaryAccountVisible({ ...useOf({ id: r.id, subtype: r.subtype, is_system: r.isSystem }), isActive: true, amountMinor: r.balance || r.later }),
       groupId: r.groupId,
       sortOrder: r.sortOrder,
       balanceMinor: addMinor([sign * r.balance]),

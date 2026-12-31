@@ -12,13 +12,11 @@ import {
 import { countLaterEntries } from "@/modules/reports/later-entries";
 import { arrangeBalanceSheet, type ReportGroup } from "@/modules/reports/report-groups";
 import { COMPARE_WORDS, resolveComparativeBalanceDates } from "@/modules/reports/report-periods";
-import { listSavedReports } from "@/modules/reports/saved-report-service";
 import { getChartLayout } from "@/modules/accounting/services/account-group-service";
 import { BackLink } from "@/components/back-link";
 import { BalanceSheetFilterForm } from "@/components/reports/comparative-report-filters";
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
 import { LaterEntries } from "@/components/reports/report-notes";
-import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 
 export const metadata = { title: "Balance sheet" };
 
@@ -31,7 +29,6 @@ export default async function BalanceSheetReportPage({
     throughDate?: string;
     compareMode?: string;
     compareThroughDate?: string;
-    viewId?: string;
   }>;
 }) {
   const { businessId } = await params;
@@ -50,7 +47,6 @@ export default async function BalanceSheetReportPage({
     user.id,
     dates,
   );
-  const savedViews = listSavedReports(businessId, user.id, "balance_sheet");
   const showVariance = dates.length === 2;
   const totalCols = 1 + dates.length + (showVariance ? 2 : 0);
 
@@ -180,24 +176,12 @@ export default async function BalanceSheetReportPage({
 
       <PageHeader title="Balance sheet">
         <div className="flex flex-wrap items-center gap-2">
-          <SavedReportToolbar
-            businessId={businessId}
-            reportType="balance_sheet"
-            currentConfig={{
-              throughDate: filters.throughDate ?? "",
-              compareMode,
-              compareThroughDate: filters.compareThroughDate ?? "",
-            }}
-            savedViews={savedViews}
-            activeViewId={filters.viewId}
-            basePath={`/b/${businessId}/reports/balance-sheet`}
-          />
           <ReportExportButtons businessId={businessId} report="balance-sheet" />
         </div>
       </PageHeader>
 
       <BalanceSheetFilterForm
-        key={`${dates[0].throughDate}|${compareMode}|${filters.compareThroughDate ?? ""}|${filters.viewId ?? ""}`}
+        key={`${dates[0].throughDate}|${compareMode}|${filters.compareThroughDate ?? ""}`}
         throughDate={dates[0].throughDate}
         compareMode={compareMode}
         compareThroughDate={filters.compareThroughDate}

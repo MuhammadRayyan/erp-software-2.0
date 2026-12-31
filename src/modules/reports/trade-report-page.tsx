@@ -10,7 +10,6 @@ import { ReportDrilldownButton } from "@/components/reports/report-drilldown-but
 import { LaterEntries, ReportBody } from "@/components/reports/report-notes";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { ReportSortHeader } from "@/components/reports/report-sort-header";
-import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 import Link from "@/components/ui/link";
 import { Select } from "@/components/ui/select";
 import { formatMoney } from "@/core/format";
@@ -18,27 +17,25 @@ import { openableLinks } from "@/modules/accounting/services/source-links";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { formatQuantityMicros } from "@/modules/inventory/inventory-format";
 import { listProjects } from "@/modules/projects/project-service";
+import { openWithPeriod } from "./report-start";
 import type { DrilldownParams } from "./drilldown-service";
-import { listSavedReports } from "./saved-report-service";
 import { countLaterDocuments, getSalesByItem, getTradeByParty, ITEM_COLUMNS, PARTY_REPORTS, type ItemTradeRow, type PartyTradeRow, type ProfitLossCheck } from "./trade-report-service";
 
-export type TradeReportQuery = { dateFrom?: string; dateTo?: string; projectId?: string; customerId?: string; sort?: string; dir?: string; viewId?: string };
-type Props = { business: { id: string; currency: string }; modules: readonly string[]; userId: string; query: TradeReportQuery };
+export type TradeReportQuery = { dateFrom?: string; dateTo?: string; projectId?: string; customerId?: string; sort?: string; dir?: string };
+type Props = { business: { id: string; currency: string; financialYearStartMonth: number }; modules: readonly string[]; userId: string; query: TradeReportQuery };
 
 const TOTAL = "h-11 px-3";
 
-/** Title, saved views, CSV and PDF, and the period and other filters of a report. `children`: its table. */
+/** Title, CSV and PDF, and the period and other filters of a report. `children`: its table. */
 export function PeriodReportShell({ business, userId, report, title, query, filters, later, children }: Omit<Props, "modules"> & { report: "sales-by-customer" | "sales-by-item" | "purchases-by-supplier" | "cash-flow-statement"; title: string; filters?: ReactNode; /** Entries dated ahead, not counted. */ later: number; children: ReactNode }) {
-  const reportType = report.replaceAll("-", "_") as Parameters<typeof SavedReportToolbar>[0]["reportType"];
-  const { viewId, ...currentConfig } = query;
   return (
     <div className="page-container">
       <BackLink href={`/b/${business.id}/reports`}>Reports</BackLink>
       <PageHeader title={title}>
-        <SavedReportToolbar businessId={business.id} reportType={reportType} currentConfig={currentConfig} savedViews={listSavedReports(business.id, userId, reportType)} activeViewId={viewId} basePath={`/b/${business.id}/reports/${report}`} />
+        
         <ReportExportButtons businessId={business.id} report={report} />
       </PageHeader>
-      <ReportFilterBar key={JSON.stringify(query)}>
+      <ReportFilterBar key={JSON.stringify(query)} apply={Boolean(filters)}>
         <ReportPeriod from={query.dateFrom} to={query.dateTo} />
         {filters}
         {query.sort ? <input type="hidden" name="sort" value={query.sort} /> : null}
@@ -64,7 +61,7 @@ const Amount = ({ minor, currency, className = "" }: { minor: number | null; cur
 
 function ProfitLossCheckTable({ check, currency, businessId, query }: { check: ProfitLossCheck | null; currency: string; businessId: string; query: TradeReportQuery }) {
   if (!check) return null;
-  const period = new URLSearchParams(Object.entries({ dateFrom: query.dateFrom, dateTo: query.dateTo }).filter((entry): entry is [string, string] => Boolean(entry[1])));
+  const period = new URLSearchParams({ dateFrom: query.dateFrom ?? "", dateTo: query.dateTo ?? "" });
   return (
     <section className="mt-4" aria-label="Check against the profit and loss">
       <div className="data-panel overflow-x-auto">
@@ -86,6 +83,7 @@ function ProfitLossCheckTable({ check, currency, businessId, query }: { check: P
 /** Reports → Sales by customer and Purchases by supplier. */
 export function PartyTradeReportPage({ report, ...props }: Props & { report: keyof typeof PARTY_REPORTS }) {
   const { business: { id: businessId, currency }, userId, query } = props;
+  openWithPeriod(props.business, userId, report, query);
   const { side, title, party, partyPath, columns } = PARTY_REPORTS[report];
   const links = openableLinks(businessId, userId);
   const { rows, totals, sort, check } = getTradeByParty(businessId, userId, side, query);
@@ -128,6 +126,7 @@ export function PartyTradeReportPage({ report, ...props }: Props & { report: key
 /** Reports → Sales by item. Lines without an item are one row that opens to their descriptions, or the whole list when nothing sold has an item. */
 export function SalesByItemReportPage(props: Props) {
   const { business: { id: businessId, currency }, userId, query } = props;
+  openWithPeriod(props.business, userId, "sales-by-item", query);
   const { items, freeText, totals, sort, check } = getSalesByItem(businessId, userId, { ...query, partyId: query.customerId });
   const cells = (row: Pick<ItemTradeRow, "netMinor" | "creditMinor" | "afterMinor"> & Partial<ItemTradeRow>, drill?: DrilldownParams) => (
     <>

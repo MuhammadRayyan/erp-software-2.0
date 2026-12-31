@@ -3,13 +3,14 @@
 import { useState, type ReactNode } from "react";
 import { Search, X, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { controlFocusVisible, controlSurface } from "@/components/ui/control-styles";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select } from "@/components/ui/select";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { useFinancialYearStartMonth } from "@/components/financial-year-provider";
-import { periodPresets } from "@/lib/period-presets";
+import { periodPresets, type ChosenPeriod } from "@/lib/period-presets";
 export { FilterChip } from "@/components/ui/filter-chip";
 export { StatusFilterSelect } from "@/components/status-filter-select";
 
@@ -101,11 +102,13 @@ function shortDate(value: string) {
  * any other range is typed underneath. The button says what is chosen.
  */
 export function DateRangeFilter({
-  fromDate,
-  toDate,
+  fromDate: givenFrom,
+  toDate: givenTo,
   onFromChange,
   onToChange,
+  onChoose,
   onClear,
+  anyText = "Any date",
   fromAriaLabel = "Date from",
   toAriaLabel = "Date to",
   presets: offerPresets = true,
@@ -113,9 +116,12 @@ export function DateRangeFilter({
 }: {
   fromDate: string;
   toDate: string;
-  onFromChange: (value: string) => void;
-  onToChange: (value: string) => void;
+  onFromChange?: (value: string) => void;
+  onToChange?: (value: string) => void;
+  /** Instead of the two above, where a change loads a report: told once, with a click on a period or on Apply under the typed dates. */
+  onChoose?: (period: ChosenPeriod) => void;
   onClear?: () => void;
+  anyText?: string;
   fromAriaLabel?: string;
   toAriaLabel?: string;
   /**
@@ -127,15 +133,17 @@ export function DateRangeFilter({
 }) {
   const [open, setOpen] = useState(false);
   const [clicked, setClicked] = useState("");
+  const [typed, setTyped] = useState({ from: givenFrom, to: givenTo });
+  const { from: fromDate, to: toDate } = onChoose && open ? typed : { from: givenFrom, to: givenTo };
   const has = Boolean(fromDate || toDate);
   const today = getBusinessTodayIso();
   const startMonth = useFinancialYearStartMonth();
   const presets = offerPresets ? periodPresets(today, { untilToday: offerPresets === "until today", startMonth }) : [];
   // In January "this month" and "this year" can be the same days: the one that was clicked is the one shown.
   const matching = presets.filter((preset) => preset.from === fromDate && preset.to === toDate);
-  const chosen = matching.find((preset) => preset.label === clicked) ?? matching[0];
+  const chosen = matching.find((preset) => preset.label === clicked) ?? matching.at(onChoose ? -1 : 0);
   const text = !has
-    ? "Any date"
+    ? anyText
     : chosen
       ? chosen.label
       : fromDate && toDate
@@ -143,9 +151,11 @@ export function DateRangeFilter({
         : fromDate
           ? `From ${shortDate(fromDate)}`
           : `Until ${shortDate(toDate)}`;
-  const choose = (from: string, to: string) => {
-    onFromChange(from);
-    onToChange(to);
+  const choose = (from: string, to: string, label?: string) => {
+    setTyped({ from, to });
+    onChoose?.({ from, to, label });
+    onFromChange?.(from);
+    onToChange?.(to);
     if (!from && !to) onClear?.();
     setOpen(false);
   };
@@ -155,7 +165,7 @@ export function DateRangeFilter({
       active && "bg-accent font-medium text-accent-foreground hover:bg-accent",
     );
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) setTyped({ from: givenFrom, to: givenTo }); }}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -174,25 +184,26 @@ export function DateRangeFilter({
       </PopoverTrigger>
       <PopoverContent className="w-60 p-1.5" align="start">
         <button type="button" className={row(!has)} onClick={() => choose("", "")}>
-          Any date
+          {anyText}
         </button>
         {presets.map((preset) => (
-          <button key={preset.label} type="button" className={row(chosen === preset)} onClick={() => { setClicked(preset.label); choose(preset.from, preset.to); }}>
+          <button key={preset.label} type="button" className={row(chosen === preset)} onClick={() => { setClicked(preset.label); choose(preset.from, preset.to, preset.label); }}>
             {preset.label}
           </button>
         ))}
         <div className="mt-1.5 grid gap-1.5 border-t border-border px-2 pt-2.5 pb-1.5">
           {(
             [
-              ["From", fromDate, onFromChange, fromAriaLabel],
-              ["To", toDate, onToChange, toAriaLabel],
+              ["From", fromDate, onChoose ? (from: string) => setTyped((now) => ({ ...now, from })) : onFromChange, fromAriaLabel],
+              ["To", toDate, onChoose ? (to: string) => setTyped((now) => ({ ...now, to })) : onToChange, toAriaLabel],
             ] as const
           ).map(([label, value, onChange, ariaLabel]) => (
             <label key={label} className="grid grid-cols-[2.25rem_1fr] items-center gap-2 text-[13px] text-muted-foreground">
               {label}
-              <Input type="date" className="h-8" aria-label={ariaLabel} value={value} onChange={(event) => onChange(event.target.value)} />
+              <Input type="date" className="h-8" aria-label={ariaLabel} value={value} onChange={(event) => onChange?.(event.target.value)} />
             </label>
           ))}
+          {onChoose && <Button type="button" size="sm" variant="secondary" onClick={() => choose(typed.from, typed.to)}>Apply</Button>}
         </div>
       </PopoverContent>
     </Popover>
