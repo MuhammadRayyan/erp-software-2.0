@@ -103,6 +103,12 @@ const headerOf = (sqlite: Sqlite, side: InvoiceSide, invoiceId: string) => {
     .get(invoiceId) as { version: number; projectId: string | null; rate: string; partyName: string; reference: string | null; emirate: string | null };
 };
 
+/** The tax codes on what is left, inactive ones too. */
+function taxCodesOf(businessId: string, userId: string, start: NoteStart) {
+  const ids = start.lines.map((line) => line.taxCodeId);
+  return getActiveTaxCodes(businessId, userId, ids).filter((code) => ids.includes(code.id)).map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }));
+}
+
 /** Why no note for a part of it can be made here, or null. */
 function partObstacle(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow) {
   const { notes, note } = SIDES[side];
@@ -122,7 +128,6 @@ export function getRefundOrCancelPlan(businessId: string, userId: string, side: 
   const party = partySide(side);
   const live = invoice.status === "posted" && invoice.notedMinor < invoice.totalMinor;
   const start = live ? noteStart(sqlite, SIDES[side].notes, invoiceId) : null;
-  const taxCodeIds = start?.lines.map((line) => line.taxCodeId) ?? [];
   // A refund starts at the account the money of this invoice came in through.
   const { waiting } = SIDES[side];
   const paidThrough = sqlite.prepare(`SELECT p.id FROM ${waiting.allocations} a INNER JOIN ${waiting.payments} p ON p.id = a.${waiting.payment} AND p.document_status = 'posted' WHERE a.${waiting.invoice} = ? ORDER BY p.date DESC, p.rowid DESC LIMIT 1`).pluck().get(invoiceId) as string | undefined;
@@ -133,7 +138,7 @@ export function getRefundOrCancelPlan(businessId: string, userId: string, side: 
       start,
       startKey: keyOf(start),
       description: header.reference && side === "purchases" ? header.reference : invoice.number,
-      taxCodes: getActiveTaxCodes(businessId, userId, taxCodeIds).filter((code) => taxCodeIds.includes(code.id)).map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory })),
+      taxCodes: taxCodesOf(businessId, userId, start),
       calculationVersion: header.version === 1 ? 1 : 2,
       openMinor: openOn(sqlite, side, invoice),
       neverPaidMinor: closedRestsOn(sqlite, party, invoiceId).reduce((sum, rest) => sum + (rest.as === "write_off" ? rest.minor : 0), 0),
@@ -163,7 +168,7 @@ function postPartNote(businessId: string, userId: string, sqlite: Sqlite, side: 
   if (input.startKey !== undefined && keyOf(start) !== input.startKey) throw changed(invoice);
   const header = headerOf(sqlite, side, invoice.id);
   const minorUnit = getCurrency(sqlite, invoice.currencyCode, false).minor_unit;
-  const part = input.answer === "goods" && start.inPieces ? goodsBack(start, input.quantities, minorUnit) : amountOff(start, input.amounts, minorUnit, `${words}, ${side === "purchases" ? header.reference ?? invoice.number : invoice.number}`);
+  const part = input.answer === "goods" && start.inPieces ? goodsBack(start, input.quantities, minorUnit) : amountOff(start, input.amounts, minorUnit, `${words}, ${side === "purchases" ? header.reference ?? invoice.number : invoice.number}`, { taxCodes: taxCodesOf(businessId, userId, start), calculationVersion: header.version === 1 ? 1 : 2 });
   if (!part.lines.length) throw new Error(input.answer === "goods" ? "Enter what came back." : "Amount must be greater than zero.");
   const today = getBusinessTodayIso();
   const shared = {

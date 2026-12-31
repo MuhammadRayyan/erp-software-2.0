@@ -1,5 +1,7 @@
 import { calculateDiscount, multiplyMoneyByQuantity, parseQuantityToMicros, quantityMicrosToInput } from "./money";
-import type { DiscountType, DocumentDiscount } from "./document-pricing";
+import { normalizeDocumentDiscount, priceDocumentLines, type DiscountType, type DocumentDiscount } from "./document-pricing";
+import type { KnownAmounts } from "./note-rest";
+import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 
 /**
@@ -49,16 +51,37 @@ export function goodsBack<L extends Line>(start: PartOf<L>, quantities: readonly
   };
 }
 
+/** The tax codes of the lines, and how the invoice rounds its VAT. */
+export type PartRates = { taxCodes: readonly { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null }[]; calculationVersion: number };
+
+/** What is left of the invoice at each VAT rate, VAT included and discounts taken off: no note takes back more VAT than was charged. */
+function assertLeftAtRates(start: PartOf<Line> & { known?: readonly KnownAmounts[] }, amounts: readonly number[], { taxCodes, calculationVersion }: PartRates, minorUnit: number) {
+  const pricing = start.lines.map((line) => {
+    const code = taxCodes.find(({ id }) => id === line.taxCodeId);
+    const [rateBasisPoints, selfAssessed] = [code?.rateBasisPoints ?? 0, isSelfAssessedVatCategory(code?.vatCategory)];
+    return { baseMinor: baseOf(line, minorUnit), rateBasisPoints, selfAssessed, groupKey: `${code?.vatCategory ?? "none"}|${rateBasisPoints}|${selfAssessed ? "self" : "charged"}`, name: code?.name ?? "" };
+  });
+  const priced = priceDocumentLines(pricing, { amountsIncludeTax: start.amountsIncludeTax, calculationVersion, minorUnit, discount: normalizeDocumentDiscount(start.documentDiscountType, start.documentDiscountValue) }).lines;
+  for (const { groupKey, name } of pricing) {
+    const at = (values: readonly number[]) => values.reduce((sum, value, index) => (pricing[index].groupKey === groupKey ? sum + value : sum), 0);
+    // To the fil where earlier notes were settled (note-rest.ts).
+    const known = start.known?.[0]?.rates[groupKey];
+    const leftMinor = known ? known.netMinor + known.taxMinor : at(priced.map((line) => line.grossAmountMinor));
+    if (at(amounts) > leftMinor) throw new Error(`Only ${minorToCurrencyInput(leftMinor, minorUnit)} is left at ${name || "this VAT rate"}.`);
+  }
+}
+
 /**
  * An amount off, VAT included: one for the whole invoice when it has one VAT
  * rate, else one for each line, as a different rate means different VAT. It
  * goes to the accounts and projects of the lines, in proportion to what is
  * left on them.
  */
-export function amountOff<L extends Line>(start: PartOf<L>, amounts: readonly string[], minorUnit: number, description: string): PartOf<L> {
+export function amountOff<L extends Line>(start: PartOf<L>, amounts: readonly string[], minorUnit: number, description: string, rates: PartRates): PartOf<L> {
   const minorOf = (typed: string | undefined) => (typed?.trim() ? parseCurrencyAmountToMinor(typed, minorUnit) : 0);
   const byLine = hasSeveralRates(start.lines) ? start.lines.map((_, index) => minorOf(amounts[index])) : spreadOver(start.lines.map((line) => baseOf(line, minorUnit)), minorOf(amounts[0]));
   if (byLine.some((minor) => minor < 0)) throw new Error("Amount must be greater than zero.");
+  if (hasSeveralRates(start.lines)) assertLeftAtRates(start, byLine, rates, minorUnit);
   const sums = new Map<string, { line: L; minor: number }>();
   start.lines.forEach((line, index) => {
     const key = [line.taxCodeId, line.accountId, line.projectId].join("|");
