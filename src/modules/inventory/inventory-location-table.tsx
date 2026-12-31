@@ -1,5 +1,6 @@
 "use client";
 
+import { useActionPermission } from "@/components/permissions-provider";
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "@/components/ui/link";
@@ -51,6 +52,7 @@ export function InventoryLocationTable({
   serverSnapshot?: ColumnVisibility;
 }) {
   const { density } = useTableDensity();
+  const costs = useActionPermission("view", "costs");
   const router = useRouter();
   const { ask, dialog } = useConfirmDialog();
   const {
@@ -105,14 +107,14 @@ export function InventoryLocationTable({
           <span className="money">{formatQuantityMicros(Number(row.original.quantity_micros))}</span>
         ),
       },
-      {
+      ...(costs ? [{
         accessorKey: "value_minor",
         header: "Value",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
           <span className="money">{formatMoney(Number(row.original.value_minor), currency)}</span>
         ),
-      },
+      }] : []),
       {
         accessorKey: "is_active",
         header: "Status",
@@ -147,7 +149,7 @@ export function InventoryLocationTable({
         ),
       },
     ],
-    [businessId, currency, ask, router],
+    [businessId, currency, ask, router, costs],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
@@ -190,7 +192,7 @@ export function InventoryLocationTable({
               { header: "Code", accessorKey: "code" },
               { header: "Name", accessorKey: "name" },
               { header: "Total Quantity", accessorFn: (r: InventoryLocationRow) => formatQuantityMicros(Number(r.quantity_micros)) },
-              { header: "Valuation", accessorFn: (r: InventoryLocationRow) => minorToDecimalString(Number(r.value_minor || 0), currency) },
+              ...(costs ? [{ header: "Valuation", accessorFn: (r: InventoryLocationRow) => minorToDecimalString(Number(r.value_minor || 0), currency) }] : []),
               { header: "Status", accessorFn: (r: InventoryLocationRow) => (r.is_active ? "Active" : "Inactive") },
             ]}
           />
@@ -217,7 +219,7 @@ export function InventoryLocationTable({
           <TableTotalsBar
             count={rows.length}
             itemLabel="locations"
-            metrics={[{ label: "Total value", value: formatMoney(totalValue, currency), tone: "primary" }]}
+            metrics={costs ? [{ label: "Total value", value: formatMoney(totalValue, currency), tone: "primary" }] : []}
           />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />

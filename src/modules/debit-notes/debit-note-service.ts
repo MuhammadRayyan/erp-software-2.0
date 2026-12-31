@@ -8,7 +8,7 @@ import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertBillStillHoldsNumber, getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { syncPurchaseOrderOfBill } from "@/modules/purchase-orders/order-billing";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
@@ -545,7 +545,7 @@ export function keepDebitedGoods(businessId: string, userId: string, noteId: str
 }
 
 export function deleteDebitNote(businessId: string, userId: string, noteId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "delete");
+  assertDeleteDraftPermission(businessId, userId, "purchases", noteId);
   const context = getBusinessDb(businessId, userId); 
   const note = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
   if (!note) throw new Error("Debit note not found."); 
@@ -609,7 +609,7 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
  * finalized, or its period closed). Refused for stock lines: a debit note
  * doesn't take goods off the inventory account. Returns the debit note's id.
  */
-export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: string, invoiceId: string, options: { reason?: string } = {}) {
+export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: string, invoiceId: string, options: { reason?: string; /** The number of the supplier's credit note. */ reference?: string } = {}) {
   assertMutationPermission(businessId, userId, "purchases", "post");
   const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite.transaction(() => {
@@ -635,7 +635,7 @@ export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: s
       // Never before the bill it takes back.
       date: invoice.invoiceDate > today ? invoice.invoiceDate : today,
       taxDate: invoice.taxDate > today ? invoice.taxDate : today,
-      reference: "",
+      reference: options.reference ?? "",
       lines: carryLineFields(businessId, userId, "debit_note_line", start.lines).map(({ accountId, ...line }) => ({ ...line, expenseAccountId: accountId })),
     } as DebitNoteInput, "post");
     carryHeaderFields(businessId, userId, { documentType: "debit-note", documentId: noteId }, [{ documentType: "purchase-invoice", documentId: invoiceId }]);

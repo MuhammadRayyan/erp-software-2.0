@@ -5,7 +5,7 @@ import { nameDraft, shownNumber } from "@/lib/document-name";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { PartyLink } from "@/components/documents/party-link";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
-import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
+import { RefundOrCancelDialog } from "@/components/documents/refund-or-cancel-lazy";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
@@ -476,7 +476,7 @@ export function InvoiceListTable({
     <DocumentRowMenus<InvoiceListRow & { status: string }>
       businessId={businessId}
       kind={config.pdfKind}
-      without={(inv) => [...(inv.balanceMinor > 0 ? [] : ["pay" as const]), ...(isEditLocked?.(inv) ? ["edit" as const] : []), ...(inv.cancelledWithNote ? ["edit" as const, "email" as const, "note" as const] : [])]}
+      without={(inv) => [...(inv.balanceMinor > 0 ? [] : ["pay" as const]), ...(isEditLocked?.(inv) ? ["edit" as const] : []), ...(inv.cancelledWithNote ? ["edit" as const, "email" as const] : [])]}
       onPay={(inv) => setPaymentTarget({ businessId, documentId: inv.id })}
       onCorrect={(inv) => setCancelTarget({ id: inv.id, number: inv.number })}
     >
@@ -658,7 +658,7 @@ export function InvoiceListTable({
         />
       )}
 
-      {cancelTarget && <CancelOrCorrectDialog businessId={businessId} side={isCustomer ? "sales" : "purchases"} invoiceId={cancelTarget.id} invoiceNumber={cancelTarget.number} onClose={() => setCancelTarget(null)} />}
+      {cancelTarget && <RefundOrCancelDialog businessId={businessId} side={isCustomer ? "sales" : "purchases"} invoiceId={cancelTarget.id} invoiceNumber={cancelTarget.number} onClose={() => setCancelTarget(null)} />}
 
       {paymentTarget ? (
         <RecordPaymentSheet

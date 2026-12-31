@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { parseQuantityToMicros } from "@/modules/accounting/calculations/money";
 import { allocateNumber, type NumberKind } from "@/modules/accounting/services/numbering-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
@@ -474,7 +474,7 @@ export function deleteStockDocument<Data extends StockInput, Line extends StockL
   userId: string,
   documentId: string,
 ) {
-  assertMutationPermission(businessId, userId, config.scope, "delete");
+  assertDeleteDraftPermission(businessId, userId, config.scope, documentId);
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   const row = sqlite.prepare(`SELECT document_status, ${config.numberColumn} AS number FROM ${config.table} WHERE id = ?`).get(documentId) as { document_status: string; number: string } | undefined;
   if (!row) throw new Error(`${config.label} not found.`);

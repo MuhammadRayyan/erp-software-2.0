@@ -17,7 +17,7 @@ import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 
 /**
  * What is left to credit (debit) on an invoice, for everything that takes the
- * rest: a new note, "Cancel or correct" and the save of either. Counted from
+ * rest: a new note, "Refund or cancel" and the save of either. Counted from
  * the posted notes issued against it.
  */
 
@@ -138,6 +138,8 @@ export type NoteStart = {
   known: KnownAmounts[];
   /** It takes off all that is left. False when notes took more off a VAT rate than the invoice has there: then the invoice's own lines are given (`restUnclear`). */
   complete: boolean;
+  /** Every line is a line of the invoice at its own price, so pieces of it can come back. After a lower price only amounts are left. */
+  inPieces: boolean;
 };
 
 /** Why the rest of an invoice can't be worked out, and what to do. */
@@ -162,6 +164,7 @@ export function noteStart(sqlite: Sqlite, side: NoteSide, invoiceId: string): No
     documentDiscountValue: discount.type === "none" ? "" : discount.value,
     known: rest ? [rest.known] : [],
     complete: rest !== null,
+    inPieces: lines.every((line) => invoice.lines.some((own) => own.id === line.id && own.unitPriceMinor === line.unitPriceMinor && own.description === line.description)),
     lines: lines.map((line) => ({
       itemId: line.itemId ?? "",
       description: line.description,

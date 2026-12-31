@@ -374,12 +374,10 @@ test("the corrected copy of a paid invoice: page, PDF, email, statement and orde
     const orderId = books.sales.order(partyId, "");
     const original = books.sales.invoiceOrder(orderId);
     books.sales.pay(partyId, original, paid);
-    const { noteId, copyId } = cancelOrCorrectInvoice(b, u, "sales", original, { choice: "copy", way: "note", reason: "Address" });
+    const { copyId } = cancelOrCorrectInvoice(b, u, "sales", original, { choice: "copy", way: "note", reason: "Address" });
     const totals = () => getDocumentViewData(b, u, "Chain", "AED", "sales-invoice", copyId!).data.extraTotals?.map((row) => [row.label, row.value.replace(/[^\d.-]/g, "")]);
     invoices.postInvoice(b, u, copyId!);
-    assert.equal(totals(), undefined, "until the credit is used on it, the whole amount is due");
-    books.sales.credit(noteId!, copyId!, paid);
-
+    // Posting it put the money of the original on it.
     assert.deepEqual(totals(), [["Credited", paid], ["Balance due", due]]);
     const page = await open(PAGES.invoice, { invoiceId: copyId });
     assert.match(plain(passed<{ messageHtml: string }>(page, "emailDefaults").messageHtml), new RegExp(`Left: AED ${due.replace(".", "\\.")}`));
@@ -418,9 +416,8 @@ test("Credited on an order is what its own credit or debit notes took off; credi
   books.purchases.pay(partyId, original, "1050.00");
   setFinancialLockDate(b, u, earlier);
   try {
-    const { noteId, copyId } = cancelOrCorrectInvoice(b, u, "purchases", original, { choice: "copy", way: "note", reason: "Wrong account" });
+    const { copyId } = cancelOrCorrectInvoice(b, u, "purchases", original, { choice: "copy", way: "note", reason: "Wrong account" });
     books.purchases.post(copyId!);
-    books.purchases.credit(noteId!, copyId!, "1050.00");
     const payments = passed<{ receivedMinor: number; creditedMinor: number; dueMinor: number }>(await open(PAGES.purchaseOrder, { orderId }), "payments");
     assert.deepEqual([payments.receivedMinor, payments.creditedMinor, payments.dueMinor], [105_000, 0, 0]);
   } finally {

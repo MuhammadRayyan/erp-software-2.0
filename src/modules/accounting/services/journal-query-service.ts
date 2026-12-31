@@ -3,6 +3,8 @@ import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { DOCUMENT_NUMBER_SQL } from "./document-number-sql";
 import { getBusinessDb } from "@/core/db/business";
 import { hasActionPermission } from "@/core/permissions/permissions";
+import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { isPayrollSource } from "./payroll-privacy";
 
 function journalLines(sqlite: Database.Database, entryId: string) {
   return sqlite
@@ -34,6 +36,7 @@ function journalLines(sqlite: Database.Database, entryId: string) {
 
 export type JournalLine = ReturnType<typeof journalLines>[number];
 
+/** One entry of the ledger. That of a payslip, salary payment or advance says what one person earns: only with the right to payroll. */
 export function getJournalEntry(
   businessId: string,
   userId: string,
@@ -54,6 +57,7 @@ export function getJournalEntry(
       }
     | undefined;
   if (!entry) return null;
+  if (isPayrollSource(entry.source_type)) assertMutationPermission(businessId, userId, "payroll", "view");
   const lines = journalLines(sqlite, journalEntryId);
   return {
     entry,
@@ -63,6 +67,11 @@ export function getJournalEntry(
     /** Of the document it was posted by. */
     sourceNumber: lines.find((line) => line.reference)?.reference ?? null,
   };
+}
+
+export function isPayrollEntry(businessId: string, userId: string, journalEntryId: string) {
+  const type = getBusinessDb(businessId, userId).sqlite.prepare("SELECT source_type FROM journal_entries WHERE id = ?").pluck().get(journalEntryId) as string | undefined;
+  return Boolean(type && isPayrollSource(type));
 }
 
 /** A document whose ledger entries are asked for: its journal source type and id. */
@@ -101,6 +110,7 @@ const RELATED_ENTRIES: Record<string, { types: string[]; ids: string }[]> = {
  */
 export function listDocumentJournals(businessId: string, userId: string, sources: JournalSource[]) {
   if (!hasActionPermission(businessId, userId, "accounting", "view")) return [];
+  if (sources.some(({ type }) => isPayrollSource(type)) && !hasActionPermission(businessId, userId, "payroll", "view")) return [];
   const { sqlite } = getBusinessDb(businessId, userId);
   return sources.flatMap(({ type, id }) => {
     const groups = [{ types: withVoid(type), ids: "SELECT @id" }, ...(RELATED_ENTRIES[type] ?? [])];

@@ -1,8 +1,9 @@
+import { maySeeCosts } from "./item-costs";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { assertPostDraftPermission, assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { assertPostDraftPermission, assertSavePermission, assertMutationPermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import {
@@ -55,9 +56,10 @@ function parseSignedQuantity(value: string) {
 }
 
 export function listStockAdjustments(businessId: string, userId: string) {
-  return getBusinessDb(businessId, userId).sqlite.prepare(`
+  const costs = maySeeCosts(businessId, userId);
+  const rows = getBusinessDb(businessId, userId).sqlite.prepare(`
     SELECT sa.*, i.name AS item_name, i.sku, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name, l.code AS location_code,
-      COALESCE((
+      ${costs ? "" : "0 * "}COALESCE((
         SELECT value_delta_minor
         FROM inventory_movements m
         WHERE m.source_type = 'stock_adjustment' AND m.source_id = sa.id
@@ -67,6 +69,7 @@ export function listStockAdjustments(businessId: string, userId: string) {
     LEFT JOIN inventory_locations l ON l.id = sa.location_id AND ${USES_LOCATIONS_SQL}
     ORDER BY sa.date DESC, sa.created_at DESC, sa.rowid DESC
   `).all() as Record<string, unknown>[];
+  return costs ? rows : rows.map((row): Record<string, unknown> => ({ ...row, unit_cost_minor: null }));
 }
 
 export function getStockAdjustment(
@@ -78,7 +81,7 @@ export function getStockAdjustment(
   const adjustment = sqlite.prepare(`
     SELECT sa.*, i.name AS item_name, i.sku, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
       i.inventory_asset_account_id, l.code AS location_code, l.name AS location_name,
-      COALESCE((
+      ${maySeeCosts(businessId, userId) ? "" : "0 * "}COALESCE((
         SELECT value_delta_minor
         FROM inventory_movements m
         WHERE m.source_type = 'stock_adjustment' AND m.source_id = sa.id
@@ -535,7 +538,7 @@ export function deleteStockAdjustment(
   userId: string,
   adjustmentId: string,
 ) {
-  assertMutationPermission(businessId, userId, "inventory", "delete");
+  assertDeleteDraftPermission(businessId, userId, "inventory", adjustmentId);
   const { sqlite } = getBusinessDb(businessId, userId);
   const adjustment = sqlite
     .prepare("SELECT adjustment_number, document_status, date FROM stock_adjustments WHERE id = ?")

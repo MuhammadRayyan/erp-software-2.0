@@ -29,7 +29,7 @@ const { getComparativeBalanceSheet } = await import("../../src/modules/reports/r
 const { createSettlement, postPendingSettlement } = await import("../../src/modules/settlement/settlement-service");
 const { receiptConfig } = await import("../../src/modules/receipts/receipt-service");
 const {
-  applyPartyCredit, createCustomerRefund, createSupplierRefund, getCreditState, getPartyCreditOverview,
+  applyPartyCredit, createCustomerRefund, createSupplierRefund, getCreditState, getPartyCreditOverview, getUnusedMoneyOptions,
   removeCreditAllocation, voidCustomerRefund, voidSupplierRefund, getCreditActivity, resolveCreditJournalSource,
 } = await import("../../src/modules/settlement/party-credit-service");
 const { journalSourceHref } = await import("../../src/modules/accounting/journal-source");
@@ -121,7 +121,7 @@ test("receipt credit can be refunded; the receipt cannot be voided until the ref
   // No credit left to apply, and the receipt is locked by its refund.
   const later = invoice(customerId, "2035-02-04", "100.00");
   assert.throws(() => applyPartyCredit(businessId, adminId, "customer", { sourceKind: "payment", sourceId: receipt.id, documentId: later, amount: "1.00" }), /Nothing of REC-\d+ is unused|No unallocated credit/);
-  assert.throws(() => voidReceipt(businessId, adminId, receipt.id), /was paid back with CRF-\d+\. Delete the refund first/);
+  assert.throws(() => voidReceipt(businessId, adminId, receipt.id), /was paid back with PAY-\d+\. Delete the refund first/);
 
   voidCustomerRefund(businessId, adminId, refund.id);
   assert.equal(getCreditState(sqlite, "customer", "payment", receipt.id)?.unallocatedMinor, 50_000);
@@ -356,7 +356,7 @@ test("more of a receipt goes on an invoice it already paid in part: one row, one
   const customerId = newCustomer("Partial Twice LLC");
   const invoiceId = invoice(customerId, "2035-12-01", "1000.00");
   const receipt = createReceipt(businessId, adminId, { customerId, date: "2035-12-02", bankAccountId: settings.bank, amount: "1500.00", allocations: [{ invoiceId, amount: "400.00" }] });
-  assert.deepEqual(getPartyCreditOverview(businessId, adminId, "customer", customerId).sources[0].openDocuments.map((row) => row.id), [invoiceId], "offered for the rest of it");
+  assert.deepEqual(getUnusedMoneyOptions(businessId, adminId, "customer", { partyId: customerId, currencyCode: "AED" }).documents.map((row) => row.id), [invoiceId], "offered for the rest of it");
   const gapBefore = arGap();
   applyPartyCredit(businessId, adminId, "customer", { sourceKind: "payment", sourceId: receipt.id, documentId: invoiceId, amount: "100.00" });
   assert.throws(() => applyPartyCredit(businessId, adminId, "customer", { sourceKind: "payment", sourceId: receipt.id, documentId: invoiceId, amount: "500.01" }), /Only AED 500\.00 is still due on INV-\d+/);
@@ -382,9 +382,9 @@ test("credit is refunded through a bank account in its own currency, and not thr
   const gapBefore = arGap();
   const customerId = newCustomer("Dollar Refund Inc", "USD");
   const receipt = createReceipt(businessId, adminId, { ...usd("2035-12-10", "3.672500"), customerId, date: "2035-12-10", bankAccountId: usdBank, amount: "200.00" });
-  const sources = getPartyCreditOverview(businessId, adminId, "customer", customerId).sources;
-  assert.ok(sources[0].bankAccounts.some((row) => row.id === usdBank));
-  assert.ok(!sources[0].bankAccounts.some((row) => row.id === eurBank), "a EUR account is not offered for a USD refund");
+  const { bankAccounts } = getUnusedMoneyOptions(businessId, adminId, "customer", { partyId: customerId, currencyCode: "USD" });
+  assert.ok(bankAccounts.some((row) => row.id === usdBank));
+  assert.ok(!bankAccounts.some((row) => row.id === eurBank), "a EUR account is not offered for a USD refund");
   assert.throws(
     () => createCustomerRefund(businessId, adminId, { sourceKind: "payment", sourceId: receipt.id, date: "2035-12-11", bankAccountId: eurBank, amount: "10.00", ...usd("2035-12-10", "3.672500") }),
     /EUR bank account can only refund in EUR/,

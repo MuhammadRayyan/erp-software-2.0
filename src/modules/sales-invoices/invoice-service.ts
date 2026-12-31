@@ -1,7 +1,9 @@
 import { assertHasLines } from "@/modules/documents/document-lines";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { countEdits, keepVersion } from "@/modules/history/history-service";
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
+import { payCopyFromOriginal } from "@/modules/settlement/copy-credit";
+import { listOpenCredits } from "@/modules/settlement/credit-sources";
 import { openInvoicesToday } from "@/modules/reports/aging-service";
 import { reportEnd } from "@/modules/reports/report-periods";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
@@ -23,7 +25,7 @@ import { invoiceLineProjects, moveNotesWithInvoice } from "@/modules/documents/e
 import { assertEditBillsOnce, assertKnowsJob, invoiceJob, salesInvoiceLinks } from "@/modules/documents/engine/job-documents";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertNoteNotNeeded, assertSettledStillFits, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
@@ -789,7 +791,8 @@ export function createInvoice(
   const kept = keptOf(context.sqlite, data, options.replacesInvoiceId, options.copiedFrom);
   const rateInput = {
     currencyCode: input.currencyCode ?? partyStartCurrency(context.sqlite, customer.defaultCurrencyCode),
-    follows: kept.currencyCodes,
+    // Also what the customer paid in before there was an invoice.
+    follows: [...kept.currencyCodes, ...(data.currencyCode && data.currencyCode !== getBaseCurrency(context.sqlite).code ? listOpenCredits(context.sqlite, "customer", data.customerId).map((credit) => credit.currencyCode) : [])],
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,
@@ -1096,7 +1099,7 @@ export function updateInvoice(
     || current.exchangeRateToBase !== rate.exchangeRateToBase
     || current.exchangeRateDate !== rate.exchangeRateDate
     || current.exchangeRateSource !== rate.exchangeRateSource
-  )) throw new Error(`The currency and exchange rate of a posted invoice stay. Use ${CANCEL_OR_CORRECT} for another one.`);
+  )) throw new Error(`The currency and exchange rate of a posted invoice stay. Use ${REFUND_OR_CANCEL} for another one.`);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...keptProjectIds, ...kept.projectIds] });
   // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.
   const calculationVersion = calculationVersionFor(current);
@@ -1378,6 +1381,7 @@ export function updateInvoice(
         // A lower one no longer needs all of what was closed without money.
         takeBackClosedRests(businessId, userId, context.sqlite, receiptConfig, invoiceId);
       }
+      if (!isPostedAmendment) payCopyFromOriginal(businessId, userId, context.sqlite, "customer", invoiceId);
     }
     if (buyer.changed) logBuyerDetails(context.sqlite, businessId, { userId }, "sales_invoice", invoiceId, documentNumber);
     if (projectsBefore) moveNotesWithInvoice(context.sqlite, { businessId, userId }, SALES_NOTES, invoiceId, projectsBefore);
@@ -1452,7 +1456,7 @@ export function updateInvoice(
 }
 
 export function deleteInvoice(businessId: string, userId: string, invoiceId: string) {
-  assertMutationPermission(businessId, userId, "sales", "delete");
+  assertDeleteDraftPermission(businessId, userId, "sales", invoiceId);
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
   if (!invoice) throw new Error("Invoice not found.");
@@ -1569,7 +1573,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   const noteBlock = noteVoidBlock(context.sqlite, SALES_NOTES, invoice);
   if (noteBlock) throw new Error(noteBlock);
   if (allocatedForInvoice(context.sqlite, invoiceId) > 0) {
-    throw new Error(`Receipts or credit are applied to it. Use ${CANCEL_OR_CORRECT} on ${invoice.invoiceNumber}.`);
+    throw new Error(`Receipts or credit are applied to it. Use ${REFUND_OR_CANCEL} on ${invoice.invoiceNumber}.`);
   }
   const deliveryBlock = deliveryVoidBlock(context.sqlite, SALES_FULFILMENT, invoiceId);
   if (deliveryBlock) throw new Error(deliveryBlock.message);
@@ -1580,7 +1584,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void");
     assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate);
     const due = overdueVatReturn(context.sqlite, invoice.taxDate, getBusinessTodayIso());
-    if (due) throw new Error(`The VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed. Use ${CANCEL_OR_CORRECT} on ${invoice.invoiceNumber} for a credit note.`);
+    if (due) throw new Error(`The VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed. Use ${REFUND_OR_CANCEL} on ${invoice.invoiceNumber} for a credit note.`);
     keepVersion(context.sqlite, { type: "sales_invoice", id: invoiceId, action: "voided", reason: options.reason });
     removePosting(context.sqlite, "sales_invoice", invoiceId);
     context.sqlite
@@ -1791,8 +1795,8 @@ export function batchVoidInvoices(businessId: string, userId: string, invoiceIds
         result.errors.push({ id, number: record.invoice.invoiceNumber, error: "Only posted invoices can be voided. Delete drafts instead." });
         continue;
       }
-      // Here nobody is asked whether the customer has the invoice, as Cancel or correct does.
-      if (wasEmailed(getBusinessDb(businessId, userId).sqlite, id)) throw new Error(`It was emailed to the customer. Use ${CANCEL_OR_CORRECT} on ${record.invoice.invoiceNumber}.`);
+      // Here nobody is asked whether the customer has the invoice, as Refund or cancel does.
+      if (wasEmailed(getBusinessDb(businessId, userId).sqlite, id)) throw new Error(`It was emailed to the customer. Use ${REFUND_OR_CANCEL} on ${record.invoice.invoiceNumber}.`);
       voidInvoice(businessId, userId, id);
       result.successCount++;
     } catch (err) {

@@ -5,6 +5,7 @@ import { outstandingLines, PURCHASE_FULFILMENT, SALES_FULFILMENT, type Fulfilmen
 import { STOCK_TRANSFER_SOURCE } from "./inventory-format";
 import { hasSeveralLocations } from "./inventory-location-service";
 import { averageUnitCostMicros } from "./inventory-valuation";
+import { maySeeCosts } from "./item-costs";
 import { validIsoDate } from "@/core/dates";
 
 export type StockOnHandFilters = { itemId?: string; locationId?: string; activeOnly?: boolean };
@@ -20,7 +21,7 @@ export function getStockOnHandReport(businessId: string, userId: string, filters
     SELECT i.id AS item_id, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name, i.is_active,
            l.id AS location_id, l.code AS location_code, l.name AS location_name,
            COALESCE(SUM(m.quantity_delta_micros), 0) AS quantity_micros,
-           COALESCE(SUM(m.value_delta_minor), 0) AS value_minor
+           ${maySeeCosts(businessId, userId) ? "COALESCE(SUM(m.value_delta_minor), 0)" : "0"} AS value_minor
     FROM inventory_items i
     CROSS JOIN inventory_locations l
     LEFT JOIN inventory_movements m ON m.item_id = i.id AND m.location_id = l.id
@@ -50,7 +51,7 @@ export function getInventoryMovementReport(businessId: string, userId: string, f
   if (filters.movementType === STOCK_TRANSFER_SOURCE) { outerConditions.push("movement.source_type = ?"); outerValues.push(STOCK_TRANSFER_SOURCE); }
   else if (filters.movementType) { outerConditions.push("movement.movement_type = ? AND movement.source_type <> ?"); outerValues.push(filters.movementType, STOCK_TRANSFER_SOURCE); }
   if (filters.projectId) { outerConditions.push("movement.project_id = ?"); outerValues.push(filters.projectId); }
-  return sqlite.prepare(`
+  const rows = sqlite.prepare(`
     SELECT movement.* FROM (
       SELECT m.*, m.rowid AS entry_order, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
              l.code AS location_code, l.name AS location_name,
@@ -68,6 +69,7 @@ export function getInventoryMovementReport(businessId: string, userId: string, f
     WHERE ${outerConditions.join(" AND ")}
     ORDER BY movement.date DESC, movement.created_at DESC, movement.entry_order DESC
   `).all(...innerValues, ...outerValues) as Array<Record<string, unknown>>;
+  return maySeeCosts(businessId, userId) ? rows : rows.map((row): Record<string, unknown> => ({ ...row, value_delta_minor: null, unit_cost_micros: null }));
 }
 
 /** One line of the Items to receive / Items to deliver reports: an order line or an invoice (bill) line with something left. */

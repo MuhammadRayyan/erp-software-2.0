@@ -25,6 +25,7 @@ import { getDeliverySourceLines } from "./delivery-note-service";
 import type { GoodsReceiptInput } from "./goods-receipt-input";
 import { goodsReceiptLinesFromSource } from "./goods-receipt-service";
 import { listInventoryItemOptions } from "./inventory-item-service";
+import { maySeeCosts, withoutCosts } from "./item-costs";
 import { hasMovedStock } from "@/modules/documents/engine/stock-document-engine";
 import { itemLineText } from "./item-line-text";
 import { keepsStock } from "./stock-use";
@@ -206,7 +207,7 @@ export function newGoodsReceiptInput(businessId: string, userId: string, source:
     purchaseOrderId: source.orderId ?? header?.purchase_order_id ?? "",
     purchaseInvoiceId: source.invoiceId ?? "",
   };
-  return {
+  const input: GoodsReceiptInput = {
     ...newDocument("goods-receipt", businessId, userId),
     supplierId: header?.party_id ?? source.partyId ?? "",
     ...links,
@@ -219,8 +220,8 @@ export function newGoodsReceiptInput(businessId: string, userId: string, source:
       ? lines
       : [{ itemId: item?.id ?? "", description: item ? itemLineText(item) : "", quantity: "1", unitCost: minorToCurrencyInput(item?.purchasePriceMinor ?? 0, minorUnit), projectId: "", purchaseOrderLineId: "", purchaseInvoiceLineId: "" }],
   };
+  return maySeeCosts(businessId, userId) ? input : withoutCosts(input);
 }
-
 
 /** The way on after a save that was stopped because goods of its source went out or came in meanwhile (`madeMeanwhile`). */
 export function stockDocumentMeanwhile(kind: StockDocumentKind, businessId: string, userId: string, links: JobLinks, error: unknown) {

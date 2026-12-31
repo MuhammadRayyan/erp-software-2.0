@@ -7,7 +7,7 @@ import type { DocumentLink } from "@/lib/document-links";
 import type { HeldMoneyField, MoneyLock } from "@/modules/settlement/settlement-edit-lock";
 import { NoneYet } from "@/components/none-yet";
 import { partyOptions } from "@/components/documents/party-options";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Controller, useWatch, type Resolver } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
 import { saveAnswer } from "@/lib/action-result";
@@ -130,11 +130,9 @@ const EMPLOYEE = {
 } as const;
 const MONEY_IN = { bankLabel: "Paid into", bankAmountLabel: "Arrived in", amountLabel: "Amount received", totalLabel: "Total received" };
 const MONEY_OUT = { bankLabel: "Paid from", bankAmountLabel: "Taken from", amountLabel: "Amount paid", totalLabel: "Total paid" };
+const RECEIPT = { sectionTitle: "Receipt details", dateLabel: "Receipt date", invalidDate: "Enter a valid receipt date", submitLabel: "Post receipt" };
+const PAYMENT = { sectionTitle: "Payment details", dateLabel: "Payment date", invalidDate: "Enter a valid payment date", submitLabel: "Post payment" };
 const REFUND = {
-  sectionTitle: "Refund details",
-  dateLabel: "Refund date",
-  invalidDate: "Enter a valid refund date",
-  submitLabel: "Post refund",
   docNumberHeader: "Number",
   docTotalHeader: "Amount",
   balanceHeader: DOCUMENT_WORDS.unused,
@@ -153,11 +151,8 @@ const COPY = {
   customer_receipt: {
     ...CUSTOMER,
     ...MONEY_IN,
+    ...RECEIPT,
     refund: undefined,
-    sectionTitle: "Receipt details",
-    dateLabel: "Receipt date",
-    invalidDate: "Enter a valid receipt date",
-    submitLabel: "Post receipt",
     allocSectionTitle: "Invoices",
     chooseCounterpartyHint: "Choose a customer to see their unpaid invoices.",
     advanceTitle: "No open invoices",
@@ -172,11 +167,8 @@ const COPY = {
   supplier_payment: {
     ...SUPPLIER,
     ...MONEY_OUT,
+    ...PAYMENT,
     refund: undefined,
-    sectionTitle: "Payment details",
-    dateLabel: "Payment date",
-    invalidDate: "Enter a valid payment date",
-    submitLabel: "Post payment",
     allocSectionTitle: "Purchase invoices",
     chooseCounterpartyHint: "Choose a supplier to see their unpaid purchase invoices.",
     advanceTitle: "No open purchase invoices",
@@ -192,19 +184,20 @@ const COPY = {
     ...SUPPLIER,
     ...MONEY_IN,
     ...REFUND,
+    ...RECEIPT,
     allocSectionTitle: "What they owe you",
     chooseCounterpartyHint: "Choose a supplier to see what they owe you.",
     refund: {
       tooMuch: (amount, party) => `${amount} is more than ${party} owes you.`,
       noCredit: (party, currencyCode) => `${party} owes you nothing in ${currencyCode}.`,
-      remedy: { note: "debit note", href: (partyId) => `/purchases/debit-notes/new?supplierId=${partyId}` },
     } satisfies RefundCopy as RefundCopy,
   },
   customer_refund: {
     ...CUSTOMER,
     ...MONEY_OUT,
     ...REFUND,
-    allocSectionTitle: "Credit to pay back",
+    ...PAYMENT,
+    allocSectionTitle: "Money to pay back",
     chooseCounterpartyHint: "Choose a customer to see what you owe them.",
     refund: {
       tooMuch: (amount, party) => `${amount} is more than you owe ${party}.`,
@@ -216,10 +209,7 @@ const COPY = {
     ...EMPLOYEE,
     ...MONEY_IN,
     ...REFUND,
-    sectionTitle: "Receipt details",
-    dateLabel: "Receipt date",
-    invalidDate: "Enter a valid receipt date",
-    submitLabel: "Post receipt",
+    ...RECEIPT,
     allocSectionTitle: "Advances to pay back",
     chooseCounterpartyHint: "Choose an employee to see their advances.",
     balanceHeader: "Left",
@@ -251,6 +241,8 @@ export interface SettlementAllocationFormProps {
   cancelHref: string;
   /** Recorded from a bank line: its amount is what the account shows. */
   fromLine?: boolean;
+  /** Of a new receipt from a supplier: more than he owes is asked about here instead of refused. */
+  restField?: (rest: { partyId: string; currencyCode: string; minor: number }) => ReactNode;
   onSubmitAction: (payload: SettlementSubmitPayload) => Promise<SettlementSubmitResult>;
 }
 
@@ -338,6 +330,7 @@ export function SettlementAllocationForm({
   formExtras,
   cancelHref,
   fromLine = false,
+  restField,
   onSubmitAction,
 }: SettlementAllocationFormProps) {
   const copy = COPY[kind];
@@ -438,8 +431,11 @@ export function SettlementAllocationForm({
   );
   const counterpartyName = counterpartyList.find((c) => c.id === counterpartyId)?.name ?? "";
   const totalCreditMinor = filteredDocuments.reduce((sum, doc) => sum + doc.balanceMinor, 0);
+  /** More than what is owed, and what it is for can be said. */
+  const restOverMinor = restField && counterpartyId ? Math.max(0, totalAmountMinor - totalCreditMinor) : 0;
+  const nothingOwed = Boolean(restField && counterpartyId) && filteredDocuments.length === 0;
   const isRefundRefused = Boolean(refund && counterpartyId) && (
-    totalAmountMinor > totalCreditMinor
+    (!restField && totalAmountMinor > totalCreditMinor)
     || filteredDocuments.some((doc) => safeParseMinorAmount(watchedAllocations[doc.id], doc.minorUnit) > doc.balanceMinor)
   );
   const cannotSave = isOverAllocated || isRefundRefused;
@@ -791,25 +787,27 @@ export function SettlementAllocationForm({
       </section>
 
       <section className="form-section pb-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-base font-semibold flex items-center gap-2">
-              <FileText className="size-4 text-primary" /> {copy.allocSectionTitle}
-            </h2>
-          </div>
+        {!nothingOwed && (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-semibold flex items-center gap-2">
+                <FileText className="size-4 text-primary" /> {copy.allocSectionTitle}
+              </h2>
+            </div>
 
-          {!refund && counterpartyId && filteredDocuments.length > 0 && !heldLines && (
-            <Button type="button" variant="ghost" size="sm" onClick={handleClearAllocations} className="text-xs text-muted-foreground">
-              <RotateCcw className="size-3" /> Clear
-            </Button>
-          )}
-        </div>
+            {!refund && counterpartyId && filteredDocuments.length > 0 && !heldLines && (
+              <Button type="button" variant="ghost" size="sm" onClick={handleClearAllocations} className="text-xs text-muted-foreground">
+                <RotateCcw className="size-3" /> Clear
+              </Button>
+            )}
+          </div>
+        )}
 
         {!counterpartyId ? (
           <div className="mt-4 rounded-md border border-dashed border-border bg-surface-muted/30 p-6 text-center text-sm text-muted-foreground">
             {copy.chooseCounterpartyHint}
           </div>
-        ) : refund && filteredDocuments.length === 0 ? (
+        ) : nothingOwed ? null : refund && filteredDocuments.length === 0 ? (
           <Callout tone="warning" icon={Coins} className="mt-4">
             {refund.noCredit(counterpartyName, currencyCode)}
             {refund.remedy && <>{" "}<DetourLink back="cancel" href={`/b/${businessId}${refund.remedy.href(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.remedy.note}</DetourLink> first.</>}
@@ -980,7 +978,8 @@ export function SettlementAllocationForm({
           </div>
         )}
 
-        {refund && counterpartyId && filteredDocuments.length > 0 && totalAmountMinor > totalCreditMinor && (
+        {restOverMinor > 0 && <div className="mt-4">{restField?.({ partyId: counterpartyId, currencyCode, minor: restOverMinor })}</div>}
+        {refund && !restField && counterpartyId && filteredDocuments.length > 0 && totalAmountMinor > totalCreditMinor && (
           <Callout tone="danger" icon={AlertTriangle} role="alert" className="mt-3">
             {refund.tooMuch(formatMoney(totalAmountMinor, currencyCode, minorUnit), counterpartyName)}
             {refund.remedy && <>{" "}<DetourLink back="cancel" href={`/b/${businessId}${refund.remedy.href(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.remedy.note}</DetourLink> for the rest first.</>}

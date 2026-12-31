@@ -64,7 +64,7 @@ test("a note posted before a reason was asked can still be corrected without one
   assert.equal(notes.getCreditNote(b, u, id)!.note.reference, "Later");
 });
 
-test("Cancel or correct fills it in", () => {
+test("Refund or cancel fills it in", () => {
   const id = invoice();
   cancelOrCorrectInvoice(b, u, "sales", id, { choice: "cancel", way: "note", reason: "Ordered twice" });
   const note = pluck<string>("SELECT id FROM sales_credit_notes WHERE source_invoice_id = ?", id);

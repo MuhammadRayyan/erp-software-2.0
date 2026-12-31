@@ -35,7 +35,7 @@ const { createSupplierPayment } = await import("../../src/modules/supplier-payme
 const { getReceiptFormData } = await import("../../src/modules/receipts/receipt-form-data");
 const { getSupplierPaymentFormData } = await import("../../src/modules/supplier-payments/supplier-payment-form-data");
 const { getRefundFormData } = await import("../../src/modules/settlement/refund-form-data");
-const { getCreditPanelData, getPartyCreditOverview, createCustomerRefund, voidCustomerRefund } = await import("../../src/modules/settlement/party-credit-service");
+const { getUnusedMoneyOptions, createCustomerRefund, voidCustomerRefund } = await import("../../src/modules/settlement/party-credit-service");
 const { cancelInvoiceWithCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { listPayrollBankAccounts } = await import("../../src/modules/payroll/services/payroll-accounts");
 const { getTrialBalance } = await import("../../src/modules/reports/report-service");
@@ -243,9 +243,9 @@ test("a refund starts with the account the money came into", () => {
   const alpha = ledgerOf(account("Alpha Bank", { iban: IBAN }));
   const main = ledgerOf(account("Main Bank", { iban: IBAN_2 }));
   const receipt = receive(main, "3150");
-  const panel = () => getCreditPanelData(b, u, "customer", "payment", receipt)!;
+  const panel = () => getUnusedMoneyOptions(b, u, "customer", { partyId: customer, currencyCode: "AED", source: { kind: "payment", sourceId: receipt } });
   assert.equal(panel().startAccountId, main);
-  assert.equal(getPartyCreditOverview(b, u, "customer", customer).sources[0].startAccountId, main);
+  assert.equal(getUnusedMoneyOptions(b, u, "customer", { partyId: customer, currencyCode: "AED" }).startAccountId, main);
   // A refund paid from elsewhere since changes nothing about where this money came in.
   const refund = createCustomerRefund(b, u, { sourceKind: "payment", sourceId: receipt, amount: "10", date: DAY, bankAccountId: alpha } as never) as { id: string };
   assert.equal(panel().startAccountId, main);
@@ -255,7 +255,7 @@ test("a refund starts with the account the money came into", () => {
   const invoice = createInvoice(b, u, { customerId: customer, invoiceDate: DAY, dueDate: DAY, lines: [{ description: "Work", quantity: "1", unitPrice: "200", salesAccountId: SALES, taxCodeId: "tax-out-of-scope" }] } as never, "post") as unknown as string;
   receive(main, "200", { invoiceId: invoice, allocations: [{ invoiceId: invoice, amount: "200" }] });
   const noteId = cancelInvoiceWithCreditNote(b, u, invoice) as unknown as string;
-  assert.equal(getCreditPanelData(b, u, "customer", "note", noteId)!.startAccountId, main);
+  assert.equal(getUnusedMoneyOptions(b, u, "customer", { partyId: customer, currencyCode: "AED", source: { kind: "note", sourceId: noteId } }).startAccountId, main);
 
   // Inactive by now: what is usual instead.
   A.setBankAccountsActive(b, u, [getBusinessDb(b, u).sqlite.prepare("SELECT id FROM bank_accounts WHERE ledger_account_id = ?").pluck().get(main) as string], false);

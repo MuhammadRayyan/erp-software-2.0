@@ -348,12 +348,12 @@ test("refunds, cheques, reconciliations and lock dates", () => {
   const refused: [Partial<Terms>, string][] = [
     [{ allocations: [{ invoiceId: target, amount: "50.01" }] }, "only AED 50\\.00 is left for invoices"],
     [{ amount: "39.99" }, "the amount can't be lower than that"],
-    [{ date: "2026-11-11" }, "the receipt can't be dated after CRF-\\d+, 10 Nov 2026"],
+    [{ date: "2026-11-11" }, "the receipt can't be dated after PAY-\\d+, 10 Nov 2026"],
     [{ customerId: customer("Somebody else") } as Partial<Terms>, "the customer stays"],
   ];
   for (const [change, why] of refused) {
     assert.throws(() => receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "90.00", ...change })), (error: Error & { links?: { number: string; path: string }[] }) =>
-      new RegExp(`^AED 40\\.00 of REC-\\d+ was paid back with CRF-\\d+, so ${why}\\.$`).test(error.message) && /^sales\/refunds\//.test(error.links![0].path), why);
+      new RegExp(`^AED 40\\.00 of REC-\\d+ was paid back with PAY-\\d+, so ${why}\\.$`).test(error.message) && /^sales\/refunds\//.test(error.links![0].path), why);
   }
   assert.throws(() => credit.applyPartyCredit(b, u, "customer", { sourceKind: "payment", sourceId: refunded.id, documentId: target, amount: "50.01" }), /50\.00|credit/i);
   assert.equal(open(target), 10_000);
@@ -362,7 +362,7 @@ test("refunds, cheques, reconciliations and lock dates", () => {
   const paid = payments.createSupplierPayment(b, u, payTerms(vendor, { amount: "90.00" }));
   credit.createSupplierRefund(b, u, { sourceKind: "payment", sourceId: paid.id, amount: "40.00", date: DAY, bankAccountId: bank } as never);
   for (const amount of ["90.00", "50.01"]) {
-    assert.throws(() => payments.updateSupplierPayment(b, u, paid.id, payTerms(vendor, { amount: "90.00", allocations: [{ invoiceId: owed, amount }] })), /was paid back with SRF-\d+, so only AED 50\.00 is left for invoices/, amount);
+    assert.throws(() => payments.updateSupplierPayment(b, u, paid.id, payTerms(vendor, { amount: "90.00", allocations: [{ invoiceId: owed, amount }] })), /was paid back with REC-\d+, so only AED 50\.00 is left for invoices/, amount);
   }
   assert.equal(bills.getPurchaseInvoice(b, u, owed)!.balanceMinor, 10_000);
 

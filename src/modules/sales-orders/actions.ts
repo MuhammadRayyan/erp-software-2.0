@@ -7,7 +7,7 @@ import { actionFieldErrors } from "@/lib/action-result";
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
-import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
+import { requireSavePermission, requirePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import { salesOrderInputSchema } from "./sales-order-input";
 import { cancelSalesOrder, closeSalesOrder, reopenSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, salesOrderStatus, type SalesOrderIntent } from "./sales-order-service";
 import { getBusinessDb } from "@/core/db/business";
@@ -49,7 +49,7 @@ async function runStatusAction(businessId: string, orderId: string, action: "clo
   let currentId: string | undefined;
   let said = "";
   try {
-    const { user } = await requirePermission(businessId, "sales", action === "close" || action === "reopen" ? "edit" : "delete");
+    const { user } = action === "delete" ? await requireDeleteDraftPermission(businessId, "sales", orderId) : await requirePermission(businessId, "sales", action === "close" || action === "reopen" ? "edit" : "delete");
     if (action === "close") closeSalesOrder(businessId, user.id, orderId);
     else if (action === "reopen") said = sayingWhatItTook(businessId, user.id, "sales", orderId, () => (reopenSalesOrder(businessId, user.id, orderId), orderId)).taken;
     else if (action === "cancel") cancelSalesOrder(businessId, user.id, orderId);

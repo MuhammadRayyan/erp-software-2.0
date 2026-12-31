@@ -203,7 +203,7 @@ function buildCommands(
     }
     if (isNavPathVisible("/purchases/payments", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "Record payment", hint: "Create", icon: HandCoins, keywords: "new create add record supplier vendor payment disbursement customer refund money out bank transaction", onSelect: go("/purchases/payments/new") });
-      if (canCreate("banking")) {
+      if (canCreate("banking") || canCreate("purchases")) {
         actions.push({ group: "Create", label: "Record expense", hint: "Create", icon: HandCoins, keywords: "new create add expenses petrol fuel salik toll parking petty cash rent bank fee charges till receipt", onSelect: go("/purchases/payments/new?to=other") });
       }
     }

@@ -3,17 +3,18 @@
 import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/core/permissions/require-module";
-import { formatZodFieldErrors } from "@/lib/zod-errors";
-import { applyPartyCreditInputSchema, creditSourceKindSchema, usedCreditSchema } from "./party-credit-input";
+import { creditSourceKindSchema, refundUnusedSchema, unusedMoneyOfSchema, usedCreditSchema, moneyToUseSchema } from "./party-credit-input";
 import {
   applyAllCredit,
-  applyPartyCredit,
+  getUnusedMoneyOptions,
+  refundUnusedMoney,
   removeCreditAllocation,
   undoAppliedCredit,
   type PartySide,
+  type UnusedMoneyOptions,
 } from "./party-credit-service";
 
-export type PartyCreditActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
+export type PartyCreditActionResult = { error?: string };
 
 const moduleOf = (side: PartySide) => (side === "customer" ? "sales" : "purchases");
 
@@ -28,6 +29,15 @@ function revalidateCredit(businessId: string, side: PartySide) {
   }
 }
 
+/** A refund is in the list of money the other way and in its account as well. */
+function revalidateRefund(businessId: string, side: PartySide) {
+  revalidateCredit(businessId, side);
+  revalidatePath(`/b/${businessId}/${side === "customer" ? "purchases/payments" : "sales/receipts"}`);
+  revalidatePath(`/b/${businessId}/banking`, "layout");
+  revalidatePath(`/b/${businessId}/approvals`);
+  revalidatePath(`/b/${businessId}/overview`);
+}
+
 function failure(error: unknown, fallback: string): PartyCreditActionResult {
   return { error: actionErrorMessage(error, fallback) };
 }
@@ -37,32 +47,45 @@ function sideOf(value: unknown): PartySide {
   return value;
 }
 
-export async function applyPartyCreditAction(businessId: string, sideInput: PartySide, input: unknown): Promise<PartyCreditActionResult> {
+/** What the windows of a line of unused money choose from. */
+export async function getUnusedMoneyOptionsAction(businessId: string, sideInput: PartySide, ofInput: unknown): Promise<{ options?: UnusedMoneyOptions; error?: string }> {
   const side = sideOf(sideInput);
   try {
-    const { user } = await requirePermission(businessId, moduleOf(side), "post");
-    const parsed = applyPartyCreditInputSchema.safeParse(input);
-    if (!parsed.success) return { error: "Check the amount and document.", fieldErrors: formatZodFieldErrors(parsed.error) };
-    applyPartyCredit(businessId, user.id, side, parsed.data);
+    const { user } = await requirePermission(businessId, moduleOf(side), "view");
+    return { options: getUnusedMoneyOptions(businessId, user.id, side, unusedMoneyOfSchema.parse(ofInput)) };
   } catch (error) {
-    return failure(error, "The money could not be used.");
+    return failure(error, "This could not be loaded. Try again.");
   }
-  revalidateCredit(businessId, side);
-  return {};
 }
 
-/** All unused money of the customer or supplier on this invoice, oldest first; the answer is what Undo needs. */
-export async function applyAllCreditAction(businessId: string, sideInput: PartySide, documentId: string): Promise<PartyCreditActionResult & { applied?: ReturnType<typeof applyAllCredit> }> {
+/** Unused money of the customer or supplier on this invoice, oldest first; the answer is what Undo needs. */
+export async function applyAllCreditAction(businessId: string, sideInput: PartySide, documentId: string, optionsInput: unknown = {}): Promise<PartyCreditActionResult & { applied?: ReturnType<typeof applyAllCredit> }> {
   const side = sideOf(sideInput);
+  const options = moneyToUseSchema.safeParse(optionsInput);
+  if (!options.success) return { error: "Enter an amount." };
   let applied;
   try {
     const { user } = await requirePermission(businessId, moduleOf(side), "post");
-    applied = applyAllCredit(businessId, user.id, side, String(documentId));
+    applied = applyAllCredit(businessId, user.id, side, String(documentId), options.data);
   } catch (error) {
     return failure(error, "The money could not be used.");
   }
   revalidateCredit(businessId, side);
   return { applied };
+}
+
+export async function refundUnusedMoneyAction(businessId: string, sideInput: PartySide, ofInput: unknown, input: unknown): Promise<PartyCreditActionResult & { documentStatus?: string }> {
+  const side = sideOf(sideInput);
+  const parsed = refundUnusedSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the fields and try again." };
+  try {
+    const { user } = await requirePermission(businessId, moduleOf(side), "create");
+    const { documentStatus } = refundUnusedMoney(businessId, user.id, side, unusedMoneyOfSchema.parse(ofInput), parsed.data);
+    revalidateRefund(businessId, side);
+    return { documentStatus };
+  } catch (error) {
+    return failure(error, "The refund could not be saved.");
+  }
 }
 
 export async function undoAppliedCreditAction(businessId: string, sideInput: PartySide, documentId: string, usedInput: unknown): Promise<PartyCreditActionResult> {

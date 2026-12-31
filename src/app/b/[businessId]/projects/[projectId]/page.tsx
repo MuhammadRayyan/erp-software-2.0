@@ -162,7 +162,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
   // Sales and purchase documents are shown only to people who may view them.
   const canViewSales = hasActionPermission(businessId, user.id, "sales", "view");
   const canViewPurchases = hasActionPermission(businessId, user.id, "purchases", "view");
-  const canViewReports = hasActionPermission(businessId, user.id, "reports", "view");
+  const canViewReports = hasActionPermission(businessId, user.id, "financials", "view");
   const tabs = TABS.filter(([key]) => (key !== "sales" || canViewSales) && (key !== "purchases" || canViewPurchases));
   const tab: Tab = tabs.some(([key]) => key === tabParam) ? (tabParam as Tab) : "overview";
   const project = getProject(businessId, user.id, projectId);

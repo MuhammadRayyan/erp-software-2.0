@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { ArrowDownToLine, ArrowLeftRight, ArrowRight, ArrowUpFromLine, BookmarkCheck, BookOpenText, ContactRound, FileInput, FolderKanban, Landmark, ListChecks, PackageSearch, Percent, Scale, ScrollText, TrendingUp, Truck, UsersRound } from "lucide-react";
+import { mayOpen } from "@/core/permissions/module-access";
 import { requireModule } from "@/core/permissions/require-module";
 import { keepsStock } from "@/modules/inventory/stock-use";
 import { buildSavedReportHref, listSavedReports } from "@/modules/reports/saved-report-service";
@@ -80,14 +81,14 @@ const taxGroup = {
 
 export default async function ReportsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "any-report");
   const savedViews = listSavedReports(businessId, user.id);
   const visibleGroups = [
     ...groups.filter((g) => g.title !== "Projects" || access.modules.includes("projects")),
     taxGroup,
-  ];
-  if (access.modules.includes("banking")) visibleGroups.push(bankingGroup);
-  if (access.modules.includes("inventory") && keepsStock(businessId, user.id)) visibleGroups.push(inventoryGroup);
+    bankingGroup,
+    ...(keepsStock(businessId, user.id) ? [inventoryGroup] : []),
+  ].map((group) => ({ ...group, reports: group.reports.filter((report) => mayOpen(access.capabilities, `/b/${businessId}${report.path}`)) })).filter((group) => group.reports.length > 0);
   return (
     <div className="page-container">
       <PageHeader title="Reports" />

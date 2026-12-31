@@ -45,14 +45,12 @@ const bank = pluck<string>("SELECT ledger_account_id FROM bank_accounts LIMIT 1"
 const salesTax = pluck<string>("SELECT id FROM tax_codes WHERE rate_basis_points = 500 AND direction IN ('sales','both') AND is_active = 1 LIMIT 1");
 const customerId = createCustomer(b, u, { name: "Harbour Cafe", isActive: true });
 const supplierId = createSupplier(b, u, { name: "Corner Hardware", isActive: true });
-const line = (unitPrice: string) => ({ description: "Screws", quantity: "1", unitPrice, discountType: "none", discountValue: "0", expenseAccountId: expense, taxCodeId: "tax-uae-vat-5-purchases" });
+const quoted = (unitPrice: string) => ({ description: "Screws", quantity: "1", unitPrice, discountType: "none", discountValue: "0", taxCodeId: "tax-uae-vat-5-purchases" });
+const line = (unitPrice: string) => ({ ...quoted(unitPrice), expenseAccountId: expense });
 const bill = (supplierInvoiceNumber: string | undefined, intent: "draft" | "post", unitPrice = "100", extra: object = {}) =>
   pi.savePurchaseInvoice(b, u, { supplierId, ...(supplierInvoiceNumber === undefined ? {} : { supplierInvoiceNumber }), invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [line(unitPrice)], ...extra } as never, intent);
 const B = (id: string) => pi.getPurchaseInvoice(b, u, id)!;
-const quote = (unitPrice: string, extra: object = {}, intent: "draft" | "issue" = "issue") => {
-  const { expenseAccountId: _, ...quoted } = line(unitPrice);
-  return pq.savePurchaseQuote(b, u, { supplierId, date: today, lines: [quoted], ...extra } as never, intent);
-};
+const quote = (unitPrice: string, extra: object = {}) => pq.savePurchaseQuote(b, u, { supplierId, date: today, lines: [quoted(unitPrice)], ...extra } as never, "issue");
 
 test("tax invoices keep an unbroken series whichever draft is posted first and whichever is deleted", () => {
   const draft = () => si.createInvoice(b, u, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [{ description: "Work", quantity: "1", unitPrice: "10", salesAccountId: "acct-sales-4000", taxCodeId: salesTax }] } as never, "draft");
@@ -127,8 +125,7 @@ test("a purchase quote is the supplier's offer under his number; without prices 
   assert.deepEqual([paper(request).invoiceTitle, paper(request).invoiceNumber], ["REQUEST FOR QUOTATION", row(request).number]);
   assert.notDeepEqual(paper(request).prices, paper(offer).prices, "a request prints no prices");
   // He answers: the prices make it his offer.
-  const { expenseAccountId: _, ...answered } = line("80");
-  pq.savePurchaseQuote(b, u, { supplierId, date: today, reference: "Q-56", lines: [answered] } as never, "issue", request);
+  pq.savePurchaseQuote(b, u, { supplierId, date: today, reference: "Q-56", lines: [quoted("80")] } as never, "issue", request);
   assert.deepEqual([paper(request).invoiceTitle, paper(request).invoiceNumber], ["PURCHASE QUOTE", "Q-56"]);
   assert.deepEqual(withoutPrices({ documentDiscountType: "fixed", documentDiscountValue: "5", lines: [{ quantity: "2", unitPrice: "9", discountType: "percentage", discountValue: "10" }] }),
     { documentDiscountType: "none", documentDiscountValue: "0", lines: [{ quantity: "2", unitPrice: "0.00", discountType: "none", discountValue: "0" }] });

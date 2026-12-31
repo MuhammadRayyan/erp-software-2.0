@@ -25,7 +25,7 @@ export default async function TrialBalancePage({
 }) {
   const { businessId } = await params;
   const query = await searchParams;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "financials");
   const throughDate = validIsoDate(query.throughDate) ?? getBusinessTodayIso();
   const report = getTrialBalance(businessId, user.id, throughDate);
   const layout = getChartLayout(businessId, user.id);

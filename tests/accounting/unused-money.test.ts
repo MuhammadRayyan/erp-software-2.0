@@ -23,7 +23,7 @@ const { getCustomerAccountingSummary } = await import("../../src/modules/reports
 const { getSupplierAccountingSummary } = await import("../../src/modules/reports/supplier-statement-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { settlementFormInitial } = await import("../../src/components/documents/settlement-form-initial");
-const { owedFigures } = await import("../../src/modules/shared/party-page");
+const { owedFigure } = await import("../../src/modules/shared/party-page");
 const { applyAllCredit, applyPartyCredit, createCustomerRefund, getCreditActivity, getCreditState, removeCreditAllocation, undoAppliedCredit } = await import("../../src/modules/settlement/party-credit-service");
 const { createRefund, deleteDraftRefund, updateRefund, voidRefund } = await import("../../src/modules/settlement/refund-service");
 const { reverseTransaction } = await import("../../src/modules/accounting/services/posting-service");
@@ -101,12 +101,12 @@ test("the customers list says what each owes, after unused money, with the total
   for (const row of listCustomersPaginated(b, u, { includeInactive: true, pageSize: 100 }).rows) assert.equal(row.balanceMinor, owed("customer", row.id), row.name);
 });
 
-test("one figure on the party's page, two only when there is both", () => {
-  const figures = (balanceMinor: number, unusedMinor: number) => owedFigures("Owes you", { balanceMinor, unusedMinor, currency: "AED", owedHref: "/s", unusedHref: "/c" }).map(({ label, value, href }) => [label, String(value).replace(/\s/g, " "), Boolean(href)]);
-  assert.deepEqual(figures(0, 0), [["Owes you", "AED 0.00", false]]);
-  assert.deepEqual(figures(10_000, 0), [["Owes you", "AED 100.00", true]]);
-  assert.deepEqual(figures(-52_500, 52_500), [["Unused", "AED 525.00", true]]);
-  assert.deepEqual(figures(47_500, 52_500), [["Owes you", "AED 1,000.00", true], ["Unused", "AED 525.00", true]]);
+test("the figure on the party's page is what is owed without the unused money, which has its own line", () => {
+  const figure = (balanceMinor: number, unusedMinor: number) => {
+    const { value, href } = owedFigure("Owes you", { balanceMinor, unusedMinor, currency: "AED", owedHref: "/s" });
+    return [String(value).replace(/\s/g, " "), Boolean(href)];
+  };
+  assert.deepEqual([figure(0, 0), figure(10_000, 0), figure(-52_500, 52_500), figure(47_500, 52_500)], [["AED 0.00", false], ["AED 100.00", true], ["AED 0.00", false], ["AED 1,000.00", true]]);
 });
 
 test("more of a receipt or payment on an invoice it paid in part: the exchange differences add up, and all of it can be taken off", () => {

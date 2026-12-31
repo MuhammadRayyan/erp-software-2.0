@@ -1,4 +1,5 @@
 import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
+import { hasActionPermission } from "@/core/permissions/permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { addDaysIso, validIsoDate } from "@/core/dates";
 import { getBusinessTodayIso } from "@/core/format";
@@ -146,10 +147,11 @@ type SortQuery = { sort?: string; dir?: string };
 
 /**
  * From the report's total to the profit and loss of the same period (accrual).
- * Null when a filter is on: the profit and loss has none to compare with.
+ * Null when a filter is on: the profit and loss has none to compare with. Null
+ * too for whoever may not open the profit and loss.
  */
 function profitLossCheck(businessId: string, userId: string, side: TradeSide, lines: readonly TradeLine[], filters: TradeFilters) {
-  if (filters.projectId || filters.partyId) return null;
+  if (filters.projectId || filters.partyId || !hasActionPermission(businessId, userId, "financials", "view")) return null;
   const { profitType } = SIDES[side];
   const inProfit = lines.filter((line) => line.accountType === profitType);
   const reportMinor = total(lines, (line) => line.netMinor);

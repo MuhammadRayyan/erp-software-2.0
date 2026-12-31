@@ -21,12 +21,13 @@ import {
 } from "./party-credit-input";
 import { moneyAccounts, startingAccount, takesCurrency } from "@/modules/banking/money-accounts";
 import { restMessage } from "./closed-words";
-import { REFUND_LINES } from "./refund-sql";
 import { LinkedError } from "@/lib/document-links";
 import { allocationFxBeside, applySettlementCredit, creditAllocationFxLines, getOpenState } from "./settlement-service";
 
 export { getCreditState, type CreditSourceKind, type CreditState, type NoteCreditState, type PartySide } from "./credit-sources";
-export { createCustomerRefund, createSupplierRefund, voidCustomerRefund, voidSupplierRefund } from "./refund-service";
+import { createRefund } from "./refund-service";
+
+export { createCustomerRefund, createRefund, createSupplierRefund, voidCustomerRefund, voidSupplierRefund } from "./refund-service";
 
 /**
  * Party credit: money a customer or supplier has with us that is not yet used.
@@ -152,13 +153,20 @@ export function applyPartyCredit(businessId: string, userId: string, side: Party
 /** What one source gave in `applyAllCredit`, for its Undo. */
 export type UsedCredit = { kind: CreditSourceKind; sourceId: string; number: string; allocationId: string; amountMinor: number };
 
+/** Which of a party's unused money: one currency of it, or what one receipt, payment or note has left. */
+export type UnusedMoneyOf = { partyId: string; currencyCode: string; source?: { kind: CreditSourceKind; sourceId: string } };
+
+const unusedOf = (sqlite: Database.Database, side: PartySide, { partyId, currencyCode, source }: UnusedMoneyOf) =>
+  listOpenCredits(sqlite, side, partyId).filter((credit) => credit.currencyCode === currencyCode && (!source || (credit.kind === source.kind && credit.sourceId === source.sourceId)));
+
 /**
- * Puts all unused money of the document's customer or supplier on it, oldest
+ * Puts unused money of the document's customer or supplier on it, oldest
  * first, until nothing is due on it any more: in one transaction, each source
  * with its own exchange difference and its own line in the log. A source whose
- * day is in a closed month is passed over.
+ * day is in a closed month is passed over. `source`: only what this receipt,
+ * payment or note has; `amount`: this much of it and no less.
  */
-export function applyAllCredit(businessId: string, userId: string, side: PartySide, documentId: string): { used: UsedCredit[]; currencyCode: string; totalMinor: number } {
+export function applyAllCredit(businessId: string, userId: string, side: PartySide, documentId: string, options: { source?: UnusedMoneyOf["source"]; amount?: string } = {}): { used: UsedCredit[]; currencyCode: string; totalMinor: number; documentNumber: string } {
   const t = sideSql[side];
   assertMutationPermission(businessId, userId, t.module, "post");
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -170,26 +178,49 @@ export function applyAllCredit(businessId: string, userId: string, side: PartySi
     `).get(documentId) as { number: string; partyId: string; currencyCode: string; date: string } | undefined;
     if (!document) throw new Error("Invoice not found or not posted.");
     const minorUnit = getCurrency(sqlite, document.currencyCode, false).minor_unit;
-    let dueMinor = getOpenState(sqlite, config, documentId).foreign_open_minor;
+    const dueMinor = getOpenState(sqlite, config, documentId).foreign_open_minor;
     if (dueMinor <= 0) throw new Error(`${document.number} is already fully settled.`);
+    const wantedMinor = options.amount === undefined ? null : parseCurrencyAmountToMinor(options.amount, minorUnit);
+    if (wantedMinor !== null && wantedMinor <= 0) throw new Error("Amount must be greater than zero.");
+    if (wantedMinor !== null && wantedMinor > dueMinor) throw new Error(`Only ${formatMinor(sqlite, dueMinor, document.currencyCode)} is still due on ${document.number}.`);
+    let leftMinor = wantedMinor ?? dueMinor;
     let closed: string | null = null;
     const used: UsedCredit[] = [];
-    for (const { kind, sourceId, number, date, currencyCode, unallocatedMinor } of listOpenCredits(sqlite, side, document.partyId)) {
-      if (currencyCode !== document.currencyCode) continue;
-      if (dueMinor <= 0) break;
+    for (const { kind, sourceId, number, date, unallocatedMinor } of unusedOf(sqlite, side, { ...document, source: options.source })) {
+      if (leftMinor <= 0) break;
       const closedText = closedPeriodText(sqlite, date > document.date ? date : document.date);
       if (closedText) {
         closed ??= closedText;
         continue;
       }
-      const amountMinor = Math.min(dueMinor, unallocatedMinor);
+      const amountMinor = Math.min(leftMinor, unallocatedMinor);
       const { allocationId } = applyPartyCredit(businessId, userId, side, { sourceKind: kind, sourceId, documentId, amount: minorToCurrencyInput(amountMinor, minorUnit) });
       used.push({ kind, sourceId, number, allocationId, amountMinor });
-      dueMinor -= amountMinor;
+      leftMinor -= amountMinor;
     }
-    if (!used.length) throw new Error(closed ? `${closed} Open the period in Settings first.` : "Nothing is unused any more.");
-    return { used, currencyCode: document.currencyCode, totalMinor: used.reduce((sum, row) => sum + row.amountMinor, 0) };
+    const totalMinor = used.reduce((sum, row) => sum + row.amountMinor, 0);
+    if (closed && (!used.length || (wantedMinor !== null && leftMinor > 0))) throw new Error(`${closed} Open the period in Settings first.`);
+    if (!used.length) throw new Error("Nothing is unused any more.");
+    if (wantedMinor !== null && leftMinor > 0) throw new Error(`Only ${formatMinor(sqlite, totalMinor, document.currencyCode)} is unused.`);
+    return { used, currencyCode: document.currencyCode, totalMinor, documentNumber: document.number };
   }).immediate();
+}
+
+/** Pays unused money back (or takes it back from a supplier), oldest first, as one refund. */
+export function refundUnusedMoney(businessId: string, userId: string, side: PartySide, of: UnusedMoneyOf, input: { amount: string; date: string; bankAccountId: string; reference?: string }) {
+  assertMutationPermission(businessId, userId, sideSql[side].module, "create");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const minorUnit = getCurrency(sqlite, of.currencyCode, false).minor_unit;
+  const amountMinor = parseCurrencyAmountToMinor(input.amount, minorUnit);
+  if (amountMinor <= 0) throw new Error("Amount must be greater than zero.");
+  let leftMinor = amountMinor;
+  const lines = unusedOf(sqlite, side, of).flatMap(({ kind, sourceId, unallocatedMinor }) => {
+    const minor = Math.min(leftMinor, unallocatedMinor);
+    leftMinor -= minor;
+    return minor > 0 ? [{ sourceKind: kind, sourceId, amount: minorToCurrencyInput(minor, minorUnit) }] : [];
+  });
+  if (leftMinor > 0) throw new Error(lines.length ? `Only ${formatMinor(sqlite, amountMinor - leftMinor, of.currencyCode)} is unused.` : "Nothing is unused any more.");
+  return createRefund(businessId, userId, side, { partyId: of.partyId, currencyCode: of.currencyCode, date: input.date, bankAccountId: input.bankAccountId, reference: input.reference, lines });
 }
 
 /** Takes back one step of `applyAllCredit`, and only that: what a source had on the document before stays on it. */
@@ -364,14 +395,11 @@ export function getCreditPanelData(businessId: string, userId: string, side: Par
     kind,
     sourceId,
     sourceNumber: state.number,
-    sourceDate: state.date,
+    partyId: state.partyId,
     currencyCode: state.currencyCode,
-    minorUnit: getCurrency(sqlite, state.currencyCode).minor_unit,
+    minorUnit: getCurrency(sqlite, state.currencyCode, false).minor_unit,
     unallocatedMinor: state.unallocatedMinor,
-    openDocuments: state.unallocatedMinor > 0
-      ? listOpenDocumentsForCredit(businessId, userId, side, state.partyId, state.currencyCode)
-      : [],
-    ...refundAccounts(sqlite, side, kind, sourceId, state.currencyCode),
+    canUse: state.unallocatedMinor > 0 && listOpenDocumentsForCredit(sqlite, side, state.partyId, state.currencyCode).length > 0,
     ...getCreditActivity(businessId, userId, side, kind, sourceId),
   };
 }
@@ -380,9 +408,24 @@ export function getNoteCreditPanelData(businessId: string, userId: string, side:
   return getCreditPanelData(businessId, userId, side, "note", noteId);
 }
 
-/** Open posted documents of a party in one currency, for the apply-credit picker. */
-function listOpenDocumentsForCredit(businessId: string, userId: string, side: PartySide, partyId: string, currencyCode: string) {
+/** What the windows "Use on an invoice" and "Refund" choose from; asked for when one opens. */
+export function getUnusedMoneyOptions(businessId: string, userId: string, side: PartySide, of: UnusedMoneyOf) {
+  assertMutationPermission(businessId, userId, sideSql[side].module, "view");
   const { sqlite } = getBusinessDb(businessId, userId);
+  const credits = unusedOf(sqlite, side, of);
+  const first = credits[0];
+  return {
+    unusedMinor: credits.reduce((sum, credit) => sum + credit.unallocatedMinor, 0),
+    /** A refund can't be dated before the money it pays back. */
+    earliestDate: credits.reduce((latest, credit) => (credit.date > latest ? credit.date : latest), ""),
+    documents: listOpenDocumentsForCredit(sqlite, side, of.partyId, of.currencyCode),
+    ...(first ? refundAccounts(sqlite, side, first.kind, first.sourceId, of.currencyCode) : { bankAccounts: [], startAccountId: "" }),
+  };
+}
+export type UnusedMoneyOptions = ReturnType<typeof getUnusedMoneyOptions>;
+
+/** Open posted documents of a party in one currency, for the apply-credit picker. */
+export function listOpenDocumentsForCredit(sqlite: Database.Database, side: PartySide, partyId: string, currencyCode: string) {
   const t = sideSql[side];
   const settled = (["payment", "note"] as const).map((kind) => {
     const s = sourceSql(side, kind);
@@ -398,46 +441,25 @@ function listOpenDocumentsForCredit(businessId: string, userId: string, side: Pa
 
 type OpenDocument = { id: string; number: string; date: string; openMinor: number };
 
-export type PartyCreditOverview = {
-  sources: Array<CreditState & { minorUnit: number; refunds: Array<{ id: string; refundNumber: string }>; openDocuments: OpenDocument[] } & ReturnType<typeof refundAccounts>>;
-  /** Available credit in base currency (carrying value). */
-  totalBaseMinor: number;
-};
-
-/** A party's available credit with its make-up, for the customer/supplier page. */
-export function getPartyCreditOverview(businessId: string, userId: string, side: PartySide, partyId: string): PartyCreditOverview {
+/** A party's unused money, for the line on its page: per currency, with where it comes from. The base amount is what the ledger has. */
+export function getPartyCreditOverview(businessId: string, userId: string, side: PartySide, partyId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const credits = listPartyCredits(businessId, userId, side, partyId);
-  const t = sideSql[side];
-  const refunds = sqlite.prepare(`
-    SELECT id, refund_number AS refundNumber, COALESCE(${t.refundNoteColumn}, ${t.refundPaymentColumn}) AS sourceId
-    FROM ${REFUND_LINES[side]} WHERE ${t.partyColumn} = ? AND document_status = 'posted' ORDER BY date, refund_number
-  `).all(partyId) as { id: string; refundNumber: string; sourceId: string }[];
-  const openByCurrency = new Map<string, OpenDocument[]>();
-  const accounts = moneyAccounts(sqlite);
-  for (const code of new Set(credits.map((credit) => credit.currencyCode))) {
-    openByCurrency.set(code, listOpenDocumentsForCredit(businessId, userId, side, partyId, code));
-  }
-  const sources = credits.map((state) => {
-    return {
-      ...state,
-      minorUnit: getCurrency(sqlite, state.currencyCode).minor_unit,
-      refunds: refunds.filter((refund) => refund.sourceId === state.sourceId).map(({ id, refundNumber }) => ({ id, refundNumber })),
-      openDocuments: openByCurrency.get(state.currencyCode) ?? [],
-      ...refundAccounts(sqlite, side, state.kind, state.sourceId, state.currencyCode, accounts),
-    };
-  });
-  return {
-    sources,
-    totalBaseMinor: sources.reduce((sum, source) => sum + source.unallocatedBaseMinor, 0),
-  };
+  const sources = listPartyCredits(businessId, userId, side, partyId);
+  const lines = [...Map.groupBy(sources, (source) => source.currencyCode)].map(([currencyCode, own]) => ({
+    currencyCode,
+    minorUnit: getCurrency(sqlite, currencyCode, false).minor_unit,
+    unusedMinor: own.reduce((sum, source) => sum + source.unallocatedMinor, 0),
+    from: own.map((source) => ({ number: source.number, path: creditSourcePath(side, source.kind, source.sourceId) })),
+    canUse: listOpenDocumentsForCredit(sqlite, side, partyId, currencyCode).length > 0,
+  }));
+  return { lines, sources, totalBaseMinor: sources.reduce((sum, source) => sum + source.unallocatedBaseMinor, 0) };
 }
 
 /**
  * The accounts a refund in this currency can go through, and the one it starts
  * with: where the money came in (of a note, the last receipt on its invoice).
  */
-function refundAccounts(sqlite: Database.Database, side: PartySide, kind: CreditSourceKind, sourceId: string, currencyCode: string, accounts = moneyAccounts(sqlite)) {
+export function refundAccounts(sqlite: Database.Database, side: PartySide, kind: CreditSourceKind, sourceId: string, currencyCode: string, accounts = moneyAccounts(sqlite)) {
   const t = sideSql[side];
   const s = sourceSql(side, "payment");
   const from = sqlite.prepare(kind === "payment" ? `SELECT bank_account_id FROM ${s.table} WHERE id = ?` : `

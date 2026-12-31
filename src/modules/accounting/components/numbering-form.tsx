@@ -80,12 +80,6 @@ export function NumberingForm({ businessId, showStock, initial }: { businessId: 
           nextKey: "receiptNextNumber",
           paddingKey: "receiptPadding",
         },
-        {
-          label: "Customer refunds",
-          prefixKey: "customerRefundPrefix",
-          nextKey: "customerRefundNextNumber",
-          paddingKey: "customerRefundPadding",
-        },
       ],
     },
     {
@@ -127,12 +121,6 @@ export function NumberingForm({ businessId, showStock, initial }: { businessId: 
           prefixKey: "supplierPaymentPrefix",
           nextKey: "supplierPaymentNextNumber",
           paddingKey: "supplierPaymentPadding",
-        },
-        {
-          label: "Supplier refunds",
-          prefixKey: "supplierRefundPrefix",
-          nextKey: "supplierRefundNextNumber",
-          paddingKey: "supplierRefundPadding",
         },
       ],
     },

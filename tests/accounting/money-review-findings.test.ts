@@ -302,9 +302,9 @@ test("credit is applied by hand to an invoice the note is on already: the alloca
     s.pays(who, "500.00", [[source, "500.00"]]);
     const note = s.note(who, source, "500.00");
     const first = apply(side, note, other, "100.00");
-    const offered = credit.getCreditPanelData(b, u, side, "note", note)!.openDocuments.map((row) => row.id);
+    const offered = credit.getUnusedMoneyOptions(b, u, side, { partyId: who, currencyCode: "AED", source: { kind: "note", sourceId: note } }).documents.map((row) => row.id);
     assert.ok(offered.includes(other), "still offered on the note's page");
-    assert.ok(credit.getPartyCreditOverview(b, u, side, who).sources.find((row) => row.sourceId === note)!.openDocuments.some((row) => row.id === other), "and on the party's");
+    assert.ok(credit.getUnusedMoneyOptions(b, u, side, { partyId: who, currencyCode: "AED" }).documents.some((row) => row.id === other), "and on the party's");
     assert.ok(credit.listPartyCredits(b, u, side, who).some((row) => row.sourceId === note), "and on the invoice's");
     assert.equal(apply(side, note, other, "250.00").allocationId, first.allocationId);
     assert.deepEqual([s.owed(other), left(side, "note", note)], [5_000, 15_000]);
@@ -487,7 +487,7 @@ test("a void invoice says why, once; a cancelled one offers nothing more to make
     assert.deepEqual([cancelled.cancelledState, cancelled[p.goods]], ["cancelled", false]);
 
     const note = text(await html(u, await open(p.note, { [p.noteKey]: noteId })));
-    assert.match(note, /Unused AED 100\.00/);
+    assert.match(note, /AED 100\.00 unused/);
     assert.ok(!/credit not yet used|Applied to/.test(note), note);
     if (side === "customer") assert.match(note, /For invoice INV-/);
   }

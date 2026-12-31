@@ -67,7 +67,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
   const kindOf = useMemo(() => kindLabel(list), [list]);
   const { density } = useTableDensity();
   const statusOptions = useStatusOptions(STATUSES);
-  const canView = { sales: useActionPermission("view", "sales"), purchases: useActionPermission("view", "purchases"), banking: useActionPermission("view", "banking") };
+  const canView = { sales: useActionPermission("view", "sales"), purchases: useActionPermission("view", "purchases"), banking: useActionPermission("view", list === "payments" ? "expenses" : "banking") };
   const kinds = MONEY_KINDS.filter((kind) => canView[kind.module]);
   const { state, query, status, type, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = useUrlListState({ server: true });
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});

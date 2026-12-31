@@ -7,7 +7,7 @@
  * over-) allocations, applying credit, refunds of one or more credits, editing
  * receipts, payments, refunds, invoices and notes, voiding refunds, removing
  * allocations, voiding payments / invoices, credit / debit notes (sometimes
- * larger than the open balance so they carry credit), and Cancel or correct on
+ * larger than the open balance so they carry credit), and Refund or cancel on
  * invoices and bills: by voiding or by a note, with or without a corrected copy,
  * which is posted later. Some runs close their first days half way. Business-rule rejections
  * are counted; any other thrown error is a failure. Invariants are checked
@@ -534,7 +534,7 @@ function editDoc(run: Run) {
   return true;
 }
 
-/** Cancel or correct, in one of the ways its plan offers (or one it refuses). */
+/** Refund or cancel, in one of the ways its plan offers (or one it refuses). */
 function cancelOrCorrect(run: Run) {
   const posted = run.docs.filter((doc) => docStatus(doc).s === "posted");
   const doc = chance(0.95) && posted.length ? pick(posted) : pick(run.docs); if (!doc) return false;

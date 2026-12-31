@@ -3,6 +3,7 @@
 import { actionErrorMessage, actionFieldErrors } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { requireUser } from "@/core/auth/session";
 import { requirePermission } from "@/core/permissions/require-module";
 import { taxSettingsInputSchema } from "./tax-settings-input";
 import { answerNotVatRegistered, updateTaxSettings } from "./tax-settings-service";
@@ -14,6 +15,7 @@ import {
 } from "./vat-period-input";
 import {
   addVatAdjustment,
+  assertMayPrepareVat,
   createVatPeriod,
   deleteVatPeriod,
   finalizeVatPeriod,
@@ -31,6 +33,12 @@ async function requireTaxAdmin(businessId: string) {
   const context = await requirePermission(businessId, "settings", "edit");
   if (context.access.membership.role !== "administrator") throw new Error("Only a business Administrator can perform this VAT action.");
   return context;
+}
+
+async function requireVatPreparer(businessId: string) {
+  const user = await requireUser();
+  assertMayPrepareVat(businessId, user.id);
+  return { user };
 }
 
 export async function saveTaxSettingsAction(businessId: string, input: unknown): Promise<TaxActionResult> {
@@ -58,7 +66,7 @@ export async function answerNotVatRegisteredAction(businessId: string): Promise<
 
 export async function createVatPeriodAction(businessId: string, input: unknown): Promise<TaxActionResult> {
   try {
-    const { user } = await requireTaxAdmin(businessId);
+    const { user } = await requireVatPreparer(businessId);
     const parsed = vatPeriodInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the marked fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     const id = createVatPeriod(businessId, user.id, parsed.data);
@@ -69,7 +77,7 @@ export async function createVatPeriodAction(businessId: string, input: unknown):
 
 export async function updateVatPeriodAction(businessId: string, periodId: string, input: unknown): Promise<TaxActionResult> {
   try {
-    const { user } = await requireTaxAdmin(businessId);
+    const { user } = await requireVatPreparer(businessId);
     const parsed = vatPeriodInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the marked fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     updateVatPeriod(businessId, user.id, periodId, parsed.data);
@@ -80,7 +88,7 @@ export async function updateVatPeriodAction(businessId: string, periodId: string
 
 export async function deleteVatPeriodAction(businessId: string, periodId: string): Promise<TaxActionResult> {
   try {
-    const { user } = await requireTaxAdmin(businessId);
+    const { user } = await requireVatPreparer(businessId);
     deleteVatPeriod(businessId, user.id, periodId);
     revalidatePath(`/b/${businessId}/tax/vat`);
     return {};
@@ -89,7 +97,7 @@ export async function deleteVatPeriodAction(businessId: string, periodId: string
 
 export async function removeVatAdjustmentAction(businessId: string, periodId: string, adjustmentId: string): Promise<TaxActionResult> {
   try {
-    const { user } = await requireTaxAdmin(businessId);
+    const { user } = await requireVatPreparer(businessId);
     removeVatAdjustment(businessId, user.id, periodId, adjustmentId);
     revalidatePath(`/b/${businessId}/tax/vat/periods/${periodId}`);
     return {};
@@ -98,7 +106,7 @@ export async function removeVatAdjustmentAction(businessId: string, periodId: st
 
 export async function prepareVatPeriodAction(businessId: string, periodId: string): Promise<TaxActionResult> {
   try {
-    const { user } = await requireTaxAdmin(businessId);
+    const { user } = await requireVatPreparer(businessId);
     markVatPeriodPrepared(businessId, user.id, periodId);
     revalidatePath(`/b/${businessId}/tax/vat/periods/${periodId}`);
     return {};
@@ -108,7 +116,7 @@ export async function prepareVatPeriodAction(businessId: string, periodId: strin
 
 export async function addVatAdjustmentAction(businessId: string, periodId: string, input: unknown): Promise<TaxActionResult> {
   try {
-    const { user } = await requireTaxAdmin(businessId);
+    const { user } = await requireVatPreparer(businessId);
     const parsed = vatAdjustmentInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the marked fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     addVatAdjustment(businessId, user.id, periodId, parsed.data);
@@ -118,7 +126,7 @@ export async function addVatAdjustmentAction(businessId: string, periodId: strin
 }
 
 export async function finalizeVatPeriodAction(businessId: string, periodId: string): Promise<TaxActionResult> {
-  try { const { user } = await requireTaxAdmin(businessId); finalizeVatPeriod(businessId, user.id, periodId); revalidatePath(`/b/${businessId}/tax/vat`); return {}; }
+  try { const { user } = await requireVatPreparer(businessId); finalizeVatPeriod(businessId, user.id, periodId); revalidatePath(`/b/${businessId}/tax/vat`); return {}; }
   catch (error) { return { error: actionErrorMessage(error, "The VAT period could not be finalized.") }; }
 }
 

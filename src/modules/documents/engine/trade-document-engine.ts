@@ -16,7 +16,7 @@ import type Database from "better-sqlite3";
 import type { z } from "zod";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { getBusinessTodayIso, moneyText } from "@/core/format";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import { createDocumentRevision, deleteDraftRevision, type RevisionEngineConfig } from "@/core/versioning/revision-engine";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting, hasDraftReference } from "@/modules/accounting/services/numbering-service";
@@ -1012,7 +1012,7 @@ export function cancelTradeDocument(config: TradeDocumentConfig, businessId: str
  * is in force after a draft revision went. Requires delete.
  */
 export function deleteTradeDocument(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string): string | undefined {
-  assertMutationPermission(businessId, userId, config.module, "delete");
+  assertDeleteDraftPermission(businessId, userId, config.module, documentId);
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   const source = config.source;
   let number = "";

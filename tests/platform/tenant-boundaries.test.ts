@@ -239,11 +239,12 @@ test("Tenant boundaries: business creation, suspension, archive, module limits, 
     assert.deepEqual(accountant.payroll, []);
     assert.deepEqual(accountant.einvoicing, ["view", "submit"]);
     const viewOnly = Presets.capabilitiesForPreset("view_only", all);
-    assert.deepEqual(viewOnly.sales, ["view"]);
+    assert.deepEqual(viewOnly.sales, ["view", "export"]);
+    assert.deepEqual(viewOnly.payroll, []);
     assert.deepEqual(viewOnly.settings, []);
     const hrWithoutPayroll = Presets.capabilitiesForPreset("hr", ["sales", "reports", "settings"]);
     assert.deepEqual(hrWithoutPayroll.payroll, [], "a module the account can't use stays off");
-    assert.deepEqual(hrWithoutPayroll.reports, ["view"]);
+    assert.deepEqual(hrWithoutPayroll.reports, []);
   });
 });
 

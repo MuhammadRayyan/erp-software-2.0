@@ -5,7 +5,7 @@ import { documentNotice } from "@/lib/saved-notice";
 import { recordStatus } from "@/modules/documents/engine/document-action-helpers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
+import { requirePermission, requireSavePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { manualJournalInputSchema, type ManualJournalIntent } from "./manual-journal-input";
 import { deleteManualJournal, postManualJournal, saveManualJournal } from "./services/manual-journal-service";
@@ -52,7 +52,7 @@ export async function postManualJournalAction(businessId: string, journalId: str
 
 export async function deleteManualJournalAction(businessId: string, journalId: string): Promise<ActionResult> {
   try {
-    const { user } = await requirePermission(businessId, "accounting", "delete");
+    const { user } = await requireDeleteDraftPermission(businessId, "accounting", journalId);
     deleteManualJournal(businessId, user.id, journalId);
     revalidateJournal(businessId);
     return {};

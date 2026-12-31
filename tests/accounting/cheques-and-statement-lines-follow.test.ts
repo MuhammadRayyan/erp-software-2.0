@@ -146,7 +146,7 @@ for (const side of ["sales", "purchases"] as const) {
 }
 
 for (const side of ["sales", "purchases"] as const) {
-  const { make, post, remove, number, config } = sides[side];
+  const { make, post, remove, config } = sides[side];
   const again = (id: string) => { if (side === "sales") cheques.depositPdc(b, user, id, ago(4)); else cheques.reopenPdc(b, user, id); };
   const open = (id: string) => getOpenState(sqlite, config, id)!.foreign_open_minor;
 
@@ -182,7 +182,8 @@ for (const side of ["sales", "purchases"] as const) {
     const first = cancelOrCorrectInvoice(b, user, side, id, { choice: "copy", way: side === "sales" ? "note" : "void", reason: "Wrong text" }).copyId!;
     assert.equal(invoiceOf(paid), id, "paid, it stays with what it paid");
     post(first);
-    const copy = correct(side, first);
+    // The money is on that copy now, so a credit note cancels it as well.
+    const copy = side === "sales" ? cancelOrCorrectInvoice(b, user, side, first, { choice: "copy", way: "note", reason: "Wrong text" }).copyId! : correct(side, first);
     const voidPaid = (entry: string) => (side === "sales" ? voidReceipt : voidSupplierPayment)(b, user, chequeNow(entry).settlementId!);
     voidPaid(paid);
     assert.equal(invoiceOf(paid), copy, "the copy of the copy");

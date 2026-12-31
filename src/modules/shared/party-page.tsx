@@ -4,7 +4,6 @@ import { ChevronRight } from "lucide-react";
 import Link from "@/components/ui/link";
 import { formatMoney } from "@/core/format";
 import { cn } from "@/lib/cn";
-import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 
 /*
  * Pieces shared by the customer and supplier pages, so both read the same:
@@ -24,12 +23,9 @@ export interface PartyFigure {
  * the money of theirs that settles nothing yet; both only when there are both.
  * `balanceMinor` is the ledger's, the one less the other.
  */
-export function owedFigures(label: string, { balanceMinor, unusedMinor, currency, owedHref, unusedHref }: { balanceMinor: number; unusedMinor: number; currency: string; owedHref: string; unusedHref: string }): PartyFigure[] {
+export function owedFigure(label: string, { balanceMinor, unusedMinor, currency, owedHref }: { balanceMinor: number; unusedMinor: number; currency: string; owedHref: string }): PartyFigure {
   const owedMinor = balanceMinor + unusedMinor;
-  return [
-    ...(owedMinor !== 0 || unusedMinor === 0 ? [{ label, value: formatMoney(owedMinor, currency), href: owedMinor ? owedHref : undefined }] : []),
-    ...(unusedMinor !== 0 ? [{ label: DOCUMENT_WORDS.unused, value: formatMoney(unusedMinor, currency), href: unusedHref }] : []),
-  ];
+  return { label, value: formatMoney(owedMinor, currency), href: owedMinor ? owedHref : undefined };
 }
 
 /** The party's headline figures, one tile each; a tile with `href` opens its detail. */

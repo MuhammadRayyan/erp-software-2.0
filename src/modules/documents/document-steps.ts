@@ -1,10 +1,10 @@
 import type { ComponentType } from "react";
 import {
-  Ban, CheckCircle2, CircleDollarSign, Copy, Download, FileClock, FileEdit, FileMinus2, GitBranch, History, Mail,
+  Ban, CheckCircle2, CircleDollarSign, Copy, Download, FileClock, FileEdit, GitBranch, History, Mail,
   PackageCheck, ReceiptText, RotateCcw, Send, ShoppingCart, ThumbsDown, Trash2, Truck,
 } from "lucide-react";
 import type { ActionKey, PermissionScope } from "@/core/permissions/module-access";
-import { CANCEL_OR_CORRECT, MARK_AS_COMPLETED, NO_LONGER_COUNTS, VOID } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL, MARK_AS_COMPLETED, NO_LONGER_COUNTS, VOID } from "@/lib/undo-words";
 import { deleteDraftBankTransactionAction, postDraftBankTransactionAction } from "@/modules/banking/actions";
 import { deletePostedDocumentAction } from "@/modules/history/actions";
 import { DELETE_POSTED_TEXT, type DeletableType } from "@/modules/history/deletable";
@@ -57,7 +57,7 @@ export const CONVERSIONS = ["order", "invoice", "proforma", "deliver"] as const;
 /** In the order they stand in a menu: Edit and what sends the paper out, what is made from it, what ends it. */
 const ORDER = [
   ["edit", "issue", "pay", "email", "pdf"],
-  ["order", "invoice", "proforma", "deliver", "note", "revise", "duplicate"],
+  ["order", "invoice", "proforma", "deliver", "revise", "duplicate"],
   ["accept", "complete", "decline", "current", "reopen", "correct", "cancel", "void", "deleteDraft", "delete"],
 ] as const;
 export type StepName = (typeof ORDER)[number][number];
@@ -112,7 +112,7 @@ const order = (path: string): Step => ({ label: convertTo("order"), icon: Shoppi
 /** `key`: how the form is told what it is made from. */
 const salesInvoice = (key: string): Step => ({ label: convertTo("invoice"), icon: ReceiptText, permission: "create", module: "sales", form: (id) => `/sales/invoices/new?${key}=${id}` });
 const purchaseInvoice = (key: string): Step => ({ label: convertTo("purchase invoice"), icon: ReceiptText, permission: "create", module: "purchases", form: (id) => `/purchases/invoices/new?${key}=${id}` });
-const correct: Step = { label: CANCEL_OR_CORRECT, icon: Ban, permission: "view" };
+const correct: Step = { label: REFUND_OR_CANCEL, icon: Ban, permission: "view" };
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const quoteOffers = (more: readonly StepName[]) => ({
@@ -243,23 +243,21 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
   },
   "sales-invoice": {
     path: "/sales/invoices", module: "sales",
-    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "email", "pdf", "note", "duplicate", "correct"], void: ["pdf", "duplicate"] },
+    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "email", "pdf", "duplicate", "correct"], void: ["pdf", "duplicate"] },
     steps: {
       edit, email, pdf, correct,
       issue: post("invoice", (businessId, id, submit) => postInvoiceAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }),
       pay: { label: "Record receipt", icon: CircleDollarSign, permission: "create" },
-      note: { label: "New credit note", icon: FileMinus2, permission: "create", form: (id) => `/sales/credit-notes/new?invoiceId=${id}` },
       duplicate: duplicate(duplicateInvoiceAction), deleteDraft: deleteDraft("invoice", deleteInvoiceAction),
     },
   },
   "purchase-invoice": {
     path: "/purchases/invoices", module: "purchases",
-    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "pdf", "note", "duplicate", "correct"], void: ["pdf", "duplicate"] },
+    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "pdf", "duplicate", "correct"], void: ["pdf", "duplicate"] },
     steps: {
       edit, pdf, correct,
       issue: post("purchase invoice", (businessId, id, submit) => postPurchaseInvoiceAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }),
       pay: { label: "Record payment", icon: CircleDollarSign, permission: "create" },
-      note: { label: "New debit note", icon: FileMinus2, permission: "create", form: (id) => `/purchases/debit-notes/new?invoiceId=${id}` },
       duplicate: duplicate(duplicatePurchaseInvoiceAction), deleteDraft: deleteDraft("purchase invoice", deletePurchaseInvoiceAction),
     },
   },

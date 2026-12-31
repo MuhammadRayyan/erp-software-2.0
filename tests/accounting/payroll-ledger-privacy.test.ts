@@ -17,12 +17,21 @@ const { getBusinessDb, closeAllBusinessConnections } = await import("../../src/c
 const { migrateBusinessDatabase, migrateRefundDocuments } = await import("../../src/core/db/business-migrations");
 const { reconcileBusinessDatabase } = await import("../../src/core/db/reconciliation");
 const { capabilitiesForPreset } = await import("../../src/core/permissions/permission-presets");
-const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
+const { createAndAddBusinessUser, updateMembership } = await import("../../src/core/permissions/membership-service");
 const { moduleKeys } = await import("../../src/core/permissions/module-access");
-const { getJournalEntry } = await import("../../src/modules/accounting/services/journal-query-service");
+const { getJournalEntry, listDocumentJournals } = await import("../../src/modules/accounting/services/journal-query-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { getReportDrilldown } = await import("../../src/modules/reports/drilldown-service");
-const { getGeneralLedger } = await import("../../src/modules/reports/report-service");
+const { getGeneralLedger, getLedgerByAccount } = await import("../../src/modules/reports/report-service");
+const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
+const { searchBusiness } = await import("../../src/modules/search/search-service");
+const { listBankEntries, pageBankEntries } = await import("../../src/modules/banking/bank-entries");
+const { getReconciliationSnapshot, startReconciliation, tickEntries } = await import("../../src/modules/banking/reconciliation-service");
+const { listUnmatchedMovements } = await import("../../src/modules/banking/matching-service");
+const { REPORT_PRINTS } = await import("../../src/modules/reports/report-prints");
+const { reportCsv } = await import("../../src/modules/reports/report-export");
+const { listActivityLogs, listActivityLogValues } = await import("../../src/modules/activity-log/activity-log-service");
+const { getSystemSqlite } = await import("../../src/core/db/system");
 const { generateFtaAuditFile } = await import("../../src/modules/tax/faf-service");
 const { periodEnd } = await import("../../src/modules/payroll/payroll-periods");
 const advances = await import("../../src/modules/payroll/services/advance-service");
@@ -70,7 +79,7 @@ function books(name: string) {
   // A final settlement: gratuity out of what was set aside, the rest as an expense.
   const item = sqlite.prepare("SELECT account_id FROM payslip_items WHERE id = 'item-eosb-gratuity'").pluck().get() as string;
   savePayslip(b, u, { employeeId: yolanda, period: "2026-03", date: "2026-03-10", leavingDate: "2026-03-10", autoPost: true, lines: [{ itemId: "item-eosb-gratuity", type: "earnings", description: "Yolanda leaves", accountId: item, amountMinor: 9_000_000 }] } as never);
-  return { b, sqlite, zebedee, yolanda, january };
+  return { b, sqlite, zebedee, yolanda, january, bankAccountId };
 }
 type Sqlite = ReturnType<typeof books>["sqlite"];
 const lineTexts = (sqlite: Sqlite) => sqlite.prepare("SELECT jl.description FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id ORDER BY je.entry_number, jl.position").pluck().all() as string[];
@@ -91,17 +100,122 @@ test("no entry of payroll says whose it is", async () => {
   const references = sqlite.prepare("SELECT DISTINCT je.source_type || ' ' || COALESCE(jl.reference, '-') FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id").pluck().all() as string[];
   assert.deepEqual(references.filter((text) => !/^(payslip|salary_payment|employee_advance|gratuity)\S* (PS-\d+|SAL-\d+|ADV-\d+|January 2026)$/.test(text)), []);
 
-  // What a salesperson reads.
-  const seller = (await createAndAddBusinessUser(b, u, { name: "Seller", email: "seller@privacy.test", password: "password123", role: "standard", capabilities: capabilitiesForPreset("sales", moduleKeys) } as never)).userId;
-  const account = sqlite.prepare("SELECT account_id FROM payslip_items WHERE id = 'item-basic-salary'").pluck().get() as string;
-  const seen = JSON.stringify([
-    getGeneralLedger(b, seller, {} as never),
-    getReportDrilldown(b, seller, { kind: "account", accountId: account }),
-    getJournalEntry(b, seller, sqlite.prepare("SELECT id FROM journal_entries WHERE source_type = 'payslip' LIMIT 1").pluck().get() as string),
-  ]);
-  assert.match(seen, /1256789/);
-  assert.doesNotMatch(seen, PRIVATE);
   assert.doesNotMatch(JSON.stringify(generateFtaAuditFile(b, u, { dateFrom: "2026-01-01", dateTo: "2026-12-31" })), PRIVATE);
+});
+
+const reader = async (b: string, preset: "accountant" | "view_only" | "hr", email: string) =>
+  (await createAndAddBusinessUser(b, u, { name: preset, email, password: "password123", role: "standard", capabilities: capabilitiesForPreset(preset, moduleKeys) } as never)).userId;
+
+test("without the right to payroll, the books have one sum for each day, wherever they are read, and the totals tie out", async () => {
+  const { b, sqlite, january, bankAccountId, zebedee, yolanda } = books("One sum a day");
+  // Two people on one day at the bank.
+  for (const [employeeId, amountMinor] of [[zebedee, 111_100], [yolanda, 222_200]] as const) advances.saveAdvance(b, u, { employeeId, date: "2026-03-05", amountMinor, monthlyDeductionMinor: 10_000, deductFrom: "2026-04", bankAccountId } as never, "post");
+  const [bookkeeper, outside] = [await reader(b, "accountant", "keeper@privacy.test"), await reader(b, "view_only", "outside@privacy.test")];
+  const all = { dateFrom: "2026-01-01", dateTo: "2026-12-31" };
+  // Amounts one can tell a person by: each net pay, line, payment and advance.
+  const sums = new Set(sqlite.prepare("SELECT SUM(l.debit_minor) FROM journal_lines l JOIN journal_entries e ON e.id = l.journal_entry_id WHERE e.source_type GLOB 'payslip*' OR e.source_type GLOB 'salary*' OR e.source_type GLOB 'employee*' GROUP BY e.date, l.account_id UNION SELECT SUM(l.credit_minor) FROM journal_lines l JOIN journal_entries e ON e.id = l.journal_entry_id WHERE e.source_type GLOB 'payslip*' OR e.source_type GLOB 'salary*' OR e.source_type GLOB 'employee*' GROUP BY e.date, l.account_id").pluck().all() as number[]);
+  const single = [1_256_789, 700_000, 111_100, 222_200, ...january.map((id) => getPayslipWithLines(b, u, id)!.payslip.netAmountMinor)].filter((minor) => !sums.has(minor));
+  assert.ok(single.length >= 3, "the test's own amounts are apart from the sums");
+  const documents = /PS-\d|SAL-\d|ADV-\d|payslip|salary_payment|employee_advance/i;
+  const told = (what: unknown, text = JSON.stringify(what)) => {
+    assert.doesNotMatch(text, documents);
+    assert.doesNotMatch(text, PRIVATE);
+    for (const minor of single) assert.ok(!text.includes(String(minor)) && !text.includes((minor / 100).toFixed(2)), `${minor} in ${text.slice(0, 80)}`);
+  };
+
+  const filters = { dateFrom: "2026-01-02", dateTo: "2026-12-31" };
+  const [full, short] = [getLedgerByAccount(b, u, filters), getLedgerByAccount(b, bookkeeper, filters)];
+  const totals = (accounts: typeof full) => accounts.map(({ id, openingMinor, debitMinor, creditMinor, closingMinor }) => [id, openingMinor, debitMinor, creditMinor, closingMinor]);
+  assert.deepEqual(totals(short), totals(full), "each account opens, moves and closes the same");
+  assert.ok(short.flatMap((account) => account.entries).length < full.flatMap((account) => account.entries).length);
+  for (const account of short) {
+    const days = account.entries.filter((row) => row.source_type === "payroll").map((row) => row.date);
+    assert.equal(days.length, new Set(days).size, "one a day");
+  }
+  told(short);
+  assert.throws(() => told(full), "the check itself finds single amounts");
+  assert.deepEqual(getGeneralLedger(b, u, filters).filter((row) => /^(payslip|salary|employee)/.test(row.source_type)).length > 4, true, "with the right, each entry");
+
+  // The window behind an amount, for every kind and account a payroll entry is on.
+  const accounts = sqlite.prepare("SELECT DISTINCT l.account_id FROM journal_lines l JOIN journal_entries e ON e.id = l.journal_entry_id WHERE e.source_type GLOB 'payslip*' OR e.source_type GLOB 'salary*' OR e.source_type GLOB 'employee*'").pluck().all() as string[];
+  const asked = [...accounts.flatMap((accountId) => [{ kind: "account" as const, accountId, ...all }, { kind: "cash_pnl" as const, accountId, ...all }, { kind: "cash_flow" as const, lineKey: accountId, ...all }]), { kind: "profit" as const, ...all }];
+  let merged = 0;
+  for (const params of asked) {
+    const [mine, theirs] = [getReportDrilldown(b, bookkeeper, params), getReportDrilldown(b, u, params)];
+    assert.equal(mine.totalNetMinor, theirs.totalNetMinor);
+    assert.equal(mine.rows.reduce((sum, row) => sum + row.netMinor, 0), theirs.rows.reduce((sum, row) => sum + row.netMinor, 0), JSON.stringify(params));
+    assert.ok(mine.rows.every((row) => row.sourceType !== "payroll" || row.href === null));
+    merged += theirs.rows.length - mine.rows.length;
+    told(mine);
+  }
+  assert.ok(merged > 0);
+
+  // Journal: the list, its search, filters and CSV; an entry by its address; what Ctrl+K finds.
+  for (const user of [bookkeeper, outside]) {
+    const [mine, theirs] = [listDocuments("journal", b, user, {}, { all: true }), listDocuments("journal", b, u, {}, { all: true })];
+    assert.deepEqual(mine.currencies[0].amounts, theirs.currencies[0].amounts, "the totals are the same");
+    told(mine.rows);
+    told(listDocuments("journal", b, user, {}).options);
+    assert.equal(listDocuments("journal", b, user, { q: "PS-0" }).total, 0);
+    assert.equal(listDocuments("journal", b, user, { type: "payslip" }).total, 0);
+    assert.ok(listDocuments("journal", b, user, { type: "payroll" }).total > 0);
+  }
+  const [entryId, entryNumber] = sqlite.prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'payslip' LIMIT 1").raw().get() as [string, string];
+  assert.ok(getJournalEntry(b, u, entryId));
+  assert.throws(() => getJournalEntry(b, bookkeeper, entryId), /right to view HR & payroll/);
+  assert.deepEqual(listDocumentJournals(b, bookkeeper, [{ type: "payslip", id: january[0] }]), []);
+  assert.equal(searchBusiness(b, u, entryNumber).some((found) => found.kind === "Journal entry"), true);
+  assert.deepEqual(searchBusiness(b, bookkeeper, entryNumber), []);
+  for (const text of ["Zebedee", "PS-0", "SAL-", "ADV-", "Z-1"]) assert.deepEqual(searchBusiness(b, bookkeeper, text), []);
+
+  // The bank account, page by page, and the report with its files.
+  const [bank, bankFull] = [listBankEntries(b, bookkeeper, { bankAccountId }), listBankEntries(b, u, { bankAccountId })];
+  told(bank);
+  assert.ok(bank.length < bankFull.length);
+  assert.equal(bank[0].balance_minor, bankFull[0].balance_minor, "the balance at the end is the bank's");
+  const paged = pageBankEntries(b, bookkeeper, { bankAccountId, sourceType: "salary_payment" }, { page: 1, pageSize: 10 });
+  assert.deepEqual([paged.rows.length > 0, paged.rows.every((row) => row.source_type === "payroll")], [true, true]);
+  assert.equal(listBankEntries(b, bookkeeper, { bankAccountId, q: "SAL-" }).length, 0);
+  const context = (userId: string) => ({ businessId: b, userId, currency: "AED", query: all, day: (iso: string) => iso, startMonth: 1 });
+  for (const report of ["general-ledger", "bank-transactions", "cash-flow-forecast", "trial-balance", "cash-flow-statement", "profit-loss"] as const) {
+    const print = REPORT_PRINTS[report].build(context(bookkeeper) as never);
+    assert.doesNotMatch(reportCsv(print), documents, report);
+    if (report === "general-ledger" || report === "bank-transactions") told(null, reportCsv(print).replaceAll(",", ""));
+  }
+
+  // Reconciling: the days, and no payment by itself.
+  sqlite.prepare("UPDATE bank_accounts SET is_cash_account = 0 WHERE id = ?").run(bankAccountId);
+  const reconciliation = startReconciliation(b, u, bankAccountId, { statementDate: "2026-12-31", statementEndingBalance: "0" } as never);
+  const snapshots = [getReconciliationSnapshot(b, bookkeeper, reconciliation), getReconciliationSnapshot(b, u, reconciliation)].map((snapshot) => snapshot!);
+  told(snapshots[0]);
+  assert.equal(snapshots[0].differenceMinor, snapshots[1].differenceMinor);
+  told(listUnmatchedMovements(b, bookkeeper, bankAccountId));
+  // A paper statement: the payroll of a day is ticked as a whole, and shows as one sum there too.
+  const day = snapshots[0].outstanding.find((entry) => entry.source_type === "payroll" && entry.date === "2026-03-05")!;
+  assert.equal(day.amount_minor, -333_300);
+  tickEntries(b, bookkeeper, bankAccountId, reconciliation, [day.journal_entry_id], true);
+  const [after, afterFull] = [getReconciliationSnapshot(b, bookkeeper, reconciliation)!, getReconciliationSnapshot(b, u, reconciliation)!];
+  assert.deepEqual([after.ticked.map((entry) => entry.amount_minor), afterFull.ticked.map((entry) => entry.amount_minor).sort()], [[-333_300], [-111_100, -222_200]]);
+  assert.equal(after.differenceMinor, afterFull.differenceMinor);
+  assert.equal(after.differenceMinor - snapshots[0].differenceMinor, 333_300);
+  told(after);
+  tickEntries(b, bookkeeper, bankAccountId, reconciliation, after.ticked.map((entry) => entry.journal_entry_id), false);
+  assert.equal(getReconciliationSnapshot(b, u, reconciliation)!.ticked.length, 0);
+
+  // The audit file: the same totals, a line a day.
+  const [mine, theirs] = [generateFtaAuditFile(b, bookkeeper, all), generateFtaAuditFile(b, u, all)];
+  assert.deepEqual([mine.totals.glDebitMinor, mine.totals.glCreditMinor], [theirs.totals.glDebitMinor, theirs.totals.glCreditMinor]);
+  assert.ok(mine.totals.glLinesCount < theirs.totals.glLinesCount);
+  told(null, mine.csvContent.replaceAll("Payroll Payable", ""));
+
+  // Somebody who had the right and lost it: what they did in payroll is gone from their activity log.
+  const former = await reader(b, "hr", "former@privacy.test");
+  saveEmployee(b, former, { name: "Quentin", joiningDate: "2026-01-01", payItems: [{ itemId: "item-basic-salary", amountMinor: 123_400 }] } as never);
+  assert.ok(listActivityLogs(b, former).logs.some((row) => row.entityType === "employee"));
+  const membership = getSystemSqlite().prepare("SELECT id FROM business_memberships WHERE user_id = ? AND business_id = ?").pluck().get(former, b) as string;
+  updateMembership(b, u, membership, "standard", capabilitiesForPreset("accountant", moduleKeys));
+  assert.deepEqual(listActivityLogs(b, former).logs.filter((row) => /Quentin|employee/i.test(JSON.stringify(row))), []);
+  assert.ok(!listActivityLogValues(b, former).types.includes("employee"));
 });
 
 test("gratuity is one entry line for the month, whoever it is for", () => {

@@ -5,7 +5,7 @@ import { afterOldEntryVoided } from "@/modules/payroll/services/payroll-control-
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { formatMoney } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -373,7 +373,7 @@ export function voidManualJournal(businessId: string, userId: string, journalId:
 }
 
 export function deleteManualJournal(businessId: string, userId: string, journalId: string) {
-  assertMutationPermission(businessId, userId, "accounting", "delete");
+  assertDeleteDraftPermission(businessId, userId, "accounting", journalId);
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   let files: string[] = [];
   sqlite.transaction(() => {

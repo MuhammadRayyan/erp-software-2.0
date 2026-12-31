@@ -41,7 +41,7 @@ export default async function ProfitAndLossReportPage({
   const filters = await searchParams;
   const basis = filters.basis === "cash" ? "cash" : "accrual";
   const compareMode = filters.compareMode || "none";
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "financials");
 
   const periods = resolveComparativePnlPeriods({
     dateFrom: filters.dateFrom,

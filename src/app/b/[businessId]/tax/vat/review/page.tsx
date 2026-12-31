@@ -20,7 +20,7 @@ function sourceHref(businessId: string, type: string, id: string) {
 
 export default async function VatReviewPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
-  const { user } = await requireModule(businessId, "reports");
+  const { user } = await requireModule(businessId, "financials");
   const rows = [
     ...listVatReviewItems(businessId, user.id),
     ...listVatFromAbroad(businessId, user.id),

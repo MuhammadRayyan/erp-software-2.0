@@ -9,7 +9,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
   const { businessId } = await params;
   const { session, access, error: authError } = await requireApiAuth(request, {
     businessId,
-    module: "reports",
+    module: "financials",
     action: "export",
   });
   if (authError || !session || !access) return authError;

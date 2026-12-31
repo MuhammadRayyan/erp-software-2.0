@@ -180,7 +180,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
       )}
       {cashWarning && <Callout tone="warning" className="mb-5">{cashWarning}</Callout>}
       {availableCredits.length > 0 && (
-        <PartyCreditBanner businessId={businessId} side="supplier" documentId={invoiceId} documentNumber={name} partyName={supplier.name} currencyCode={currency} unusedMinor={availableCredits.reduce((sum, credit) => sum + credit.unallocatedMinor, 0)} />
+        <PartyCreditBanner businessId={businessId} side="supplier" documentId={invoiceId} partyName={supplier.name} currencyCode={currency} unusedMinor={availableCredits.reduce((sum, credit) => sum + credit.unallocatedMinor, 0)} />
       )}
       <DocumentViewLayout
         data={viewBundle.data}
