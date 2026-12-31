@@ -34,6 +34,7 @@ import {
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 import type { MadeMeanwhile } from "@/modules/documents/made-meanwhile";
+import { stoppedEdit } from "@/modules/documents/engine/job-documents";
 import { cleanPartChoice, type InvoicePartChoice, type InvoicePartOf, type InvoiceSourceIds } from "@/modules/documents/invoice-part";
 import { purchaseInvoiceMeanwhile, purchaseInvoicePart } from "./bill-start";
 
@@ -75,7 +76,7 @@ export async function savePurchaseInvoiceAction(
     try {
       id = savePurchaseInvoice(businessId, user.id, parsed.data, intent, invoiceId ?? undefined);
     } catch (error) {
-      const meanwhile = purchaseInvoiceMeanwhile(businessId, user.id, parsed.data, error);
+      const meanwhile = invoiceId ? stoppedEdit(error) : purchaseInvoiceMeanwhile(businessId, user.id, parsed.data, error);
       if (meanwhile) return meanwhile;
       throw error;
     }

@@ -1,5 +1,6 @@
 import { EditLockNotice } from "@/components/documents/held-fields";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
+import { TOLD_NOTHING } from "@/modules/documents/engine/job-documents";
 import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
@@ -80,7 +81,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
         currencies={currencySettings.currencies.filter((currency) => currency.is_active || currency.code === record.invoice.currencyCode).map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit }))}
         rates={currencySettings.rates.map((rate) => ({ id: rate.id, currencyCode: rate.currency_code, rateDate: rate.rate_date, rateToBase: rate.rate_to_base, source: rate.source, sourceReference: rate.source_reference }))}
         initial={{
-          version: recordVersion(businessId, user.id, "purchase_invoices", invoiceId),
+          version: recordVersion(businessId, user.id, "purchase_invoices", invoiceId), known: TOLD_NOTHING,
           // Preview totals with the VAT method the posted document was calculated with (D3).
           ...({ calculationVersion: record.invoice.documentStatus === "posted" ? record.invoice.calculationVersion : 2 } as object),
           currencyCode: record.invoice.currencyCode,

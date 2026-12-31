@@ -47,6 +47,7 @@ export type InvoiceActionResult = {
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 import type { MadeMeanwhile } from "@/modules/documents/made-meanwhile";
+import { stoppedEdit } from "@/modules/documents/engine/job-documents";
 import { cleanPartChoice, type InvoicePartChoice, type InvoicePartOf, type InvoiceSourceIds } from "@/modules/documents/invoice-part";
 import { salesInvoiceMeanwhile, salesInvoicePart } from "./invoice-start";
 const customFieldValuesSchema = z.record(z.string(), z.string()).optional();
@@ -129,6 +130,8 @@ export async function updateInvoiceAction(
     before = recordStatus(businessId, user.id, "sales_invoices", invoiceId);
     updateInvoice(businessId, user.id, invoiceId, parsed.data, intent, parsedCustomFields.data);
   } catch (error) {
+    const stopped = stoppedEdit(error);
+    if (stopped) return stopped;
     return { error: actionErrorMessage(error, "The invoice could not be updated. Your entries are still here."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) };
   }
   const updated = getInvoice(businessId, userId, invoiceId);
