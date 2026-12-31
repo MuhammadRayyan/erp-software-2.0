@@ -164,7 +164,7 @@ export function assertAdvanceDeduction(sqlite: Sqlite, input: { advanceId: strin
     .get(input.advanceId) as { number: string; employeeId: string; date: string; status: AdvanceStatus; accountId: string } | undefined;
   if (!advance) throw new Error("An advance on this payslip no longer exists. Remove its line.");
   if (advance.employeeId !== input.employeeId) throw new Error(`Advance ${advance.number} belongs to another employee. Remove its line.`);
-  if (advance.status !== "posted") throw new Error(`Advance ${advance.number} is ${advance.status === "void" ? "void" : "still a draft"}. Remove its line.`);
+  if (advance.status !== "posted") throw new Error(`Advance ${advance.number} is ${advance.status === "void" ? "cancelled" : "still a draft"}. Remove its line.`);
   if (advance.date > input.date) throw new Error(`Advance ${advance.number} was given on ${formatDate(advance.date)}, after this payslip's date. Remove its line, or date the payslip later.`);
   const balance = openAdvances(sqlite, { period: "9999-12", employeeId: input.employeeId, excludePayslipId: input.excludePayslipId }).find((row) => row.id === input.advanceId)?.balanceMinor ?? 0;
   if (input.amountMinor > balance) throw new Error(`Advance ${advance.number} has less left than this payslip deducts. Lower the deduction.`);

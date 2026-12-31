@@ -119,7 +119,7 @@ const CUSTOMER: Form = {
   name: "customer",
   path: "/customers/new",
   fill: (page, mark) => page.getByLabel("Customer name").fill(mark),
-  button: "Save customer",
+  button: "Save",
   saved: "SELECT count(*) AS n FROM customers WHERE name = ?",
 };
 const OTHERS: Form[] = [
@@ -134,7 +134,7 @@ const OTHERS: Form[] = [
     name: "supplier",
     path: "/suppliers/new",
     fill: (page, mark) => page.getByLabel("Supplier name").fill(mark),
-    button: "Save supplier",
+    button: "Save",
     saved: "SELECT count(*) AS n FROM suppliers WHERE name = ?",
   },
   {
@@ -152,14 +152,14 @@ const OTHERS: Form[] = [
     name: "project",
     path: "/projects/new",
     fill: (page, mark) => page.getByLabel("Project name").fill(mark),
-    button: "Create project",
+    button: "Save",
     saved: "SELECT count(*) AS n FROM projects WHERE name = ?",
   },
   {
     name: "cash account",
     path: "/banking/accounts/new?type=cash",
     fill: (page, mark) => page.getByLabel("Account name").fill(mark),
-    button: "Create cash account",
+    button: "Save",
     saved: "SELECT count(*) AS n FROM bank_accounts WHERE name = ?",
   },
   {
@@ -227,14 +227,14 @@ const OTHERS: Form[] = [
       await page.getByLabel("Code").fill(`L${Date.now()}`);
       await page.getByLabel("Name").fill(mark);
     },
-    button: "Create location",
+    button: "Save",
     saved: "SELECT count(*) AS n FROM inventory_locations WHERE name = ?",
   },
   {
     name: "item",
     path: "/inventory/items/new",
     fill: (page, mark) => page.getByLabel(/^Item name/).fill(mark),
-    button: "Create item",
+    button: "Save",
     saved: "SELECT count(*) AS n FROM inventory_items WHERE name = ?",
   },
   {
@@ -368,7 +368,7 @@ test("add supplier on an uploaded bill: clicking until the dialog is gone adds o
   await page.goto(`/b/${own.businessId}/purchases/invoices/new?scanId=${scanId}`);
   await page.getByRole("button", { name: "Add supplier", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New supplier" });
-  await keepClicking(dialog.getByRole("button", { name: "Save supplier", exact: true }));
+  await keepClicking(dialog.getByRole("button", { name: "Save", exact: true }));
   await expect(dialog).toBeHidden();
   await page.waitForTimeout(SECOND_SAVE_MS);
   expect(count("SELECT count(*) AS n FROM suppliers WHERE name = ?", mark)).toBe(1);
@@ -380,7 +380,7 @@ test("a refused save can be corrected and saved", async ({ page }) => {
     await page.goto(`/b/${own.businessId}/inventory/locations/new`);
     await page.getByLabel("Name").fill(`${name} ${code}`);
     await page.getByLabel("Code").fill(code);
-    const create = page.getByRole("button", { name: "Create location", exact: true });
+    const create = page.getByRole("button", { name: "Save", exact: true });
     await create.click();
     if (savedAs !== code) {
       await expect(page.getByText(`Location code ${code} is already used`)).toBeVisible();

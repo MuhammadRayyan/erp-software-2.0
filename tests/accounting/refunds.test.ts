@@ -163,7 +163,7 @@ test("what a refund refuses, and nothing is left behind", () => {
     [[mine], { amount: "49.99" }, /must be the AED 50\.00 taken from the credits/],
     [[mine], { date: "2026-03-09" }, /cannot be dated before REC-/],
     [[mine], { bankAccountId: dollars.ledger }, /USD bank account can only refund in USD/],
-    [[mine], { bankAccountId: income }, /Choose a bank or cash account from Accounts/],
+    [[mine], { bankAccountId: income }, /Choose an account from Bank & cash/],
     [[mine], { partyId: other }, /belongs to another customer/],
     [[from("payment", receipt.id, "0.00")], {}, /greater than zero|Enter/],
     [[from("payment", receipt.id, "-5.00")], {}, /./],

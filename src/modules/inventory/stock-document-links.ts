@@ -1,3 +1,4 @@
+import { statusLabel } from "@/lib/status-label";
 import type Database from "better-sqlite3";
 
 /**
@@ -22,7 +23,7 @@ export function assertLinkedDocument(sqlite: Database.Database, link: LinkedDocu
   const row = sqlite.prepare(`SELECT ${link.party} AS party, ${link.status} AS status FROM ${link.table} WHERE id = ?`).get(link.id) as { party: string; status: string } | undefined;
   const who = link.party === "customer_id" ? "customer" : "supplier";
   if (!row || row.party !== link.partyId) throw new Error(`Choose a ${link.label} for the selected ${who}.`);
-  if (link.allowed && !link.allowed.includes(row.status)) throw new Error(`This ${link.label} is ${row.status.replaceAll("_", " ")} and can't be linked.`);
+  if (link.allowed && !link.allowed.includes(row.status)) throw new Error(`This ${link.label} is ${statusLabel(row.status).toLowerCase()} and can't be linked.`);
 }
 
 /**

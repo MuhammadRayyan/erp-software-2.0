@@ -43,7 +43,7 @@ test("a new business: plain account names, accountants' own words kept, and what
   const folded = unused();
   for (const id of ["acct-pdc-receivable-1120", "acct-pdc-payable-2020", "acct-payroll-payable-2200", "acct-inventory-1210"]) assert.ok(folded.includes(id), id);
   for (const id of ["acct-sales-4000", "acct-purchases-6100", "acct-ar-1100", "acct-bank-1010"]) assert.ok(!folded.includes(id), id);
-  assert.deepEqual(steps(), { company: false, bank: false, customer: false, invoice: false, email: false, logo: false });
+  assert.deepEqual(steps(), { company: false, bank: false, customer: true, invoice: false, email: false, logo: false });
 });
 
 const customerId = idOf(createCustomer(b, u, { name: "Falcon Cooling", isActive: true }));

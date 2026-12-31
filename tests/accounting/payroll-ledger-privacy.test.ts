@@ -206,7 +206,7 @@ test("without the right to payroll, the books have one sum for each day, whereve
   const [mine, theirs] = [generateFtaAuditFile(b, bookkeeper, all), generateFtaAuditFile(b, u, all)];
   assert.deepEqual([mine.totals.glDebitMinor, mine.totals.glCreditMinor], [theirs.totals.glDebitMinor, theirs.totals.glCreditMinor]);
   assert.ok(mine.totals.glLinesCount < theirs.totals.glLinesCount);
-  told(null, mine.csvContent.replaceAll("Payroll Payable", ""));
+  told(null, mine.csvContent.replaceAll("Salaries to pay", ""));
 
   // Somebody who had the right and lost it: what they did in payroll is gone from their activity log.
   const former = await reader(b, "hr", "former@privacy.test");

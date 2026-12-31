@@ -57,7 +57,7 @@ test("Ctrl+K finds the payroll pages by the words people use", () => {
   })) for (const word of words) assert.deepEqual(found(word), [label], word);
   assert.ok(found("payroll").includes("Payslips"));
   assert.deepEqual(found("form 201"), ["UAE VAT return"], "the words that were in the shell still work");
-  assert.ok(found("writeoff").includes("Stock adjustments") && found("unrealized").includes("FX revaluation"));
+  assert.ok(found("writeoff").includes("Stock adjustments"));
 });
 
 const row: EmployeeListRow = {

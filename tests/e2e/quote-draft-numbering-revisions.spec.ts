@@ -90,6 +90,6 @@ test.describe("Quote draft numbering and revisions", () => {
     await expect(page.locator("main").getByText("Declined", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "More" }).click();
     await page.getByRole("menuitem", { name: "Reopen" }).click();
-    await expect(page.locator("main").getByText("Sent", { exact: true })).toBeVisible();
+    await expect(page.locator("main").getByText("Issued", { exact: true })).toBeVisible();
   });
 });

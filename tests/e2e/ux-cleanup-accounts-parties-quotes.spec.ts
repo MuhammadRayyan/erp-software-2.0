@@ -68,7 +68,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
 
     const name = `UX Cleanup Customer ${Date.now()}`;
     await page.getByLabel(/Customer name/).fill(name);
-    await page.getByRole("button", { name: "Save customer" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("heading", { name })).toBeVisible();
 
     // The section itself, as a link from an e-invoice opens it.
@@ -151,7 +151,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
   test("Accounts: renamed screens, bank/cash choice, no GL or code fields, IBAN required", async ({ page }) => {
     const businessId = demoBusinessId();
     await page.goto(`/b/${businessId}/banking/accounts`);
-    await expect(page.getByRole("heading", { name: "Accounts", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Bank & cash", exact: true })).toBeVisible();
     await expect(page.getByText("Bank and cash accounts")).toHaveCount(0);
     for (const gone of ["Post-Dated Cheques", "Liquidity Forecast", "Transfer"]) {
       await expect(page.locator("main").getByRole("link", { name: gone, exact: true })).toHaveCount(0);
@@ -176,10 +176,10 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     const bankName = `UX Bank ${Date.now()}`;
     await page.getByLabel("Account name").fill(bankName);
     await page.getByLabel("IBAN").fill("AE00 0000");
-    await page.getByRole("button", { name: "Create bank account" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText(/Enter a valid IBAN/)).toBeVisible();
     await page.getByLabel("IBAN").fill(freshIban());
-    await page.getByRole("button", { name: "Create bank account" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("heading", { name: bankName })).toBeVisible();
     await expect(page.getByRole("link", { name: "Transfer", exact: true })).toBeVisible();
 
@@ -189,7 +189,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     await expect(page.getByLabel("IBAN")).toHaveCount(0);
     const cashName = `UX Cash ${Date.now()}`;
     await page.getByLabel("Account name").fill(cashName);
-    await page.getByRole("button", { name: "Create cash account" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("heading", { name: cashName })).toBeVisible();
 
     await page.goto(`/b/${businessId}/banking/transfers/new`);

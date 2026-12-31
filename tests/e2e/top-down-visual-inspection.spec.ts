@@ -113,7 +113,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await emailInput.fill('not-a-valid-email');
 
     // The form validates on submit (blur validation shifted the Save button mid-click).
-    await page.getByRole('button', { name: 'Save customer' }).click();
+    await page.getByRole('button', { name: "Save", exact: true }).click();
     await expect(emailInput).toHaveAttribute('aria-invalid', 'true');
     const emailError = page.locator('p.field-error:has-text("email")');
     await expect(emailError).toBeVisible();

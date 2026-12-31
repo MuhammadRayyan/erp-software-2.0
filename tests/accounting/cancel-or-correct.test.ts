@@ -271,7 +271,7 @@ approvalTest("rights and approval: nobody cancels alone what they could not have
   assert.equal(statusOf(id), "posted");
 
   const billId = bill();
-  assert.deepEqual(plan("purchases", billId, poster).outcomes.map((entry) => entry.blocked), ["You don't have the right to void purchase invoices. Ask someone who does."], "a debit note is no way round it");
+  assert.deepEqual(plan("purchases", billId, poster).outcomes.map((entry) => entry.blocked), ["You don't have the right to cancel purchase invoices. Ask someone who does."], "a debit note is no way round it");
   closed([billId], () => assert.equal(outcome("purchases", billId, "cancel", "note", bound)!.blocked, "Ask an approver to cancel this purchase invoice."));
   run("sales", id, "cancel", "note", "Not needed", poster);
 });
@@ -413,7 +413,7 @@ test("a delivery note or goods receipt on a cancelled invoice says how to invoic
   const free = debited([{ ...work, description: "Cleaning" }]);
   assert.deepEqual([advice(free.receiptId), offered("purchases", free.billId)], [copyIt, ["copy:none"]]);
   const stock = debited([{ itemId: newItem("Consulting"), description: "Consulting", quantity: "1" }]);
-  assert.deepEqual([advice(stock.receiptId), offered("purchases", stock.billId)], ["To invoice these goods again, void its debit note, then use Refund or cancel on it.", ["copy:none blocked"]]);
+  assert.deepEqual([advice(stock.receiptId), offered("purchases", stock.billId)], ["To invoice these goods again, cancel its debit note, then use Refund or cancel on it.", ["copy:none blocked"]]);
 });
 
 test("a bill in a closed period: a full debit note, and its copy takes the supplier's number and receipts over", () => {
@@ -452,7 +452,7 @@ test("a bill in a closed period: a full debit note, and its copy takes the suppl
   assert.equal(bills.getPurchaseInvoice(b, u, id)!.cancelledBy.length, 0);
 });
 
-const NO_DEBIT_NOTE = "It has inventory items, and a debit note can't take their cost off the inventory account. Reopen the closed period or VAT return, then void it.";
+const NO_DEBIT_NOTE = "It has inventory items, and a debit note can't take their cost off the inventory account. Reopen the closed period or VAT return, then cancel it.";
 
 test("a bill with stock: never by debit note, and a receipt made from it goes first", () => {
   const start = gap();

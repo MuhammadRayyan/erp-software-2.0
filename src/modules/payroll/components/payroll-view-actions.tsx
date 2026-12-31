@@ -79,7 +79,7 @@ export function PayrollViewActions({ businessId, kind, id, number, status, pdfHr
           {status === "draft" && !needsApproval && <PostDocumentButton label={config.postLabel ?? `Post ${config.noun}`} success={config.postedText ?? `${config.type} posted`} action={() => config.post(businessId, id)} />}
         </>
       }
-      onVoid={status === "posted" ? { label: "Cancel", description: `${config.voidText}${isFinal ? " The leaving date stays on the employee." : ""}${voidNote ? ` ${voidNote}` : ""}`, action: () => run(config.void, `${config.type} cancelled`), held: voidHold && <HoldText {...voidHold} /> } : undefined}
+      onVoid={status === "posted" ? { label: `Cancel ${config.noun}`, description: `${config.voidText}${isFinal ? " The leaving date stays on the employee." : ""}${voidNote ? ` ${voidNote}` : ""}`, action: () => run(config.void, `${config.type} cancelled`), held: voidHold && <HoldText {...voidHold} /> } : undefined}
       onDelete={status === "draft" ? { label: "Delete draft", description: "This permanently removes the draft.", action: () => run(config.remove, "Draft deleted", () => router.push(listHref)) } : undefined}
     />
   );

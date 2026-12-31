@@ -43,7 +43,7 @@ const settings = sqlite.prepare(`
     default_bank_account_id AS bank
   FROM business_accounting_settings WHERE id = 'default'
 `).get() as { ar: string; ap: string; vat: string; input_vat: string; sales: string; purchases: string; bank: string };
-const operatingExpenses = (sqlite.prepare("SELECT id FROM accounts WHERE name = 'Operating Expenses'").get() as { id: string }).id;
+const operatingExpenses = (sqlite.prepare("SELECT id FROM accounts WHERE name = 'General expenses'").get() as { id: string }).id;
 
 const lines = (section: Section | null) => section?.groups.flatMap((group) => group.lines) ?? [];
 const names = (section: Section | null) => lines(section).map((line) => line.name);
@@ -64,15 +64,15 @@ const assertSectionTotals = (summary: Summary) => {
 
 test("a fresh business shows its whole chart at zero, feature accounts hidden, and balances", () => {
   const summary = getOverviewSummary(businessId, userId, {});
-  assert.deepEqual(names(summary.assets), ["Bank", "Cash", "Accounts Receivable", "Other Current Assets", "VAT Recoverable / Input VAT", "Fixed Assets"]);
+  assert.deepEqual(names(summary.assets), ["Bank", "Cash", "Accounts Receivable", "Other Current Assets", "VAT paid on purchases", "Fixed Assets"]);
   assert.deepEqual(summary.assets.groups.map((group) => group.label), ["Bank & cash", "Accounts receivable", "Current assets", "Fixed assets"]);
-  assert.deepEqual(names(summary.liabilities), ["Accounts Payable", "VAT Payable"]);
-  assert.deepEqual(names(summary.equity), ["Owner's Equity / Retained Earnings", "Profit this year"], "the profit always shows, last");
+  assert.deepEqual(names(summary.liabilities), ["Accounts Payable", "VAT charged on sales"]);
+  assert.deepEqual(names(summary.equity), ["Owner's money", "Profit this year"], "the profit always shows, last");
   assert.deepEqual(summary.equity.groups.map((group) => [group.label, Boolean(group.standalone)]), [["Equity", false], ["Profit this year", true]],
     "the profit is a line of its own after the equity groups; earlier years only when there is any");
   assert.deepEqual(names(summary.income), ["Sales", "Other Income"]);
   assert.deepEqual(names(summary.costOfSales), ["Cost of Sales"]);
-  assert.deepEqual(names(summary.expenses), ["General Purchases / Expenses", "Operating Expenses"]);
+  assert.deepEqual(names(summary.expenses), ["Purchases", "General expenses"]);
 
   // Payroll, post-dated cheques, foreign exchange and inventory wait for their feature.
   const shown = allLines(summary).map((line) => line.name).join("|");
@@ -208,8 +208,8 @@ test("a customer's unapplied payment shows as Customer credits, as on the Balanc
 
 test("feature accounts appear once the feature is set up", () => {
   const before = allLines(getOverviewSummary(businessId, userId, {})).map((line) => line.name);
-  assert.ok(!before.some((name) => name.includes("Payroll Payable")));
-  assert.ok(!before.some((name) => name.includes("Realized FX")));
+  assert.ok(!before.some((name) => name.includes("Salaries to pay")));
+  assert.ok(!before.some((name) => name.includes("Exchange ")));
 
   saveEmployee(businessId, userId, { name: "Overview Employee", isActive: true } as never);
   // A customer's currency follows their documents; a bank account's is set directly.
@@ -220,7 +220,7 @@ test("feature accounts appear once the feature is set up", () => {
 
   const after = getOverviewSummary(businessId, userId, {});
   const shown = allLines(after).map((line) => line.name);
-  for (const name of ["Payroll Payable", "Salaries & Wages Expense", "Employee Advances & Loans", "Realized FX Gain", "Realized FX Loss"]) {
+  for (const name of ["Salaries to pay", "Salaries", "Employee Advances & Loans", "Exchange gain", "Exchange loss"]) {
     assert.ok(shown.includes(name), `${name} shows once its feature is in use`);
   }
   assert.ok(!shown.some((name) => name.startsWith("Post-Dated")), "no cheques yet, so PDC accounts stay hidden");

@@ -366,7 +366,7 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
     const nameField = page.getByLabel(/customer name/i).first();
     const emailField = page.getByLabel(/email/i).first();
     await emailField.fill('not-an-email');
-    await page.getByRole('button', { name: 'Save customer' }).click();
+    await page.getByRole('button', { name: "Save", exact: true }).click();
     await expect(page.locator('text=Enter a customer name')).toBeVisible();
     await expect(page.locator('text=Enter a valid email')).toBeVisible();
 

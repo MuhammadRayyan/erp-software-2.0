@@ -52,6 +52,8 @@ const asCaptured = <T extends { variant: object }>(ctx: T): T => ({ ...ctx, vari
 function withoutMarkers(html: string): string {
   // The captured pages had no name for the PDF yet.
   html = html.replace(/<title>[^<]*<\/title>/, "");
+  // Nor were the bank accounts called Bank & cash, in the editor's note where the details are missing.
+  html = html.replace("IBAN under Bank &amp; cash)", "IBAN in Banking → Accounts)");
   let out = html.replace(/ data-section="[^"]*"/g, "").replace(RICH_TEXT_CSS, "").replace(IMAGES_CSS, "").replace(NO_SPACE_AFTER_LAST_CSS, "").replace(DETAIL_ROWS_CSS, "").replace(DIRECTION_CSS, "").replace(TOGETHER_CSS, "").replace(/<tr class="l-(keep|break)">/g, "<tr>").replace(/"l-stack l-(keep|break)"/g, '"l-stack"').replace(/\n\.l-items>tbody>tr>td\{vertical-align:middle\}/, "").replaceAll(' l-items"', '"');
   const open = "<div data-terms>";
   for (let at = out.indexOf(open); at >= 0; at = out.indexOf(open)) {

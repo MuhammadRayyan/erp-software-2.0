@@ -179,7 +179,7 @@ approvalTest("money that waits for approval is not posted onto an invoice that w
       if (change === "voided") s.voidInvoice(target); else s.editInvoice(target, other, "100.00");
 
       const noun = side === "customer" ? "receipt" : "payment";
-      const refusal = new RegExp(`INV-\\d+ ${change === "voided" ? "is void now" : `belongs to another ${side} now`}\\. (Reject this ${noun}, then edit it and take the invoice off|Edit this ${noun} and take the invoice off)\\.`.replace("INV-", side === "customer" ? "INV-" : "PI-"));
+      const refusal = new RegExp(`INV-\\d+ ${change === "voided" ? "is cancelled now" : `belongs to another ${side} now`}\\. (Reject this ${noun}, then edit it and take the invoice off|Edit this ${noun} and take the invoice off)\\.`.replace("INV-", side === "customer" ? "INV-" : "PI-"));
       const id = request().id;
       assert.throws(() => approveDocumentRequest(b, u, id), refusal);
       assert.equal(statusOf(s.paymentTable, waiting), "pending_approval");
@@ -466,7 +466,7 @@ test("a void invoice says why, once; a cancelled one offers nothing more to make
     run(alone, "cancel", "void", "Entered twice");
     const voided = text(await html(u, await open(p.invoice, { invoiceId: alone })));
     assert.match(voided, /AED 100\.00 Entered twice/);
-    assert.ok(!/Cancelled|0\.00 balance|\(reversed\)/.test(voided), voided);
+    assert.ok(!/0\.00 balance|\(reversed\)/.test(voided), voided);
 
     const wrong = s.invoice(who, "100.00");
     const { copyId } = run(wrong, "copy", "void", "Wrong quantity");

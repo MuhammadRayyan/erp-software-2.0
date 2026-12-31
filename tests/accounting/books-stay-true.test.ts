@@ -185,7 +185,7 @@ test("saving the opening balances keeps an account that is inactive or not sent;
   assert.equal(journalSourceHref(x.b, entry.source_type, entry.source_id), `/b/${x.b}/settings/opening-balances`);
   // A cost is what happened in a year, not something still there.
   x.bill([{ accountId: OPERATING, amount: "100" }]);
-  off(OPERATING, "Operating Expenses", "grp-operating-expenses");
+  off(OPERATING, "General expenses", "grp-operating-expenses");
   // A debt is said as a debt.
   const loan = A.createAccount(x.b, u, { name: "Loan", groupId: "grp-current-liabilities" });
   J.saveManualJournal(x.b, u, { date: DAY, lines: [{ accountId: COSTS, debit: "70" }, { accountId: loan, credit: "70" }] } as never, "post");
@@ -281,7 +281,7 @@ test("an account in use says so before Delete is pressed; the account for the ow
   const van = A.createAccount(x.b, u, { name: "Van", groupId: "grp-fixed-assets" });
   x.bill([{ accountId: van, amount: "10" }]);
   const left = (id: string) => stillOnAccount(row(id), row(id).balanceMinor, "AED")?.replace(/\u00a0/g, " ") ?? null;
-  assert.deepEqual([van, VAT_IN, "acct-ap-2000", rent, FIXED].map(left), ["Van still has AED 10.00. Move that to another account first.", "VAT Recoverable / Input VAT still has AED 1.00. Move that to another account first.", "Accounts Payable still has AED 21.00. Move that to another account first.", null, null]);
+  assert.deepEqual([van, VAT_IN, "acct-ap-2000", rent, FIXED].map(left), ["Van still has AED 10.00. Move that to another account first.", "VAT paid on purchases still has AED 1.00. Move that to another account first.", "Accounts Payable still has AED 21.00. Move that to another account first.", null, null]);
   assert.throws(() => A.deleteAccount(x.b, u, van), /it has transactions\. Van still has AED.10\.00\. Move that/);
   J.saveManualJournal(x.b, u, { date: DAY, lines: [{ accountId: FIXED, debit: "10" }, { accountId: van, credit: "10" }] } as never, "post");
   assert.equal(left(van), null);

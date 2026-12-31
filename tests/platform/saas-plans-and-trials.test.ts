@@ -549,7 +549,7 @@ test("TRIAL watermark on every renderer for trial accounts, absent otherwise", (
   }
   assert.equal(documentWatermark("posted", "COPY", true), "TRIAL", "trial wins over the business's own text");
   assert.equal(documentWatermark("posted", "COPY", false), "COPY");
-  assert.equal(documentWatermark("void", undefined, true), "VOID\nTRIAL");
+  assert.equal(documentWatermark("void", undefined, true), "CANCELLED\nTRIAL");
 });
 
 test("trial PDFs render through the real pipeline (Chromium)", async () => {

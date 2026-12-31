@@ -448,8 +448,8 @@ test("a line description takes bullets and bold text; plain lines stay plain", a
 
 test("the account transfers list is where money in and out was", async ({ page }) => {
   await page.goto(`/b/${demoBusinessId()}/overview`);
-  await page.getByRole("link", { name: "Account transfers" }).click();
-  await expect(page.locator("h1.page-title")).toHaveText("Account transfers");
+  await page.getByRole("link", { name: "Transfers" }).click();
+  await expect(page.locator("h1.page-title")).toHaveText("Transfers");
   await expect(page.getByText("Money in & out")).toHaveCount(0);
 });
 
