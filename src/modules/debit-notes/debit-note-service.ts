@@ -26,6 +26,7 @@ import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { assertNoteNotNeeded, debitNoteStockBlock, noteBaseTotal, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { supplierPaymentConfig } from "@/modules/supplier-payments/supplier-payment-service";
 import { assertNotAfterVoidedRefund } from "@/modules/settlement/credit-sources";
+import { takeBackClosedRests } from "@/modules/settlement/closed-rest-service";
 import { coverWithSourceNotes, undoSourceNoteFx } from "@/modules/settlement/note-credit";
 import { LinkedError } from "@/lib/document-links";
 import { assertNoteEditable, noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
@@ -459,6 +460,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       if (edit?.change !== "none") settleDebitedGoods(context.sqlite, { businessId, userId }, { billIds: [existingNote?.purchaseInvoiceId, data.purchaseInvoiceId] });
       // Made smaller, it leaves the bill open for what another of its notes has left.
       if (replace && figuresPosted && data.purchaseInvoiceId) coverWithSourceNotes(businessId, userId, context.sqlite, supplierPaymentConfig, [data.purchaseInvoiceId]);
+      if (figuresPosted && data.purchaseInvoiceId) takeBackClosedRests(businessId, userId, context.sqlite, supplierPaymentConfig, data.purchaseInvoiceId);
       // A bill debited in full no longer counts towards its purchase order.
       syncPurchaseOrderOfBill(context.sqlite, data.purchaseInvoiceId);
       if (replace && figuresPosted) assertBillStillHoldsNumber(context.sqlite, data.purchaseInvoiceId);

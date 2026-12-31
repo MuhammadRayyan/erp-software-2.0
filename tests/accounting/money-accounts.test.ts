@@ -87,7 +87,12 @@ function offered(b: string, currency = "AED") {
   };
 }
 function assertOneList(b: string, expected: string[], currency = "AED") {
-  for (const [place, names] of Object.entries(offered(b, currency))) assert.deepEqual([...names].sort(), [...expected].sort(), place);
+  // Receipts, payments, expenses and other income offer the owner's own money last; nothing else does.
+  const owner = ["receipt", "payment", "other"];
+  for (const [place, names] of Object.entries(offered(b, currency))) {
+    if (owner.includes(place)) assert.equal(names.pop(), "Owner's own money", place);
+    assert.deepEqual([...names].sort(), [...expected].sort(), place);
+  }
 }
 
 test("a new business has Bank and Cash under Accounts, and every form offers just those", () => {
@@ -147,7 +152,7 @@ test("migration 96: an old business finds its money under Accounts, once; no fig
   receive(BANK, "300");
   pay(CASH, "40");
   // As before: money on the built-in accounts, nothing under Accounts.
-  sqlite.exec("DELETE FROM bank_accounts");
+  sqlite.exec("DELETE FROM bank_accounts WHERE is_owner = 0");
   const before = getTrialBalance(b, u, {} as never);
   migrateWalkthroughRepairs(sqlite);
   assert.deepEqual(names(), ["Bank", "Cash"]);

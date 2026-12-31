@@ -30,7 +30,7 @@ import { RefundForm } from "./refund-form";
 import { getRefundFormData } from "./refund-form-data";
 
 export type MoneyFormQuery = Partial<Record<
-  "made" | "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "rate" | "date" | "reference" | "description"
+  "made" | "from" | "to" | "invoiceId" | "customerId" | "supplierId" | "statementLineId" | "bankAccountId" | "amount" | "currency" | "rate" | "bankAmount" | "date" | "reference" | "description"
   /** Other money to make a copy of. */
   | "copyOf",
   string
@@ -79,6 +79,7 @@ function startingValues(context: Context, kind: MoneyKind, options: FormOptions,
     exchangeRateDate: foreign ? "" : date,
     exchangeRateSource: foreign ? "" as const : "Base" as const,
     ...typedRate(currencyCode, date, context),
+    bankAmount: foreign && query.currency === currencyCode ? query.bankAmount ?? "" : "",
     reference: query.reference ?? "",
     description: query.description ?? "",
   };
@@ -116,11 +117,11 @@ const other = (type: "money_in" | "money_out") => (context: Context): Loaded => 
   const { businessId, userId, baseCurrency, query, bank, choice, listHref } = context;
   const form = getBankTransactionFormData(businessId, userId);
   const copy = query.copyOf ? copiedBankTransactionInput(businessId, userId, form, query.copyOf, type) : null;
-  if (copy) return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={copy} other={{ cancelHref: listHref }} /> };
+  if (copy) return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={copy} cancelHref={listHref} /> };
   const currency = form.bankAccounts.find((account) => account.id === bank?.id)?.currencyCode ?? baseCurrency;
   const initial = newBankTransactionInput(businessId, userId, form, { ...query, amount: amountIn(currency, query), type, bankAccountId: bank?.id });
   Object.assign(initial, typedRate(currency, initial.date, context));
-  return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={initial} other={{ choice, cancelHref: listHref }} /> };
+  return { form: <BankTransactionForm businessId={businessId} currency={baseCurrency} {...form} initial={initial} choice={choice} cancelHref={listHref} /> };
 };
 
 /** What employees are owed: their unpaid payslips, saved as a salary payment. */

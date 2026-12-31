@@ -1,3 +1,4 @@
+import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { withMade } from "@/lib/way-back";
 import { getBusinessDb } from "@/core/db/business";
@@ -69,7 +70,7 @@ export default async function NewSalesProformaPage({
           requestValue: "",
           requestIncludesVat: false,
           showFullValue: true,
-          amountsIncludeTax: source ? Boolean(source.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
+          amountsIncludeTax: source ? Boolean(source.amountsIncludeTax) : pricesIncludeVatByDefault(businessId, user.id, formDefaults),
           ...documentDiscountInputOf(source ?? undefined),
           ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: defaultTermsSections(form.termsOptions) }),
           lines: sourceLines.length

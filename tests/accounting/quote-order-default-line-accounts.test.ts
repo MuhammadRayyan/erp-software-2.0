@@ -69,7 +69,7 @@ test("quote/order lines have no account; invoices from them use the default acco
 });
 
 // A party's currency is no longer typed in: it follows its latest document.
-test("customer currency follows the latest document and credit limits are saved in minor units", async () => {
+test("a document leaves the customer's currency alone, and credit limits are saved in minor units", async () => {
   const seeded = await seedDemoData();
   const businessId = seeded.business.id;
   const userId = seeded.admin.id;
@@ -88,11 +88,11 @@ test("customer currency follows the latest document and credit limits are saved 
       lines: [{ description: "Export work", quantity: "1", unitPrice: "100", discountType: "none", discountValue: "0", taxCodeId: salesTax }],
     } as never, "draft");
     assert.ok(quoteId);
-    assert.equal(getCustomer(businessId, userId, customerId)?.defaultCurrencyCode, "USD");
+    assert.equal(getCustomer(businessId, userId, customerId)?.defaultCurrencyCode, seeded.business.currency);
   }
 
-  // Editing the customer keeps the tracked currency.
+  // Editing the customer without naming one keeps it.
   updateCustomer(businessId, userId, customerId, { name: "Currency Follow Customer LLC", creditLimit: "", isActive: true });
-  assert.equal(getCustomer(businessId, userId, customerId)?.defaultCurrencyCode, usd ? "USD" : seeded.business.currency);
+  assert.equal(getCustomer(businessId, userId, customerId)?.defaultCurrencyCode, seeded.business.currency);
   assert.equal(getCustomer(businessId, userId, customerId)?.creditLimitMinor, null);
 });

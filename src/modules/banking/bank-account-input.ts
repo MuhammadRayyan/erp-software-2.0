@@ -2,13 +2,15 @@ import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import { isValidIban, normalizeIban } from "./iban";
 
-const startingBalanceSchema = z.object({
+const startingBalanceFields = {
   /** In the account's own currency; a minus for money owed (a credit card, an overdraft). */
   amount: z.string().trim().max(30),
   date: z.iso.date("Choose the day"),
   /** Base currency for one of the account's; only in another currency. */
   rate: z.string().trim().max(30),
-});
+};
+/** `opened`: what the form opened with. The balance is only written when it was changed there. */
+const startingBalanceSchema = z.object({ ...startingBalanceFields, opened: z.object(startingBalanceFields).optional() });
 export type StartingBalanceInput = z.infer<typeof startingBalanceSchema>;
 
 export const bankAccountInputSchema = z.object({

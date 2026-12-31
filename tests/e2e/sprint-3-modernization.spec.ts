@@ -128,9 +128,10 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
 
     await page.goto(`/b/${f.businessId}/sales/receipts/new`);
     await selectComboboxByIndex(page, page.getByLabel(/^Customer\*?$/), 1);
-    await expect(page.getByRole("button", { name: "Pay oldest first" })).toBeVisible();
     await page.getByLabel(/^Amount received/).fill("140.00");
-    await page.getByRole("button", { name: "Pay oldest first" }).click();
+    // The amount fills the oldest invoice by itself, until a row is changed by hand.
+    await expect(page.getByLabel(/^For this invoice: /).first()).toHaveValue(/^(100|140)\.00$/);
+    await expect(page.getByRole("button", { name: "Pay oldest first" })).toHaveCount(0);
 
     await expect(page.getByText("Used on invoices")).toBeVisible();
     await expect(page.locator("text=140.00").first()).toBeVisible();

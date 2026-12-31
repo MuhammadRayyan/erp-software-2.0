@@ -298,9 +298,9 @@ export async function seedDemoData() {
   });
 
   const foreignCustomerId = listCustomers(business.id, admin.id).find((customer) => customer.name === "Orion Export Services")?.id
-    ?? createCustomer(business.id, admin.id, { name: "Orion Export Services", email: "finance@orion.example", phone: "+15550100", countryCode: "US" });
+    ?? createCustomer(business.id, admin.id, { name: "Orion Export Services", email: "finance@orion.example", phone: "+15550100", countryCode: "US", defaultCurrencyCode: "USD" });
   const foreignSupplierId = listSuppliers(business.id, admin.id).find((supplier) => supplier.name === "Meridian Components Inc.")?.id
-    ?? createSupplier(business.id, admin.id, { name: "Meridian Components Inc.", email: "billing@meridian.example", phone: "+15550110", countryCode: "US", notes: "Phase 9 foreign-currency demo Supplier", isActive: true });
+    ?? createSupplier(business.id, admin.id, { name: "Meridian Components Inc.", email: "billing@meridian.example", phone: "+15550110", countryCode: "US", defaultCurrencyCode: "USD", notes: "Phase 9 foreign-currency demo Supplier", isActive: true });
   const foreignSalesReference = "DEMO-FX-USD-SALES";
   const foreignSalesInvoice = findInvoiceByReference(business.id, admin.id, foreignSalesReference);
   const foreignSalesInvoiceId = foreignSalesInvoice?.id ?? createInvoice(business.id, admin.id, {

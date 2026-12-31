@@ -270,8 +270,8 @@ test("a revaluation is a line of the ageing's check; it says when its day has ch
   assert.deepEqual(fx.getFxRevaluationChange(b, user, run.id), { netAdjustmentMinor: 15_000, missingRates: [] });
 
   // Berlin's part names Berlin; the bank's part is about nobody.
-  const named = reports.getGeneralLedger(b, user, { dateTo: day }).filter((row) => row.source_type === "fx_revaluation").map((row) => [row.account_id, row.party_name]);
-  assert.deepEqual(named.filter(([account]) => account === euro.ledger || account === books.ar), [[books.ar, "Berlin"], [euro.ledger, null]]);
+  const named = reports.getGeneralLedger(b, user, { dateTo: day }).filter((row) => row.source_type.startsWith("fx_revaluation")).map((row) => [row.account_id, row.party_name]);
+  assert.deepEqual(named.filter(([account]) => account === euro.ledger || account === books.ar), [[euro.ledger, null], [books.ar, "Berlin"]]);
 
   // In a closed period nothing is taken back, and nothing half done stays.
   setFinancialLockDate(b, user, day);
@@ -300,9 +300,9 @@ test("a revaluation done again leaves one entry ahead, not four", () => {
   const later = () => [countLaterEntries(b, user, "all"), reports.countLaterLedgerEntries(b, user, {}), getCashFlowForecast(b, user).inflows.length + getCashFlowForecast(b, user).outflows.length];
   assert.deepEqual(later(), [0, 0, 1], "the open invoice");
   const run = fx.postFxRevaluation(b, user, { date: today, rates: { EUR: "4.30" } });
-  assert.deepEqual(later(), [1, 1, 2], "it is taken back tomorrow");
+  assert.deepEqual(later(), [1, 1, 1], "the invoice's part is taken back tomorrow, the bank's stays");
   const again = fx.redoFxRevaluation(b, user, run.id);
-  assert.deepEqual(later(), [1, 1, 2]);
+  assert.deepEqual(later(), [1, 1, 1]);
   fx.redoFxRevaluation(b, user, again.id);
   books.invoice(customer, "50", ahead(14));
   assert.deepEqual(later().slice(0, 2), [2, 2]);

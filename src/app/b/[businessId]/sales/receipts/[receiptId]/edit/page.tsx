@@ -31,7 +31,7 @@ export default async function EditReceiptPage({ params }: { params: Promise<{ bu
       <ReceiptForm
         businessId={businessId}
         {...form}
-        initial={receiptToInput(record, minorUnitOf(record.receipt.currency_code))}
+        initial={receiptToInput(record, minorUnitOf(record.receipt.currency_code), minorUnitOf(access.business.currency))}
       />
     </div>
   );

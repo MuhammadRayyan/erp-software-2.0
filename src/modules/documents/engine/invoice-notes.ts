@@ -142,12 +142,12 @@ export function noteVoidBlock(sqlite: Sqlite, side: NoteSide, invoice: { id: str
     : `${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}. Use ${CANCEL_OR_CORRECT}.`;
 }
 
-/** What is applied to an invoice from elsewhere: receipts (payments), and notes issued against other invoices. */
+/** What is applied to an invoice from elsewhere: receipts (payments), and notes issued against other invoices. A rest that wasn't worth chasing was never paid. */
 function paidOn(sqlite: Sqlite, side: NoteSide, invoiceId: string): { amountMinor: number; link: DocumentLink }[] {
   const t = sideSql[side.party];
   const payment = sourceSql(side.party, "payment");
   const rows = sqlite.prepare(`
-    SELECT p.id, p.${t.paymentNumberColumn} AS number, SUM(${payment.allocationForeignExpr}) AS amount, 1 AS paid FROM ${t.paymentAllocationTable} a INNER JOIN ${t.paymentTable} p ON p.id = a.${t.paymentAllocationColumn}
+    SELECT p.id, p.${t.paymentNumberColumn} AS number, SUM(${payment.allocationForeignExpr}) - CASE WHEN p.closed_as = 'write_off' AND p.closed_document_id = @id THEN p.closed_minor ELSE 0 END AS amount, 1 AS paid FROM ${t.paymentAllocationTable} a INNER JOIN ${t.paymentTable} p ON p.id = a.${t.paymentAllocationColumn}
     WHERE a.${t.allocationDocumentColumn} = @id AND p.document_status = 'posted' GROUP BY p.id
     UNION ALL SELECT n.id, n.${side.numberColumn}, a.amount_minor, 0 FROM ${side.allocations} a INNER JOIN ${side.notes} n ON n.id = a.${side.allocationNote}
     WHERE a.${side.allocationInvoice} = @id AND n.document_status = 'posted' AND n.${side.invoiceColumn} IS NOT @id`).all({ id: invoiceId }) as { id: string; number: string; amount: number; paid: number }[];

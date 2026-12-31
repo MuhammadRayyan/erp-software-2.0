@@ -20,7 +20,7 @@ import { keptRecords, type KeptFrom } from "@/modules/documents/engine/kept-reco
 import { buyerOnSave, logBuyerDetails } from "@/modules/documents/engine/buyer-details";
 import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { invoiceLineProjects, moveNotesWithInvoice } from "@/modules/documents/engine/note-project";
-import { assertKnowsJob, invoiceJob, salesInvoiceLinks } from "@/modules/documents/engine/job-documents";
+import { assertEditBillsOnce, assertKnowsJob, invoiceJob, salesInvoiceLinks } from "@/modules/documents/engine/job-documents";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertNoteNotNeeded, assertSettledStillFits, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
@@ -70,6 +70,7 @@ import { typedRateNote } from "@/modules/currency/rates";
 import { correctedCopyRate, moveToRate, rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
+import { takeBackClosedRests } from "@/modules/settlement/closed-rest-service";
 import { coverWithSourceNotes } from "@/modules/settlement/note-credit";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { paymentStatusOf, type PaymentStatus } from "@/modules/shared/payment-status";
@@ -1370,6 +1371,8 @@ export function updateInvoice(
         assertNoteNotNeeded(context.sqlite, SALES_NOTES, invoiceId);
         // A higher total is covered by what its own credit notes have left.
         coverWithSourceNotes(businessId, userId, context.sqlite, receiptConfig, [invoiceId]);
+        // A lower one no longer needs all of what was closed without money.
+        takeBackClosedRests(businessId, userId, context.sqlite, receiptConfig, invoiceId);
       }
     }
     if (buyer.changed) logBuyerDetails(context.sqlite, businessId, { userId }, "sales_invoice", invoiceId, documentNumber);
@@ -1377,6 +1380,7 @@ export function updateInvoice(
     // Both the order it is on now and the one it left follow the change (once posted, the invoice counts).
     syncSalesOrderInvoicing(context.sqlite, effectiveSalesOrderId);
     if (current.salesOrderId && current.salesOrderId !== effectiveSalesOrderId) syncSalesOrderInvoicing(context.sqlite, current.salesOrderId);
+    assertEditBillsOnce(context.sqlite, SALES_FULFILMENT, invoiceId, data.known, { net: current.subtotalMinor, orderId: current.salesOrderId });
   });
 
   const formattedTotal = minorToCurrencyInput(totals.totalMinor, rate.currencyMinorUnit);

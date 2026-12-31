@@ -139,6 +139,10 @@ type SupplierPaymentDetailRecord = {
   base_amount_minor: number;
   released_carrying_amount_minor: number;
   realized_fx_amount_minor: number;
+  closed_minor: number;
+  base_closed_minor: number;
+  closed_as: "write_off" | null;
+  closed_document_id: string | null;
   reference: string | null;
   description: string | null;
   document_status: "draft" | "pending_approval" | "posted" | "void";

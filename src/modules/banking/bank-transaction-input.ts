@@ -1,6 +1,7 @@
 import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
+import { normalizeTrnInput, validateUaeTrn } from "@/modules/tax/trn-validation";
 import { emirates } from "@/modules/tax/uae-vat-config";
 
 const optionalUuid = z.union([z.literal(""), z.string().uuid()]).optional().default("");
@@ -18,6 +19,9 @@ export const bankTransactionInputSchema = z.object({
   type: z.enum(["money_in", "money_out"]),
   /** Who the money is from or for: neither a customer nor a supplier here, so just a name. */
   contactName: z.string().trim().max(200).optional().default(""),
+  /** Of an expense with VAT: the supplier's, as on the receipt that proves the claim. */
+  contactTrn: z.string().trim().max(50).refine((value) => !value || validateUaeTrn(value).validFormat, "A TRN has 15 digits and starts with 1")
+    .transform((value) => (value ? normalizeTrnInput(value) : "")).optional().default(""),
   reference: z.string().trim().max(100).optional().default(""),
   /** Typed once: here or on a line. */
   description: z.string().trim().max(300).optional().default(""),

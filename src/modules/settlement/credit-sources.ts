@@ -191,6 +191,13 @@ export function listOpenCredits(sqlite: Database.Database, side: PartySide, part
     .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
 }
 
+/** What the posted notes issued against an invoice have left together. */
+export function ownNoteCreditMinor(sqlite: Database.Database, side: PartySide, documentId: string): number {
+  const t = sideSql[side];
+  const notes = sqlite.prepare(`SELECT id FROM ${t.noteTable} WHERE ${t.noteSourceColumn} = ? AND document_status = 'posted'`).pluck().all(documentId) as string[];
+  return notes.reduce((sum, noteId) => sum + Math.max(0, getCreditState(sqlite, side, "note", noteId)!.unallocatedMinor), 0);
+}
+
 /**
  * A refund voided later still counts on the days before that, taken from this
  * receipt, payment or note. Dated after the refund, the source would not be

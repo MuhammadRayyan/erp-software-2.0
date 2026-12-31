@@ -8,7 +8,7 @@ import { saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/cust
 import { customerInputSchema, type CustomerDetails, type CustomerInput } from "./customer-input";
 import { partyIdentityFormValues } from "@/modules/shared/party-identity";
 import { partyIdentityColumns } from "@/core/validation/party-schemas";
-import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, partyCurrencyCode } from "@/modules/currency/currency";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import type { ListSortDir } from "@/lib/list-query-params";
@@ -204,9 +204,8 @@ export function createCustomer(
   assertMutationPermission(businessId, userId, "sales", "create");
   const data = customerInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
-  // Kept up to date by the database: the currency of the customer's latest document (until then the one given, else the base).
   const base = getBaseCurrency(context.sqlite);
-  const defaultCurrencyCode = data.defaultCurrencyCode ? getCurrency(context.sqlite, data.defaultCurrencyCode).code : base.code;
+  const defaultCurrencyCode = partyCurrencyCode(context.sqlite, data.defaultCurrencyCode);
   const now = new Date().toISOString();
   const id = randomUUID();
   const insertCustomer = () =>
@@ -262,6 +261,7 @@ export function updateCustomer(
       .update(customers)
       .set({
         ...customerColumns(context.sqlite, data, base.minor_unit),
+        defaultCurrencyCode: partyCurrencyCode(context.sqlite, data.defaultCurrencyCode, current.defaultCurrencyCode),
         updatedAt: new Date().toISOString(),
       })
       .where(eq(customers.id, customerId))

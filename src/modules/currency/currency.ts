@@ -37,3 +37,15 @@ export function listCurrencies(sqlite: Database.Database, activeOnly = false) {
     ORDER BY is_base DESC, code
   `).all() as (CurrencyRecord & { created_at: string; updated_at: string })[];
 }
+
+/** The currencies a customer or supplier can have; `current` stays on offer although it is inactive now. */
+export function partyCurrencies(sqlite: Database.Database, current?: string | null) {
+  const rows = sqlite.prepare("SELECT code, name FROM currencies WHERE is_active = 1 OR code = ? ORDER BY is_base DESC, code").all(current ?? "") as { code: string; name: string }[];
+  return { base: getBaseCurrency(sqlite).code, options: rows.map(({ code, name }) => ({ value: code, label: `${code} · ${name}` })) };
+}
+
+/** The currency typed for one: empty is the business's own, on a new one, and on an edit the one it has. */
+export function partyCurrencyCode(sqlite: Database.Database, typed: string | undefined, current?: string | null) {
+  if (!typed) return current || getBaseCurrency(sqlite).code;
+  return typed === current ? typed : getCurrency(sqlite, typed).code;
+}

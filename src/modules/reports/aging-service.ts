@@ -269,9 +269,9 @@ export function getReceivablesAging(
     WHERE i.invoice_date <= @asOf AND ${liveInvoice} ${currencySql("i", options)}
     UNION ALL
     SELECT 'receipt', c.id, c.name, r.id, r.receipt_number, r.date, r.date, r.currency_code,
-      -(r.amount_minor - COALESCE((SELECT SUM(foreign_minor) FROM receipt_alloc WHERE receipt_id = r.id), 0)
+      -(r.amount_minor + r.closed_minor - COALESCE((SELECT SUM(foreign_minor) FROM receipt_alloc WHERE receipt_id = r.id), 0)
         - COALESCE((SELECT SUM(foreign_minor) FROM refund_use WHERE receipt_id = r.id), 0)),
-      -(r.base_amount_minor - COALESCE((SELECT SUM(settlement_minor) FROM receipt_alloc WHERE receipt_id = r.id), 0)
+      -(r.base_amount_minor + r.base_closed_minor - COALESCE((SELECT SUM(settlement_minor) FROM receipt_alloc WHERE receipt_id = r.id), 0)
         - COALESCE((SELECT SUM(base_minor) FROM refund_use WHERE receipt_id = r.id), 0))
     FROM receipts r INNER JOIN customers c ON c.id = r.customer_id
     WHERE r.date <= @asOf AND ${liveReceipt} ${currencySql("r", options)}
@@ -350,9 +350,9 @@ export function getPayablesAging(
     WHERE pi.invoice_date <= @asOf AND ${liveInvoice} ${currencySql("pi", options)}
     UNION ALL
     SELECT 'payment', s.id, s.name, sp.id, sp.payment_number, NULL, sp.date, sp.date, sp.currency_code,
-      -(sp.amount_minor - COALESCE((SELECT SUM(foreign_minor) FROM payment_alloc WHERE payment_id = sp.id), 0)
+      -(sp.amount_minor + sp.closed_minor - COALESCE((SELECT SUM(foreign_minor) FROM payment_alloc WHERE payment_id = sp.id), 0)
         - COALESCE((SELECT SUM(foreign_minor) FROM refund_use WHERE supplier_payment_id = sp.id), 0)),
-      -(sp.base_amount_minor - COALESCE((SELECT SUM(settlement_minor) FROM payment_alloc WHERE payment_id = sp.id), 0)
+      -(sp.base_amount_minor + sp.base_closed_minor - COALESCE((SELECT SUM(settlement_minor) FROM payment_alloc WHERE payment_id = sp.id), 0)
         - COALESCE((SELECT SUM(base_minor) FROM refund_use WHERE supplier_payment_id = sp.id), 0))
     FROM supplier_payments sp INNER JOIN suppliers s ON s.id = sp.supplier_id
     WHERE sp.date <= @asOf AND ${livePayment} ${currencySql("sp", options)}

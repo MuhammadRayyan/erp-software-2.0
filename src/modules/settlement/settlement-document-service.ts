@@ -2,6 +2,7 @@ import { assertMutationPermission, assertPostDraftPermission } from "@/core/perm
 import { typedRateNote } from "@/modules/currency/rates";
 import { rememberTypedRate, storedRateSnapshot } from "@/modules/currency/validation";
 import { applySettlementCredit, type SettlementConfig } from "./settlement-service";
+import { closedText } from "./closed-words";
 import { logReappliedCredit } from "./note-credit";
 import { chequeOfPayment, followToCopy } from "@/modules/banking/invoice-cheques";
 import type { SettledLine, SettlementEngine, SettlementResult } from "./settlement-engine";
@@ -119,6 +120,13 @@ function recordPendingApproval(
 const savedRate = (sqlite: Sqlite, table: string, id: string) =>
   storedRateSnapshot(sqlite, sqlite.prepare(`SELECT currency_code AS currencyCode, exchange_rate_to_base AS exchangeRateToBase, exchange_rate_date AS exchangeRateDate, exchange_rate_source AS exchangeRateSource FROM ${table} WHERE id = ?`).get(id) as never);
 
+/** What the log adds when the rest of an invoice was closed with it; refunds close nothing. */
+function closedNote(sqlite: Sqlite, table: string, id: string) {
+  if (table !== "receipts" && table !== "supplier_payments") return "";
+  const row = sqlite.prepare(`SELECT closed_minor AS minor, closed_as AS closedAs, currency_code AS currencyCode FROM ${table} WHERE id = ?`).get(id) as { minor: number; closedAs: string | null; currencyCode: string };
+  return row.minor > 0 ? `, ${row.currencyCode} ${plainAmount(sqlite, row.minor, row.currencyCode)} more closed as ${closedText(row.closedAs).toLowerCase()}` : "";
+}
+
 export function createSettlementDocument<Input, Line extends SettledLine>(
   businessId: string,
   userId: string,
@@ -161,7 +169,7 @@ export function createSettlementDocument<Input, Line extends SettledLine>(
     summary:
       result.documentStatus === "pending_approval"
         ? `Submitted ${definition.recordNoun} ${number} for approval (${result.currencyCode} ${amount})`
-        : `Recorded ${definition.recordNoun} ${number} for ${result.currencyCode} ${amount}${typedRateNote(savedRate(context.sqlite, definition.engine.table, result.id))}`,
+        : `Recorded ${definition.recordNoun} ${number} for ${result.currencyCode} ${amount}${closedNote(context.sqlite, definition.engine.table, result.id)}${typedRateNote(savedRate(context.sqlite, definition.engine.table, result.id))}`,
     details: { [definition.partyKey]: result.partyId, amount, currency: result.currencyCode, status: result.documentStatus },
   });
 
@@ -204,7 +212,7 @@ export function updateSettlementDocument<Input, Line extends SettledLine>(
     entityType: definition.entityType,
     entityId: paymentId,
     entityNumber: updated.paymentNumber,
-    summary: `Updated ${updated.documentStatus === "posted" ? "" : "draft "}${definition.draftNoun} ${updated.paymentNumber}${amountChanged ? ` from ${was} to ${now}` : ""}${updated.documentStatus === "posted" ? "" : typedRateNote(savedRate(sqlite, engine.table, paymentId))}${amendment ? `; journal entry ${amendment.entryNumber} updated` : ""}${settled ? `; ${definition.settledVerb} ${list(settled.after)} instead of ${list(settled.before)}` : ""}`,
+    summary: `Updated ${updated.documentStatus === "posted" ? "" : "draft "}${definition.draftNoun} ${updated.paymentNumber}${amountChanged ? ` from ${was} to ${now}` : ""}${settled ? closedNote(sqlite, engine.table, paymentId) : ""}${updated.documentStatus === "posted" && !amendment ? "" : typedRateNote(savedRate(sqlite, engine.table, paymentId))}${amendment ? `; journal entry ${amendment.entryNumber} updated` : ""}${settled ? `; ${definition.settledVerb} ${list(settled.after)} instead of ${list(settled.before)}` : ""}`,
     details: { [definition.partyKey]: updated.partyId, before: { partyId: before.party_id, date: before.date, bankAccountId: before.bank_account_id, amountMinor: before.amount_minor, currency: before.currency_code }, ...(settled ? { settled } : {}), amount, currency: updated.currencyCode, date: data.date, bankAccountId: data.bankAccountId },
   });
   return updated;
