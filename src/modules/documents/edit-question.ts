@@ -1,9 +1,10 @@
 import { z } from "zod";
 
 /**
- * What only the person who saves a posted document can say: at most one window
- * per save. The save throws it before anything changes; the form shows it and
- * saves again with the answers.
+ * What only the person who saves a posted document can say: one window per
+ * save, and a second one only where the first answer leaves something to ask.
+ * The save throws it before anything changes; the form shows it and saves
+ * again with the answers.
  */
 export type EditQuestion = {
   /** The customer has it by email and its total, VAT, customer or date changes. */

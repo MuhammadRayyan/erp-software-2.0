@@ -7,7 +7,7 @@ test("a posted receipt is edited in place: new amount and date, same number, wit
   await page.goto(`${business}/customers/new`);
   const name = `Edit receipt ${Date.now()}`;
   await page.getByLabel(/^Customer name/).fill(name);
-  await page.getByRole("button", { name: /^(Create|Save) customer$/ }).click();
+  await page.getByRole("button", { name: /^(Create|Save)( customer)?$/ }).click();
   await expect(page).toHaveURL(/\/customers\/[a-f0-9-]{36}/);
   const customerId = new URL(page.url()).pathname.split("/").pop()!;
 

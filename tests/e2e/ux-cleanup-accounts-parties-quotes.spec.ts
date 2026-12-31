@@ -181,7 +181,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     await page.getByLabel("IBAN").fill(freshIban());
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("heading", { name: bankName })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Transfer", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Transfer/ })).toBeVisible();
 
     // Cash account.
     await page.goto(`/b/${businessId}/banking/accounts/new?type=cash`);

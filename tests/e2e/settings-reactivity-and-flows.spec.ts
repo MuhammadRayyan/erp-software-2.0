@@ -38,7 +38,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
     await page.getByRole('button', { name: 'Add payment term', exact: true }).click();
     await page.getByRole('dialog').locator('#termName').fill(termName);
     await page.getByRole('dialog').locator('#daysCount').fill('75');
-    await page.getByRole('dialog').getByRole('button', { name: 'Add payment term', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /^(Save|Add payment term)$/ }).click();
     await expect(page.getByText(termName).first()).toBeVisible({ timeout: 10000 });
 
     // ── D. Units of Measure Catalog CRUD ───────────────────────────────────
@@ -49,7 +49,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
     await page.getByRole('button', { name: 'Add unit', exact: true }).click();
     await page.getByRole('dialog').locator('#uom-code').fill(uomCode);
     await page.getByRole('dialog').locator('#uom-name').fill('Master Carton of 50');
-    await page.getByRole('dialog').getByRole('button', { name: 'Add unit', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /^(Save|Add unit)$/ }).click();
     await expect(page.getByText(uomCode).first()).toBeVisible({ timeout: 10000 });
   });
 

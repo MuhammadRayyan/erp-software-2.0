@@ -19,7 +19,7 @@ test.describe('Deep Workflow Testing', () => {
     await page.getByRole('link', { name: 'Customers', exact: true }).click();
     await page.getByRole('link', { name: 'New Customer' }).first().click();
     await page.getByLabel(/customer name/i).first().fill(customerName);
-    await page.getByRole('button', { name: /save customer/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create customer)$/i }).click();
     await expect(page.getByRole('heading', { name: customerName, exact: true })).toBeVisible();
 
     // 2. Create an Item
@@ -27,7 +27,7 @@ test.describe('Deep Workflow Testing', () => {
     await page.getByRole('link', { name: 'New Item' }).first().click();
     await page.getByLabel(/item name/i).first().fill(itemName);
     await page.getByRole('textbox', { name: 'Sales price' }).fill('100.00');
-    await page.getByRole('button', { name: /create item/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create item)$/i }).click();
     await expect(page.getByRole('heading', { name: itemName })).toBeVisible();
 
     // 3. Create a Sales Quote

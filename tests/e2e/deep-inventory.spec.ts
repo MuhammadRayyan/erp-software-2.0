@@ -19,13 +19,13 @@ test.describe('Deep Inventory Testing', () => {
     await page.getByRole('link', { name: 'Suppliers', exact: true }).click();
     await page.getByRole('link', { name: 'New Supplier' }).first().click();
     await page.getByLabel(/supplier name/i).first().fill(supplier);
-    await page.getByRole('button', { name: /save supplier/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create supplier)$/i }).click();
     await expect(page.getByRole('heading', { name: supplier })).toBeVisible();
 
     await page.getByRole('link', { name: 'Customers', exact: true }).click();
     await page.getByRole('link', { name: 'New Customer' }).first().click();
     await page.getByLabel(/customer name/i).first().fill(customer);
-    await page.getByRole('button', { name: /save customer/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create customer)$/i }).click();
     await expect(page.getByRole('heading', { name: customer })).toBeVisible();
 
     // 2. Create an Item
@@ -35,7 +35,7 @@ test.describe('Deep Inventory Testing', () => {
     await page.getByRole('checkbox', { name: 'Track stock' }).click();
     await page.getByRole('textbox', { name: 'Sales price' }).fill('100.00');
     await page.getByRole('textbox', { name: 'Purchase price' }).fill('50.00');
-    await page.getByRole('button', { name: /create item/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create item)$/i }).click();
     await expect(page.getByRole('heading', { name: item })).toBeVisible();
 
     // 3. Goods Receipt (without PO/Invoice)
@@ -77,12 +77,12 @@ test.describe('Deep Inventory Testing', () => {
 
     await page.goto(`${base}/suppliers/new`);
     await page.getByLabel(/supplier name/i).first().fill(supplier);
-    await page.getByRole('button', { name: /save supplier/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create supplier)$/i }).click();
     await expect(page.getByRole('heading', { name: supplier })).toBeVisible();
     await page.goto(`${base}/inventory/items/new`);
     await page.getByLabel(/item name/i).first().fill(item);
     await page.getByRole('checkbox', { name: 'Track stock' }).click();
-    await page.getByRole('button', { name: /create item/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create item)$/i }).click();
     await expect(page.getByRole('heading', { name: item })).toBeVisible();
 
     // Order 10 at 25.00, receive 6.

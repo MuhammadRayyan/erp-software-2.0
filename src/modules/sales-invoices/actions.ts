@@ -126,7 +126,7 @@ export async function updateInvoiceAction(
   let userId: string;
   let before: string | undefined;
   let money: string | null = null;
-  let corrected: { copyId: string; noteNumber: string } | null = null;
+  let corrected: ReturnType<typeof correctWithCreditNote> | null = null;
   const answered = editAnswersSchema.catch({}).parse(answers);
   try {
     const { user } = await requireSavePermission(businessId, "sales", invoiceId, intent);
@@ -151,7 +151,7 @@ export async function updateInvoiceAction(
   }
   if (corrected) {
     revalidateBusinessDocument(businessId, SECTION, [invoiceId, corrected.copyId], ["sales/credit-notes", "sales/orders", { layout: "customers" }, ...APPROVALS_AND_OVERVIEW]);
-    redirect(documentUrl(`${businessPath(businessId, SECTION)}/${corrected.copyId}`, { notice: `${corrected.noteNumber} issued. Check the corrected invoice and post it` }), RedirectType.replace);
+    redirect(documentUrl(`${businessPath(businessId, SECTION)}/${corrected.copyId}`, { notice: `${corrected.noteNumber} issued. ${corrected.stays ? `${corrected.stays}. ` : ""}Check the corrected invoice and post it` }), RedirectType.replace);
   }
   const updated = getInvoice(businessId, userId, invoiceId);
   const taken = before === "posted" ? null : putOnCopyText(getBusinessDb(businessId, userId).sqlite, "customer", invoiceId);

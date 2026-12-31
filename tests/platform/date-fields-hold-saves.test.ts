@@ -62,6 +62,8 @@ test("in every form and window that can hold a date field, each button that save
   const KNOWN = new Set(["tax-settings-form.tsx: No", "signature-editor-card.tsx: Remove signature", "email-settings-client.tsx: Save without testing",
     // Fills in the form, switches a currency on or off, books a statement line by a rule: no typed date goes with these.
     "settlement-allocation-form.tsx: Pay the balance due and leave the rest unused", "currency-settings-form.tsx: {currency.is_active ? Disable : Enable }", "statement-line-actions.tsx: Apply rule: {matchedRule.name}",
+    // In a list's row menu; the day stands in the window that deletes an entry.
+    "manual-journal-actions-menu.tsx: Post",
     // Under the typed dates of a filter: it shows another period.
     "list-toolbar.tsx: Apply"]);
   const saves = ({ attributes, label }: Tag) => /\b(handleSubmit|save\w*|submit\w*)\b/i.test(attributes.onClick ?? attributes.onSelect ?? "") || /^(Save|Post|Submit|Pay|Record|Register|Update|Create|Apply|Settle|Approve)\b/.test(label);

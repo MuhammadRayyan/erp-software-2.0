@@ -91,7 +91,7 @@ export function TradeDocumentViewActions({
       },
     };
   };
-  const ends = has("accept") ? "accept" : has("complete") ? "complete" : null;
+  const ends: "accept" | "complete" | null = has("accept") ? "accept" : has("complete") ? "complete" : null;
   const cancelling = (): TakeBack => {
     const step = asks("cancel");
     if (!cancelBlock) return { ...step, description: [cancelText, step.description].filter(Boolean).join(" ") };
@@ -104,7 +104,9 @@ export function TradeDocumentViewActions({
   const conversions = CONVERSIONS.filter(has);
   const converts = !has("issue") && convertNext && conversions.length > 0;
   const made: StepName[] = [...(converts ? [] : conversions), ...(has("revise") ? ["revise" as const] : [])];
-  const back = (["decline", "reopen"] as const).filter((name) => has(name) && (name !== "reopen" || !reopenPermission || may(reopenPermission)));
+  // Accepting a quote asks nothing first: an entry like the others, without a window.
+  const endings: ("accept" | "complete" | "decline" | "reopen")[] = [...(ends && !stepOf(ends).asks ? [ends] : []), "decline", "reopen"];
+  const back = endings.filter((name) => has(name) && (name !== "reopen" || !reopenPermission || may(reopenPermission)));
   const buttons = [
     has("issue") && button("issue", { primary: true }),
     converts && <Convert key="convert" conversions={conversions} entry={entry} hrefOf={(name) => `/b/${businessId}${stepOf(name).form!(documentId)}`} labelOf={(name) => stepOf(name).label} />,
@@ -120,7 +122,7 @@ export function TradeDocumentViewActions({
         onEmail={has("email") ? () => setEmailOpen(true) : undefined}
         onDuplicate={has("duplicate") ? async () => { await run("duplicate", documentId); } : undefined}
         extraActions={made.length ? <>{made.map((name) => entry(name))}</> : undefined}
-        onClose={ends ? { ...asks(ends), icon: "check" } : undefined}
+        onClose={ends && stepOf(ends).asks ? { ...asks(ends), icon: "check" } : undefined}
         moreEndings={back.length ? back.map((name) => entry(name)) : undefined}
         onVoid={has("cancel") ? cancelling() : undefined}
         onDelete={has("deleteDraft") ? asks("deleteDraft", listHref) : has("delete") ? asks("delete", listHref) : undefined}
