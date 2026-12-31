@@ -7,7 +7,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getBusinessDb } from "@/core/db/business";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
-import { allocateNumber } from "@/modules/accounting/services/numbering-service";
+import { allocateRefundNumber, refundNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
 import { postTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
@@ -54,8 +54,8 @@ import type { SettlementEngine } from "./settlement-engine";
  */
 
 const REFUND = {
-  customer: { type: "customer_refund", numberKind: "customerRefund", label: "Customer refund", partyTable: "customers" },
-  supplier: { type: "supplier_refund", numberKind: "supplierRefund", label: "Supplier refund", partyTable: "suppliers" },
+  customer: { type: "customer_refund", label: "Customer refund", partyTable: "customers" },
+  supplier: { type: "supplier_refund", label: "Supplier refund", partyTable: "suppliers" },
 } as const;
 
 type RefundRow = {
@@ -230,8 +230,9 @@ function postStored(sqlite: Database.Database, side: PartySide, row: RefundRow) 
   const terms = storedTerms(sqlite, side, row);
   const plan = planRefund(sqlite, side, terms);
   storeRefund(sqlite, side, row.id, terms, plan);
-  sqlite.prepare(`UPDATE ${sideSql[side].refundTable} SET document_status = 'posted', posted_at = ? WHERE id = ?`).run(new Date().toISOString(), row.id);
-  postRefund(sqlite, side, row, terms, plan);
+  const number = refundNumberAtPosting(sqlite, side, row.number);
+  sqlite.prepare(`UPDATE ${sideSql[side].refundTable} SET refund_number = ?, document_status = 'posted', posted_at = ? WHERE id = ?`).run(number, new Date().toISOString(), row.id);
+  postRefund(sqlite, side, { id: row.id, number }, terms, plan);
 }
 
 /** Changes whenever the refund or what it pays back does; an edit form sends back the one it was opened with. */
@@ -247,7 +248,7 @@ const resultOf = (row: RefundRow, documentStatus: string = row.document_status) 
 
 function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
   const t = sideSql[side];
-  const { type, label, numberKind } = REFUND[side];
+  const { type, label } = REFUND[side];
   /** Notes that got credit back put it on the invoice they were issued against, when that is open. */
   const reapply = (sqlite: Database.Database, lines: readonly RefundLine[]) => reapplySourceNotes(
     sqlite, side === "customer" ? receiptConfig : supplierPaymentConfig,
@@ -267,7 +268,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       const id = randomUUID();
       const now = new Date().toISOString();
       assertDocumentCapacity(capBusinessId, sqlite, t.refundTable);
-      const number = allocateNumber(sqlite, numberKind);
+      const number = allocateRefundNumber(sqlite, side, status === "posted");
       sqlite.prepare(`
         INSERT INTO ${t.refundTable} (
           id, refund_number, ${t.partyColumn}, date, bank_account_id, amount_minor,
@@ -359,7 +360,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
         planRefund(sqlite, side, storedTerms(sqlite, side, row));
         sqlite.prepare(`UPDATE ${t.refundTable} SET document_status = 'pending_approval' WHERE id = ?`).run(id);
       }
-      return resultOf(row, status);
+      return resultOf(readRefund(sqlite, side, id), status);
     },
 
     deleteDraft(sqlite, id) {
