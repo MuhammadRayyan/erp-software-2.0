@@ -37,8 +37,9 @@ test.describe('Purchases Deep Workflow Testing', () => {
     await selectComboboxOption(page, page.getByLabel(/Line 1 inventory item/i), itemName);
     await page.getByLabel(/Line 1 quantity/i).fill('5');
     
-    // Save as draft and then issue (or directly issue)
-    await saveDraftThen(page, /Issue Quote/i);
+    // Save as draft and then record the supplier's offer
+    await saveDraftThen(page, 'Record quote');
+    await expect(page.getByRole('button', { name: 'Record quote' })).toHaveCount(0);
     
     // Wait for the quote view to render with the convert button
 
@@ -52,6 +53,7 @@ test.describe('Purchases Deep Workflow Testing', () => {
     await expect(page).toHaveURL(/.*\/orders\/.*\/edit/);
     
     await saveDraftThen(page, /Issue Order/i);
+    await expect(page.getByRole('button', { name: /Issue Order/i })).toHaveCount(0);
     
     // 5. Convert to purchase invoice: the form opens with everything that is left.
     await convertTo(page, 'purchase invoice');

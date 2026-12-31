@@ -88,7 +88,7 @@ test.describe("Customer credit", () => {
     await expect(page.getByText(/has AED\s4,500\.00 unused/)).toBeVisible();
     await shot(page, "05-invoice-unused");
     await page.getByRole("button", { name: "Use it here" }).click();
-    await expect(page.getByText(/AED\s3,000\.00 used from REC-/)).toBeVisible();
+    await expect(page.getByText(new RegExp(`AED\\s3,000\\.00 of ${receiptNumber} used on INV-`))).toBeVisible();
     await expect(paidWith).toContainText(receiptNumber);
     await shot(page, "06-used");
     await page.getByRole("button", { name: "Undo" }).click();

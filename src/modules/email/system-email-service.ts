@@ -2,6 +2,7 @@ import { getAppBaseUrl, getAppDomain } from "@/core/config/app-url";
 import { getEmailDriver, parseMailboxes, type SmtpTransportConfig } from "./email-driver";
 import { getEmailSettingsForSystem } from "./email-settings-service";
 import { getPlatformSmtpConfig } from "./platform-email-store";
+import { askedNumber } from "@/lib/document-name";
 
 export interface SendSystemEmailResult {
   success: boolean;
@@ -383,20 +384,20 @@ export async function sendApprovalRequestedEmail(options: {
   const actionUrl = `${getAppBaseUrl()}${options.actionPath}`;
   const from = { name: senderName, email: senderEmail };
   const to = [{ name: options.recipientName, email: options.recipientEmail }];
-  const subject = `[${options.businessName}] Approval required: ${options.documentLabel} ${options.entityNumber}`;
+  const subject = `[${options.businessName}] Approval required: ${options.documentLabel}${askedNumber(options.entityNumber)}`;
 
   const bodyHtml = `
     <div style="font-family: sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px;">
-      <h2 style="margin: 0 0 12px; font-size: 18px;">Approval required: ${options.documentLabel} ${options.entityNumber}</h2>
+      <h2 style="margin: 0 0 12px; font-size: 18px;">Approval required: ${options.documentLabel}${askedNumber(options.entityNumber)}</h2>
       <p style="margin: 0 0 16px; font-size: 14px; color: #475569;">
-        Hello ${options.recipientName}, <strong>${options.requesterName}</strong> submitted <strong>${options.documentLabel} ${options.entityNumber}</strong> (${options.amountFormatted}) in <strong>${options.businessName}</strong> for your review.
+        Hello ${options.recipientName}, <strong>${options.requesterName}</strong> submitted <strong>${options.documentLabel}${askedNumber(options.entityNumber)}</strong> (${options.amountFormatted}) in <strong>${options.businessName}</strong> for your review.
       </p>
       <a href="${actionUrl}" style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 10px 20px; font-size: 14px; font-weight: 600; text-decoration: none; border-radius: 6px;">
         Review in Approval Queue
       </a>
     </div>
   `;
-  const bodyText = `Hello ${options.recipientName},\n\n${options.requesterName} submitted ${options.documentLabel} ${options.entityNumber} (${options.amountFormatted}) in ${options.businessName} for approval.\n\nReview at: ${actionUrl}`;
+  const bodyText = `Hello ${options.recipientName},\n\n${options.requesterName} submitted ${options.documentLabel}${askedNumber(options.entityNumber)} (${options.amountFormatted}) in ${options.businessName} for approval.\n\nReview at: ${actionUrl}`;
 
   try {
     const result = await driver.send({ from, to, subject, bodyHtml, bodyText });
@@ -428,13 +429,13 @@ export async function sendApprovalDecisionEmail(options: {
   const from = { name: senderName, email: senderEmail };
   const to = [{ name: options.recipientName, email: options.recipientEmail }];
   const verb = options.decision === "approved" ? "Approved" : "Returned to draft";
-  const subject = `[${options.businessName}] ${verb}: ${options.documentLabel} ${options.entityNumber}`;
+  const subject = `[${options.businessName}] ${verb}: ${options.documentLabel}${askedNumber(options.entityNumber)}`;
 
   const bodyHtml = `
     <div style="font-family: sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px;">
-      <h2 style="margin: 0 0 12px; font-size: 18px;">${verb}: ${options.documentLabel} ${options.entityNumber}</h2>
+      <h2 style="margin: 0 0 12px; font-size: 18px;">${verb}: ${options.documentLabel}${askedNumber(options.entityNumber)}</h2>
       <p style="margin: 0 0 16px; font-size: 14px; color: #475569;">
-        Hello ${options.recipientName}, <strong>${options.deciderName}</strong> ${options.decision === "approved" ? "approved and finalized" : "rejected and returned to draft"} your <strong>${options.documentLabel} ${options.entityNumber}</strong> in <strong>${options.businessName}</strong>.
+        Hello ${options.recipientName}, <strong>${options.deciderName}</strong> ${options.decision === "approved" ? "approved and finalized" : "rejected and returned to draft"} your <strong>${options.documentLabel}${askedNumber(options.entityNumber)}</strong> in <strong>${options.businessName}</strong>.
       </p>
       ${options.note ? `<p style="margin: 0 0 16px; font-size: 13px; color: #334155; background: #f8fafc; padding: 10px 12px; border-radius: 6px;">Note: ${options.note}</p>` : ""}
       <a href="${actionUrl}" style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 10px 20px; font-size: 14px; font-weight: 600; text-decoration: none; border-radius: 6px;">
@@ -442,7 +443,7 @@ export async function sendApprovalDecisionEmail(options: {
       </a>
     </div>
   `;
-  const bodyText = `Hello ${options.recipientName},\n\n${options.deciderName} ${options.decision === "approved" ? "approved" : "rejected"} ${options.documentLabel} ${options.entityNumber}.${options.note ? ` Note: ${options.note}` : ""}\n\nOpen: ${actionUrl}`;
+  const bodyText = `Hello ${options.recipientName},\n\n${options.deciderName} ${options.decision === "approved" ? "approved" : "rejected"} ${options.documentLabel}${askedNumber(options.entityNumber)}.${options.note ? ` Note: ${options.note}` : ""}\n\nOpen: ${actionUrl}`;
 
   try {
     const result = await driver.send({ from, to, subject, bodyHtml, bodyText });

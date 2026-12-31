@@ -114,8 +114,8 @@ test("after Back, a report's dates are those of its figures", async ({ page }) =
 
   // Dates typed by hand and Apply.
   const lastYear = page.url();
-  await from.fill("2024-03-01");
-  await to.fill("2024-03-31");
+  await page.getByLabel("From", { exact: true }).fill("2024-03-01");
+  await page.getByLabel("To", { exact: true }).fill("2024-03-31");
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page).toHaveURL(/dateFrom=2024-03-01/);
   await page.goBack();

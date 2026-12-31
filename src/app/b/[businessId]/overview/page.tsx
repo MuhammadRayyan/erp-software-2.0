@@ -36,6 +36,7 @@ import { getCashFlowForecastOverview } from "@/modules/reports/cash-flow-forecas
 import type { OverviewChartsPayload } from "./overview-charts-panel";
 import { OverviewTabsLayout } from "./overview-tabs-layout";
 import { EmptyState } from "@/components/empty-state";
+import { shownNumber } from "@/lib/document-name";
 import { GetStarted } from "@/modules/onboarding/get-started";
 import { getStartedFor, hasOpeningBalances, hasPostedAnything } from "@/modules/onboarding/setup-checklist-service";
 import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-service";
@@ -321,7 +322,7 @@ export default async function OverviewPage({
                           <tr key={invoice.id} className="hover:bg-surface-muted/40">
                             <td data-place="detail">
                               <Link href={`/b/${businessId}/sales/invoices/${invoice.id}`} className="tabular font-medium text-primary hover:underline">
-                                {invoice.invoiceNumber}
+                                {shownNumber(invoice.invoiceNumber)}
                               </Link>
                             </td>
                             <td className="col-name" data-place="name"><div className="line-clamp-2">{invoice.customerName}</div></td>
