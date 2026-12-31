@@ -411,7 +411,7 @@ test("a purchase invoice of a closed month keeps its date and counts on the firs
   // The list has the date on the paper.
   assert.equal(bills.listPurchaseInvoices(b, u, { from: day(-30), to: day(-30) } as never).find((row) => row.id === id)?.invoice_date, day(-30));
   // The search says the same day as the list.
-  assert.ok(searchBusiness(b, u, String(input.supplierInvoiceNumber)).find((hit) => hit.id === id)?.detail.includes(formatDate(day(-30))));
+  assert.ok(searchBusiness(b, u, String(input.supplierInvoiceNumber)).find((hit) => hit.id === `purchase_invoices/${id}`)?.detail.includes(formatDate(day(-30))));
   // Words and amounts: the day it is booked on stays, also once the month is open again.
   setFinancialLockDate(b, u, null, "test");
   bill({ ...input, reference: "Other", lines: purchase(s, "500").lines }, id, {});
