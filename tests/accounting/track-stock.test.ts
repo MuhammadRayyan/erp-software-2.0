@@ -24,6 +24,9 @@ const purchaseOrders = await import("../../src/modules/purchase-orders/purchase-
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
+const { addDeliveriesToInvoice } = await import("../../src/modules/documents/engine/delivery-links");
+const { noteStart } = await import("../../src/modules/documents/engine/note-rest");
+const { PURCHASE_NOTES } = await import("../../src/modules/documents/engine/invoice-notes");
 const { cancelOrCorrectInvoice } = await import("../../src/modules/documents/engine/cancel-or-correct");
 const { createProject } = await import("../../src/modules/projects/project-service");
 const { importCsv, inspectImportFile } = await import("../../src/modules/csv-import/csv-import-service");
@@ -162,8 +165,99 @@ test("turned off only without stock and with nothing to receive; what it posted 
   deliveries.voidDeliveryNote(b, u, last);
   assert.deepEqual([items.getInventoryItem(b, u, valve)!.inStock, reports.getStockOnHandReport(b, u, { itemId: valve })[0].quantity_micros], [true, 20_000]);
   saveStockAdjustment(b, u, { date: DAY, itemId: valve, quantityChange: "-2", reason: "Stock count correction" }, "post");
-  assert.equal(items.getInventoryItem(b, u, valve)!.inStock, false);
   agrees();
+  // It has stock again, so it is tracked again until somebody turns it off.
+  assert.equal(items.getInventoryItem(b, u, valve)!.item.track_stock, 1);
+  assert.match(pluck<string>("SELECT summary FROM activity_logs WHERE entity_id = ? ORDER BY rowid DESC LIMIT 1", valve), /^Track stock on again for "Valve 1\/2"/);
+  track(valve, false);
+  assert.equal(items.getInventoryItem(b, u, valve)!.inStock, false);
+});
+
+const order = (itemId: string, quantity: string, extra: object = {}) => idOf(purchaseOrders.savePurchaseOrder(b, u, { supplierId, date: DAY, lines: [line(itemId, quantity)], ...extra } as never, "issue"));
+/** Only `quantity` of what a new receipt offers. */
+const part = (source: object, quantity: string, extra: object = {}) => receive(source, { lines: [{ ...formData.newGoodsReceiptInput(b, u, source).lines[0], quantity }], ...extra });
+
+test("turned off only once what came is billed and what was ordered came", () => {
+  const fan = newItem("Loose fan", { trackStock: true });
+  const loose = receive({ itemId: fan }, { supplierId, lines: [{ itemId: fan, description: "Fan", quantity: "5", unitCost: "100.00", projectId: "" }] });
+  deliver(fan, "5");
+  assert.throws(() => track(fan, false), /5 pcs of Loose fan on goods receipt \S+ are not on a purchase invoice yet\. Bill them first\./);
+  const typed = bill([line(fan, "5")]);
+  assert.throws(() => track(fan, false), /Loose fan on (goods receipt|purchase invoice)/, "a bill typed beside it says nothing about that receipt");
+  addDeliveriesToInvoice(b, u, "goods-receipt", typed, [loose]);
+  track(fan, false);
+
+  const duct = newItem("Duct", { trackStock: true });
+  const orderId = order(duct, "10");
+  part({ orderId }, "6");
+  deliver(duct, "6");
+  assert.throws(() => track(duct, false), /6 pcs of Duct on goods receipt \S+ are not on a purchase invoice yet/);
+  bill([line(duct, "6")], { purchaseOrderId: orderId });
+  assert.throws(() => track(duct, false), /Purchase order \S+ still has 4 pcs of Duct to come\. Receive and bill them first, or close the order\./);
+  purchaseOrders.closePurchaseOrder(b, u, orderId);
+  track(duct, false);
+  agrees();
+});
+
+test("goods billed for stock go into it, also when the receipt was voided and made again after it was turned off", () => {
+  const door = newItem("Steel door", { trackStock: true });
+  const invoice = bill([line(door, "10", "300.00")]);
+  const receipt = receive({ invoiceId: invoice });
+  const note = deliver(door, "10");
+  track(door, false);
+  deliveries.voidDeliveryNote(b, u, note);
+  receipts.voidGoodsReceipt(b, u, receipt);
+  receive({ invoiceId: invoice });
+  assert.deepEqual([inStock(door), booked(deliver(door, "10"))], [10, [[COST, 300_000], [STOCK, -300_000]]]);
+  // Whatever the tick says.
+  const gate = newItem("Gate", { trackStock: true });
+  const waiting = bill([line(gate, "2")]);
+  sqlite.prepare("UPDATE inventory_items SET track_stock = 0 WHERE id = ?").run(gate);
+  assert.deepEqual(movements(receive({ invoiceId: waiting })), [20_000]);
+  agrees();
+});
+
+test("some on paper and some into stock: the bill splits by quantity, whichever comes first", () => {
+  for (const billFirst of [false, true]) {
+    const rail = newItem(`Rail ${billFirst}`, { trackStock: true });
+    const orderId = order(rail, "10");
+    const invoice = billFirst ? bill([line(rail, "10")], { purchaseOrderId: orderId }) : "";
+    const paper = part({ orderId }, "4", { updatesStock: false });
+    if (billFirst) assert.deepEqual(booked(invoice), [[COST, 40_000], [STOCK, 60_000]]);
+    part({ orderId }, "6");
+    const billId = invoice || bill([line(rail, "10")], { purchaseOrderId: orderId });
+    assert.deepEqual(booked(billId), [[COST, 40_000], [STOCK, 60_000]]);
+    assert.deepEqual(bills.getPurchaseInvoice(b, u, billId)!.stockDifferences, [{ amountMinor: 40_000, why: `Rail ${billFirst} didn't go into stock` }]);
+    agrees();
+    receipts.voidGoodsReceipt(b, u, paper);
+    assert.deepEqual(booked(billId), [[STOCK, 100_000]], "4 are to come again");
+    part({ orderId }, "4");
+    agrees();
+  }
+  const cap = newItem("Cap", { trackStock: true });
+  const invoice = bill([line(cap, "3", "0.33")]);
+  for (const updatesStock of [false, true, false]) part({ invoiceId: invoice }, "1", { updatesStock });
+  agrees();
+});
+
+test("a discount only the bill has is no stock that nobody has", () => {
+  const lamp = newItem("Wall lamp", { trackStock: true });
+  const orderId = order(lamp, "10");
+  const receipt = receive({ orderId });
+  const invoice = bill([line(lamp, "10")], { purchaseOrderId: orderId, documentDiscountType: "percentage", documentDiscountValue: "10" });
+  assert.deepEqual(booked(invoice), [[COST, -10_000], [STOCK, 100_000]], "the stock has the order's price");
+  agrees();
+  addDeliveriesToInvoice(b, u, "goods-receipt", invoice, [receipt]);
+  assert.deepEqual([booked(invoice), items.getInventoryItem(b, u, lamp)!.valueMinor], [[[STOCK, 90_000]], 90_000], "on the bill, it takes the bill's");
+  agrees();
+});
+
+test("a debit note starts on the account its bill's line is on", () => {
+  const start = (id: string) => noteStart(sqlite, PURCHASE_NOTES, id).lines.map((row) => row.accountId);
+  const adjustments = pluck<string>("SELECT inventory_adjustment_account_id FROM business_accounting_settings");
+  const invoice = bill([line(newItem("Chair"), "2"), line(newItem("Desk", { trackStock: true }), "1")]);
+  assert.deepEqual(start(invoice), [COST, adjustments]);
+  bills.voidPurchaseInvoice(b, u, invoice);
 });
 
 test("a draft takes the item as it is when it is posted", () => {
@@ -211,7 +305,7 @@ test("import: tracked with opening stock or when the file says so", () => {
   agrees();
 });
 
-test("migration: on for goods that moved, also with none left; off for the others and for services; no figure moves", () => {
+test("migration: on for goods that moved, also with none left, and for goods billed and still to come; off for the others and for services; no figure moves", () => {
   const db = new Database(":memory:");
   migrateBusinessDatabase(db, "fresh");
   db.exec("ALTER TABLE inventory_items DROP COLUMN track_stock; DELETE FROM schema_migrations WHERE name = 'track_stock'");
@@ -223,21 +317,34 @@ test("migration: on for goods that moved, also with none left; off for the other
     add.run(id, id, type);
     for (const quantity of moved) move.run(randomUUID(), id, quantity, quantity / 10, randomUUID());
   }
+  // Billed for stock and not received yet: 5 of 5, 2 of 5, none, and none but debited in full.
+  db.pragma("foreign_keys = OFF");
+  for (const [id, received, debited] of [["waiting", 0, 0], ["partly", 30_000, 0], ["came", 50_000, 0], ["debited", 0, 1]] as const) {
+    add.run(id, id, "G");
+    db.exec(`INSERT INTO purchase_invoices (id, internal_number, supplier_id, supplier_invoice_number, invoice_date, tax_date, due_date, document_status, subtotal_minor, tax_minor, total_minor, base_subtotal_minor, base_tax_minor, base_total_minor, created_by, created_at, updated_at)
+        VALUES ('b-${id}', 'b-${id}', 's', 'n-${id}', '2026-01-01', '2026-01-01', '2026-01-01', 'posted', 500, 0, 500, 500, 0, 500, 'me', '', '');
+      INSERT INTO purchase_invoice_lines (id, purchase_invoice_id, item_id, description, quantity_micros, unit_price_minor, expense_account_id, tax_code_id, net_amount_minor, tax_amount_minor, gross_amount_minor, position)
+        VALUES ('l-${id}', 'b-${id}', '${id}', 'x', 50000, 100, '${STOCK}', '${"tax-out-of-scope"}', 500, 0, 500, 0);`);
+    if (received) db.exec(`INSERT INTO goods_receipts (id, receipt_number, supplier_id, purchase_invoice_id, date, document_status, created_by, created_at, updated_at) VALUES ('r-${id}', 'r-${id}', 's', 'b-${id}', '2026-01-01', 'posted', 'me', '', '');
+      INSERT INTO goods_receipt_lines (id, goods_receipt_id, item_id, description, quantity_micros, unit_cost_minor, position) VALUES ('rl-${id}', 'r-${id}', '${id}', 'x', ${received}, 100, 0);`);
+    if (debited) db.exec(`INSERT INTO debit_notes (id, debit_note_number, supplier_id, purchase_invoice_id, debit_note_date, tax_date, document_status, subtotal_minor, tax_minor, total_minor, base_subtotal_minor, base_tax_minor, base_total_minor, exchange_rate_date, created_by, created_at, updated_at)
+        VALUES ('d-${id}', 'd-${id}', 's', 'b-${id}', '2026-01-01', '2026-01-01', 'posted', 500, 0, 500, 500, 0, 500, '2026-01-01', 'me', '', '');`);
+  }
   const figures = () => db.prepare("SELECT item_id, quantity_delta_micros, value_delta_minor FROM inventory_movements ORDER BY rowid").raw().all();
   const before = figures();
   migrateBusinessDatabase(db, "upgrade");
   migrateBusinessDatabase(db, "again");
-  assert.deepEqual(db.prepare("SELECT id FROM inventory_items WHERE track_stock = 1 ORDER BY id").pluck().all(), ["both", "gone", "left"]);
+  assert.deepEqual(db.prepare("SELECT id FROM inventory_items WHERE track_stock = 1 ORDER BY id").pluck().all(), ["both", "gone", "left", "partly", "waiting"]);
   assert.deepEqual(figures(), before);
   db.close();
 });
 
-test("a bill from before that waits on the inventory account goes to the cost with Cancel or correct", () => {
+test("a bill that waits on the inventory account for goods nobody stocks goes to the cost with Cancel or correct", () => {
   const door = newItem("Fire door", { trackStock: true });
   const invoice = bill([line(door, "10", "300.00")]);
-  sqlite.prepare("UPDATE inventory_items SET track_stock = 0 WHERE id = ?").run(door); // as the migration leaves an item that never moved
-  assert.deepEqual([booked(invoice), bills.getPurchaseInvoice(b, u, invoice)!.goodsReceived], [[[STOCK, 300_000]], null]);
+  assert.throws(() => track(door, false), /are still to receive\. .* use Cancel or correct on that invoice, change the item, then post the copy\./);
   const copyId = cancelOrCorrectInvoice(b, u, "purchases", invoice, { choice: "copy", way: "void", reason: "It is a cost" }).copyId!;
+  track(door, false);
   bills.postPurchaseInvoiceDoc(b, u, copyId);
   assert.deepEqual(booked(copyId), [[COST, 300_000]]);
   agrees();

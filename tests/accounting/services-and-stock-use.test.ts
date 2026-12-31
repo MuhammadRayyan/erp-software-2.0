@@ -222,7 +222,8 @@ test("received as goods, a service by the time the bill comes: the bill goes on 
     assert.equal(gap(), before - 20_000, "in stock, not billed yet");
     // Used up, so its type can change.
     deliveries.saveDeliveryNote(b, u, { customerId, date: DAY, lines: [{ itemId: item, description: "", quantity: "2" }] }, "post");
-    setType(item, "S");
+    assert.throws(() => setType(item, "S"), /2 pcs of Calibration \w+ on goods receipt \S+ are not on a purchase invoice yet\. Bill them first\./);
+    sqlite.prepare("UPDATE inventory_items SET item_type = 'S', track_stock = 0 WHERE id = ?").run(item); // as it could be before that was refused
     bill([buy(item, "2")], source === "order" ? { purchaseOrderId: orderId } : { goodsReceiptId: receipt });
     assert.equal(gap(), before);
     // Everything received is billed: the next one is a service like any other.
