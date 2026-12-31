@@ -36,9 +36,10 @@ export function nameDraft(text: string): { text: string; phrase?: string } {
   const named = text.replace(NAMED, (_, before: string | undefined, noun: string | undefined, isDraft: string | undefined, at: number) => {
     const what = (noun ?? "").trim().replace(/^draft /i, "").replace(/^./, (letter) => letter.toLowerCase());
     const first = !before && (at === 0 || /^[A-Z]/.test(noun ?? ""));
-    phrase = isDraft ? what || "document" : `${first ? "Draft" : "draft"}${what && ` ${what}`}`;
-    if (isDraft) return `${before ?? ""}${first ? "A" : "a"} ${phrase}${isDraft}`;
-    return `${before ? `${before}a ` : noun || first ? "" : "a "}${phrase}`;
+    const a = first ? "A" : "a";
+    if (isDraft) return `${before ?? ""}${a} ${(phrase = what || "document")}${isDraft}`;
+    if (!what) return `${before ?? ""}${a} ${(phrase = "draft")}`;
+    return `${before ? `${before}a ` : ""}${(phrase = `${first ? "Draft" : "draft"} ${what}`)}`;
   });
   return { text: named, phrase };
 }

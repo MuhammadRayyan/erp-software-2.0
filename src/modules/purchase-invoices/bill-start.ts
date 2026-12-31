@@ -1,5 +1,6 @@
 import "server-only";
 
+import { nameDraft } from "@/lib/document-name";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { getBaseCurrency } from "@/modules/currency/currency";
@@ -125,7 +126,7 @@ export function purchaseInvoiceStart(businessId: string, userId: string, ids: In
       part = planned(basis, basis.start);
     } catch (error) {
       if (error instanceof OrderInvoicingError) notice ||= `${basis.number}: fully invoiced, so this invoice is above the ${basis.noun}.`;
-      else notice = error instanceof Error ? error.message : "This could not be filled in.";
+      else notice = error instanceof Error ? nameDraft(error.message).text : "This could not be filled in.";
     }
   }
   return {

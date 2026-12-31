@@ -59,7 +59,7 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
     if (answer.error) {
       if (!options.quiet) {
         const made = answer.made;
-        toast.error(answer.error, made ? { action: { label: `Open ${made.number}`, onClick: () => router.push(made.href) } } : undefined);
+        toast.error(answer.error, made ? { action: { label: `Open${askedNumber(made.number) || " draft"}`, onClick: () => router.push(made.href) } } : undefined);
         // The page is behind: it shows the document now.
         if (made) router.refresh();
       }
@@ -135,7 +135,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, on
     const step = stepOf(name);
     const content = <><step.icon className="size-4 text-muted-foreground" /> {step.label}</>;
     if (name === "edit") return <DropdownMenuItem key={name} asChild><DetourLink href={`${page(row.id)}/edit`}>{content}</DetourLink></DropdownMenuItem>;
-    if (name === "pdf") return <DropdownMenuItem key={name} asChild><a href={`/api/businesses/${businessId}/documents/${kind}/${row.id}/pdf`} target="_blank" rel="noreferrer">{content}</a></DropdownMenuItem>;
+    if (name === "pdf") return <DropdownMenuItem key={name} asChild><a href={`/api/businesses/${businessId}/documents/${DOCUMENT_STEPS[kind].paper ?? kind}/${row.id}/pdf`} target="_blank" rel="noreferrer">{content}</a></DropdownMenuItem>;
     if (step.form) return <DropdownMenuItem key={name} asChild><DetourLink back="cancel" href={`/b/${businessId}${step.form(row.id)}`}>{content}</DetourLink></DropdownMenuItem>;
     const danger = ["cancel", "void", "deleteDraft", "delete"].includes(name);
     return (

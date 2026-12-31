@@ -1,3 +1,4 @@
+import { nameDraft } from "@/lib/document-name";
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import "server-only";
 
@@ -92,7 +93,7 @@ export function deliveryNoteInvoiceInput(businessId: string, userId: string, del
   const itemNames = new Map(noteLines.map((line) => [line.item_id, line.item_name ?? ""]));
   return {
     number,
-    notice: ofQuote?.notice || (quoteInvoice ? `${quote.quote.quoteNumber} is already on sales invoice ${quoteInvoice}.` : notice),
+    notice: ofQuote?.notice || (quoteInvoice ? nameDraft(`${quote.quote.quoteNumber} is already on sales invoice ${quoteInvoice}.`).text : notice),
     /** In the note's order. An invoice line needs a text; a note's line can have an item alone. */
     lines: carryLineFields(businessId, userId, "sales_invoice_line", lines).map((line) => ({ ...line, description: line.description || itemNames.get(line.itemId) || "" })),
     initial: {

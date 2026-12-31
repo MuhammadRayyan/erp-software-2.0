@@ -1,5 +1,6 @@
 "use client";
 
+import { shownNumber } from "@/lib/document-name";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Mail, Send, TriangleAlert } from "lucide-react";
@@ -71,7 +72,7 @@ export function BatchEmailModal({
     batchSendInvoiceEmailsAction(businessId, going.map((invoice) => invoice.id), { customNote: note, attachPdf })
       .then(({ sentCount, notSent, error }) => {
         const action = { label: "Sent emails", onClick: () => router.push(`/b/${businessId}/settings/email?tab=sent-emails`) };
-        const why = error ?? shortList(notSent.map((entry) => `${entry.number}: ${entry.error}`));
+        const why = error ?? shortList(notSent.map((entry) => `${shownNumber(entry.number)}: ${entry.error}`));
         if (!error && notSent.length === 0) toast.success(`${sentCount} ${plural(sentCount)} sent`, { id: toastId, action });
         else if (sentCount > 0) toast.warning(`${sentCount} sent, ${notSent.length} not sent`, { id: toastId, description: why, duration: 15_000, action });
         else toast.error("No invoices were sent", { id: toastId, description: why, duration: 15_000, action });
@@ -121,7 +122,7 @@ export function BatchEmailModal({
               <div key={inv.id} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
                 <div className="flex min-w-0 flex-col">
                   <span className="truncate font-medium text-foreground">
-                    {inv.invoiceNumber} · {inv.customerName}
+                    {shownNumber(inv.invoiceNumber)} · {inv.customerName}
                   </span>
                   <span className={leftOut[inv.id] ? "font-medium text-danger" : "truncate text-muted-foreground"}>
                     {leftOut[inv.id] ? `Left out: ${leftOut[inv.id]}` : inv.customerEmail}

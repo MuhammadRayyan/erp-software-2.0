@@ -1,6 +1,6 @@
 "use client";
 
-import { shownNumber } from "@/lib/document-name";
+import { nameDraft, shownNumber } from "@/lib/document-name";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { PartyLink } from "@/components/documents/party-link";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
@@ -441,7 +441,7 @@ export function InvoiceListTable({
           router.refresh();
         }
         if (res.failedCount > 0) {
-          const detail = res.errors.map((e) => (e.number ? `${e.number}: ${e.error}` : e.error)).join(", ");
+          const detail = res.errors.map((e) => (e.number ? `${shownNumber(e.number)}: ${nameDraft(e.error).text}` : e.error)).join(", ");
           toast.error(
             detail
               ? `Failed to process ${res.failedCount} ${plural(res.failedCount)}: ${detail}`
