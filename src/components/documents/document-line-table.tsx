@@ -607,7 +607,7 @@ export function DocumentLineTable({
       cols.push({
         id: "item",
         header: "Item",
-        width: 150,
+        width: 162,
         flex: !showDescription,
         resizable: true,
         isEditable: true,
@@ -639,7 +639,7 @@ export function DocumentLineTable({
     cols.push({
       id: "description",
       header: "Description",
-      width: 130,
+      width: 124,
       flex: true,
       resizable: true,
       isVisible: showDescription,
