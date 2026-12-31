@@ -117,7 +117,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const defaultTax = taxCodes.find((tax) => tax.vatCategory === "out_of_scope")?.id ?? taxCodes[0]?.id ?? "";
   const availableTaxCodes = taxCodes.filter((tax) => [type === "money_in" ? "sales" : "purchases", "both"].includes(tax.direction) && !isSelfAssessedVatCategory(tax.vatCategory));
   const nameInput = <><Input id="contactName" aria-label="Name" {...register("contactName")} {...fieldErrorProps("contactName", errors.contactName)} /><FieldError name="contactName" message={errors.contactName?.message} /></>;
-  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
+  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-5" noValidate>
     {fromLine && <Callout tone="info">This transaction matches a bank statement line, so its {other ? "" : "type and "}total can’t change.</Callout>}
     <UnfinishedBanner unfinished={form.unfinished} />
     {serverError ? <FormError message={serverError} /> : editLock && <Callout>{editLock}</Callout>}
@@ -129,7 +129,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       />
     )}
     <input type="hidden" {...register("statementLineId")} />
-    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">{other ? (type === "money_in" ? "Receipt details" : "Payment details") : "Transaction details"}</h2><div className="mt-5 grid gap-5 md:grid-cols-3">
+    <section className="form-section"><h2 className="text-base font-semibold">{other ? (type === "money_in" ? "Receipt details" : "Payment details") : "Transaction details"}</h2><div className="mt-5 grid gap-5 md:grid-cols-3">
       {other && <div className="space-y-1.5"><Label htmlFor="contactName">Name</Label>{nameInput}</div>}
       <div className="space-y-1.5">
         <Label htmlFor="bankAccountId" required>{type === "money_in" ? "Paid into" : "Paid from"}</Label>
@@ -185,7 +185,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       <OtherTaxDate control={control as never} register={register as never} setValue={setValue as never} taxCodes={taxCodes} error={errors.taxDate} />
       <div className="space-y-1.5 md:col-span-2"><Label htmlFor="description" required>Description</Label><Input id="description" {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} /></div>
     </div></section>
-    <section><div className="flex items-start justify-between gap-4"><h2 className="text-base font-semibold">{type === "money_in" ? "Income lines" : "Expense lines"}</h2><Button press type="button" variant="secondary" size="sm" onClick={() => append({ accountId: "", taxCodeId: defaultTax, projectId: "", description: "", amount: minorToDecimalString(0, currency) })}><Plus className="size-4" /> Add line</Button></div>
+    <section className="form-section"><div className="flex items-start justify-between gap-4"><h2 className="text-base font-semibold">{type === "money_in" ? "Income lines" : "Expense lines"}</h2><Button press type="button" variant="secondary" size="sm" onClick={() => append({ accountId: "", taxCodeId: defaultTax, projectId: "", description: "", amount: minorToDecimalString(0, currency) })}><Plus className="size-4" /> Add line</Button></div>
       <div className="mt-4 space-y-3">{fields.map((field, index) => <div key={field.id} className={cn("grid gap-3 rounded-md border border-border bg-surface px-3 py-3", describeLines ? "md:grid-cols-[1.3fr_1.3fr_0.9fr_0.9fr_auto]" : "md:grid-cols-[1.3fr_0.9fr_0.9fr_auto]")}>
         {describeLines && <div className="space-y-1"><Label className="text-xs">Description</Label><Input aria-label={`Line ${index + 1} description`} {...register(`lines.${index}.description`)} aria-invalid={!!errors.lines?.[index]?.description} />{errors.lines?.[index]?.description && <p className="field-error">{errors.lines[index].description?.message}</p>}</div>}
         <div className="space-y-1">

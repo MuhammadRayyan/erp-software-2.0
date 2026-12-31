@@ -123,6 +123,7 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
       <UnfinishedBanner unfinished={form.unfinished} />
       <FormError message={serverError} />
       {closed && <Callout tone="warning">{closed}</Callout>}
+      <section className="form-section space-y-5">
       <FormField label="Employee" htmlFor="employeeId" required error={errors.employeeId?.message}>
         <FormSelect control={control} name="employeeId" id="employeeId" searchable options={employees} noneYet={<NoneYet kind="employee" />} placeholder="Choose an employee"
           onValueChange={(id) => { if (!advanceId && !isAccountTyped) setValue("bankAccountId", usualAccounts[people.find((row) => row.value === id)?.payMethod ?? "wps"]); }} />
@@ -156,6 +157,7 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
       <FormRevealField control={control} setValue={setValue} names={["notes"]} label="Notes">
         <Textarea id="notes" aria-label="Notes" rows={3} {...register("notes")} />
       </FormRevealField>
+      </section>
       <DocumentFormFooter cancelHref={advanceId ? `${base}/${advanceId}` : base} status={status}>
         {needsApproval && <AskApprover />}
         {!posted && <Button press permission="save" type="button" variant={needsApproval ? "primary" : "secondary"} loading={busy && intent === "draft"} disabled={busy} onClick={handleSubmit((values) => submit(values, "draft"), focusFirstInvalidField)}>Save draft</Button>}

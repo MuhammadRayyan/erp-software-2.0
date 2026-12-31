@@ -45,10 +45,10 @@ export function ProjectForm({ businessId, projectId, customers, initial }: { bus
     if (result.error) setServerError(result.error);
   }
 
-  return <form className="space-y-7 max-w-4xl" noValidate onSubmit={handleSubmit(save, focusFirstInvalidField)}>
+  return <form className="space-y-5 max-w-4xl" noValidate onSubmit={handleSubmit(save, focusFirstInvalidField)}>
     <UnfinishedBanner unfinished={form.unfinished} />
     {serverError && <FormError message={serverError} />}
-    <section className="border-b border-border pb-7">
+    <section className="form-section">
       <h2 className="text-base font-semibold">Project details</h2>
       <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5 lg:col-span-2"><Label htmlFor="name" required>Project name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
@@ -70,7 +70,7 @@ export function ProjectForm({ businessId, projectId, customers, initial }: { bus
         </FormRevealField>
       </div>
     </section>
-    <section className="border-b border-border pb-7">
+    <section className="form-section">
       <h2 className="text-base font-semibold">Budget</h2>
       <div className="mt-5 grid max-w-2xl gap-5 sm:grid-cols-2">
         <div className="space-y-1.5"><Label htmlFor="budgetRevenue">Revenue budget</Label><Input id="budgetRevenue" inputMode="decimal" className="money text-right" {...register("budgetRevenue")} {...fieldErrorProps("budgetRevenue", errors.budgetRevenue)} /><FieldError name="budgetRevenue" message={errors.budgetRevenue?.message} /></div>

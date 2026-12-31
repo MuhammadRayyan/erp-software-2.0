@@ -155,11 +155,11 @@ export function ChequeForm({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-7" noValidate>
+    <form onSubmit={submit} className="space-y-5" noValidate>
       <UnfinishedBanner unfinished={unfinished} />
       {question}
       {error && <FormError message={error} />}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <section className="form-section grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="pdc-party" required>{isReceivable ? "Customer" : "Supplier"}</Label>
           <Select

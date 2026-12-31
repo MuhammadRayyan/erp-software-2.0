@@ -64,7 +64,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result.error) setServerError(result.error);
   }
-  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
+  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-5" noValidate>
     <ConfirmDialog
       open={Boolean(unitQuestion)}
       onOpenChange={(open) => { if (!open) unitQuestion?.answer(false); }}
@@ -76,7 +76,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
     />
     <UnfinishedBanner unfinished={form.unfinished} />
     {serverError && <FormError message={serverError} />}
-    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Item details</h2><div className="mt-5 space-y-5">
+    <section className="form-section"><h2 className="text-base font-semibold">Item details</h2><div className="mt-5 space-y-5">
       <div className="flex flex-wrap gap-5">
         <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="sku">SKU</Label><Input id="sku" {...register("sku")} {...fieldErrorProps("sku", errors.sku)} /><FieldError name="sku" message={errors.sku?.message} /></div>
         <div className={cn("min-w-0 flex-1 space-y-1.5", FIELD_WIDTH.lg)}><Label htmlFor="name" required>Item name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>

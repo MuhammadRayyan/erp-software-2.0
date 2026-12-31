@@ -154,12 +154,12 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   }
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
       <UnfinishedBanner unfinished={unfinished} />
       {other?.choice && <MoneyKindSwitch onSwitch={unfinished.forget} choice={other.choice} typed={() => ({ date: values.date, bankAccountId, reference: values.reference })} />}
       <FormError message={refusal?.message} attempt={refusal} />
       {closed && <Callout tone="warning">{closed}</Callout>}
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <div className="grid max-w-3xl gap-5 sm:grid-cols-2">
           <FormField label="Paid from" htmlFor="bankAccountId" required>
             <Select id="bankAccountId" value={bankAccountId} onValueChange={(bankAccountId) => set({ bankAccountId })} options={bankAccounts} placeholder="Choose an account" />
@@ -215,7 +215,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
         </div>
       </section>
 
-      <section className="space-y-4">
+      <section className="form-section space-y-4">
         {!paymentId && chosen.length > 1 && (
           <div className="flex items-center gap-1.5">
             <CheckboxField checked={separately} onCheckedChange={(on) => { setDirty(true); setSeparately(on === true); }} label="A separate payment for each employee" />

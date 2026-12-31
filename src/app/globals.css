@@ -680,6 +680,8 @@ html[data-grabbing], html[data-grabbing] * { cursor: grabbing !important; user-s
   background: var(--surface-raised);
   padding: 16px 20px;
 }
+/* In a window the window is the card. */
+[role="dialog"] .form-section { border-width: 0 0 1px; border-radius: 0; background: none; padding: 0 0 20px; }
 
 input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"], button[role="combobox"][aria-invalid="true"] {
   border-color: var(--danger) !important;

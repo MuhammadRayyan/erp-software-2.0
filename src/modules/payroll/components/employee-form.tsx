@@ -144,13 +144,13 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
   return (
     <form
       onSubmit={handleSubmit(submit, focusFirstInvalidField)}
-      className="max-w-4xl space-y-7"
+      className="max-w-4xl space-y-5"
       noValidate
     >
       <UnfinishedBanner unfinished={form.unfinished} />
       <FormError message={serverError} />
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Details</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <FormField label="Name" htmlFor="name" required error={errors.name?.message}>
@@ -210,7 +210,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
       </section>
 
       {employeeId && (
-        <section className="border-b border-border pb-7">
+        <section className="form-section">
           <h2 className="text-base font-semibold">Monthly salary</h2>
           <p className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
             {salaries.map(({ monthlyMinor, from }) => <span key={from ?? ""}><span className="money font-medium">{formatMoney(monthlyMinor, currency, minorUnit)}</span>{from && ` from ${periodLabel(from)}`}</span>)}
@@ -221,7 +221,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
       )}
 
       {!employeeId && (
-        <section className="border-b border-border pb-7">
+        <section className="form-section">
           <h2 className="text-base font-semibold">Monthly salary</h2>
           <div className="mt-5 max-w-xl">
             <table className="line-item-table w-full">
@@ -272,7 +272,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
         </section>
       )}
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Payment</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
@@ -302,7 +302,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
         </div>
       </section>
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Additional options</h2>
         <div className="mt-5 space-y-5">
           <RevealField label="Emirates ID, visa and other documents" checked={showDocuments} onCheckedChange={(next) => {
@@ -360,7 +360,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
       </section>
 
       {customFields.length > 0 && (
-        <section className="border-b border-border pb-7">
+        <section className="form-section">
           <h2 className="text-base font-semibold">Custom fields</h2>
           <CustomFieldInputs
             definitions={customFields}
