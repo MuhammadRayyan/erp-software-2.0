@@ -239,3 +239,14 @@ test("a new supplier or customer starts in the currency given for it; a switched
   saveCurrency(b, u, { code: "JPY", name: "Yen", symbol: "¥", minorUnit: 0, isActive: false } as never);
   assert.throws(() => createSupplier(b, u, { name: "Yen Supplier", defaultCurrencyCode: "JPY" } as never), /JPY is switched off/);
 });
+
+test("a page shows a question only for steps that have one: a quote is accepted without", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync("src/components/documents/trade-document-view-actions.tsx", "utf8");
+  assert.match(page, /onClose=\{ends && stepOf\(ends\)\.asks \?/, "accepting or completing is asked only when there is something to ask");
+  // What the trade documents' page asks about without looking first.
+  for (const [kind, { steps }] of Object.entries(DOCUMENT_STEPS)) {
+    for (const name of ["cancel", "deleteDraft", "delete", "void"] as const) if (name in steps) assert.ok((steps as Record<string, { asks?: object }>)[name].asks, `${kind}: ${name} asks`);
+    if ("complete" in steps && "cancel" in steps) assert.ok((steps as Record<string, { asks?: object }>).complete.asks, `${kind}: complete asks`);
+  }
+});

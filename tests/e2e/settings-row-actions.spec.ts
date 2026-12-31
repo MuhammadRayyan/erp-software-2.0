@@ -19,7 +19,7 @@ test.describe("Settings row actions", () => {
     const dialog = page.getByRole("dialog");
     await dialog.locator("#termName").fill(name);
     await dialog.locator("#daysCount").fill("0");
-    await dialog.getByRole("button", { name: "Add payment term", exact: true }).click();
+    await dialog.getByRole("button", { name: /^(Save|Add payment term)$/ }).click();
 
     const row = page.locator(`[data-settings-row="${name}"]`);
     await expect(row).toContainText("0 days from invoice date");

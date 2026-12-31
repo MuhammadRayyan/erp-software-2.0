@@ -38,7 +38,7 @@ test.describe("Custom sections and terms & conditions", () => {
     await page.keyboard.type("10% retention released after handover");
     await dialog.getByText("Include on new sales documents", { exact: true }).click();
     await shot(page, "01-settings-dialog");
-    await dialog.getByRole("button", { name: "Add section" }).click();
+    await dialog.getByRole("button", { name: /^(Save|Add section)$/ }).click();
     await expect(page.locator("[data-settings-row='Retention']")).toContainText("Default");
     await shot(page, "02-settings-list");
 

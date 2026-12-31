@@ -104,7 +104,7 @@ test.describe("Customer credit", () => {
     const { businessId, invoiceId, receiptId, receiptNumber } = await overpaidCustomer();
     await page.goto(`/b/${businessId}/sales/receipts?q=${receiptNumber}`);
     await page.getByRole("button", { name: `Actions for ${receiptNumber}` }).click();
-    await expect(page.getByRole("menuitem")).toHaveText([/Edit/, /Email/, /Download PDF/, /Delete/]);
+    await expect(page.getByRole("menuitem")).toHaveText([/Edit/, /Email/, /Download PDF/, /Came back from the bank/, /Delete/]);
     await shot(page, "07-row-menu");
     await page.getByRole("menuitem", { name: "Delete" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).last().click();

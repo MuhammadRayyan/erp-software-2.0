@@ -30,7 +30,8 @@ async function services() {
 
 async function changePrice(page: Page, base: string, id: string, price: string) {
   await page.goto(`${base}/sales/invoices/${id}/edit`);
-  await page.getByLabel("Line 1 unit price").fill(price);
+  // Typed again when the page was still starting.
+  await expect(async () => { await page.getByLabel("Line 1 unit price").fill(price); await expect(page.getByLabel("Line 1 unit price")).toHaveValue(price, { timeout: 1_000 }); }).toPass();
   await page.getByRole("button", { name: "Save changes" }).first().click();
 }
 

@@ -29,10 +29,10 @@ test("Customize menu: own group, move between groups, keyboard order, Reset; sid
 
   await page.getByRole("button", { name: "New group", exact: true }).click();
   await page.getByRole("dialog").getByLabel(/^Name/).fill("sales");
-  await page.getByRole("dialog").getByRole("button", { name: "Add group", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^(Save|Add group)$/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Another group has this name");
   await page.getByRole("dialog").getByLabel(/^Name/).fill("Daily work");
-  await page.getByRole("dialog").getByRole("button", { name: "Add group", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^(Save|Add group)$/ }).click();
   await expect(group("Daily work")).toContainText("0/0");
 
   for (const item of ["Sales invoices", "Cheques"]) {

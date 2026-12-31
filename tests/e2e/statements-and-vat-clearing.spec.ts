@@ -145,7 +145,7 @@ test("Clear VAT on a finalized period opens a journal entry with the VAT account
     await account(3).click();
     await page.getByRole("option", { name }).first().click();
   };
-  await choose(/^(Bank charges|Rent|Office|Salaries|Purchases)/i);
+  await choose(/^(Bank charges|General expenses)/i);
   await page.getByRole("button", { name: "Post", exact: true }).click();
   await expect(page.locator("main")).toContainText("can only be cleared to an asset or liability account");
   await shot(page, "vat-clearing-refused");

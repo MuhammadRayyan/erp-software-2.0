@@ -23,7 +23,7 @@ test.describe('Deep UI Testing', () => {
     await page.locator('#trn').fill('100123456700003');
     
     // Click Save
-    await page.getByRole('button', { name: /save customer/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create customer)$/i }).click();
     
     // Should navigate to customer detail page
     await expect(page.getByRole('heading', { name: customerName, exact: true })).toBeVisible();
@@ -49,7 +49,7 @@ test.describe('Deep UI Testing', () => {
     // Account dropdowns are pre-populated by the server with defaults — no action needed.
     
     // Click Save
-    await page.getByRole('button', { name: /create item/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create item)$/i }).click();
     
     // Should navigate to item detail page
     await expect(page.getByRole('heading', { name: itemName })).toBeVisible();

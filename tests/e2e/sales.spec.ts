@@ -39,6 +39,6 @@ test.describe('Sales Module', () => {
     await expect(page.getByRole('heading', { name: 'New Customer' })).toBeVisible();
     
     await expect(page.getByLabel(/name/i).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: /save customer/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(Save|Create customer)$/i })).toBeVisible();
   });
 });

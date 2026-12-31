@@ -45,7 +45,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     const dialog = page.getByRole('dialog');
     await dialog.locator('#termName').fill(testTermName);
     await dialog.locator('#daysCount').fill('21');
-    await dialog.getByRole('button', { name: 'Add payment term', exact: true }).click();
+    await dialog.getByRole('button', { name: /^(Save|Add payment term)$/ }).click();
 
     // Verify created term appears in list
     const termRow = page.locator(`[data-settings-row="${testTermName}"]`);
@@ -81,7 +81,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     const dialog = page.getByRole('dialog');
     await dialog.locator('#uom-code').fill(testCode);
     await dialog.locator('#uom-name').fill(testName);
-    await dialog.getByRole('button', { name: 'Add unit', exact: true }).click();
+    await dialog.getByRole('button', { name: /^(Save|Add unit)$/ }).click();
 
     // Verify added
     const uomRow = page.locator(`[data-settings-row="${testName}"]`);
