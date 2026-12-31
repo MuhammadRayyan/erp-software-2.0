@@ -13,7 +13,7 @@ Object.assign(process.env, { ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "mode
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { getBusinessTodayIso } = await import("../../src/core/format");
-const { pricesIncludeVatAtFirst } = await import("../../src/modules/tax/tax-settings-service");
+const { pricesIncludeVatByDefault } = await import("../../src/modules/tax/tax-settings-service");
 const { VatRegisteredProvider } = await import("../../src/components/vat-registered-provider");
 const { DocumentPricingOptions } = await import("../../src/components/documents/document-column-toggles");
 
@@ -33,7 +33,7 @@ test("a new document starts without VAT in its prices until the business is regi
   const { sqlite } = getBusinessDb(business.id, admin.id);
   const starts = (vatRegistered: number, from: string | null, until: string | null, amountsIncludeTax = true) => {
     sqlite.prepare("UPDATE business_tax_settings SET vat_registered = ?, vat_registration_effective_date = ?, vat_deregistration_date = ?").run(vatRegistered, from, until);
-    return pricesIncludeVatAtFirst(business.id, admin.id, { amountsIncludeTax });
+    return pricesIncludeVatByDefault(business.id, admin.id, { amountsIncludeTax });
   };
   const today = getBusinessTodayIso();
   assert.deepEqual([starts(1, null, null), starts(1, null, null, false), starts(0, null, null), starts(1, "2099-01-01", null), starts(1, today, null), starts(0, "2020-01-01", today)], [true, false, false, false, true, false]);

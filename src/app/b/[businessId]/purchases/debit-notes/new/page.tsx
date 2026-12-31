@@ -1,4 +1,4 @@
-import { pricesIncludeVatAtFirst } from "@/modules/tax/tax-settings-service";
+import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { SetupMissing } from "@/components/documents/setup-missing";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
@@ -138,7 +138,7 @@ export default async function NewDebitNotePage({
             supplierId: selectedSupplierId,
             projectId: selectedProject?.id ?? "",
             purchaseInvoiceId: sourceInvoice?.invoice.id ?? "",
-            amountsIncludeTax: start?.amountsIncludeTax ?? pricesIncludeVatAtFirst(businessId, user.id, formDefaults),
+            amountsIncludeTax: start?.amountsIncludeTax ?? pricesIncludeVatByDefault(businessId, user.id, formDefaults),
             documentDiscountType: start?.documentDiscountType ?? "none",
             documentDiscountValue: start?.documentDiscountValue ?? "",
             ...({ knownAmounts: start?.knownAmounts ?? [] } as object),

@@ -131,6 +131,6 @@ export function vatRegisteredToday(businessId: string, userId: string) {
 }
 
 /** Whether a new document that is made from nothing starts with prices including VAT: as Settings say, and never while the business isn't registered. */
-export function pricesIncludeVatAtFirst(businessId: string, userId: string, defaults: { amountsIncludeTax?: boolean }) {
+export function pricesIncludeVatByDefault(businessId: string, userId: string, defaults: { amountsIncludeTax?: boolean }) {
   return Boolean(defaults.amountsIncludeTax) && vatRegisteredToday(businessId, userId);
 }
