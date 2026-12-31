@@ -3,7 +3,8 @@ import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-doc
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { LinkedError } from "@/lib/document-links";
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
+import { payCopyFromOriginal } from "@/modules/settlement/copy-credit";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { dueDateFor } from "@/modules/payment-terms/terms";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -633,7 +634,7 @@ export function savePurchaseInvoice(
     || currentHeader.exchangeRateToBase !== rate.exchangeRateToBase
     || currentHeader.exchangeRateDate !== rate.exchangeRateDate
     || currentHeader.exchangeRateSource !== rate.exchangeRateSource
-  )) throw new Error(`The currency and exchange rate of a posted purchase invoice stay. Use ${CANCEL_OR_CORRECT} for another one.`);
+  )) throw new Error(`The currency and exchange rate of a posted purchase invoice stay. Use ${REFUND_OR_CANCEL} for another one.`);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...posted.projectIds, ...kept.projectIds] });
   if (data.purchaseOrderId) assertPurchaseOrderBillable(context.sqlite, data.purchaseOrderId, { supplierId: data.supplierId, currencyCode: rate.currencyCode, keptLinkOf: currentHeader?.purchaseOrderId === data.purchaseOrderId });
   // The order is linked by its field only; a number typed in the reference never links.
@@ -890,6 +891,7 @@ export function savePurchaseInvoice(
         // A lower one no longer needs all of what was closed without money.
         takeBackClosedRests(businessId, userId, context.sqlite, supplierPaymentConfig, id);
       }
+      if (!replace && currentHeader) payCopyFromOriginal(businessId, userId, context.sqlite, "supplier", id);
 
       if (!invoiceId && data.applyAvailablePrepayment) {
         const availablePrepayments: SupplierUnallocatedPrepayment[] = getSupplierUnallocatedCredit(businessId, userId, data.supplierId)
@@ -1138,7 +1140,7 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
   if (invoice.documentStatus !== "posted") throw new Error("Only posted purchase invoices can be voided.");
   const noteBlock = noteVoidBlock(context.sqlite, PURCHASE_NOTES, invoice);
   if (noteBlock) throw new Error(noteBlock);
-  if (paidForPurchaseInvoice(context.sqlite, invoiceId) > 0) throw new Error(`Payments or credit are applied to it. Use ${CANCEL_OR_CORRECT} on ${invoice.internalNumber}.`);
+  if (paidForPurchaseInvoice(context.sqlite, invoiceId) > 0) throw new Error(`Payments or credit are applied to it. Use ${REFUND_OR_CANCEL} on ${invoice.internalNumber}.`);
   const deliveryBlock = deliveryVoidBlock(context.sqlite, PURCHASE_FULFILMENT, invoiceId);
   if (deliveryBlock) throw new Error(deliveryBlock.message);
   const now = new Date().toISOString();

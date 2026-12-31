@@ -9,7 +9,7 @@ import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { findChequeForSettlement } from "@/modules/banking/pdc-service";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
-import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getReceipt } from "@/modules/receipts/receipt-service";
 import { SettlementDocumentViewActions } from "@/components/documents/settlement-document-actions";
@@ -30,7 +30,10 @@ import { DocumentViewLayout } from "@/modules/document-templates/components/docu
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
-import { UnusedMoney, UsedFor } from "@/modules/settlement/party-credit-panel";
+import { UnusedMoney } from "@/modules/settlement/unused-money";
+import { AdvanceLine } from "@/modules/settlement/advance-line";
+import { vatRegisteredToday } from "@/modules/tax/tax-settings-service";
+import { UsedFor } from "@/modules/settlement/used-for";
 import { getSettlementEmailDefaults } from "@/modules/settlement/settlement-email";
 
 export default async function ReceiptViewPage({ params }: {
@@ -155,7 +158,9 @@ export default async function ReceiptViewPage({ params }: {
         />
       </div>
 
-      {creditPanel && <UnusedMoney businessId={businessId} side="customer" today={getBusinessTodayIso()} {...creditPanel} />}
+      {creditPanel && <UnusedMoney businessId={businessId} side="customer" of={{ partyId: creditPanel.partyId, currencyCode: creditPanel.currencyCode, source: { kind: creditPanel.kind, sourceId: creditPanel.sourceId } }} minorUnit={creditPanel.minorUnit} unusedMinor={creditPanel.unallocatedMinor} canUse={creditPanel.canUse}>
+        {!creditPanel.applications.length && !creditPanel.refunds.length && vatRegisteredToday(businessId, user.id) && <AdvanceLine href={`/b/${businessId}/sales/invoices/new?receiptId=${receiptId}`} />}
+      </UnusedMoney>}
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}

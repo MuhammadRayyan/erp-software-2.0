@@ -283,10 +283,10 @@ test("a new receipt or payment starts with whose money it is, and shows the form
 
   const fromSupplier = await form("receipts", { from: "supplier" });
   assert.deepEqual(kindsOf(fromSupplier), ["Customer", "Supplier*", "Employee", "Other income"]);
-  for (const expected of ["Refund details", "What they owe you", "Paid into", "Amount received", "Post refund"]) assert.ok(fromSupplier.includes(expected), expected);
+  for (const expected of ["Receipt details", "What they owe you", "Paid into", "Amount received", "Post receipt"]) assert.ok(fromSupplier.includes(expected), expected);
   assert.ok(!fromSupplier.includes("Pay oldest first"));
   const toCustomer = await form("payments", { to: "customer" });
-  for (const expected of ["Credit to pay back", "Paid from", "Amount paid"]) assert.ok(toCustomer.includes(expected), expected);
+  for (const expected of ["Money to pay back", "Paid from", "Amount paid"]) assert.ok(toCustomer.includes(expected), expected);
 
   const cash = await form("payments", { to: "other" });
   assert.deepEqual(kindsOf(cash), ["Supplier", "Customer", "Employee", "Expense*"]);
@@ -326,7 +326,7 @@ test("from a bank statement line, other money is tied to the line", async () => 
 approvalTest("a kind the person may not record is not offered; with one left there is no row", async () => {
   const seller = await member({ sales: all });
   assert.deepEqual(kindsOf(await form("receipts", {}, seller)), []);
-  assert.match(await form("payments", {}, seller), /Credit to pay back/, "their only payment is a customer's refund");
+  assert.match(await form("payments", {}, seller), /Money to pay back/, "their only payment is a customer's refund");
   assert.match(await form("receipts", { from: "supplier" }, seller), /open this page/);
 
   const teller = await member({ banking: ["view", "create"], purchases: ["view", "create"] });
@@ -482,7 +482,7 @@ test("the amount of a refund and its lines always say the same", () => {
   assert.deepEqual(allocateFifo([credit("fils", "2026-03-01", 1_234, 3)], 1_000), { fils: "1.000" });
 });
 
-test("more than the credit there is, or none at all, is refused with what to do about it", async () => {
+test("more than the credit there is, or none at all, is refused to a customer with what to do about it, and asked about of a supplier", async () => {
   const page = async (side: "customer" | "supplier", partyId: string, amount: string, lines: { sourceKind: "payment"; sourceId: string; amount: string }[] = []) => {
     const { minorUnitOf, ...data } = getRefundFormData(b, u, side, "AED");
     assert.equal(minorUnitOf("AED"), 2);
@@ -491,16 +491,14 @@ test("more than the credit there is, or none at all, is refused with what to do 
   const text = (markup: string) => markup.replace(/<[^>]+>/g, "").replace(/\u00a0/g, " ");
   const stranger = idOf(createSupplier(b, u, { name: "New Supplier" } as never));
   const none = await page("supplier", stranger, "");
-  assert.match(text(none), /New Supplier owes you nothing in AED\. Make a debit note first\./);
-  assert.ok(none.includes(`href="/b/${b}/purchases/debit-notes/new?supplierId=${stranger}&amp;cancelTo=%2Fsales%2Freceipts%2Fnew"`));
+  assert.ok(!/owes you nothing|debit note|What they owe you/.test(text(none)), text(none));
 
   const left = createSupplierPayment(b, u, { ...base, supplierId: stranger, amount: "50.00" } as never);
   const line = (amount: string) => [{ sourceKind: "payment" as const, sourceId: left.id, amount }];
-  assert.match(text(await page("supplier", stranger, "50.01", line("50.00"))), /AED 50\.01 is more than New Supplier owes you\. Make a debit note for the rest first\./);
-  assert.match(await page("supplier", stranger, "50.01", line("50.00")), /<button[^>]*disabled=""[^>]*>[^<]*Post refund/);
+  assert.ok(!/<button[^>]*disabled=""[^>]*>[^<]*Post receipt/.test(await page("supplier", stranger, "50.01", line("50.00"))), "what the fil is for is asked (supplier-money-for.tsx)");
   assert.match(text(await page("supplier", stranger, "50.01", line("50.01"))), /Only AED 50\.00 is left\./);
   const exact = await page("supplier", stranger, "50.00", line("50.00"));
-  assert.ok(!/more than|is left\./.test(text(exact)) && !/<button[^>]*disabled=""[^>]*>[^<]*Post refund/.test(exact));
+  assert.ok(!/more than|is left\./.test(text(exact)) && !/<button[^>]*disabled=""[^>]*>[^<]*Post receipt/.test(exact));
 
   const newcomer = idOf(createCustomer(b, u, { name: "New Customer" } as never));
   assert.match(text(await page("customer", newcomer, "")), /You owe New Customer nothing in AED\. Make a credit note first\./);
@@ -603,7 +601,7 @@ test("a receipt or payment being edited shows what was refunded, and offers only
   assert.match(await editReceipt(), /Refunded AED 100\.00 Unused AED 1,200\.00/);
   assert.match(await editPayment(), /Refunded AED 100\.00 Unused AED 1,200\.00/);
   for (const text of [await editReceipt(), await editPayment()]) assert.ok(!text.includes("Includes AED"), "said once");
-  assert.match(await editReceipt(), /AED 100\.00 of REC-\d+ was paid back with CRF-\d+ ?, so the customer stays\./);
-  assert.match(await editPayment(), /AED 100\.00 of PAY-\d+ was paid back with SRF-\d+ ?, so the supplier stays\./);
+  assert.match(await editReceipt(), /AED 100\.00 of REC-\d+ was paid back with PAY-\d+ ?, so the customer stays\./);
+  assert.match(await editPayment(), /AED 100\.00 of PAY-\d+ was paid back with REC-\d+ ?, so the supplier stays\./);
   assert.deepEqual(computeAllocationTotals("13", { a: "12.01" }, [{ id: "a", documentNumber: "a", counterpartyId: "p", invoiceDate: DAY, dueDate: "", totalMinor: 5_000, balanceMinor: 5_000, currencyCode: "AED", minorUnit: 2 }], 2, 100), { totalAmountMinor: 1_300, totalAllocatedMinor: 1_201, unallocatedMinor: 0, isOverAllocated: true });
 });

@@ -167,8 +167,6 @@ const PREFIX_LABELS: Partial<Record<keyof InvoiceNumberingInput, string>> = {
   purchaseProformaPrefix: "Supplier pro forma",
   purchaseInvoicePrefix: "Purchase Invoice",
   supplierPaymentPrefix: "Payment",
-  customerRefundPrefix: "Customer Refund",
-  supplierRefundPrefix: "Supplier Refund",
   debitNotePrefix: "Supplier Debit Note",
   projectPrefix: "Project",
   goodsReceiptPrefix: "Goods Receipt",

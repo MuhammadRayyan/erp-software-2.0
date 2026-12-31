@@ -24,7 +24,7 @@ const creditNotes = await import("../../src/modules/sales-credit-notes/credit-no
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const debitNotes = await import("../../src/modules/debit-notes/debit-note-service");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
-const { getPartyCreditOverview } = await import("../../src/modules/settlement/party-credit-service");
+const { getUnusedMoneyOptions } = await import("../../src/modules/settlement/party-credit-service");
 const { saveInventoryItem } = await import("../../src/modules/inventory/inventory-item-service");
 const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const { actionFieldErrors } = await import("../../src/lib/action-result");
@@ -288,10 +288,10 @@ test("the refund bank list names bank accounts as Banking does", () => {
   const bank = sqlite.prepare("SELECT ba.name, ba.ledger_account_id, a.name AS ledger_name FROM bank_accounts ba JOIN accounts a ON a.id = ba.ledger_account_id WHERE ba.is_active = 1 AND ba.currency_code = 'AED' LIMIT 1").get() as { name: string; ledger_account_id: string; ledger_name: string };
   sqlite.prepare("UPDATE bank_accounts SET name = 'Main Operating Account' WHERE ledger_account_id = ?").run(bank.ledger_account_id);
   createReceipt(businessId, userId, { customerId, date: today, bankAccountId: bank.ledger_account_id, amount: "50.00", currencyCode: "AED", allocations: [] } as never);
-  const overview = getPartyCreditOverview(businessId, userId, "customer", customerId);
-  const names = overview.sources[0].bankAccounts.map((account) => account.name);
+  const { bankAccounts } = getUnusedMoneyOptions(businessId, userId, "customer", { partyId: customerId, currencyCode: "AED" });
+  const names = bankAccounts.map((account) => account.name);
   assert.ok(names.includes("Main Operating Account"), names.join(", "));
-  assert.equal(new Set(overview.sources[0].bankAccounts.map((account) => account.id)).size, names.length, "each account once");
+  assert.equal(new Set(bankAccounts.map((account) => account.id)).size, names.length, "each account once");
 });
 
 // ---------------------------------------------------------------- e-invoice XML route

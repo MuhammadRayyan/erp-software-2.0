@@ -17,7 +17,7 @@ const { saveCurrency, saveExchangeRate } = await import("../../src/modules/curre
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { createSupplierPayment, voidSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
-const { applyPartyCredit } = await import("../../src/modules/settlement/party-credit-service");
+const { removeCreditAllocation } = await import("../../src/modules/settlement/party-credit-service");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
 const { getVatWorkingPaper } = await import("../../src/modules/tax/vat-report-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
@@ -140,7 +140,7 @@ test("a bill paid in the old month: the payment is credit from its own date and 
   const { copyId } = run("purchases", id, "copy", "void");
   bills.postPurchaseInvoiceDoc(b, u, copyId!);
   assert.deepEqual([changed(start).slice(0, 3), agedAt(monthEnd)], [[370_000, 18_500, 0], [[nr(copyId!), 388_500]]]);
-  applyPartyCredit(b, u, "supplier", { sourceKind: "payment", sourceId: paymentId, documentId: copyId!, amount: "1050.00" });
+  assert.equal(pluck("SELECT purchase_invoice_id FROM supplier_payment_allocations WHERE payment_id = ?", paymentId), copyId, "posting the copy put it there");
   assert.deepEqual(agedAt(today), []);
 });
 
@@ -237,6 +237,8 @@ test("paid before it was cancelled: the note is refused too, and the money stays
   createReceipt(b, u, { customerId, date: today, bankAccountId: BANK, amount: "1050.00", allocations: [{ invoiceId: id, amount: "1050.00" }] } as never);
   const { noteId, copyId } = run("sales", id, "copy", "note");
   invoices.postInvoice(b, u, copyId!);
+  assert.throws(() => creditNotes.voidCreditNote(b, u, noteId!), /is used on INV-\d+\. Take it off there first/);
+  removeCreditAllocation(b, u, "customer", "note", pluck<string>("SELECT id FROM sales_credit_note_allocations WHERE sales_invoice_id = ?", copyId));
   assert.throws(() => creditNotes.voidCreditNote(b, u, noteId!), /has a corrected copy/);
   run("sales", copyId!, "cancel", "void");
   creditNotes.voidCreditNote(b, u, noteId!);

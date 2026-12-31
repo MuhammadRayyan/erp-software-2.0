@@ -84,11 +84,11 @@ test("what a customer owes and what we owe a supplier is what the ledger says, i
 });
 
 test("one figure on the party's page, two only when there is both", () => {
-  const figures = (balanceMinor: number, unusedMinor: number) => owedFigures("Owes you", { balanceMinor, unusedMinor, currency: "AED", owedHref: "/s", unusedHref: "/c" }).map(({ label, value, href }) => [label, String(value).replace(/\s/g, " "), Boolean(href)]);
+  const figures = (balanceMinor: number, unusedMinor: number) => owedFigures("Owes you", { balanceMinor, unusedMinor, currency: "AED", owedHref: "/s" }).map(({ label, value, href }) => [label, String(value).replace(/\s/g, " "), Boolean(href)]);
   assert.deepEqual(figures(0, 0), [["Owes you", "AED 0.00", false]]);
   assert.deepEqual(figures(10_000, 0), [["Owes you", "AED 100.00", true]]);
-  assert.deepEqual(figures(-52_500, 52_500), [["Unused", "AED 525.00", true]]);
-  assert.deepEqual(figures(47_500, 52_500), [["Owes you", "AED 1,000.00", true], ["Unused", "AED 525.00", true]]);
+  assert.deepEqual(figures(-52_500, 52_500), [["Unused", "AED 525.00", false]]);
+  assert.deepEqual(figures(47_500, 52_500), [["Owes you", "AED 1,000.00", true], ["Unused", "AED 525.00", false]]);
 });
 
 test("more of a receipt or payment on an invoice it paid in part: the exchange differences add up, and all of it can be taken off", () => {

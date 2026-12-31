@@ -11,7 +11,7 @@ import { postedSupplyEmirate } from "@/modules/tax/tax-entry-service";
 
 type Named = { id: string; name: string };
 /** What the form of a new credit or debit note takes from the invoice it is for: all that is left of it. */
-export type NoteFormStart = Omit<NoteStart, "lines" | "known" | "complete"> & {
+export type NoteFormStart = Omit<NoteStart, "lines" | "known" | "complete" | "inPieces"> & {
   lines: (Omit<NoteLineStart, "accountId"> & { [account: string]: unknown })[];
   knownAmounts: NoteStart["known"];
   /** The note's own fields that the invoice has under the same name. */
