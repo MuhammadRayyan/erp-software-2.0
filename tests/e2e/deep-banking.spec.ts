@@ -1,5 +1,4 @@
 import { test, expect } from '@playwright/test';
-import { selectComboboxOption } from "./helpers/combobox";
 import { openDemoBusiness } from './helpers/session';
 import { selectComboboxByIndex } from './helpers/combobox';
 
@@ -31,9 +30,8 @@ test.describe('Deep Banking Testing', () => {
     await page.getByLabel('Business modules').getByRole('link', { name: 'Bank & cash', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Bank & cash', exact: true })).toBeVisible();
     await page.locator('table tbody tr').nth(0).getByRole('link').first().click();
-    await page.getByRole('link', { name: 'New Transaction' }).first().click();
-    await page.waitForTimeout(2000);
-    await selectComboboxOption(page, page.locator('#type'), 'money_in');
+    await page.getByRole('button', { name: 'New transaction' }).click();
+    await page.getByRole('menuitem', { name: 'Money in' }).click();
     await page.locator('input#description').fill('Initial deposit');
     await selectComboboxByIndex(page, page.getByLabel('Line 1 account', { exact: true }), 1);
     await page.locator('input[name="lines.0.amount"]').fill('1000.00');
@@ -47,9 +45,8 @@ test.describe('Deep Banking Testing', () => {
     await page.getByLabel('Business modules').getByRole('link', { name: 'Bank & cash', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Bank & cash', exact: true })).toBeVisible();
     await page.locator('table tbody tr').nth(0).getByRole('link').first().click();
-    await page.getByRole('link', { name: 'New Transaction' }).first().click();
-    await page.waitForTimeout(2000);
-    await selectComboboxOption(page, page.locator('#type'), 'money_out');
+    await page.getByRole('button', { name: 'New transaction' }).click();
+    await page.getByRole('menuitem', { name: 'Money out' }).click();
     await page.locator('input#description').fill('Office supplies');
     await selectComboboxByIndex(page, page.getByLabel('Line 1 account', { exact: true }), 2);
     await page.locator('input[name="lines.0.amount"]').fill('100.00');

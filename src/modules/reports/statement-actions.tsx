@@ -10,7 +10,8 @@ import { Select, type SelectOption } from "@/components/ui/select";
 import { validIsoDate } from "@/core/dates";
 import { useAccountFeature } from "@/components/permissions-provider";
 import { useUrlListState } from "@/hooks/use-url-list-state";
-import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
+import { DocumentEmailDialog } from "@/modules/email/email-compose-lazy";
+import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 
 /** The period of a statement, kept in the page's address (`from`, `to`). */
 export function StatementPeriodFilter() {

@@ -9,7 +9,8 @@ import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import { Button } from "@/components/ui/button";
 import type { StepName } from "@/modules/documents/document-steps";
 import { NO_LONGER_COUNTS } from "@/lib/undo-words";
-import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
+import { DocumentEmailDialog } from "@/modules/email/email-compose-lazy";
+import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import type { InventoryDocumentStatus } from "./inventory-document";
 
 /** Header actions of a delivery note, goods receipt or stock adjustment: the steps of its status (`document-steps.ts`). */

@@ -12,7 +12,8 @@ import { PostDocumentButton } from "@/components/documents/post-document-button"
 import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import { useActionPermission } from "@/components/permissions-provider";
 import type { StepName } from "@/modules/documents/document-steps";
-import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
+import { DocumentEmailDialog } from "@/modules/email/email-compose-lazy";
+import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 
 /**
  * Header actions of a credit or debit note: the steps of its status

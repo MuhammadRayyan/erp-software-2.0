@@ -14,7 +14,8 @@ import Link from "@/components/ui/link";
 import type { DocumentLink } from "@/lib/document-links";
 import type { StepName } from "@/modules/documents/document-steps";
 import { DELETE_VOID_TEXT } from "@/modules/history/deletable";
-import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
+import { DocumentEmailDialog } from "@/modules/email/email-compose-lazy";
+import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 
 /**
  * Header actions of a receipt, supplier payment or refund: the steps of its

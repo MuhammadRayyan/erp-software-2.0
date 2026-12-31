@@ -12,7 +12,8 @@ import type { ActionKey } from "@/core/permissions/module-access";
 import type { CancelBlock } from "@/modules/documents/engine/order-cancel";
 import { CONVERSIONS, type DocumentKind, type StepName } from "@/modules/documents/document-steps";
 import { CONVERT, convertTo } from "@/modules/documents/document-words";
-import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
+import { DocumentEmailDialog } from "@/modules/email/email-compose-lazy";
+import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 
 type TradeKind = Extract<DocumentKind, "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order" | "sales-proforma" | "purchase-proforma">;
 

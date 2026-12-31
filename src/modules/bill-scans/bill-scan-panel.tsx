@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Copy, ExternalLink, FileText, Trash2, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,12 +10,14 @@ import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/lib/toast";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { partyIdentityFormValues } from "@/modules/shared/party-identity";
-import { SupplierForm } from "@/modules/suppliers/supplier-form";
 import { announceSupplierCreated, createdSupplier } from "@/modules/suppliers/supplier-events";
 import type { PaymentTermRules } from "@/modules/payment-terms/terms";
 import { discardBillScanAction } from "./actions";
 import { saveAnswer } from "@/lib/action-result";
 import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
+
+/** Only a bill from a supplier who is not in the list yet needs it. */
+const SupplierForm = dynamic(() => import("@/modules/suppliers/supplier-form").then((module) => module.SupplierForm), { ssr: false });
 
 type SupplierFromBill = { name: string; trn: string; address: string; email: string; phone: string; paymentTermsDays: number | null };
 
