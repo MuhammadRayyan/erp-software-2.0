@@ -102,7 +102,7 @@ export async function createInvoiceAction(
   }
   const created = getInvoice(businessId, userId, invoiceId);
   const status = created?.invoice.documentStatus;
-  const notice = documentNotice("Invoice", undefined, status, appliedCredit ? "posted, unused money used" : "posted");
+  const notice = documentNotice("Invoice", undefined, status, appliedCredit ? "posted, advance credit used" : "posted");
   revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
   const basePath = businessPath(businessId, SECTION);
   if (afterSave === "new") {
