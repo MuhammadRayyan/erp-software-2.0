@@ -37,8 +37,9 @@ test("v100 changes no figure and keeps what it can't know better", () => {
   downgrade();
   const bank = sqlite.prepare("SELECT id FROM bank_accounts LIMIT 1").pluck().get() as string;
   const [entry] = sqlite.prepare("SELECT id FROM journal_entries LIMIT 1").pluck().all() as string[];
-  sqlite.pragma("foreign_keys = OFF");
   const [reconciliation, item] = [randomUUID(), randomUUID()];
+  sqlite.prepare("INSERT INTO bank_statement_imports VALUES ('an import', ?, 'x.csv', 1, 1, 0, '{}', 'completed', 'u', 'x')").run(bank);
+  sqlite.prepare("INSERT INTO bank_statement_lines (id, import_id, bank_account_id, transaction_date, description, amount_minor, fingerprint, created_at) VALUES ('a line', 'an import', ?, '2026-01-31', 'x', 100, 'x', 'x')").run(bank);
   sqlite.prepare("INSERT INTO bank_reconciliations (id, bank_account_id, statement_date, statement_ending_balance_minor, status, created_by, created_at, updated_at, completed_at) VALUES (?, ?, '2026-01-31', 100, 'completed', 'u', 'x', 'x', 'x')").run(reconciliation, bank);
   sqlite.prepare("INSERT INTO bank_reconciliation_items VALUES (?, ?, 'a line', ?, 'x')").run(item, reconciliation, entry);
   const party = sqlite.prepare("SELECT id FROM customers LIMIT 1").pluck().get() as string;
@@ -64,7 +65,6 @@ test("v100 changes no figure and keeps what it can't know better", () => {
   const receipt = sqlite.prepare("SELECT id FROM receipts WHERE document_status = 'posted' LIMIT 1").pluck().get() as string;
   assert.throws(() => sqlite.prepare("UPDATE receipts SET currency_code = 'EUR' WHERE id = ?").run(receipt), /immutable/);
   sqlite.prepare("UPDATE receipts SET exchange_rate_to_base = exchange_rate_to_base WHERE id = ?").run(receipt);
-  sqlite.pragma("foreign_keys = ON");
 });
 
 test("a migrated business has the columns a new one has", () => {
