@@ -1,3 +1,4 @@
+import { pricesIncludeVatAtFirst } from "@/modules/tax/tax-settings-service";
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { withMade } from "@/lib/way-back";
 import { getBusinessDb } from "@/core/db/business";
@@ -47,7 +48,7 @@ export default async function NewPurchaseProformaPage({
       <PageHeader title="New supplier pro forma" />
       <VatQuestion businessId={businessId} userId={user.id} />
       <PurchaseProformaForm
-        key={query.fresh ?? "new"}
+        key={[query.fresh, query.orderId, query.quoteId].join("|")}
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-proforma", null, [order ? { documentType: "purchase-order", documentId: order.order.id } : { documentType: "purchase-quote", documentId: quote?.quote.id }])}
         businessId={businessId}
         {...form}
@@ -67,7 +68,7 @@ export default async function NewPurchaseProformaPage({
           requestValue: "",
           requestIncludesVat: false,
           showFullValue: true,
-          amountsIncludeTax: source ? Boolean(source.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
+          amountsIncludeTax: source ? Boolean(source.amountsIncludeTax) : pricesIncludeVatAtFirst(businessId, user.id, formDefaults),
           ...documentDiscountInputOf(source ?? undefined),
           ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: [] }),
           lines: sourceLines.length

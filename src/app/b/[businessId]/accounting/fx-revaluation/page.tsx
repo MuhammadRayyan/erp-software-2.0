@@ -45,6 +45,7 @@ export default async function FxRevaluationPage({
     line_count: run.line_count,
     rates: parseRates(run.rates_json),
     journal_entry_id: run.journal_entry_id,
+    bank_journal_entry_id: run.bank_journal_entry_id,
     reversal_journal_entry_id: run.reversal_journal_entry_id,
   }));
   const selectedRun = runs.find((run) => run.id === search.run) ?? null;

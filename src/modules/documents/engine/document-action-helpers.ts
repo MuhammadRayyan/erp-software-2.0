@@ -2,8 +2,12 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
 import { requirePermission, requireSavePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
+import { formatZodFieldErrors } from "@/lib/zod-errors";
 import type { InventoryDocumentIntent } from "@/modules/inventory/inventory-document";
 import { SourceAlreadyUsedError } from "@/modules/documents/engine/trade-document-engine";
+import type { DocumentLink } from "@/lib/document-links";
+import type { madeMeanwhile } from "@/modules/documents/engine/job-documents";
+import type { MadeMeanwhile } from "@/modules/documents/made-meanwhile";
 import { openSaved } from "@/lib/open-saved";
 import { documentNotice } from "@/lib/saved-notice";
 import { inventoryErrorMessage } from "@/modules/inventory/inventory-error";
@@ -129,18 +133,20 @@ export async function saveStockDocumentAction<Schema extends z.ZodType>(
   input: unknown,
   intent: InventoryDocumentIntent,
   save: (userId: string, data: z.output<Schema>, documentId?: string) => string,
-) {
+  /** The way on when something was made of its source while the form was open. */
+  meanwhile: (userId: string, data: z.output<Schema>, error: unknown) => ReturnType<typeof madeMeanwhile<never, undefined>>,
+): Promise<{ error?: string; fieldErrors?: Record<string, string[]>; links?: DocumentLink[]; meanwhile?: MadeMeanwhile<never> }> {
   const { user } = await requireSavePermission(businessId, target.scope, documentId, intent);
   const parsed = target.schema.safeParse(input);
   if (!parsed.success) {
-    return { error: `Check the ${target.label} fields and lines.`, fieldErrors: z.flattenError(parsed.error).fieldErrors };
+    return { error: `Check the ${target.label} fields and lines.`, fieldErrors: formatZodFieldErrors(parsed.error) };
   }
   let id: string;
   const before = recordStatus(businessId, user.id, target.scope === "delivery-notes" ? "delivery_notes" : "goods_receipts", documentId);
   try {
     id = save(user.id, parsed.data, documentId ?? undefined);
   } catch (error) {
-    return { error: inventoryErrorMessage(error, `The ${target.label} could not be saved.`) };
+    return meanwhile(user.id, parsed.data, error) ?? { error: inventoryErrorMessage(error, `The ${target.label} could not be saved.`) };
   }
   revalidateDocumentPaths(target.basePath, documentId, id);
   const label = `${target.label.charAt(0).toUpperCase()}${target.label.slice(1)}`;

@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import type { ClosedRest } from "@/modules/settlement/closed-rest";
 import { postTransaction, settlementBankCurrencyAmount, type JournalLineInput } from "./posting-service";
 
 export function postReceipt(
@@ -12,6 +13,7 @@ export function postReceipt(
     baseAmountMinor: number;
     releasedCarryingAmountMinor: number;
     realizedFxAmountMinor: number;
+    closed?: ClosedRest | null;
   },
 ) {
   const settings = sqlite.prepare(`
@@ -26,7 +28,7 @@ export function postReceipt(
     throw new Error("Cannot post receipt because accounts receivable is not configured.");
   }
   const bankAccount = sqlite.prepare(`
-    SELECT id FROM accounts WHERE id = ? AND is_active = 1 AND subtype IN ('bank', 'cash')
+    SELECT id FROM accounts WHERE id = ? AND is_active = 1 AND (subtype IN ('bank', 'cash') OR id IN (SELECT ledger_account_id FROM bank_accounts WHERE is_owner = 1))
   `).get(receipt.bankAccountId);
   if (!bankAccount) throw new Error("Choose an active Bank or Cash account.");
   if (receipt.realizedFxAmountMinor !== 0
@@ -50,6 +52,14 @@ export function postReceipt(
       reference: receipt.receiptNumber,
     },
   ];
+  if (receipt.closed?.baseMinor) {
+    lines.push({
+      accountId: receipt.closed.accountId,
+      description: `Rest closed with ${receipt.receiptNumber}`,
+      debitMinor: receipt.closed.baseMinor,
+      reference: receipt.receiptNumber,
+    });
+  }
   if (receipt.realizedFxAmountMinor > 0) {
     lines.push({
       accountId: settings.realized_fx_gain_account_id!,

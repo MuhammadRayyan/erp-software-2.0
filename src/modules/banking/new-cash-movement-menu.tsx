@@ -1,13 +1,14 @@
 "use client";
 
 import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, ChevronDown, Plus } from "lucide-react";
+import { DetourLink } from "@/components/detour-link";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import Link from "@/components/ui/link";
+import { otherMoneyHref } from "./statement-line-links";
 
-/** "New transaction" button that asks which: money in, money out, or a transfer between accounts. */
-export function NewCashMovementMenu({ businessId }: { businessId: string }) {
+/** "New transaction" of an account: the forms of Payments, Receipts and Transfers with the account filled in, which come back here. */
+export function NewCashMovementMenu({ businessId, accountId }: { businessId: string; accountId: string }) {
   const canCreate = useActionPermission("create");
   // A transfer is posted as it is saved.
   const canPost = useActionPermission("post");
@@ -21,14 +22,14 @@ export function NewCashMovementMenu({ businessId }: { businessId: string }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
         <DropdownMenuItem asChild>
-          <Link href={`/b/${businessId}/banking/transactions/new?type=money_out`}><ArrowUpRight className="size-4 text-muted-foreground" /> Money out</Link>
+          <DetourLink back="cancel" href={otherMoneyHref(businessId, "money_out", { bankAccountId: accountId })}><ArrowUpRight className="size-4 text-muted-foreground" /> Money out</DetourLink>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <Link href={`/b/${businessId}/banking/transactions/new?type=money_in`}><ArrowDownLeft className="size-4 text-muted-foreground" /> Money in</Link>
+          <DetourLink back="cancel" href={otherMoneyHref(businessId, "money_in", { bankAccountId: accountId })}><ArrowDownLeft className="size-4 text-muted-foreground" /> Money in</DetourLink>
         </DropdownMenuItem>
         {canPost ? (
           <DropdownMenuItem asChild>
-            <Link href={`/b/${businessId}/banking/transfers/new`}><ArrowRightLeft className="size-4 text-muted-foreground" /> Transfer</Link>
+            <DetourLink back="cancel" href={`/b/${businessId}/banking/transfers/new?fromAccountId=${accountId}`}><ArrowRightLeft className="size-4 text-muted-foreground" /> Transfer</DetourLink>
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>

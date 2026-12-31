@@ -149,8 +149,10 @@ test("foreign currency: an edited receipt equals one recorded right the first ti
   credit.applyPartyCredit(b, u, "customer", { sourceKind: "payment", sourceId: id, documentId: e2, amount: "200.00" } as never);
   const firstAllocation = pluck<string>("SELECT id FROM receipt_allocations WHERE receipt_id = ? AND sales_invoice_id = ?", id, e1);
   credit.removeCreditAllocation(b, u, "customer", "payment", firstAllocation);
-  assert.throws(() => receipts.updateReceipt(b, u, id, terms(edited, { ...usd("3.700000"), amount: "900.00" })), /exchange rate of a posted receipt can't be changed/);
-  assert.throws(() => receipts.updateReceipt(b, u, id, terms(edited, { amount: "900.00" })), /currency and exchange rate/);
+  // Its rate can be put right too, and what counts at the end is the last one.
+  receipts.updateReceipt(b, u, id, terms(edited, { ...usd("3.700000"), amount: "900.00" }));
+  assert.equal(party("customer_id", edited, ar), 367_250 + 148_000 - 333_000);
+  assert.throws(() => receipts.updateReceipt(b, u, id, terms(edited, { amount: "900.00" })), /currency of a posted receipt/);
   receipts.updateReceipt(b, u, id, terms(edited, { ...usd("3.650000"), amount: "1200.00", allocations: [{ invoiceId: e1, amount: "1000.00" }, { invoiceId: e2, amount: "150.00" }] }));
   const editedFx = fxBalance() - before;
 
@@ -252,7 +254,7 @@ test("a dollar account, and payments with exchange differences", () => {
   const receipt = receipts.createReceipt(b, u, terms(who, { ...usd("3.650000"), bankAccountId: dollars, amount: "300.00", allocations: [{ invoiceId: owed, amount: "300.00" }] }));
   receipts.updateReceipt(b, u, receipt.id, terms(who, { ...usd("3.650000"), bankAccountId: dollars, amount: "500.00", date: "2026-11-12", allocations: [{ invoiceId: owed, amount: "500.00" }] }));
   assert.deepEqual([inDollars(), balance(dollars), open(owed), party("customer_id", who, ar)], [50_000, 182_500, 0, 0]);
-  assert.throws(() => receipts.updateReceipt(b, u, receipt.id, terms(who, { ...usd("3.650000"), bankAccountId: dollars, amount: "500.00", currencyCode: "AED" })), /currency and exchange rate/);
+  assert.throws(() => receipts.updateReceipt(b, u, receipt.id, terms(who, { ...usd("3.650000"), bankAccountId: dollars, amount: "500.00", currencyCode: "AED" })), /currency of a posted receipt/);
 
   const [edited, direct] = [supplier("Edited USD"), supplier("Direct USD")];
   const settle = (whom: string) => [bill(whom, "1000.00", usd("3.700000")), bill(whom, "400.00", usd("3.600000"))];

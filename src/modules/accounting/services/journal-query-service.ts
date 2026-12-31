@@ -97,7 +97,7 @@ const RELATED_ENTRIES: Record<string, { types: string[]; ids: string }[]> = {
   supplier_payment: creditEntries("supplier", "payment", { refundColumn: "supplier_payment_id", allocations: "supplier_payment_allocations", column: "payment_id", allocation: "supplier_payment_credit_allocation", removal: "supplier_payment_allocation_removal" }),
   sales_credit_note: creditEntries("customer", "note", { refundColumn: "credit_note_id", allocations: "sales_credit_note_allocations", column: "credit_note_id", allocation: "sales_credit_note_allocation" }),
   debit_note: creditEntries("supplier", "note", { refundColumn: "debit_note_id", allocations: "debit_note_allocations", column: "debit_note_id", allocation: "debit_note_allocation" }),
-  fx_revaluation: [{ types: ["fx_revaluation_reversal", "fx_revaluation_reversal_void"], ids: "SELECT @id" }],
+  fx_revaluation: [{ types: ["fx_revaluation_bank", "fx_revaluation_reversal", "fx_revaluation_reversal_void"], ids: "SELECT @id" }],
   // Cheques registered before they stopped posting until cleared.
   pdc: [{ types: ["pdc_receive", "pdc_clear", "pdc_bounce", "pdc_cancel"], ids: "SELECT @id" }],
 };

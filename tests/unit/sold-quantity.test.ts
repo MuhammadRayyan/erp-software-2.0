@@ -65,6 +65,13 @@ test("parts of the amount, one unit above the ordered price too, and goods after
   assert.deepEqual(sold([[5, 10_000]], [[5, 3_000], "void"], [[5, 5_000]], [[5, 5_000]]), [1.5, 2.5, 2.5]);
 });
 
+test("a line that says it is a part sold that share, whatever its quantity is", () => {
+  const says = (quantity: number, unitPriceMinor: number, agreedPriceMinor: number | null, invoiceId: string): InvoicedGoods => ({ ...goods(quantity, unitPriceMinor), id: invoiceId, invoiceId, counts: true, saysPart: true, agreedPriceMinor });
+  // 30% of 5 at 100 as one unit; 2 delivered; the last 3 with the advance taken off their amount (not their price).
+  const rows = [says(1, 15_000, 10_000, "a"), { ...goods(2, 10_000), id: "b", invoiceId: "b", counts: true }, { ...says(3, 10_000, null, "c"), netMinor: 15_000 }];
+  assert.deepEqual(rows.map((row) => soldQuantities([goods(5, 10_000)], rows).get(row.id)! / 10_000), [1.5, 2, 1.5]);
+});
+
 test("orders invoiced in parts by the app come to the ordered quantity", () => {
   let seed = 7, checked = 0;
   const random = (max: number) => { seed = (seed * 48_271) % 2_147_483_647; return seed % max; };
@@ -84,8 +91,8 @@ test("orders invoiced in parts by the app come to the ordered quantity", () => {
       const invoicing = computeOrderInvoicing({ subtotalMinor, taxMinor: order.totalMinor - subtotalMinor }, step ? [{ id: "all", posted: true, subtotalMinor: doneMinor, taxMinor: Math.round(doneMinor * 0.05) }] : []);
       const leftPerLine = orderLinesLeft(lines.map((line) => ({ key: line.id, baseMinor: base(line) })), invoiced.map((line) => ({ key: line.key, baseMinor: line.netMinor })));
       const plan = planOrderInvoice(lines, order, invoicing, step === steps ? { mode: "remaining" } : { mode: "percentage", percentage: 5 + random(25) },
-        { minorUnit: 2, amountsIncludeTax: false, documentDiscount: { type: "none", value: "0" }, leftPerLine });
-      plan.lines.forEach((line, index) => invoiced.push({ ...line, key: line.orderLineId, netMinor: base(line), id: `${step}-${index}`, invoiceId: String(step), counts: true }));
+        { minorUnit: 2, amountsIncludeTax: false, documentDiscount: { type: "none", value: "0" }, leftPerLine, inParts: step > 0 });
+      plan.lines.forEach(({ part, ...line }, index) => invoiced.push({ ...line, saysPart: Boolean(part), agreedPriceMinor: part?.unitPriceMinor, key: line.orderLineId, netMinor: base(line), id: `${step}-${index}`, invoiceId: String(step), counts: true }));
     }
     for (const line of lines) {
       const own = invoiced.filter((entry) => entry.key === line.id);

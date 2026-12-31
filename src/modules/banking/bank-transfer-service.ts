@@ -5,9 +5,8 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { createHash, randomUUID } from "node:crypto";
 import { refuseChanged } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
-import Decimal from "decimal.js";
 import { formatDate, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
-import { convertToBase, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { convertToBase, impliedRate, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { bankAccountCurrency, type BankCurrency } from "./bank-currency";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
@@ -29,12 +28,6 @@ function spotRate(sqlite: Sqlite, currency: BankCurrency, date: string) {
   } catch {
     return null;
   }
-}
-
-function impliedRate(baseMinor: number, baseMinorUnit: number, foreignMinor: number, foreignMinorUnit: number) {
-  return new Decimal(baseMinor).div(new Decimal(10).pow(baseMinorUnit))
-    .div(new Decimal(foreignMinor).div(new Decimal(10).pow(foreignMinorUnit)))
-    .toDecimalPlaces(8).toString();
 }
 
 /**
@@ -85,7 +78,7 @@ function readSides(sqlite: Sqlite, data: ReturnType<typeof bankTransferInputSche
   const accounts = sqlite.prepare(`
     SELECT ba.id, ba.ledger_account_id, ba.is_active AND a.is_active AS active
     FROM bank_accounts ba INNER JOIN accounts a ON a.id = ba.ledger_account_id
-    WHERE ba.id IN (?, ?)
+    WHERE ba.id IN (?, ?) AND ba.is_owner = 0
   `).all(data.fromBankAccountId, data.toBankAccountId) as { id: string; ledger_account_id: string; active: number }[];
   const kept = [current?.from_bank_account_id, current?.to_bank_account_id];
   if (accounts.length !== 2 || accounts.some((account) => !account.active && !kept.includes(account.id))) throw new Error("Choose two active bank or cash accounts.");

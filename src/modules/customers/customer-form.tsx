@@ -23,6 +23,7 @@ import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicin
 import { useAskedField } from "@/hooks/use-asked-field";
 import { CustomerNeeds } from "@/modules/einvoicing/ui/readiness-hints";
 import { customerInputSchema, defaultDelivery, type CustomerInput } from "./customer-input";
+import { PartyCurrencyField, type PartyCurrencies } from "@/modules/currency/party-currency-field";
 import { PaymentTermField } from "@/modules/payment-terms/components/payment-term-field";
 import type { PaymentTermRules } from "@/modules/payment-terms/terms";
 import { FieldError } from "@/components/ui/field-error";
@@ -41,6 +42,7 @@ export function CustomerForm({
   customerId,
   initial,
   paymentTerms,
+  currencies,
   customFields = [],
   customFieldValues,
   eInvoicingActive = false,
@@ -50,6 +52,8 @@ export function CustomerForm({
   customerId?: string;
   /** The list of Settings and the default. */
   paymentTerms: PaymentTermRules;
+  /** Those of the business, for the currency field. */
+  currencies?: PartyCurrencies;
   /** Marks what e-invoices still need. */
   eInvoicingActive?: boolean;
   /** Open the e-invoicing section on load (the e-invoice tab's "Edit customer" link). */
@@ -216,6 +220,7 @@ export function CustomerForm({
         <h2 className="text-base font-semibold">Additional options</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <PaymentTermField control={control} setValue={form.setValue} rules={paymentTerms} initialDays={initial?.paymentTermsId ? 0 : Number(initial?.paymentTermsDays ?? 0)} />
+          <PartyCurrencyField control={control} setValue={form.setValue} currencies={currencies} />
           <FormRevealField
             control={form.control}
             setValue={form.setValue}

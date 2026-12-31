@@ -1,3 +1,4 @@
+import { TOLD_NOTHING } from "@/modules/documents/engine/job-documents";
 import { recordVersion } from "@/modules/shared/record-version";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -14,7 +15,7 @@ export default async function EditGoodsReceiptPage({ params }: { params: Promise
   const { user } = await requireModule(businessId, "goods-receipts");
   const record = getGoodsReceipt(businessId, user.id, receiptId);
   if (!record || record.receipt.document_status === "void") notFound();
-  const initial = { ...(maySeeCosts(businessId, user.id) ? goodsReceiptToInput(record) : withoutCosts(goodsReceiptToInput(record))), version: recordVersion(businessId, user.id, "goods_receipts", receiptId) };
+  const initial = { ...(maySeeCosts(businessId, user.id) ? goodsReceiptToInput(record) : withoutCosts(goodsReceiptToInput(record))), version: recordVersion(businessId, user.id, "goods_receipts", receiptId), known: TOLD_NOTHING };
   const number = String(record.receipt.receipt_number);
   return (
     <div className="page-container">

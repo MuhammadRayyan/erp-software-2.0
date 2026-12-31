@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
 import { selectComboboxOption } from './helpers/combobox';
 import { saveDraftThen } from "./helpers/document-actions";
+import { convertTo } from './helpers/convert';
 
 test.describe('Deep Workflow Testing', () => {
   test.beforeEach(async ({ page }) => {
@@ -41,10 +42,10 @@ test.describe('Deep Workflow Testing', () => {
     
     // Sometimes there are notifications or direct navigation
     await expect(page).toHaveURL(/.*\/sales\/quotes\/.*/);
-    await expect(page.getByRole('button', { name: /convert to order/i })).toBeVisible({ timeout: 15000 });
 
     // 4. Convert to Sales Order
-    await page.getByRole('button', { name: /convert to order/i }).click();
+    await convertTo(page, 'order');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     
     // We are now on the Sales Order view
     await expect(page).toHaveURL(/.*\/sales\/orders\/[a-zA-Z0-9-]{10,}.*/);
@@ -56,11 +57,10 @@ test.describe('Deep Workflow Testing', () => {
     
     // Back to Sales Order view
     await expect(page).toHaveURL(/.*\/sales\/orders\/[a-zA-Z0-9-]{10,}.*/);
-    await expect(page.getByRole('button', { name: /convert to invoice/i })).toBeVisible({ timeout: 15000 });
 
-    // 5. Convert to Invoice: the whole order ("Full") in the dialog.
-    await page.getByRole('button', { name: /convert to invoice/i }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Create draft invoice' }).click();
+    // 5. Convert to invoice: the form opens with everything that is left.
+    await convertTo(page, 'invoice');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     
     // We are now on the Sales Invoice view
     await expect(page).toHaveURL(/.*\/sales\/invoices\/[a-zA-Z0-9-]{10,}.*/);

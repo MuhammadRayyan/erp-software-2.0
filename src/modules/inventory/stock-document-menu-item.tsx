@@ -3,6 +3,7 @@
 import { DetourLink } from "@/components/detour-link";
 import { ListPlus, PackageCheck, Truck } from "lucide-react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { convertTo } from "@/modules/documents/document-words";
 
 /** "Add delivery notes" / "Add goods receipts" in the More menu of an invoice; the page shows AddDeliveriesDialog. */
 export function AddDeliveriesMenuItem({ kind, onSelect }: { kind: "delivery-note" | "goods-receipt"; onSelect: () => void }) {
@@ -14,7 +15,7 @@ export function AddDeliveriesMenuItem({ kind, onSelect }: { kind: "delivery-note
 }
 AddDeliveriesMenuItem.rights = () => ({ permission: "edit" as const });
 
-/** "New delivery note" / "New goods receipt" in the More menu of a quote, order or invoice, filled from it. */
+/** "Convert to delivery note" / "Convert to goods receipt" in the More menu of a quote, order or invoice, filled from it. */
 export function StockDocumentMenuItem({ kind, businessId, source }: {
   kind: "delivery-note" | "goods-receipt";
   businessId: string;
@@ -25,7 +26,7 @@ export function StockDocumentMenuItem({ kind, businessId, source }: {
   return (
     <DropdownMenuItem {...StockDocumentMenuItem.rights({ kind })} asChild>
       <DetourLink back="cancel" href={`/b/${businessId}/${delivery ? "sales/delivery-notes" : "purchases/goods-receipts"}/new?${new URLSearchParams(source)}`}>
-        <Icon className="size-4" /> {delivery ? "New delivery note" : "New goods receipt"}
+        <Icon className="size-4" /> {convertTo(delivery ? "delivery note" : "goods receipt")}
       </DetourLink>
     </DropdownMenuItem>
   );

@@ -1,3 +1,4 @@
+import { pricesIncludeVatAtFirst } from "@/modules/tax/tax-settings-service";
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { withMade } from "@/lib/way-back";
 import { getBusinessDb } from "@/core/db/business";
@@ -103,6 +104,7 @@ export default async function NewPurchaseOrderPage({
       <PageHeader title="New purchase order" />
       <VatQuestion businessId={businessId} userId={user.id} />
       <PurchaseOrderForm
+        key={query.quoteId ?? "new"}
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-order", null, [{ documentType: "purchase-quote", documentId: sourceQuote?.quote.id }])} termsOptions={termsOptions}
         businessId={businessId}
         suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode, countryCode, trn }) => ({ id, name, isActive, defaultCurrencyCode, countryCode, trn }))}
@@ -139,7 +141,10 @@ export default async function NewPurchaseOrderPage({
           date: today,
           expectedDate: "",
           reference,
-          amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
+          // Notes from before there were sections still print.
+          notes: sourceQuote?.quote.notes ?? "",
+          terms: sourceQuote?.quote.terms ?? "",
+          amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : pricesIncludeVatAtFirst(businessId, user.id, formDefaults),
           ...documentDiscountInputOf(sourceQuote?.quote),
           ...(sourceQuote ? documentSectionsInputOf(sourceQuote.quote) : { contentSections: [], termsSections: [] }),
           lines,

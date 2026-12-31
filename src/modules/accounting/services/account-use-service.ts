@@ -38,7 +38,7 @@ export function accountsForUse(sqlite: Sqlite): Map<string, AccountForUse> {
       CASE
         WHEN a.subtype = 'accounts_receivable' OR a.id = s.accounts_receivable_account_id THEN 'receivable'
         WHEN a.subtype = 'accounts_payable' OR a.id = s.accounts_payable_account_id THEN 'payable'
-        WHEN a.subtype IN ('bank', 'cash') OR a.id IN (SELECT ledger_account_id FROM bank_accounts) THEN 'bank'
+        WHEN a.subtype IN ('bank', 'cash') OR a.id IN (SELECT ledger_account_id FROM bank_accounts WHERE is_owner = 0) THEN 'bank'
         WHEN a.id = s.default_inventory_asset_account_id OR a.id IN (SELECT inventory_asset_account_id FROM inventory_items) THEN 'inventory'
         WHEN a.id IN (s.vat_output_account_id, s.input_vat_account_id) OR a.id IN (SELECT sales_tax_account_id FROM tax_codes WHERE sales_tax_account_id IS NOT NULL)
           OR a.id IN (SELECT purchase_tax_account_id FROM tax_codes WHERE purchase_tax_account_id IS NOT NULL) THEN 'vat'

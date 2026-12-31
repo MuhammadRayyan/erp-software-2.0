@@ -11,7 +11,10 @@ import {
   type CanonicalVatBreakdown,
   type CanonicalAddress,
 } from "@/modules/einvoicing/domain/canonical";
+import { formatMoney } from "@/core/format";
+import { multiplyMoneyByQuantity } from "@/modules/accounting/calculations/money";
 import { lineTitle } from "@/modules/documents/line-description";
+import { linePartText } from "@/modules/documents/line-part";
 import { creditReasonText } from "@/modules/sales-credit-notes/credit-reasons";
 import { cleanIdentifier, cleanMultilineText, cleanText, truncateText } from "@/modules/einvoicing/domain/text";
 import type { EInvoiceSettings } from "@/modules/einvoicing/settings-service";
@@ -57,6 +60,8 @@ type HeaderRow = {
 
 type LineRow = {
   id: string; position: number; description: string; quantity_micros: number; unit_price_minor: number;
+  /** What part of the agreement an invoice line is (line-part.ts). */
+  partQuantityMicros: number | null; partUnitPriceMinor: number | null; alreadyInvoicedMinor: number;
   net_amount_minor: number; tax_amount_minor: number; gross_amount_minor: number;
   /** What the discount on the total took off the line (v59). */
   document_discount_net_minor: number; document_discount_tax_minor: number; document_discount_gross_minor: number;
@@ -103,6 +108,7 @@ function readLines(sqlite: Database.Database, sourceType: EInvoiceSourceType, so
     SELECT l.id, l.position, l.description, l.quantity_micros, l.unit_price_minor, l.net_amount_minor, l.tax_amount_minor,
       l.gross_amount_minor, l.document_discount_net_minor, l.document_discount_tax_minor, l.document_discount_gross_minor, l.item_id, i.name AS item_name, i.sku AS item_sku, i.item_type, i.hs_code, i.service_accounting_code,
       u.code AS unit_code, u.name AS unit_name, u.unece_code,
+      ${sourceType === "sales_invoice" ? "l.part_quantity_micros AS partQuantityMicros, l.part_unit_price_minor AS partUnitPriceMinor, l.already_invoiced_minor AS alreadyInvoicedMinor" : "NULL AS partQuantityMicros, NULL AS partUnitPriceMinor, 0 AS alreadyInvoicedMinor"},
       t.id AS tax_code_id, t.name AS tax_code_name, t.vat_category, t.rate_basis_points, t.exemption_reason_code, t.is_export
     FROM ${table} l
     LEFT JOIN inventory_items i ON i.id = l.item_id
@@ -273,6 +279,8 @@ export function buildCanonicalDocument(
     const facts = lineFacts(row, vatRegistered);
     const before = beforeDiscount(row);
     const { netPrice, allowanceMinor } = linePricing({ ...row, net_amount_minor: before.net, gross_amount_minor: before.gross }, amountsIncludeTax, decimals);
+    const part = linePartText({ quantityMicros: row.quantity_micros, unitPriceMinor: row.unit_price_minor, partQuantityMicros: row.partQuantityMicros, partUnitPriceMinor: row.partUnitPriceMinor }, (minor) => formatMoney(minor, header.currency_code, decimals).replace(/\u00a0/g, " "));
+    const discountMinor = multiplyMoneyByQuantity(row.unit_price_minor, row.quantity_micros) - (amountsIncludeTax ? before.gross : before.net);
     const inAed = aedLines?.[index] ?? (foreign ? { net: 0, tax: 0 } : before);
     return {
       id: String(index + 1),
@@ -284,8 +292,9 @@ export function buildCanonicalDocument(
       netPrice,
       grossPrice: netPrice,
       baseQuantity: "1",
-      allowance: allowanceMinor > 0 ? { amount: amount(allowanceMinor), reasonCode: "95", reason: "Discount" } : null,
-      item: facts.item,
+      allowance: allowanceMinor > 0 ? { amount: amount(allowanceMinor), reasonCode: "95", reason: !row.alreadyInvoicedMinor ? "Discount" : discountMinor > row.alreadyInvoicedMinor ? "Discount and already invoiced" : "Already invoiced" } : null,
+      // The paper says the same under the description.
+      item: part ? { ...facts.item, description: cleanMultilineText(`${row.description}\n${part}`) ?? "" } : facts.item,
       vat: facts.vat,
       taxCode: facts.taxCode,
       lineVatAed: aed(inAed.tax),

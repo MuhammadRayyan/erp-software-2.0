@@ -10,7 +10,9 @@ import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
-import { capToOrder, getOrderFulfilment, quoteLinesFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { deliveryJob, deliveryNoteLinks, goodsReceiptLinks, knownOf, madeMeanwhile, orderSince, type JobLinks } from "@/modules/documents/engine/job-documents";
+import { capToOrder, getOrderFulfilment, PURCHASE_FULFILMENT, quoteLinesFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { liveOrderOfQuote } from "@/modules/documents/engine/order-invoicing";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { getDocumentFormExtras, getLineCustomFieldsForForm } from "@/modules/documents/document-form-extras";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
@@ -123,18 +125,22 @@ export function newDeliveryNoteInput(businessId: string, userId: string, source:
   const lines = header ? carryLineFields(businessId, userId, "delivery_note_line", deliverableLines(businessId, userId, source)) : [];
   const item = source.itemId ? listInventoryItemOptions(businessId, userId).find((entry) => entry.id === source.itemId) : undefined;
   // Prices follow for people who may see them (a storekeeper gets the quantities only).
+  const links = {
+    salesQuoteId: source.quoteId ?? header?.quote_id ?? header?.sales_quote_id ?? "",
+    salesOrderId: source.orderId ?? header?.sales_order_id ?? "",
+    salesInvoiceId: source.invoiceId ?? "",
+  };
   const withPrices = hasActionPermission(businessId, userId, "sales", "view");
   return {
     ...newDocument("delivery-note", businessId, userId),
     customerId: header?.party_id ?? source.partyId ?? "",
-    salesQuoteId: source.quoteId ?? header?.quote_id ?? header?.sales_quote_id ?? "",
-    salesOrderId: source.orderId ?? header?.sales_order_id ?? "",
-    salesInvoiceId: source.invoiceId ?? "",
+    ...links,
     currencyCode,
     // On a quote the reference is the customer's enquiry number, not their PO.
     reference: source.quoteId ? "" : (header?.reference ?? ""),
     projectId: header?.project_id ?? "",
     ...documentSectionsInputOf({ contentSections: header?.content_sections, subject: header?.subject }),
+    ...(header ? { known: knownOf(deliveryJob(sqlite, SALES_FULFILMENT, deliveryNoteLinks(links))) } : {}),
     lines: lines.length
       ? lines.map((line) => ({
           itemId: line.itemId ?? "",
@@ -194,12 +200,16 @@ export function newGoodsReceiptInput(businessId: string, userId: string, source:
   const lines = header ? goodsReceiptLinesFromSource(businessId, userId, source.invoiceId ? { invoiceId: source.invoiceId } : source.orderId ? { orderId: source.orderId } : { quoteId: source.quoteId }) : [];
   const item = source.itemId ? listInventoryItemOptions(businessId, userId).find((entry) => entry.id === source.itemId) : undefined;
   const minorUnit = getBaseCurrency(sqlite).minor_unit;
-  const input: GoodsReceiptInput = {
-    ...newDocument("goods-receipt", businessId, userId),
-    supplierId: header?.party_id ?? source.partyId ?? "",
+  const links = {
     purchaseQuoteId: source.quoteId ?? header?.purchase_quote_id ?? "",
     purchaseOrderId: source.orderId ?? header?.purchase_order_id ?? "",
     purchaseInvoiceId: source.invoiceId ?? "",
+  };
+  const input: GoodsReceiptInput = {
+    ...newDocument("goods-receipt", businessId, userId),
+    supplierId: header?.party_id ?? source.partyId ?? "",
+    ...links,
+    ...(header ? { known: knownOf(deliveryJob(sqlite, PURCHASE_FULFILMENT, goodsReceiptLinks(links))) } : {}),
     // The supplier's delivery note number is not on our documents.
     reference: "",
     projectId: header?.project_id ?? "",
@@ -211,3 +221,18 @@ export function newGoodsReceiptInput(businessId: string, userId: string, source:
   return maySeeCosts(businessId, userId) ? input : withoutCosts(input);
 }
 
+/** The way on after a save that was stopped because goods of its source went out or came in meanwhile (`madeMeanwhile`). */
+export function stockDocumentMeanwhile(kind: StockDocumentKind, businessId: string, userId: string, links: JobLinks, error: unknown) {
+  const sales = kind === "delivery-note";
+  const side = sales ? SALES_FULFILMENT : PURCHASE_FULFILMENT;
+  const { sqlite } = getBusinessDb(businessId, userId);
+  return madeMeanwhile<never, undefined>(error, sales ? "Nothing is left to deliver." : "Nothing is left to receive.", () => {
+    const partyId = links.quoteId ? (sqlite.prepare(`SELECT ${side.order.party} FROM ${side.quote.table} WHERE id = ?`).pluck().get(links.quoteId) as string) : "";
+    const order = orderSince(sqlite, side, links.invoiceId ? null : liveOrderOfQuote(sqlite, side.order, links.quoteId ?? null, partyId).orderId, links.orderId);
+    const orderId = links.orderId || order?.id;
+    const source = links.invoiceId ? { invoiceId: links.invoiceId } : orderId ? { orderId } : { quoteId: links.quoteId ?? undefined };
+    const left = sales ? deliverableLines(businessId, userId, source).length : goodsReceiptLinesFromSource(businessId, userId, source).length;
+    const { lines } = sales ? newDeliveryNoteInput(businessId, userId, source) : newGoodsReceiptInput(businessId, userId, source);
+    return { order, fill: left ? { lines: lines as never[] } : null };
+  });
+}

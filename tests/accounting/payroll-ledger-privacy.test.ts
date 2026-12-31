@@ -26,7 +26,7 @@ const { getGeneralLedger, getLedgerByAccount } = await import("../../src/modules
 const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 const { searchBusiness } = await import("../../src/modules/search/search-service");
 const { listBankEntries, pageBankEntries } = await import("../../src/modules/banking/bank-entries");
-const { getReconciliationSnapshot, startReconciliation } = await import("../../src/modules/banking/reconciliation-service");
+const { getReconciliationSnapshot, startReconciliation, tickEntries } = await import("../../src/modules/banking/reconciliation-service");
 const { listUnmatchedMovements } = await import("../../src/modules/banking/matching-service");
 const { REPORT_PRINTS } = await import("../../src/modules/reports/report-prints");
 const { reportCsv } = await import("../../src/modules/reports/report-export");
@@ -190,6 +190,17 @@ test("without the right to payroll, the books have one sum for each day, whereve
   told(snapshots[0]);
   assert.equal(snapshots[0].differenceMinor, snapshots[1].differenceMinor);
   told(listUnmatchedMovements(b, bookkeeper, bankAccountId));
+  // A paper statement: the payroll of a day is ticked as a whole, and shows as one sum there too.
+  const day = snapshots[0].outstanding.find((entry) => entry.source_type === "payroll" && entry.date === "2026-03-05")!;
+  assert.equal(day.amount_minor, -333_300);
+  tickEntries(b, bookkeeper, bankAccountId, reconciliation, [day.journal_entry_id], true);
+  const [after, afterFull] = [getReconciliationSnapshot(b, bookkeeper, reconciliation)!, getReconciliationSnapshot(b, u, reconciliation)!];
+  assert.deepEqual([after.ticked.map((entry) => entry.amount_minor), afterFull.ticked.map((entry) => entry.amount_minor).sort()], [[-333_300], [-111_100, -222_200]]);
+  assert.equal(after.differenceMinor, afterFull.differenceMinor);
+  assert.equal(after.differenceMinor - snapshots[0].differenceMinor, 333_300);
+  told(after);
+  tickEntries(b, bookkeeper, bankAccountId, reconciliation, after.ticked.map((entry) => entry.journal_entry_id), false);
+  assert.equal(getReconciliationSnapshot(b, u, reconciliation)!.ticked.length, 0);
 
   // The audit file: the same totals, a line a day.
   const [mine, theirs] = [generateFtaAuditFile(b, bookkeeper, all), generateFtaAuditFile(b, u, all)];

@@ -9,7 +9,7 @@ import { copyDocumentTemplate } from "@/modules/document-templates/template-serv
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requireSavePermission, requirePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import { salesOrderInputSchema } from "./sales-order-input";
-import { createInvoiceFromSalesOrder, previewInvoiceFromSalesOrder, cancelSalesOrder, closeSalesOrder, reopenSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, salesOrderStatus, type SalesOrderIntent } from "./sales-order-service";
+import { cancelSalesOrder, closeSalesOrder, reopenSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, salesOrderStatus, type SalesOrderIntent } from "./sales-order-service";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
@@ -22,8 +22,7 @@ import {
   sourceAlreadyUsed,
 } from "@/modules/documents/engine/document-action-helpers";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
-import type { OrderInvoiceChoice } from "./order-invoicing";
-import { OrderInvoicingError } from "@/modules/documents/engine/order-invoicing-math";
+import { sayingWhatItTook } from "@/modules/documents/engine/order-takes-quote";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export type SalesOrderActionResult = { error?: string; fieldErrors?: Record<string, string[]>; orders?: { id: string; number: string; href: string }[] };
@@ -32,39 +31,41 @@ const ordersPath = (businessId: string) => `/b/${businessId}/sales/orders`;
 
 export async function saveSalesOrderAction(businessId: string, orderId: string | null, input: unknown, intent: SalesOrderIntent, ordersKnown?: string[]): Promise<SalesOrderActionResult> {
   let id: string;
+  let taken: string;
   let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "sales", orderId, intent);
     const parsed = salesOrderInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the sales order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
     before = orderId ? salesOrderStatus(businessId, user.id, orderId) : undefined;
-    id = saveSalesOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined, { ordersKnown });
+    ({ id, taken } = sayingWhatItTook(businessId, user.id, "sales", orderId, () => saveSalesOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined, { ordersKnown })));
   } catch (error) { return sourceAlreadyUsed(businessId, error) ?? { error: actionErrorMessage(error, "The sales order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   revalidateDocumentPaths(ordersPath(businessId), orderId, id);
-  const notice = documentNotice("Sales order", before, intent === "issue" ? "issued" : "draft", "issued");
+  const notice = [documentNotice("Sales order", before, intent === "issue" ? "issued" : "draft", "issued"), taken].filter(Boolean).join(". ");
   return openSaved(businessId, { path: `${ordersPath(businessId)}/${id}`, notice, created: !orderId });
 }
 
 async function runStatusAction(businessId: string, orderId: string, action: "close" | "reopen" | "cancel" | "delete") {
   let currentId: string | undefined;
+  let said = "";
   try {
     const { user } = action === "delete" ? await requireDeleteDraftPermission(businessId, "sales", orderId) : await requirePermission(businessId, "sales", action === "close" || action === "reopen" ? "edit" : "delete");
     if (action === "close") closeSalesOrder(businessId, user.id, orderId);
-    else if (action === "reopen") reopenSalesOrder(businessId, user.id, orderId);
+    else if (action === "reopen") said = sayingWhatItTook(businessId, user.id, "sales", orderId, () => (reopenSalesOrder(businessId, user.id, orderId), orderId)).taken;
     else if (action === "cancel") cancelSalesOrder(businessId, user.id, orderId);
     // Of a draft revision: the version that is in force.
     else currentId = deleteSalesOrder(businessId, user.id, orderId);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
-    return { currentId };
+    return { currentId, said };
   } catch (error) { return { error: actionErrorMessage(error, "The sales order could not be updated."), fieldErrors: actionFieldErrors(error) }; }
 }
 
 export async function issueSalesOrderAction(businessId: string, orderId: string) {
   try {
     const { user } = await requirePermission(businessId, "sales", "approve");
-    issueSalesOrder(businessId, user.id, orderId);
+    const { taken } = sayingWhatItTook(businessId, user.id, "sales", orderId, () => (issueSalesOrder(businessId, user.id, orderId), orderId));
     revalidateDocumentPaths(ordersPath(businessId), orderId);
-    return {};
+    return { said: taken };
   } catch (error) {
     return { error: actionErrorMessage(error, "The sales order could not be issued.") };
   }
@@ -84,39 +85,6 @@ export async function cancelSalesOrderAction(businessId: string, orderId: string
 
 export async function deleteSalesOrderAction(businessId: string, orderId: string) {
   return runStatusAction(businessId, orderId, "delete");
-}
-
-
-/**
- * Creates a draft invoice for all that is left of an order, a percentage of
- * it, or an amount (net of VAT). The order stays open until its invoices
- * cover it in full.
- */
-export async function convertSalesOrderToInvoiceAction(businessId: string, orderId: string, choice: OrderInvoiceChoice = { mode: "remaining" }) {
-  try {
-    const { user } = await requirePermission(businessId, "sales", "create");
-    if (!["remaining", "percentage", "amount"].includes(choice?.mode)) return { error: "Choose how much to invoice." };
-
-    const invoiceId = createInvoiceFromSalesOrder(businessId, user.id, orderId, choice);
-    revalidateDocumentPaths(ordersPath(businessId), orderId);
-    revalidateDocumentPaths(`/b/${businessId}/sales/invoices`, invoiceId);
-    return { invoiceId };
-  } catch (error) {
-    if (error instanceof OrderInvoicingError) return { error: error.message };
-    return { error: actionErrorMessage(error, "Failed to convert order to invoice.") };
-  }
-}
-
-/** What the convert dialog's choice comes to (net, VAT, total); an error message the person can act on otherwise. */
-export async function previewSalesOrderInvoiceAction(businessId: string, orderId: string, choice: OrderInvoiceChoice) {
-  try {
-    const { user } = await requirePermission(businessId, "sales", "view");
-    if (!["remaining", "percentage", "amount"].includes(choice?.mode)) return { error: "Choose how much to invoice." };
-    return { preview: previewInvoiceFromSalesOrder(businessId, user.id, orderId, choice) };
-  } catch (error) {
-    if (error instanceof OrderInvoicingError) return { error: error.message };
-    return { error: actionErrorMessage(error, "The amount could not be worked out.") };
-  }
 }
 
 export async function createSalesOrderRevisionAction(businessId: string, orderId: string) {

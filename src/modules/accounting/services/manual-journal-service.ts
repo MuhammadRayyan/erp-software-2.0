@@ -99,7 +99,7 @@ export type JournalAccountOption = { id: string; name: string; /** Why it can't 
 export function listJournalAccountOptions(businessId: string, userId: string, usedIds: readonly string[] = []): JournalAccountOption[] {
   const { sqlite } = getBusinessDb(businessId, userId);
   const forUse = accountsForUse(sqlite);
-  const banks = Map.groupBy(sqlite.prepare("SELECT ledger_account_id AS id, name FROM bank_accounts WHERE is_active = 1 ORDER BY name").all() as { id: string; name: string }[], (bank) => bank.id);
+  const banks = Map.groupBy(sqlite.prepare("SELECT ledger_account_id AS id, name FROM bank_accounts WHERE is_active = 1 AND is_owner = 0 ORDER BY name").all() as { id: string; name: string }[], (bank) => bank.id);
   const listed = listAccounts(businessId, userId).filter((account) => account.isActive || usedIds.includes(account.id)).map((account) => forUse.get(account.id)!);
   const fits = (account: AccountForUse) => !accountRefusal("manual_journal", account);
   return [

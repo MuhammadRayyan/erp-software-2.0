@@ -3,6 +3,7 @@ import type Database from "better-sqlite3";
 import { addMinor } from "../calculations/money";
 import { allocateNumber } from "./numbering-service";
 import { assertDateNotLocked } from "./financial-lock-service";
+import { closeEmptiedAccounts } from "./emptied-account-service";
 import { assertVersionKept } from "@/modules/history/history-service";
 
 export type JournalLineInput = {
@@ -198,6 +199,7 @@ export function postTransaction(sqlite: Database.Database, input: PostTransactio
         line.currencyAmountMinor ?? null,
       );
     });
+    closeEmptiedAccounts(sqlite, foreignBankLedgers(sqlite, input.lines.map((line) => line.accountId)).keys(), input.date);
     return { id: journalEntryId, entryNumber };
   };
 

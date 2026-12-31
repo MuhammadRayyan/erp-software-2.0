@@ -561,6 +561,18 @@ export const businessMigrations = [
     name: "finish_walkthrough",
     up: finishWalkthrough,
   },
+  {
+    // An invoice says what part of the agreement each line is, and the pro forma it was made from.
+    version: 99,
+    name: "finish_sales_documents",
+    up: finishSalesDocuments,
+  },
+  {
+    // Expenses and the owner's money, a rest that is closed, a reconciliation without a file.
+    version: 100,
+    name: "finish_money",
+    up: finishMoney,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -598,6 +610,78 @@ export function migrateWalkthroughRepairs(sqlite: Database.Database) {
       )
   `);
   addMissingMoneyAccounts(sqlite);
+}
+
+/** The account behind "Owner's own money" in Paid from and Paid into: the owner's equity, never listed among the bank accounts. */
+export const OWNER_MONEY_ACCOUNT_ID = "00000000-0000-4000-8000-000000003000";
+
+/**
+ * v100, money and bank (2026-12-30). No figure and no posting changes.
+ *  - bank_transactions.contact_trn: the supplier's TRN on an expense with VAT.
+ *  - bank_accounts.is_owner: the one row that stands for the owner's own money.
+ *  - receipts and supplier_payments: the rest of an invoice closed by a bank
+ *    charge or because it isn't worth chasing, with the account it is booked to
+ *    and the invoice it was left on. A posted one may get another rate now (its
+ *    entry is written again); its currency still can't change.
+ *  - A customer's or supplier's currency is set on them alone: the triggers
+ *    that made it follow the last document (v56) go. What they set stays, as it
+ *    can't be told from what a person chose.
+ *  - payslips.joining_date: the one it was made with, from the employee for
+ *    those there are, the best that is known.
+ *  - bank_reconciliation_items.statement_line_id may be empty: an entry ticked
+ *    by hand, without a bank file.
+ */
+export function finishMoney(sqlite: Database.Database) {
+  addColumnIfMissing(sqlite, "bank_transactions", "contact_trn", "TEXT");
+  addColumnIfMissing(sqlite, "bank_accounts", "is_owner", "INTEGER NOT NULL DEFAULT 0");
+  const now = new Date().toISOString();
+  sqlite.prepare(`
+    INSERT OR IGNORE INTO bank_accounts (id, name, currency_code, ledger_account_id, is_cash_account, is_active, is_owner, created_at, updated_at)
+    SELECT ?, 'Owner''s own money', (SELECT base_currency_code FROM business_currency_settings WHERE id = 'default'), id, 1, 1, 1, ?, ? FROM accounts WHERE id = 'acct-equity-3000'
+  `).run(OWNER_MONEY_ACCOUNT_ID, now, now);
+
+  for (const [table, trigger] of [["receipts", "posted_receipt_currency_immutable"], ["supplier_payments", "posted_supplier_payment_currency_immutable"]] as const) {
+    addColumnIfMissing(sqlite, table, "closed_minor", "INTEGER NOT NULL DEFAULT 0");
+    addColumnIfMissing(sqlite, table, "base_closed_minor", "INTEGER NOT NULL DEFAULT 0");
+    addColumnIfMissing(sqlite, table, "closed_as", "TEXT CHECK (closed_as IS NULL OR closed_as IN ('bank_charge', 'write_off'))");
+    addColumnIfMissing(sqlite, table, "closed_account_id", "TEXT REFERENCES accounts(id)");
+    addColumnIfMissing(sqlite, table, "closed_document_id", "TEXT");
+    sqlite.exec(`
+      DROP TRIGGER IF EXISTS "${trigger}";
+      CREATE TRIGGER ${trigger} BEFORE UPDATE OF currency_code ON ${table}
+        WHEN OLD.document_status = 'posted' AND NEW.currency_code <> OLD.currency_code
+        BEGIN SELECT RAISE(ABORT, 'Posted document currency is immutable'); END;
+    `);
+  }
+
+  for (const name of sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB '*_party_currency_*'").pluck().all() as string[]) sqlite.exec(`DROP TRIGGER "${name}"`);
+
+  if (!(sqlite.pragma("table_info(payslips)") as { name: string }[]).some((column) => column.name === "joining_date")) {
+    sqlite.exec("ALTER TABLE payslips ADD COLUMN joining_date TEXT");
+    sqlite.exec("UPDATE payslips SET joining_date = (SELECT joining_date FROM employees WHERE id = payslips.employee_id) WHERE document_status = 'posted'");
+  }
+
+  const items = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'bank_reconciliation_items'").pluck().get() as string;
+  if (/"statement_line_id" TEXT NOT NULL/.test(items)) {
+    // Nothing refers to it, so it is made again.
+    sqlite.exec(`
+      CREATE TABLE "bank_reconciliation_items_new" (
+        "id" TEXT PRIMARY KEY NOT NULL,
+        "reconciliation_id" TEXT NOT NULL REFERENCES bank_reconciliations(id) ON DELETE CASCADE,
+        "statement_line_id" TEXT REFERENCES bank_statement_lines(id),
+        "journal_entry_id" TEXT NOT NULL REFERENCES journal_entries(id),
+        "created_at" TEXT NOT NULL
+      );
+      INSERT INTO "bank_reconciliation_items_new" SELECT id, reconciliation_id, statement_line_id, journal_entry_id, created_at FROM "bank_reconciliation_items" ORDER BY rowid;
+      DROP TABLE "bank_reconciliation_items";
+      ALTER TABLE "bank_reconciliation_items_new" RENAME TO "bank_reconciliation_items";
+      CREATE INDEX bank_reconciliation_item_reconciliation_idx ON bank_reconciliation_items(reconciliation_id);
+      CREATE INDEX bank_reconciliation_item_journal_idx ON bank_reconciliation_items(journal_entry_id);
+      CREATE UNIQUE INDEX bank_reconciliation_line_journal_idx ON bank_reconciliation_items(statement_line_id, journal_entry_id);
+      CREATE INDEX bank_reconciliation_statement_line_idx2 ON bank_reconciliation_items(statement_line_id);
+      CREATE UNIQUE INDEX bank_reconciliation_ticked_idx ON bank_reconciliation_items(reconciliation_id, journal_entry_id) WHERE statement_line_id IS NULL;
+    `);
+  }
 }
 
 /**
@@ -654,6 +738,27 @@ export function migrateDocumentHistory(sqlite: Database.Database) {
   `);
   moveOldVersionsToHistory(sqlite);
   fillEmiratesOnce(sqlite);
+}
+
+/**
+ * v99: a line of an invoice or purchase invoice keeps what part of the agreement it
+ * is (src/modules/documents/line-part.ts), and the invoice the pro forma it was
+ * made from, which itself names its last invoice only. An order names what it
+ * took over from its quote. Those from before say nothing: they stay and print
+ * as they were issued. Only columns are added, so submitted e-invoices are not
+ * touched.
+ */
+export function finishSalesDocuments(sqlite: Database.Database) {
+  for (const table of ["sales_invoice_lines", "purchase_invoice_lines"]) {
+    addColumnIfMissing(sqlite, table, "part_quantity_micros", "INTEGER");
+    addColumnIfMissing(sqlite, table, "part_unit_price_minor", "INTEGER");
+    addColumnIfMissing(sqlite, table, "already_invoiced_minor", "INTEGER NOT NULL DEFAULT 0");
+  }
+  for (const [side, index] of [["sales", "sales_invoices_proforma_idx"], ["purchase", "purchase_invoice_proforma_idx"]]) {
+    addColumnIfMissing(sqlite, `${side}_invoices`, `${side}_proforma_id`, `TEXT REFERENCES "${side}_proformas"("id") ON DELETE SET NULL`);
+    sqlite.exec(`CREATE INDEX IF NOT EXISTS "${index}" ON "${side}_invoices" ("${side}_proforma_id") WHERE "${side}_proforma_id" IS NOT NULL`);
+    addColumnIfMissing(sqlite, `${side}_orders`, "taken_from_quote_json", "TEXT");
+  }
 }
 
 function moveOldVersionsToHistory(sqlite: Database.Database) {

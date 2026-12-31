@@ -15,6 +15,7 @@ const { getBusinessDb } = await import("../../src/core/db/business");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const quotes = await import("../../src/modules/sales-quotes/quote-service");
 const orders = await import("../../src/modules/sales-orders/sales-order-service");
+const { salesInvoicePart, salesInvoiceStart } = await import("../../src/modules/sales-invoices/invoice-start");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
 const reissue = await import("../support/reissue");
 const { saveDeliveryNote, getDeliveryNote } = await import("../../src/modules/inventory/delivery-note-service");
@@ -99,7 +100,7 @@ test("SO-0004: three parts excluding VAT each charge VAT, so together they invoi
     { description: "Item 3", quantity: "1", unitPrice: "2000" },
     { description: "Item 4", quantity: "1", unitPrice: "2000" },
   ]);
-  assert.deepEqual(orders.previewInvoiceFromSalesOrder(businessId, userId, orderId, { mode: "percentage", value: "40" }), { net: 400_000, vat: 20_000, total: 420_000 });
+  assert.deepEqual(salesInvoicePart(businessId, userId, { orderId }, { mode: "percentage", value: "40", amountIncludesVat: false }).preview, { net: 400_000, vat: 20_000, total: 420_000 });
   for (const value of ["40", "50", "10"]) post(convert(orderId, "percentage", value));
   const { amounts, status } = order(orderId).invoicing;
   assert.equal(status, "invoiced");
@@ -107,7 +108,9 @@ test("SO-0004: three parts excluding VAT each charge VAT, so together they invoi
   assert.deepEqual(amounts.invoiced, { net: 1_000_000, vat: 50_000, total: 1_050_000 }, "the 500 VAT is on the three invoices (200 + 250 + 50)");
   assert.deepEqual(amounts.remaining, { net: 0, vat: 0, total: 0 });
   assert.equal(order(orderId).relatedInvoices.reduce((sum, i) => sum + (i.balance_minor ?? 0), 0), 1_050_000, "the customer owes 10,500 on them");
-  assert.throws(() => orders.previewInvoiceFromSalesOrder(businessId, userId, orderId, { mode: "remaining" }), /Nothing is left/);
+  assert.throws(() => salesInvoicePart(businessId, userId, { orderId }, { mode: "remaining", value: "", amountIncludesVat: false }), /Nothing is left/);
+  const start = salesInvoiceStart(businessId, userId, { orderId })!;
+  assert.deepEqual([start.initial.lines.length, start.notice], [0, `${start.partOf!.number}: fully invoiced, so this invoice is above the order.`]);
 });
 
 test("a completed order can be invoiced above its amount (as in Manager) and stays linked", () => {
@@ -371,7 +374,7 @@ test("references: the customer's numbers are copied, our own numbers never link 
   assert.equal(invoice(copy).invoice.salesOrderId, null);
 
   const data = getDocumentData(businessId, userId, seeded.business.name, "AED", "sales-invoice", part).data;
-  assert.deepEqual(data.references, [{ label: "PO no.", value: "LPO-1" }, { label: "Order no.", value: order(withPo).order.orderNumber }]);
+  assert.deepEqual(data.references, [{ label: "PO no.", value: "LPO-1" }, { label: "Our order no.", value: order(withPo).order.orderNumber, own: true }]);
 });
 
 test("delivery notes made from an order are linked to it, not matched by reference", () => {

@@ -46,7 +46,7 @@ export function listCashPurchaseWarnings(businessId: string, userId: string): Ca
     SELECT 'bank_transaction', bt.id, bt.transaction_number, c.tax_date, bt.date, bt.base_total_minor
     FROM claimed c
     INNER JOIN bank_transactions bt ON c.source_type = 'bank_transaction' AND bt.id = c.source_id AND bt.document_status = 'posted' AND bt.type = 'money_out'
-    INNER JOIN bank_accounts ba ON ba.id = bt.bank_account_id AND ba.is_cash_account = 1
+    INNER JOIN bank_accounts ba ON ba.id = bt.bank_account_id AND ba.is_cash_account = 1 AND ba.is_owner = 0
     ORDER BY date, number
   `).all({ from: APPLIES_FROM }) as CashPayment[];
 

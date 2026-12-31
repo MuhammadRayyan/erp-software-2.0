@@ -21,6 +21,7 @@ export default async function NewDeliveryNotePage({
       <Breadcrumbs businessId={businessId} items={[{ label: "Delivery notes", href: `/b/${businessId}/sales/delivery-notes` }, { label: "New delivery note" }]} />
       <PageHeader title="New delivery note" />
       <StockDocumentForm
+        key={[quoteId, orderId, invoiceId].join("|")}
         kind="delivery-note"
         businessId={businessId}
         {...getStockDocumentFormOptions("delivery-note", businessId, user.id, { quoteId, orderId, invoiceId }, undefined, initial)}

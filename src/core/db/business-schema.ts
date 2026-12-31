@@ -22,6 +22,14 @@ const documentDiscountHeaderColumns = () => ({
   documentDiscountMinor: integer("document_discount_minor").notNull().default(0),
 });
 
+/** Invoice lines: what part of the agreement the line is (src/modules/documents/line-part.ts). */
+const linePartColumns = () => ({
+  partQuantityMicros: integer("part_quantity_micros"),
+  partUnitPriceMinor: integer("part_unit_price_minor"),
+  /** Of the line's discount in money: what an earlier invoice asked for already. */
+  alreadyInvoicedMinor: integer("already_invoiced_minor").notNull().default(0),
+});
+
 /** How much the document discount took off this line (before − after). */
 const documentDiscountLineColumns = () => ({
   documentDiscountNetMinor: integer("document_discount_net_minor").notNull().default(0),
@@ -655,6 +663,8 @@ export const salesInvoices = sqliteTable(
     voidReason: text("void_reason"),
     /** The voided or credit-noted invoice this one is the corrected copy of. */
     replacesInvoiceId: text("replaces_invoice_id"),
+    /** The pro forma it was made from: a pro forma can be invoiced in parts and itself names the last one only. */
+    salesProformaId: text("sales_proforma_id").references((): AnySQLiteColumn => salesProformas.id, { onDelete: "set null" }),
   },
   (table) => [
     uniqueIndex("sales_invoice_number_idx").on(table.invoiceNumber),
@@ -668,6 +678,7 @@ export const salesInvoices = sqliteTable(
     index("sales_invoices_quote_idx").on(table.quoteId).where(sql`${table.quoteId} IS NOT NULL`),
     index("sales_invoices_sales_order_idx").on(table.salesOrderId).where(sql`${table.salesOrderId} IS NOT NULL`),
     index("sales_invoices_replaces_idx").on(table.replacesInvoiceId).where(sql`${table.replacesInvoiceId} IS NOT NULL`),
+    index("sales_invoices_proforma_idx").on(table.salesProformaId).where(sql`${table.salesProformaId} IS NOT NULL`),
   ],
 );
 
@@ -693,6 +704,7 @@ export const salesInvoiceLines = sqliteTable(
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
     ...documentDiscountLineColumns(),
+    ...linePartColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
@@ -833,6 +845,12 @@ export const receipts = sqliteTable(
     baseAmountMinor: integer("base_amount_minor").notNull(),
     releasedCarryingAmountMinor: integer("released_carrying_amount_minor").notNull(),
     realizedFxAmountMinor: integer("realized_fx_amount_minor").notNull(),
+    /** The rest of `closedDocumentId` closed without money: a bank charge, or not worth chasing. Part of what the invoice counts as settled, never of `amountMinor`. */
+    closedMinor: integer("closed_minor").notNull().default(0),
+    baseClosedMinor: integer("base_closed_minor").notNull().default(0),
+    closedAs: text("closed_as", { enum: ["bank_charge", "write_off"] }),
+    closedAccountId: text("closed_account_id").references(() => accounts.id),
+    closedDocumentId: text("closed_document_id"),
     reference: text("reference"),
     description: text("description"),
     documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] })
@@ -930,6 +948,8 @@ export const purchaseOrders = sqliteTable(
     previousRevisionId: text("previous_revision_id"),
     /** Closed because its bills cover it in full (reopens if they no longer do); 0 when closed by hand. */
     closedByInvoicing: integer("closed_by_invoicing", { mode: "boolean" }).notNull().default(false),
+    /** Ids of the invoices, pro formas and deliveries it took over from its quote; they go back there when it is cancelled. */
+    takenFromQuoteJson: text("taken_from_quote_json"),
   },
   (table) => [
     uniqueIndex("purchase_orders_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
@@ -1017,6 +1037,8 @@ export const purchaseInvoices = sqliteTable(
   
     /** Draft reference held before posting (D1). */
     draftNumber: text("draft_number"),
+    /** The supplier's pro forma it was made from: one can be invoiced in parts and itself names the last one only. */
+    purchaseProformaId: text("purchase_proforma_id").references((): AnySQLiteColumn => purchaseProformas.id, { onDelete: "set null" }),
   },
   (table) => [
     uniqueIndex("purchase_invoices_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
@@ -1024,6 +1046,7 @@ export const purchaseInvoices = sqliteTable(
     index("purchase_invoice_supplier_idx").on(table.supplierId),
     index("purchase_invoice_order_idx").on(table.purchaseOrderId),
     index("purchase_invoice_replaces_idx").on(table.replacesInvoiceId).where(sql`${table.replacesInvoiceId} IS NOT NULL`),
+    index("purchase_invoice_proforma_idx").on(table.purchaseProformaId).where(sql`${table.purchaseProformaId} IS NOT NULL`),
     index("purchase_invoice_project_idx").on(table.projectId),
     uniqueIndex("purchase_invoice_inbound_source_idx").on(table.inboundEInvoiceDocumentId).where(sql`${table.inboundEInvoiceDocumentId} IS NOT NULL`),
     index("purchase_invoice_supplier_document_idx").on(table.supplierId, table.supplierInvoiceNumber, table.documentStatus),
@@ -1120,6 +1143,7 @@ export const purchaseInvoiceLines = sqliteTable(
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
     ...documentDiscountLineColumns(),
+    ...linePartColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
@@ -1152,6 +1176,12 @@ export const supplierPayments = sqliteTable(
     baseAmountMinor: integer("base_amount_minor").notNull(),
     releasedCarryingAmountMinor: integer("released_carrying_amount_minor").notNull(),
     realizedFxAmountMinor: integer("realized_fx_amount_minor").notNull(),
+    /** The rest of `closedDocumentId` closed without money: a bank charge, or not worth chasing. Part of what the invoice counts as settled, never of `amountMinor`. */
+    closedMinor: integer("closed_minor").notNull().default(0),
+    baseClosedMinor: integer("base_closed_minor").notNull().default(0),
+    closedAs: text("closed_as", { enum: ["bank_charge", "write_off"] }),
+    closedAccountId: text("closed_account_id").references(() => accounts.id),
+    closedDocumentId: text("closed_document_id"),
     reference: text("reference"),
     description: text("description"),
     documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] }).notNull().default("posted"),
@@ -1503,6 +1533,8 @@ export const bankAccounts = sqliteTable(
     ledgerAccountId: text("ledger_account_id").notNull().references(() => accounts.id),
     isCashAccount: integer("is_cash_account", { mode: "boolean" }).notNull().default(false),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+    /** The one row that stands for the owner's own money (`OWNER_MONEY_ACCOUNT_ID`): on no list of accounts. */
+    isOwner: integer("is_owner", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -1592,6 +1624,8 @@ export const bankTransactions = sqliteTable(
     type: text("type", { enum: ["money_in", "money_out"] }).notNull(),
     /** Who the money is from or for, as typed. */
     contactName: text("contact_name"),
+    /** Of an expense with VAT: the supplier's TRN. */
+    contactTrn: text("contact_trn"),
     reference: text("reference"),
     description: text("description").notNull(),
     totalMinor: integer("total_minor").notNull(),
@@ -1698,7 +1732,8 @@ export const bankReconciliationItems = sqliteTable(
   {
     id: text("id").primaryKey(),
     reconciliationId: text("reconciliation_id").notNull().references(() => bankReconciliations.id, { onDelete: "cascade" }),
-    statementLineId: text("statement_line_id").notNull().references(() => bankStatementLines.id),
+    /** Empty: the entry was ticked by hand, without a bank file. */
+    statementLineId: text("statement_line_id").references(() => bankStatementLines.id),
     journalEntryId: text("journal_entry_id").notNull().references(() => journalEntries.id),
     createdAt: text("created_at").notNull(),
   },
@@ -1707,6 +1742,7 @@ export const bankReconciliationItems = sqliteTable(
     index("bank_reconciliation_statement_line_idx2").on(table.statementLineId),
     index("bank_reconciliation_item_reconciliation_idx").on(table.reconciliationId),
     index("bank_reconciliation_item_journal_idx").on(table.journalEntryId),
+    uniqueIndex("bank_reconciliation_ticked_idx").on(table.reconciliationId, table.journalEntryId).where(sql`${table.statementLineId} IS NULL`),
   ],
 );
 
@@ -2532,6 +2568,8 @@ export const salesOrders = sqliteTable(
     previousRevisionId: text("previous_revision_id"),
     /** Completed because its invoices cover it in full (reopens if they no longer do); 0 when closed by hand. */
     completedByInvoicing: integer("completed_by_invoicing", { mode: "boolean" }).notNull().default(false),
+    /** Ids of the invoices, pro formas and deliveries it took over from its quote; they go back there when it is cancelled. */
+    takenFromQuoteJson: text("taken_from_quote_json"),
   },
   (table) => [
     uniqueIndex("sales_orders_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
@@ -3083,6 +3121,8 @@ export const payslips = sqliteTable(
     leaveMicros: integer("leave_micros"),
     /** Final payslip: the last working day. */
     lastDay: text("last_day"),
+    /** The employee's when it was posted, and again when it was edited. */
+    joiningDate: text("joining_date"),
     journalEntryId: text("journal_entry_id").references(() => journalEntries.id),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),

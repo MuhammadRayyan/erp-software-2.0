@@ -58,7 +58,6 @@ const { importBankStatement } = await import("../../src/modules/banking/statemen
 const { applyBankRule, createBankRule } = await import("../../src/modules/banking/bank-rule-service");
 const { saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 const { MoneyFormPage } = await import("../../src/modules/settlement/money-form-page");
-const { default: NewBankTransactionPage } = await import("../../src/app/b/[businessId]/banking/transactions/new/page");
 const { default: CustomerPage } = await import("../../src/app/b/[businessId]/customers/[customerId]/page");
 const { default: SupplierPage } = await import("../../src/app/b/[businessId]/suppliers/[supplierId]/page");
 
@@ -430,14 +429,14 @@ approvalTest("other money follows the approval rules: payments for money out, re
 approvalTest("whoever needs approval saves a draft: the form offers no Post and says who to ask", async () => {
   const maker = await member({ banking: all }, { requiresApproval: true });
   const paymentPage = (userId: string, query: Record<string, string> = {}) => asUser(userId, async () => html(userId, await MoneyFormPage({ list: "payments", params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ to: "other", ...query }) })));
-  const bankingPage = (userId: string, query: Record<string, string> = {}) => asUser(userId, async () => html(userId, await NewBankTransactionPage({ params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve(query) } as never)));
-  for (const page of [await paymentPage(maker), await bankingPage(maker), await bankingPage(maker, { type: "money_in" })]) {
+  const receiptPage = (userId: string) => asUser(userId, async () => html(userId, await MoneyFormPage({ list: "receipts", params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ from: "other" }) })));
+  for (const page of [await paymentPage(maker), await receiptPage(maker)]) {
     assert.ok(page.includes("Ask an approver to post this.") && page.includes("Save draft"));
     assert.ok(!/Post (payment|receipt)/.test(page));
   }
-  for (const page of [await paymentPage(u), await bankingPage(u)]) assert.ok(/Post payment/.test(page) && !page.includes("Ask an approver"));
+  for (const page of [await paymentPage(u)]) assert.ok(/Post payment/.test(page) && !page.includes("Ask an approver"));
   importBankStatement(b, u, main.id, "form.csv", `Date,Description,Amount\n${DAY},Form fee,-12.00\n`, { date: "Date", description: "Description", amount: "Amount", dateFormat: "yyyy-mm-dd" } as never);
-  const onLine = await bankingPage(maker, { accountId: main.id, statementLineId: pluck<string>("SELECT id FROM bank_statement_lines WHERE description = 'Form fee'") });
+  const onLine = await paymentPage(maker, { bankAccountId: main.id, statementLineId: pluck<string>("SELECT id FROM bank_statement_lines WHERE description = 'Form fee'") });
   assert.ok(onLine.includes("Post payment") && !onLine.includes("Ask an approver"));
 });
 

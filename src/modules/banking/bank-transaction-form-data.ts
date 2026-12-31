@@ -8,7 +8,7 @@ import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { correctedCopyRate } from "@/modules/currency/validation";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { cashInHand } from "./cash-in-hand";
-import { moneyAccounts, startingAccount } from "./money-accounts";
+import { moneyAccounts, ownerMoney, startingAccount } from "./money-accounts";
 import type { BankTransactionInput } from "./bank-transaction-input";
 import { bankTransactionApprovalLimits, bankTransactionToInput, getBankTransaction } from "./bank-transaction-service";
 import { hasActionPermission } from "@/core/permissions/permissions";
@@ -26,7 +26,8 @@ export function getBankTransactionFormData(businessId: string, userId: string, p
   const used = (column: string) => [...new Set((posted?.lines ?? []).flatMap((line) => (line[column] ? [String(line[column])] : [])))];
   const usedAccounts = used("account_id");
   const forUse = accountsForUse(getBusinessDb(businessId, userId).sqlite);
-  const bankAccounts = moneyAccounts(getBusinessDb(businessId, userId).sqlite, posted && String(posted.transaction.bank_account_id));
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const bankAccounts = [...moneyAccounts(sqlite, posted && String(posted.transaction.bank_account_id)), ...ownerMoney(sqlite)];
   const currencies = new Set(bankAccounts.map((account) => account.currencyCode));
   return {
     bankAccounts,
@@ -73,14 +74,14 @@ export function copiedBankTransactionInput(businessId: string, userId: string, f
 export function newBankTransactionInput(
   businessId: string,
   userId: string,
-  { bankAccounts, taxCodes }: Pick<FormData, "bankAccounts" | "taxCodes">,
+  { taxCodes }: Pick<FormData, "taxCodes">,
   start: { type: "money_in" | "money_out"; bankAccountId?: string; statementLineId?: string; date?: string; amount?: string; reference?: string; description?: string },
 ): BankTransactionInput {
   const line = start.statementLineId && hasActionPermission(businessId, userId, "banking", "view") ? getStatementLine(businessId, userId, start.statementLineId) : undefined;
   const type = line ? (line.amount_minor > 0 ? "money_in" : "money_out") : start.type;
   const date = line?.transaction_date ?? (start.date || getBusinessTodayIso());
   const description = line?.description ?? start.description ?? "";
-  const bank = startingAccount(getBusinessDb(businessId, userId).sqlite, type, { from: line?.bank_account_id ?? start.bankAccountId, accounts: bankAccounts });
+  const bank = startingAccount(getBusinessDb(businessId, userId).sqlite, type, { from: line?.bank_account_id ?? start.bankAccountId });
   return {
     bankAccountId: line?.bank_account_id ?? bank?.id ?? "",
     date,
@@ -88,6 +89,7 @@ export function newBankTransactionInput(
     supplyEmirate: "",
     type,
     contactName: "",
+    contactTrn: "",
     reference: line?.reference ?? start.reference ?? "",
     description,
     statementLineId: line?.id ?? "",

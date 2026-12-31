@@ -78,7 +78,7 @@ export function SettlementBanking({
           <dt className="text-xs text-muted-foreground">{banking.is_cash_account ? "Cash account" : "Bank account"}</dt>
           <dd className="mt-1">{link(account, banking.bank_account_name ?? "")}</dd>
         </div>
-        {!banking.is_cash_account && (banking.statement_date || banking.state === "open") && (
+        {!banking.is_cash_account && (banking.statement_date || banking.reconciliation_date || banking.state === "open") && (
           <div>
             <dt className="text-xs text-muted-foreground">Bank statement</dt>
             <dd className="mt-1">

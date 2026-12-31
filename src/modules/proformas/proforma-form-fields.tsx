@@ -38,15 +38,16 @@ export function ProformaLinkFields({
   partyField: string;
 }) {
   const { getValues, setValue } = slot;
-  // Choosing an order or quote first fills in its customer (supplier).
-  const pickParty = (list: ProformaLinkOption[], id: string) => {
+  // Choosing an order or quote fills in the form, or its customer (supplier) alone once lines are typed.
+  const pick = (source: "orderId" | "quoteId", list: ProformaLinkOption[], id: string) => {
     const found = list.find((entry) => entry.id === id);
     if (found && !getValues(partyField)) setValue(partyField, found.partyId, { shouldDirty: true });
+    slot.fillFrom(source, id);
   };
   return (
     <>
-      <LinkPicker slot={slot} field={orderField} label={orderLabel} noun="order" list={orders} onPick={pickParty} />
-      <LinkPicker slot={slot} field={quoteField} label={quoteLabel} noun="quote" list={quotes} onPick={pickParty} />
+      <LinkPicker slot={slot} field={orderField} label={orderLabel} noun="order" list={orders} onPick={(id) => pick("orderId", orders, id)} />
+      <LinkPicker slot={slot} field={quoteField} label={quoteLabel} noun="quote" list={quotes} onPick={(id) => pick("quoteId", quotes, id)} />
     </>
   );
 }
@@ -57,7 +58,7 @@ function LinkPicker({ slot, field: name, label, noun, list, onPick }: {
   label: string;
   noun: string;
   list: ProformaLinkOption[];
-  onPick: (list: ProformaLinkOption[], id: string) => void;
+  onPick: (id: string) => void;
 }) {
   const { control, partyId } = slot;
   const linkedId = useWatch({ control, name });
@@ -79,7 +80,7 @@ function LinkPicker({ slot, field: name, label, noun, list, onPick }: {
             ariaLabel={label}
             options={options}
             value={field.value ?? ""}
-            onValueChange={(next) => { field.onChange(next); onPick(list, next); }}
+            onValueChange={(next) => { field.onChange(next); onPick(next); }}
             allowClear
             clearLabel={`No ${noun}`}
             placeholder={`No ${noun}`}

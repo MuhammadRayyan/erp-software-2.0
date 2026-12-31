@@ -3,7 +3,7 @@ import { LINE_WORDS_SQL } from "@/modules/accounting/services/journal-words-sql"
 import { maySeePay, onePayrollRow, PAYROLL_DAY } from "@/modules/accounting/services/payroll-privacy";
 import { addMinor, sumMinorRatios } from "@/modules/accounting/calculations/money";
 import { getPayablesAging, getReceivablesAging, openInvoicesToday } from "./aging-service";
-import { listCashAllocations, type CashAllocationRow } from "./cash-basis";
+import { listCashAllocations, movedMoneySql, type CashAllocationRow } from "./cash-basis";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { sectionOfAccount } from "@/modules/accounting/chart-layout";
@@ -414,7 +414,7 @@ export function getProfitAndLoss(
           AND EXISTS (
             SELECT 1 FROM journal_lines jl_cash
             INNER JOIN accounts a_cash ON a_cash.id = jl_cash.account_id
-            WHERE jl_cash.journal_entry_id = je.id AND a_cash.subtype IN ('bank', 'cash')
+            WHERE jl_cash.journal_entry_id = je.id AND ${movedMoneySql("a_cash")}
           )
         WHERE a.type IN ('income', 'expense')
         GROUP BY a.id

@@ -78,17 +78,7 @@ export default async function PurchaseProformaViewPage({
           documentStatus={proforma.documentStatus}
           emailDefaults={emailDefaults}
           reopen={record.state.reopen}
-          invoicing={{
-            noun: basis.noun,
-            notice: basis.notice,
-            invoices: basis.invoices.map((invoice) => ({ number: invoice.number, href: `${b}/purchases/invoices/${invoice.id}` })),
-            copied: basis.copied,
-            currencyCode: currency,
-            minorUnit: record.currencyMinorUnit,
-            amountsIncludeTax: basis.amountsIncludeTax,
-            amounts: basis.amounts,
-            initial: { mode: basis.start.mode, value: basis.start.value ?? "", amountIncludesVat: Boolean(basis.start.amountIncludesVat) },
-          }}
+          leftToInvoice={!basis.copied && basis.amounts.remaining.net > 0}
         />
       </PageHeader>
 

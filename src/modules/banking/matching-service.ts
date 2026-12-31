@@ -22,11 +22,14 @@ function logStatementLine(businessId: string, userId: string, sqlite: Sqlite, st
   });
 }
 
-/** SQL predicate: the aliased movement is not yet matched to any statement line. */
+/** SQL predicate: the aliased movement is not yet matched to any statement line, nor ticked in a completed reconciliation. */
 const MOVEMENT_UNMATCHED = `NOT EXISTS (
   SELECT 1 FROM bank_statement_match_items mi
   WHERE mi.bank_account_id = movements.bank_account_id
     AND mi.source_type = movements.source_type AND mi.source_id = movements.source_id
+) AND NOT EXISTS (
+  SELECT 1 FROM bank_reconciliation_items t INNER JOIN bank_reconciliations tr ON tr.id = t.reconciliation_id AND tr.status = 'completed'
+  WHERE t.statement_line_id IS NULL AND t.journal_entry_id = movements.journal_entry_id AND tr.bank_account_id = movements.bank_account_id
 )`;
 
 /**
@@ -342,7 +345,29 @@ export function recordMatchItems(sqlite: Sqlite, statementLineId: string, bankAc
     VALUES (?, ?, ?, ?, ?, ?)
   `);
   const now = new Date().toISOString();
-  for (const source of sources) insert.run(randomUUID(), statementLineId, bankAccountId, source.sourceType, source.sourceId, now);
+  for (const source of sources) {
+    // It counts by its line from now on.
+    untick(sqlite, source.sourceType, source.sourceId, bankAccountId);
+    insert.run(randomUUID(), statementLineId, bankAccountId, source.sourceType, source.sourceId, now);
+  }
+}
+
+/** Takes the tick of an open reconciliation off an entry that is matched, changes or goes. */
+function untick(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, bankAccountId?: string) {
+  sqlite.prepare(`
+    DELETE FROM bank_reconciliation_items WHERE statement_line_id IS NULL AND journal_entry_id IN (SELECT id FROM journal_entries WHERE source_type = @type AND source_id = @source)
+      AND reconciliation_id IN (SELECT id FROM bank_reconciliations WHERE status = 'draft' AND (@account IS NULL OR bank_account_id = @account))
+  `).run({ type: sourceType, source: sourceId, account: bankAccountId ?? null });
+}
+
+/** The completed reconciliation an entry was ticked in by hand, without a bank line. */
+function tickedIn(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, bankAccountId?: string) {
+  return sqlite.prepare(`
+    SELECT br.id, br.bank_account_id AS accountId, br.statement_date AS date FROM journal_entries je
+    INNER JOIN bank_reconciliation_items bri ON bri.journal_entry_id = je.id AND bri.statement_line_id IS NULL
+    INNER JOIN bank_reconciliations br ON br.id = bri.reconciliation_id AND br.status = 'completed'
+    WHERE je.source_type = @type AND je.source_id = @source AND (@account IS NULL OR br.bank_account_id = @account) LIMIT 1
+  `).get({ type: sourceType, source: sourceId, account: bankAccountId ?? null }) as { id: string; accountId: string; date: string } | undefined;
 }
 
 /**
@@ -354,6 +379,7 @@ export function recordMatchItems(sqlite: Sqlite, statementLineId: string, bankAc
 export function releaseStatementMatchesForSource(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string, held?: string) {
   assertNotCountedAsPaid(sqlite, sourceType, sourceId);
   for (const line of assertSourceNotReconciled(sqlite, sourceType, sourceId, held)) unmatchLine(sqlite, line.id);
+  untick(sqlite, sourceType, sourceId);
 }
 
 /**
@@ -371,6 +397,7 @@ export function releaseStatementMatchesForChange(sqlite: Sqlite, sourceType: Mat
   for (const line of assertSourceNotReconciled(sqlite, sourceType, sourceId, HELD_BY_BANK, change.bankAccountId)) {
     if (change.accountOrAmount || (change.to > change.from && String(dateOf.get(line.id)) < change.to)) unmatchLine(sqlite, line.id);
   }
+  untick(sqlite, sourceType, sourceId, change.bankAccountId);
 }
 
 // Match items are the source of truth; the legacy columns are also read so
@@ -434,13 +461,15 @@ function assertSourceNotReconciled(sqlite: Sqlite, sourceType: MatchSourceType, 
     const reconciliation = reconciliationOf(sqlite, line.id);
     if (reconciliation) throw new Error(reconciledText(reconciliation.date, held));
   }
+  const ticked = tickedIn(sqlite, sourceType, sourceId, bankAccountId);
+  if (ticked) throw new Error(reconciledText(ticked.date, held));
   return lines;
 }
 
 /** The completed reconciliation a receipt, payment, refund … is in. */
 export function reconciliationOfSource(sqlite: Sqlite, sourceType: MatchSourceType, sourceId: string) {
   const lines = sqlite.prepare(LINES_OF_SOURCE).all({ type: sourceType, source: sourceId }) as { id: string }[];
-  return lines.map((line) => reconciliationOf(sqlite, line.id)).find(Boolean) ?? null;
+  return lines.map((line) => reconciliationOf(sqlite, line.id)).find(Boolean) ?? tickedIn(sqlite, sourceType, sourceId) ?? null;
 }
 
 /** The completed reconciliation a statement line is in. */
@@ -453,7 +482,7 @@ function reconciliationOf(sqlite: Sqlite, statementLineId: string) {
 }
 
 export type BankMatch = {
-  /** The bank lines it is matched with (two for a transfer between banks). */
+  /** The bank lines it is matched with (two for a transfer between banks); none of an entry ticked by hand. */
   lines: { id: string; date: string; amountMinor: number; currencyCode: string }[];
   /** The completed reconciliation it is in. */
   reconciliation: { id: string; accountId: string; date: string } | null;
@@ -467,7 +496,10 @@ export function getBankMatch(businessId: string, userId: string, sourceType: Mat
     FROM bank_statement_lines line INNER JOIN bank_accounts ba ON ba.id = line.bank_account_id
     WHERE line.id IN (SELECT id FROM (${LINES_OF_SOURCE})) ORDER BY line.transaction_date
   `).all({ type: sourceType, source: sourceId }) as BankMatch["lines"];
-  if (!lines.length) return null;
+  if (!lines.length) {
+    const ticked = tickedIn(sqlite, sourceType, sourceId);
+    return ticked ? { lines, reconciliation: ticked } : null;
+  }
   return { lines, reconciliation: lines.map((line) => reconciliationOf(sqlite, line.id)).find(Boolean) ?? null };
 }
 
@@ -485,7 +517,8 @@ export function watchBankMatch(businessId: string, userId: string, sourceType: M
 export function findReconciliationOfRecord(businessId: string, userId: string, recordId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const lines = sqlite.prepare("SELECT statement_line_id FROM bank_statement_match_items WHERE source_id = @id UNION SELECT id FROM bank_statement_lines WHERE id = @id").pluck().all({ id: recordId }) as string[];
-  return lines.map((id) => reconciliationOf(sqlite, id)).find(Boolean) ?? null;
+  const ticked = () => (sqlite.prepare("SELECT source_type FROM journal_entries WHERE source_id = ?").pluck().all(recordId) as MatchSourceType[]).map((type) => tickedIn(sqlite, type, recordId)).find(Boolean);
+  return lines.map((id) => reconciliationOf(sqlite, id)).find(Boolean) ?? ticked() ?? null;
 }
 
 function unmatchLine(sqlite: Sqlite, statementLineId: string) {

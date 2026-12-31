@@ -13,7 +13,7 @@ async function shot(page: Page, name: string) {
 }
 
 const title = async (page: Page) => (await page.locator("h1.page-title").textContent())!.trim();
-const newInvoice = { name: "New sales invoice", exact: true };
+const newInvoice = { name: "Convert to invoice", exact: true };
 
 test("6 of 10 delivered, invoiced at the order's price, once", async ({ page }) => {
   test.setTimeout(120_000);
@@ -79,7 +79,7 @@ test("6 of 10 delivered, invoiced at the order's price, once", async ({ page }) 
   await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^More/ }).first().click();
   await expect(page.getByRole("menuitem", { name: "New credit note" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "New delivery note" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Convert to delivery note" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.getByRole("tab", { name: "Details", exact: true }).click();
   await expect(page.getByRole("region", { name: "Delivery notes", exact: true })).toContainText(noteNumber);

@@ -11,6 +11,8 @@ export interface DocumentWorkspaceLayoutProps {
   serverError?: string | null;
   /** The documents the refusal names. */
   serverErrorLinks?: readonly DocumentLink[];
+  /** A way on, under the refusal. */
+  serverErrorAction?: ReactNode;
   headerTitle: string;
   headerSubtitle?: string;
   header: ReactNode;
@@ -36,6 +38,7 @@ export function DocumentWorkspaceLayout({
   banner,
   serverError,
   serverErrorLinks,
+  serverErrorAction,
   headerTitle,
   headerSubtitle,
   header,
@@ -60,7 +63,7 @@ export function DocumentWorkspaceLayout({
       noValidate
     >
       {banner}
-      {serverError && <div><FormError message={serverError} links={serverErrorLinks} /></div>}
+      {serverError && <div className="space-y-2"><FormError message={serverError} links={serverErrorLinks} />{serverErrorAction}</div>}
 
       <section className="form-section">
         <div className="flex flex-wrap items-center justify-between gap-2">

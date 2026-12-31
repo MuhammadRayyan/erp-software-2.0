@@ -1,3 +1,4 @@
+import { pricesIncludeVatAtFirst } from "@/modules/tax/tax-settings-service";
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { withMade } from "@/lib/way-back";
 import { getBusinessDb } from "@/core/db/business";
@@ -48,7 +49,7 @@ export default async function NewSalesProformaPage({
       <PageHeader title="New pro forma invoice" />
       <VatQuestion businessId={businessId} userId={user.id} />
       <SalesProformaForm
-        key={query.fresh ?? "new"}
+        key={[query.fresh, query.orderId, query.quoteId].join("|")}
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-proforma", null, [order ? { documentType: "sales-order", documentId: order.order.id } : { documentType: "sales-quote", documentId: quote?.quote.id }])}
         businessId={businessId}
         {...form}
@@ -69,9 +70,9 @@ export default async function NewSalesProformaPage({
           requestValue: "",
           requestIncludesVat: false,
           showFullValue: true,
-          amountsIncludeTax: source ? Boolean(source.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
+          amountsIncludeTax: source ? Boolean(source.amountsIncludeTax) : pricesIncludeVatAtFirst(businessId, user.id, formDefaults),
           ...documentDiscountInputOf(source ?? undefined),
-          ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: defaultTermsSections(form.termsOptions, "quotes") }),
+          ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: defaultTermsSections(form.termsOptions) }),
           lines: sourceLines.length
             ? carryLineFields(businessId, user.id, "sales_proforma_line", orderLinesFromQuote(sourceLines, currencyCode, minorUnit, defaultTax))
             : [{ itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none", discountValue: "0", taxCodeId: defaultTax, projectId: "" }],

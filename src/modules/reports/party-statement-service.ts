@@ -286,7 +286,7 @@ export function getPartyAging(
     `).get(partyId, targetAsOf, targetCurrency) as { total: number }).total;
 
   const totalBalance = total(documents.table, "total_minor", "invoice_date")
-    - total(payments.table, "amount_minor", "date")
+    - total(payments.table, "amount_minor + closed_minor", "date")
     - total(notes.table, "total_minor", notes.dateColumn)
     + total(refunds.table, "amount_minor", "date");
 

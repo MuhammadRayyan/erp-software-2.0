@@ -1,3 +1,4 @@
+import { TOLD_NOTHING } from "@/modules/documents/engine/job-documents";
 import { recordVersion } from "@/modules/shared/record-version";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -13,7 +14,7 @@ export default async function EditDeliveryNotePage({ params }: { params: Promise
   const { user } = await requireModule(businessId, "delivery-notes");
   const record = getDeliveryNote(businessId, user.id, deliveryId);
   if (!record || record.delivery.document_status === "void") notFound();
-  const initial = { ...deliveryNoteToInput(record), version: recordVersion(businessId, user.id, "delivery_notes", deliveryId) };
+  const initial = { ...deliveryNoteToInput(record), version: recordVersion(businessId, user.id, "delivery_notes", deliveryId), known: TOLD_NOTHING };
   const number = String(record.delivery.delivery_number);
   return (
     <div className="page-container">

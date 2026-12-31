@@ -10,7 +10,7 @@ import { getVatTransactionDetail } from "@/modules/tax/vat-report-service";
 import { emirateLabels, vatReportBuckets, type Emirate } from "@/modules/tax/uae-vat-config";
 import { validIsoDate } from "@/core/dates";
 import { addMinor, splitMinorRatios } from "@/modules/accounting/calculations/money";
-import { listCashAllocationsOf } from "./cash-basis";
+import { listCashAllocationsOf, movedMoneySql } from "./cash-basis";
 import { listCashFlowEntries } from "./cash-flow-statement-service";
 import { periodText, reportEnd } from "./report-periods";
 import { listTradeLines } from "./trade-report-service";
@@ -141,7 +141,7 @@ function drilldown(businessId: string, userId: string, params: DrilldownParams):
     const moved = new Set(sqlite.prepare(`
       SELECT DISTINCT je.id FROM journal_entries je
       INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id INNER JOIN accounts a ON a.id = jl.account_id
-      WHERE je.date >= ? AND je.date <= ? AND je.source_type NOT IN ('sales_invoice', 'purchase_invoice') AND a.subtype IN ('bank', 'cash')
+      WHERE je.date >= ? AND je.date <= ? AND je.source_type NOT IN ('sales_invoice', 'purchase_invoice') AND ${movedMoneySql("a")}
     `).pluck().all(from, to) as string[]);
     const rows = ledgerRows(getGeneralLedger(businessId, userId, { accountId: account.id, dateFrom, dateTo }, moved));
 

@@ -2,17 +2,24 @@ import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
+import { getBusinessTodayIso } from "@/core/format";
+import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { defaultInvoiceLineAccountId, withLineAccount } from "@/modules/documents/engine/document-action-helpers";
 import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
 import { assertQuoteLinkable } from "@/modules/documents/engine/document-sql";
 import { assertCanBeInvoiced } from "@/modules/documents/engine/invoice-deliveries";
 import { invoiceLinesFromDelivery } from "@/modules/documents/engine/invoice-from-delivery";
+import { invoiceJob, knownOf, salesInvoiceLinks } from "@/modules/documents/engine/job-documents";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { firstLiveInvoice, liveOrderOfQuote, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { getDeliveryNote } from "@/modules/inventory/delivery-note-service";
 import { getSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { getSalesQuote } from "@/modules/sales-quotes/quote-service";
+import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
+import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
 import type { InvoiceInput } from "./invoice-input";
 
 type DeliveryLine = {
@@ -100,6 +107,16 @@ export function deliveryNoteInvoiceInput(businessId: string, userId: string, del
       ...sections,
       ...(header ? { termsSections } : {}),
       deliveryNoteId: deliveryId,
+      known: knownOf(invoiceJob(sqlite, SALES_FULFILMENT, salesInvoiceLinks({ salesOrderId: linkedOrder?.id, deliveryNoteId: deliveryId }))),
     } satisfies Partial<InvoiceInput>,
   };
+}
+
+/** The same as its form opens: the lines with the usual sales account and tax code where they have none. */
+export function deliveryNoteInvoiceStart(businessId: string, userId: string, deliveryId: string) {
+  const formDefaults = getFormDefaults(businessId, userId, "sales-invoice");
+  const defaultTax = defaultTaxCodeId(getTaxDefaults(businessId, userId, "sales", formDefaults.defaultTaxCodeId), getBusinessTodayIso());
+  const input = deliveryNoteInvoiceInput(businessId, userId, deliveryId, getActiveTaxCodes(businessId, userId).find((code) => code.id === defaultTax));
+  const accountId = defaultInvoiceLineAccountId(getBusinessDb(businessId, userId).sqlite, "sales", formDefaults.defaultSalesAccountId);
+  return { ...input, lines: withLineAccount(input.lines, "salesAccountId", accountId).map((line) => ({ ...line, taxCodeId: line.taxCodeId || defaultTax })) };
 }

@@ -2,16 +2,22 @@ import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
+import { getBusinessTodayIso } from "@/core/format";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { defaultInvoiceLineAccountId, withLineAccount } from "@/modules/documents/engine/document-action-helpers";
 import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
 import { assertCanBeInvoiced } from "@/modules/documents/engine/invoice-deliveries";
 import { invoiceLinesFromDelivery } from "@/modules/documents/engine/invoice-from-delivery";
+import { invoiceJob, knownOf, purchaseInvoiceLinks } from "@/modules/documents/engine/job-documents";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { liveOrderOfQuote, PURCHASE_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { getGoodsReceipt } from "@/modules/inventory/goods-receipt-service";
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
 import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
+import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
+import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
 import type { PurchaseInvoiceInput } from "./purchase-invoice-input";
 
 type ReceiptLine = {
@@ -80,6 +86,18 @@ export function goodsReceiptBillInput(businessId: string, userId: string, receip
       ...discount,
       ...documentSectionsInputOf(order?.order ?? { subject: receipt.subject as string | null, contentSections: receipt.content_sections }),
       goodsReceiptId: receiptId,
+      known: knownOf(invoiceJob(sqlite, PURCHASE_FULFILMENT, purchaseInvoiceLinks({ purchaseOrderId: order && (order.order.status === "issued" || order.order.status === "closed") ? order.order.id : null, goodsReceiptId: receiptId }))),
     } satisfies Partial<PurchaseInvoiceInput>,
   };
+}
+
+/** The same as its form opens: the lines with the usual account and tax code where they have none. */
+export function goodsReceiptBillStart(businessId: string, userId: string, receiptId: string) {
+  const input = goodsReceiptBillInput(businessId, userId, receiptId);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const formDefaults = getFormDefaults(businessId, userId, "purchase-invoice");
+  const supplier = sqlite.prepare("SELECT country_code AS countryCode, trn FROM suppliers WHERE id = ?").get(input.initial.supplierId) as { countryCode: string | null; trn: string | null };
+  const defaultTax = defaultTaxCodeId(getTaxDefaults(businessId, userId, "purchases", formDefaults.defaultTaxCodeId), getBusinessTodayIso(), supplier);
+  const accountId = defaultInvoiceLineAccountId(sqlite, "purchases", formDefaults.defaultExpenseAccountId);
+  return { ...input, lines: withLineAccount(input.lines, "expenseAccountId", accountId).map((line) => ({ ...line, taxCodeId: line.taxCodeId || defaultTax })) };
 }

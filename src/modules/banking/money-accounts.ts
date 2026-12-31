@@ -9,6 +9,16 @@ import { getBaseCurrency } from "@/modules/currency/currency";
 export type MoneyAccount = { id: string; ledgerId: string; name: string; isCash: boolean; currencyCode: string | null };
 
 /**
+ * "Owner's own money": paid or kept by the owner, so it goes on the owner's
+ * equity instead of a bank or cash account. The last choice of receipts,
+ * supplier payments, expenses and other income; nothing else offers it.
+ */
+export function ownerMoney(sqlite: Database.Database): MoneyAccount[] {
+  return (sqlite.prepare("SELECT id, ledger_account_id AS ledgerId, name FROM bank_accounts WHERE is_owner = 1").all() as { id: string; ledgerId: string; name: string }[])
+    .map((row) => ({ ...row, isCash: false, currencyCode: null }));
+}
+
+/**
  * The one list behind every "Paid from" and "Paid into": active accounts, banks
  * before cash, those in another currency last. `kept`: the accounts
  * (either id) of the record being edited, which stay on it although inactive now.
@@ -17,16 +27,16 @@ export function moneyAccounts(sqlite: Database.Database, ...kept: (string | null
   const base = getBaseCurrency(sqlite).code;
   return (sqlite.prepare(`
     SELECT id, ledger_account_id AS ledgerId, name, is_cash_account AS isCash, currency_code AS currencyCode FROM bank_accounts
-    WHERE is_active = 1 OR id IN (SELECT value FROM json_each(@kept)) OR ledger_account_id IN (SELECT value FROM json_each(@kept))
+    WHERE is_owner = 0 AND (is_active = 1 OR id IN (SELECT value FROM json_each(@kept)) OR ledger_account_id IN (SELECT value FROM json_each(@kept)))
     ORDER BY currency_code <> @base, is_cash_account, name COLLATE NOCASE, id
   `).all({ base, kept: JSON.stringify(kept.filter(Boolean)) }) as { id: string; ledgerId: string; name: string; isCash: number; currencyCode: string }[])
     .map((row) => ({ ...row, isCash: Boolean(row.isCash), currencyCode: row.currencyCode === base ? null : row.currencyCode }));
 }
 
-/** The same list for receipts, supplier payments and refunds, by ledger account. */
-export function settlementAccounts(sqlite: Database.Database, kept?: string | null) {
+/** The same list for receipts, supplier payments and refunds, by ledger account. `owner`: with the owner's own money, which refunds don't take. */
+export function settlementAccounts(sqlite: Database.Database, kept?: string | null, owner = false) {
   // Two accounts on one ledger account (imported books) are one choice there.
-  return [...Map.groupBy(moneyAccounts(sqlite, kept), (account) => account.ledgerId)]
+  return [...Map.groupBy([...moneyAccounts(sqlite, kept), ...(owner ? ownerMoney(sqlite) : [])], (account) => account.ledgerId)]
     .map(([id, accounts]) => ({ id, name: accounts.map((account) => account.name).join(" / "), currencyCode: accounts[0].currencyCode }));
 }
 
@@ -47,6 +57,7 @@ const USED = {
   advance_repayment: "SELECT bank_account_id AS used, rowid AS place FROM employee_advance_repayments WHERE document_status <> 'void'",
 } as const;
 export type MoneyKind = keyof typeof USED;
+const OWNER_KINDS = new Set<MoneyKind>(["receipt", "supplier_payment", "money_in", "money_out"]);
 
 /**
  * The account a form starts with: the one the page came from (`from`, either
@@ -57,7 +68,7 @@ export type MoneyKind = keyof typeof USED;
 export function startingAccount(sqlite: Database.Database, kind: MoneyKind, options: { from?: string | null; currencyCode?: string; accounts?: readonly MoneyAccount[] } = {}): MoneyAccount | undefined {
   const accounts = options.accounts ?? moneyAccounts(sqlite);
   const isId = (id: string | null | undefined) => (account: MoneyAccount) => Boolean(id) && (account.id === id || account.ledgerId === id);
-  const asked = accounts.find(isId(options.from));
+  const asked = accounts.find(isId(options.from)) ?? (OWNER_KINDS.has(kind) && options.from ? ownerMoney(sqlite).find(isId(options.from)) : undefined);
   if (asked && (!options.currencyCode || takesCurrency(asked, options.currencyCode))) return asked;
   // Euros go into the euro account where there is one.
   const own = accounts.filter((account) => account.currencyCode && account.currencyCode === options.currencyCode);
