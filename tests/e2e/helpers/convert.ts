@@ -12,6 +12,8 @@ export async function convertTo(page: Page, noun: Next) {
   const list = page.getByRole("button", { name: "Convert", exact: true });
   const direct = page.getByRole("link", { name: `Convert to ${noun}`, exact: true });
   await expect(page.getByRole("button", { name: "More actions" })).toBeVisible();
+  // Right after issuing, the page still shows the draft's buttons for a moment.
+  await direct.or(list).first().waitFor({ timeout: 6_000 }).catch(() => undefined);
   if (await direct.isVisible()) await direct.click();
   else if (await list.isVisible()) {
     await list.click();
