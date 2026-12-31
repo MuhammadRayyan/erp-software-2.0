@@ -1,7 +1,7 @@
 import { keepVersion } from "@/modules/history/history-service";
 import { refuseChanged } from "@/modules/shared/record-version";
 import type Database from "better-sqlite3";
-import { assertNotAfterVoidedRefund, formatMinor, sideSql } from "./credit-sources";
+import { assertNotAfterVoidedRefund, formatMinor, ownNoteCreditMinor, sideSql } from "./credit-sources";
 import { REFUND_LINES } from "./refund-sql";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { createHash, randomUUID } from "node:crypto";
@@ -73,6 +73,8 @@ type SettlementData = {
   bankAmount?: string;
   /** What becomes of the rest of the one invoice paid a little less. Undefined: an edit leaves it as it is. */
   closeAs?: CloseAs | "";
+  /** At most this much of the rest is closed (closed-rest-service.ts); what is above it stays open. */
+  closeMostMinor?: number;
   invoiceId?: string;
   purchaseInvoiceId?: string;
   allocations?: Array<{ invoiceId: string; amount: string }>;
@@ -222,7 +224,10 @@ function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementD
     shares.push({ invoice, open, amountMinor: allocAmountMinor });
   }
 
-  const closing = data.closeAs && !paidBack.amountMinor ? restToClose(shares, totalAmountMinor) : null;
+  const rest = data.closeAs && !paidBack.amountMinor ? restToClose(shares, totalAmountMinor) : null;
+  // What a note on the invoice has left covers it before anything is closed.
+  const closableMinor = rest ? Math.min(rest.minor - ownNoteCreditMinor(sqlite, config.partyType, rest.documentId), data.closeMostMinor ?? rest.minor) : 0;
+  const closing = rest && closableMinor > 0 ? { ...rest, minor: closableMinor } : null;
   const closedBaseMinor = closing ? inBase(closing.minor) : 0;
 
   for (const { invoice, open, amountMinor } of shares) {
@@ -730,7 +735,7 @@ export function updateSettlement(
   const bankSees = bankChanged || (terms.inBaseAccount && newBaseMinor !== current.base_amount_minor);
   const moneyChanged = partyChanged || bankChanged || data.date !== current.date || rateChanged || newBaseMinor !== current.base_amount_minor;
   const entered = new Map(terms.rawAllocations.map((row) => [row.invoiceId, parseCurrencyAmountToMinor(row.amount, rate.currencyMinorUnit)]));
-  const allocationsChanged = entered.size !== before.length || terms.rawAllocations.length !== entered.size || before.some((row) => entered.get(row.document_id) !== row.amount - (row.document_id === current.closed_document_id ? current.closed_minor : 0)) || closeAs !== current.closed_as;
+  const allocationsChanged = entered.size !== before.length || terms.rawAllocations.length !== entered.size || before.some((row) => entered.get(row.document_id) !== row.amount - (row.document_id === current.closed_document_id ? current.closed_minor : 0)) || closeAs !== current.closed_as || data.closeMostMinor !== undefined;
 
   if (posted) keepVersion(sqlite, { type: sourceType, id: paymentId, action: "edited" });
   sqlite.prepare(`UPDATE ${config.paymentTable} SET reference = ?, description = ? WHERE id = ?`).run(data.reference || null, data.description || null, paymentId);

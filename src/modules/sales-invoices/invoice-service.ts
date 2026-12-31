@@ -69,6 +69,7 @@ import { typedRateNote } from "@/modules/currency/rates";
 import { correctedCopyRate, moveToRate, rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
+import { takeBackClosedRests } from "@/modules/settlement/closed-rest-service";
 import { coverWithSourceNotes } from "@/modules/settlement/note-credit";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { paymentStatusOf, type PaymentStatus } from "@/modules/shared/payment-status";
@@ -1367,6 +1368,8 @@ export function updateInvoice(
         assertNoteNotNeeded(context.sqlite, SALES_NOTES, invoiceId);
         // A higher total is covered by what its own credit notes have left.
         coverWithSourceNotes(businessId, userId, context.sqlite, receiptConfig, [invoiceId]);
+        // A lower one no longer needs all of what was closed without money.
+        takeBackClosedRests(businessId, userId, context.sqlite, receiptConfig, invoiceId);
       }
     }
     if (buyer.changed) logBuyerDetails(context.sqlite, businessId, { userId }, "sales_invoice", invoiceId, documentNumber);

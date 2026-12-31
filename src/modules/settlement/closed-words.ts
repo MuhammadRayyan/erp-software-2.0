@@ -8,3 +8,6 @@ export const CLOSE_CHOICES = {
 export const ASK_ABOVE_MINOR = 50_00;
 
 export const closedText = (as: string | null | undefined) => (as === "bank_charge" ? "Bank charge" : "Small difference");
+
+/** Why a receipt or payment that closed a rest can't come off an invoice. */
+export const restMessage = (number: string, amount: string) => `${number} also closed ${amount} that wasn't paid. Choose "Still owed" on it first.`;

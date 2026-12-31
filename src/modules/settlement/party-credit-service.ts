@@ -20,6 +20,7 @@ import {
   type ApplyPartyCreditInput,
 } from "./party-credit-input";
 import { moneyAccounts, startingAccount, takesCurrency } from "@/modules/banking/money-accounts";
+import { restMessage } from "./closed-words";
 import { REFUND_LINES } from "./refund-sql";
 import { LinkedError } from "@/lib/document-links";
 import { allocationFxBeside, applySettlementCredit, creditAllocationFxLines, getOpenState } from "./settlement-service";
@@ -257,7 +258,7 @@ export function removeCreditAllocation(
     }
     if (kind === "payment") {
       const closed = sqlite.prepare(`SELECT closed_minor AS minor FROM ${s.table} WHERE id = ?`).get(allocation.source_id) as { minor: number };
-      if (closed.minor) throw new LinkedError(`${allocation.source_number} also closed ${formatMinor(sqlite, closed.minor, allocation.currency_code)} that wasn't paid. Choose "Still owed" on it first.`, [{ number: allocation.source_number, path: `${creditSourcePath(side, "payment", allocation.source_id)}/edit` }]);
+      if (closed.minor) throw new LinkedError(restMessage(allocation.source_number, formatMinor(sqlite, closed.minor, allocation.currency_code)), [{ number: allocation.source_number, path: `${creditSourcePath(side, "payment", allocation.source_id)}/edit` }]);
     }
     const allocationDate = [allocation.source_date, allocation.document_date].sort().at(-1)!;
     assertDateNotLocked(sqlite, allocationDate, "Removing an allocation");
