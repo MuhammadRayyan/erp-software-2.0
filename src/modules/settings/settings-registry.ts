@@ -1,3 +1,4 @@
+import { hasWords } from "@/lib/has-words";
 import {
   Banknote,
   Bug,
@@ -100,7 +101,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
             tab: "contact",
             keywords: "contact address phone email website emirate city country registered address",
           },
-          { id: "business-branding", title: "Branding", tab: "branding", keywords: "logo branding letterhead brand image" },
+          { id: "business-branding", title: "Branding", tab: "branding", keywords: "logo branding letterhead brand image stamp" },
           {
             id: "localization",
             title: "Regional formats",
@@ -266,7 +267,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         title: "VAT",
         path: "/settings/tax",
         icon: ReceiptText,
-        keywords: "vat tax uae trn registration emirate compliance fta",
+        keywords: "vat tax uae trn number certificate registration emirate compliance fta",
         tabs: [
           { id: "vat", title: "VAT registration", tab: "vat", keywords: "vat trn registration emirate" },
           {
@@ -410,7 +411,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         title: "Rename or delete a business",
         path: "/businesses",
         icon: Building2,
-        keywords: "my businesses archive remove new business",
+        keywords: "my businesses archive delete remove new business",
         isPersonal: true,
         outside: true,
       },
@@ -490,7 +491,8 @@ export function getVisibleSettingsGroups({
         title: page.title,
         href,
         icon: page.icon,
-        keywords: page.keywords,
+        // The first tab is the page itself: what it is found by finds the page.
+        keywords: [page.keywords, ...(page.tabs?.[0] && canSee(page.tabs[0]) ? [page.tabs[0].title, page.tabs[0].keywords] : [])].join(" "),
         isPersonal: page.isPersonal,
         requiresAdmin: page.requiresAdmin,
         requiresSuperAdmin: page.requiresSuperAdmin,
@@ -499,7 +501,7 @@ export function getVisibleSettingsGroups({
       items.push(pageItem);
       searchItems.push(pageItem);
 
-      // The first tab is the page itself, so only the others get their own entry.
+      // Only the others get their own entry.
       for (const tab of page.tabs?.slice(1) ?? []) {
         if (!canSee(tab)) continue;
         searchItems.push({
@@ -529,12 +531,5 @@ export function getFlatSettingsItems(options: VisibilityOptions): ResolvedSettin
   return getVisibleSettingsGroups(options).flatMap((group) => group.searchItems);
 }
 
-/** Every word of the query must appear in the title, its page or its keywords. */
-export function matchesSettingQuery(item: ResolvedSettingItem, query: string): boolean {
-  const haystack = `${item.title} ${item.pageTitle ?? ""} ${item.keywords}`.toLowerCase();
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((word) => haystack.includes(word));
-}
+/** Every word of the query must begin a word of the title, its page or its keywords. */
+export const matchesSettingQuery = (item: ResolvedSettingItem, query: string) => hasWords(`${item.title} ${item.pageTitle ?? ""} ${item.keywords}`, query);
