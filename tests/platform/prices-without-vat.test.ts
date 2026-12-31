@@ -22,7 +22,7 @@ function Options({ amountsIncludeTax }: { amountsIncludeTax: boolean }) {
   return createElement(DocumentPricingOptions as never, { control, showAmountsIncludeTaxToggle: true } as never);
 }
 const asks = (registered: boolean, amountsIncludeTax: boolean) =>
-  renderToStaticMarkup(createElement(VatRegisteredProvider, { registered, children: createElement(Options, { amountsIncludeTax }) })).includes("Prices include VAT");
+  renderToStaticMarkup(createElement(VatRegisteredProvider, { registered } as never, createElement(Options, { amountsIncludeTax }))).includes("Prices include VAT");
 
 test("the tick is there while registered, and on a document that uses it already", () => {
   assert.deepEqual([asks(true, false), asks(true, true), asks(false, false), asks(false, true)], [true, true, false, true]);
