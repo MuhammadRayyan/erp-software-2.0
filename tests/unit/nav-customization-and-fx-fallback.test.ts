@@ -19,6 +19,7 @@ import {
 } from "../../src/modules/currency/document-currency-fields";
 import { farFromLastRate } from "../../src/modules/currency/rates";
 import { resolveRateSnapshot } from "../../src/modules/currency/validation";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 test("nav customization normalizes hidden items and resolves landing fallback safely", () => {
   const allPaths = getAllConfigurableNavPaths();
@@ -137,6 +138,7 @@ test("pickAutoExchangeRate selects exact/latest rate on or before relevantDate a
 test("the server gives a document the very rate its form shows, for any list, date, VAT and money moved", () => {
   const sqlite = new Database(":memory:");
   migrateBusinessDatabase(sqlite, "fx-same-rate");
+  setOtherCurrencies(sqlite);
   sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 1, default_supply_emirate = 'dubai' WHERE id = 'default'").run();
   const taxCode = (category: string) => sqlite.prepare("SELECT id FROM tax_codes WHERE vat_category = ? LIMIT 1").pluck().get(category) as string;
   const add = sqlite.prepare("INSERT INTO exchange_rates (id, currency_code, rate_date, rate_to_base, source, source_reference, created_at) VALUES (?, ?, ?, ?, ?, ?, '2026-12-29T00:00:00.000Z')");
@@ -187,6 +189,7 @@ test("a typed rate is asked about when it is more than 2% from the last one", ()
 test("resolveRateSnapshot auto-resolves backend rates when rate inputs are omitted the Central Bank first with VAT", () => {
   const sqlite = new Database(":memory:");
   migrateBusinessDatabase(sqlite, "fx-auto-test");
+  setOtherCurrencies(sqlite);
   const now = new Date().toISOString();
 
   // Seed VAT settings (vat_registered = 1), standard VAT tax code, and exchange rates
