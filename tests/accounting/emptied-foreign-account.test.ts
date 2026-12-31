@@ -146,3 +146,63 @@ test("the cash flow statement still ends at what the accounts hold", () => {
   assert.equal(statement.closingMinor, held, JSON.stringify(Object.keys(statement)));
   assert.ok(getProfitAndLoss(b, u, "2036-12-01", "2037-01-31", "cash"));
 });
+
+const unrealizedOf = (runId: string) => pluck<number>(`SELECT COALESCE(SUM(jl.credit_minor - jl.debit_minor), 0) FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+  WHERE je.source_id = ? AND jl.account_id = (SELECT unrealized_fx_account_id FROM business_accounting_settings)`, runId);
+const value = (date: string, rate: string) => fx.postFxRevaluation(b, u, { date, rates: { EUR: rate } }).id;
+
+test("emptied late, before the month-end value: that value goes back inside its own entry, and comes again", () => {
+  const [account, beside] = [euros(), euros()];
+  into(account, "1000.00");
+  into(beside, "100.00");
+  const others = unrealizedOf("none");
+  const run = value("2036-12-31", "4.500000");
+  const booked = unrealizedOf(run);
+  assert.deepEqual([stands(account, "2036-12-30"), stands(account)], [[100_000, 400_000], [100_000, 450_000]]);
+  const id = move(account, "1000.00", "4100.00");
+  assert.deepEqual([stands(account, "2036-12-20"), stands(account, "2036-12-31"), stands(account)], [[0, 0], [0, 0], [0, 0]]);
+  assert.equal(fxOf(id), 10_000);
+  assert.equal(unrealizedOf(run), booked - 50_000);
+  assert.equal(stands(beside)[1], 45_000);
+  // Changed: some is left, and then all of it goes again.
+  const input = { fromBankAccountId: account.id, toBankAccountId: main, date: "2036-12-20" };
+  transfers.updateBankTransfer(b, u, id, { ...input, amount: "400.00", toAmount: "1640.00" } as never);
+  assert.equal(unrealizedOf(run), booked);
+  transfers.updateBankTransfer(b, u, id, { ...input, amount: "1000.00", toAmount: "4000.00" } as never);
+  assert.deepEqual([stands(account), fxOf(id), unrealizedOf(run)], [[0, 0], 0, booked - 50_000]);
+  // Moved behind the value: it is money of the later day, and the gain of the month stays.
+  transfers.updateBankTransfer(b, u, id, { ...input, date: "2037-01-10", amount: "1000.00", toAmount: "4600.00" } as never);
+  assert.deepEqual([stands(account, "2036-12-31"), stands(account), unrealizedOf(run), fxOf(id)], [[100_000, 450_000], [0, 0], booked, 10_000]);
+  transfers.voidBankTransfer(b, u, id);
+  assert.deepEqual([stands(account), unrealizedOf(run)], [[100_000, 450_000], booked]);
+  assert.equal(others, 0);
+
+  // Two month ends behind it: each gives back its own.
+  const next = value("2037-01-31", "4.700000");
+  const before = [unrealizedOf(run), unrealizedOf(next)];
+  const late = move(account, "1000.00", "4000.00", "2036-12-10");
+  assert.deepEqual([unrealizedOf(run), unrealizedOf(next)], [before[0] - 50_000, before[1] - 20_000]);
+  assert.deepEqual([stands(account, "2036-12-31"), stands(account)], [[0, 0], [0, 0]]);
+  // The value itself taken back and done again, while the money is gone.
+  fx.voidFxRevaluation(b, u, run);
+  assert.deepEqual([stands(account, "2036-12-31"), stands(account)], [[0, 0], [0, 0]]);
+  transfers.voidBankTransfer(b, u, late);
+  assert.equal(stands(account)[0], 100_000);
+  fx.voidFxRevaluation(b, u, next);
+  assert.deepEqual(stands(account), [100_000, 400_000]);
+});
+
+test("a loss at month end goes back the same way, and two accounts of one valuation each keep their own", () => {
+  const [one, two] = [euros(), euros()];
+  into(one, "1000.00");
+  into(two, "200.00");
+  const run = value("2036-12-31", "3.900000");
+  const [a, z] = [move(one, "1000.00", "4000.00"), move(two, "200.00", "800.00")];
+  assert.deepEqual([stands(one), stands(two)], [[0, 0], [0, 0]]);
+  transfers.voidBankTransfer(b, u, a);
+  assert.deepEqual([stands(one), stands(two)], [[100_000, 390_000], [0, 0]]);
+  transfers.voidBankTransfer(b, u, z);
+  assert.deepEqual([stands(one), stands(two)], [[100_000, 390_000], [20_000, 78_000]]);
+  assert.equal(pluck("SELECT COUNT(*) FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE je.source_id = ? AND jl.position >= 1000", run), 0);
+  fx.voidFxRevaluation(b, u, run);
+});
