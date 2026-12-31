@@ -1,3 +1,4 @@
+import type { VoidOptions } from "@/modules/settlement/settlement-service";
 import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { countEdits } from "@/modules/history/history-service";
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
@@ -110,8 +111,8 @@ export function deleteDraftReceipt(businessId: string, userId: string, receiptId
   deleteDraftSettlementDocument(businessId, userId, receiptDocument, receiptId);
 }
 
-export function voidReceipt(businessId: string, userId: string, receiptId: string) {
-  voidSettlementDocument(businessId, userId, receiptDocument, receiptId);
+export function voidReceipt(businessId: string, userId: string, receiptId: string, options: VoidOptions = {}) {
+  voidSettlementDocument(businessId, userId, receiptDocument, receiptId, options);
 }
 
 export function applyReceiptCredit(

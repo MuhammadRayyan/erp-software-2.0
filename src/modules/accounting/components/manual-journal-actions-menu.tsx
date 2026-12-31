@@ -3,7 +3,8 @@
 import { deletePostedDocumentAction } from "@/modules/history/actions";
 import { DELETE_POSTED_TEXT } from "@/modules/history/deletable";
 import { DetourLink } from "@/components/detour-link";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { VoidDayText } from "@/modules/history/void-day-text";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
 }) {
   const router = useRouter();
   const [confirm, setConfirm] = useState<"posted" | "delete" | null>(null);
+  const day = useRef<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const canDuplicate = useActionPermission("create");
@@ -38,10 +40,10 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
   async function run() {
     setPending(true);
     setError("");
-    const result = confirm === "posted" ? await saveAnswer(deletePostedDocumentAction(businessId, "manual_journal", journalId)) : await saveAnswer(deleteManualJournalAction(businessId, journalId));
+    const result = confirm === "posted" ? await saveAnswer(deletePostedDocumentAction(businessId, "manual_journal", journalId, { day: day.current })) : await saveAnswer(deleteManualJournalAction(businessId, journalId));
     setPending(false);
     if (result.error) return setError(result.error);
-    toast.success(confirm === "posted" ? "Journal entry deleted" : "Draft deleted");
+    toast.success(confirm === "posted" ? ("done" in result && typeof result.done === "string" ? result.done : "Journal entry deleted") : "Draft deleted");
     if (variant === "page") router.push(listHref);
     else router.refresh();
     setConfirm(null);
@@ -106,12 +108,14 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
         open={confirm !== null}
         onOpenChange={(open) => { if (!open) { setConfirm(null); setError(""); } }}
         title={`Delete ${number}?`}
-        description={confirm === "posted" ? DELETE_POSTED_TEXT : "The draft is deleted for good."}
+        description={confirm === "posted" ? undefined : "The draft is deleted for good."}
         confirmLabel="Delete"
         pending={pending}
         error={error}
         onConfirm={run}
-      />
+      >
+        {confirm === "posted" && <VoidDayText businessId={businessId} type="manual_journal" id={journalId} text={DELETE_POSTED_TEXT} dayRef={day} deletes />}
+      </ConfirmDialog>
     </>
   );
 }

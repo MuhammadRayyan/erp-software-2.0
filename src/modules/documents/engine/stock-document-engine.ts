@@ -1,3 +1,4 @@
+import { chosenVoidDay, onDayText, type VoidDay } from "@/modules/accounting/services/void-day-service";
 import { keepVersion } from "@/modules/history/history-service";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -113,7 +114,8 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   /** Extra check per line before its reversing movement is written. */
   beforeVoidLine?: (sqlite: Sqlite, line: VoidLine, locationId: string) => void;
   /** Runs after the reversing movements (e.g. reverse the journal). */
-  afterVoidMovements?: (sqlite: Sqlite, header: VoidHeader & { id: string }) => void;
+  /** `day`: when it leaves the books, the same as its stock. */
+  afterVoidMovements?: (sqlite: Sqlite, header: VoidHeader & { id: string }, day: VoidDay) => void;
   /** Runs last when a posted document's stock was posted again or taken back; `invoiceIds`: the invoices it is and was on. */
   afterStockChanged?: (sqlite: Sqlite, invoiceIds: readonly string[]) => void;
   /** Runs after that whenever stock moved (the first time too), or went to another invoice or order; `links`: those it is and was on. */
@@ -360,11 +362,11 @@ function moveToProjects<Data extends StockInput, Line extends StockLineBase, Sta
 function logStockDocument(
   config: Pick<StockDocumentConfig<never, never, never>, "sourceType" | "lockLabel">,
   businessId: string, userId: string, sqlite: Sqlite, id: string, number: string,
-  action: "created" | "updated" | "posted" | "voided" | "deleted", verb: string,
+  action: "created" | "updated" | "posted" | "voided" | "deleted", verb: string, more = "",
 ) {
   recordActivity(businessId, {
     userId, action, entityType: config.sourceType, entityId: id, entityNumber: number,
-    summary: `${verb} ${config.lockLabel.toLowerCase()} ${number}`, sqlite,
+    summary: `${verb} ${config.lockLabel.toLowerCase()} ${number}${more}`, sqlite,
   });
 }
 
@@ -396,12 +398,13 @@ function assertUsableLocation(sqlite: Sqlite, locationId: string, current?: { ta
   if (!location) throw new Error("Choose an active inventory location.");
 }
 
-/** Reverses a posted document's movements and marks it void. Requires delete on its scope. */
+/** Reverses a posted document's movements and marks it void, stock and books on the same `day` (void-day-service.ts). Requires delete on its scope. */
 export function voidStockDocument<Data extends StockInput, Line extends StockLineBase, State>(
   config: StockDocumentConfig<Data, Line, State>,
   businessId: string,
   userId: string,
   documentId: string,
+  options: { day?: string } = {},
 ) {
   assertMutationPermission(businessId, userId, config.scope, "delete");
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -414,9 +417,8 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
     if (!header) throw new Error(`${config.label} not found.`);
     if (header.document_status !== "posted") throw new Error(`Only a posted ${config.label} can be voided.`);
     keepVersion(sqlite, { type: config.sourceType, id: documentId, action: "voided", userId });
-    if (hasMovedStock(sqlite, config.sourceType, documentId)) {
-      assertDateNotLocked(sqlite, header.date, `${config.lockLabel} void`);
-    }
+    // A paper that moved nothing is in no month.
+    const day = hasMovedStock(sqlite, config.sourceType, documentId) ? chosenVoidDay(sqlite, { type: config.sourceType, id: documentId, date: header.date }, options.day) : null;
     assertInventorySourceIsLatest(sqlite, config.sourceType, documentId, "void");
 
     const lines = sqlite.prepare(`
@@ -438,7 +440,7 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
     for (const line of moved) {
       config.beforeVoidLine?.(sqlite, line, locationId!);
       insertInventoryMovement(sqlite, {
-        date: header.date,
+        date: day?.day ?? header.date,
         itemId: line.item_id,
         locationId: locationId!,
         movementType: config.movementType,
@@ -453,14 +455,14 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
         createdAt: now,
       });
     }
-    config.afterVoidMovements?.(sqlite, { ...header, id: documentId });
+    if (day) config.afterVoidMovements?.(sqlite, { ...header, id: documentId }, day);
     sqlite.prepare(`UPDATE ${config.table} SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?`).run(now, now, documentId);
     if (moved.length) {
       const { invoiceId, orderId } = linksOf(sqlite, config, documentId);
       if (invoiceId) config.afterStockChanged?.(sqlite, [invoiceId]);
       config.afterGoodsMoved?.(sqlite, { businessId, userId }, { invoiceIds: [invoiceId], orderIds: [orderId] });
     }
-    logStockDocument(config, businessId, userId, sqlite, documentId, header.number, "voided", "Voided");
+    logStockDocument(config, businessId, userId, sqlite, documentId, header.number, "voided", "Voided", day ? onDayText(day) : "");
   }).immediate();
 }
 

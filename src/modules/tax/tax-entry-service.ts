@@ -260,3 +260,19 @@ export function moveTaxEntriesToProjects(sqlite: Database.Database, sourceType: 
 export function renameTaxEntryParty(sqlite: Database.Database, sourceType: TaxDocument["sourceType"], sourceId: string, partyName: string) {
   sqlite.prepare("UPDATE tax_entries SET party_name = @name WHERE source_type = @type AND source_id = @id AND party_name IS NOT @name").run({ name: partyName, type: sourceType, id: sourceId });
 }
+
+/** The VAT rows of a document that leaves the books on a later day (void-day-service.ts), turned round on that day. */
+export function reverseTaxEntries(sqlite: Database.Database, input: { sourceType: string; sourceId: string; taxDate: string }) {
+  if (!sqlite.inTransaction) throw new Error("Tax-detail reversal must run inside a database transaction.");
+  const turned = ["net_amount_minor", "vat_amount_minor", "foreign_net_minor", "foreign_vat_minor", "base_net_minor", "base_vat_minor", "output_vat_minor", "recoverable_vat_minor"];
+  const rows = sqlite.prepare("SELECT * FROM tax_entries WHERE source_type = ? AND source_id = ? ORDER BY rowid").all(input.sourceType, input.sourceId) as Record<string, string | number | null>[];
+  const now = new Date().toISOString();
+  for (const row of rows) {
+    const reversed: typeof row = { ...row, id: randomUUID(), tax_date: input.taxDate, source_type: `${input.sourceType}_void`, created_at: now };
+    // 0 - 0, not -0.
+    for (const column of turned) reversed[column] = 0 - Number(row[column]);
+    const columns = Object.keys(reversed);
+    sqlite.prepare(`INSERT INTO tax_entries (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...Object.values(reversed));
+  }
+  sqlite.prepare("DELETE FROM vat_data_review WHERE source_type = ? AND source_id = ?").run(input.sourceType, input.sourceId);
+}

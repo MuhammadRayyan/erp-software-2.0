@@ -1,5 +1,5 @@
+import { chosenVoidDay, onDayText, takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { maySeeCosts } from "./item-costs";
-import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -450,10 +450,12 @@ export function postDraftStockAdjustment(businessId: string, userId: string, adj
   return saveStockAdjustment(businessId, userId, stockAdjustmentToInput(record), "post", adjustmentId, true);
 }
 
+/** `day`: when it leaves stock and books (void-day-service.ts). */
 export function voidStockAdjustment(
   businessId: string,
   userId: string,
   adjustmentId: string,
+  options: { day?: string } = {},
 ) {
   assertMutationPermission(businessId, userId, "inventory", "delete");
   const context = getBusinessDb(businessId, userId);
@@ -476,7 +478,8 @@ export function voidStockAdjustment(
     if (adjustment.document_status !== "posted") {
       throw new Error("Only a posted stock adjustment can be voided.");
     }
-    assertDateNotLocked(context.sqlite, adjustment.date, "Stock adjustment");
+    const source = { type: "stock_adjustment", id: adjustmentId, date: adjustment.date };
+    const day = chosenVoidDay(context.sqlite, source, options.day);
     assertInventorySourceIsLatest(context.sqlite, "stock_adjustment", adjustmentId, "void");
 
     const movement = context.sqlite.prepare(`
@@ -499,7 +502,7 @@ export function voidStockAdjustment(
       throw new Error("Cannot void this stock adjustment because the stock has already been consumed.");
     }
     insertInventoryMovement(context.sqlite, {
-      date: adjustment.date,
+      date: day.day,
       itemId: adjustment.item_id,
       locationId: adjustment.location_id,
       movementType: reverseQuantity > 0 ? "adjustment_in" : "adjustment_out",
@@ -513,7 +516,7 @@ export function voidStockAdjustment(
       createdAt: now,
     });
     keepVersion(context.sqlite, { type: "stock_adjustment", id: adjustmentId, action: "voided" });
-    removePosting(context.sqlite, "stock_adjustment", adjustmentId);
+    takeOutOfBooks(context.sqlite, source, day);
     context.sqlite.prepare(`
       UPDATE stock_adjustments
       SET document_status = 'void', voided_at = ?, updated_at = ?
@@ -526,7 +529,7 @@ export function voidStockAdjustment(
       entityType: "stock_adjustment",
       entityId: adjustmentId,
       entityNumber: adjustment.adjustment_number,
-      summary: `Voided stock adjustment ${adjustment.adjustment_number}`,
+      summary: `Voided stock adjustment ${adjustment.adjustment_number}${onDayText(day)}`,
       details: { adjustmentNumber: adjustment.adjustment_number, itemId: adjustment.item_id },
       sqlite: context.sqlite,
     });

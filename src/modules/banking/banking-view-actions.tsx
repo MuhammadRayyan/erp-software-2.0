@@ -1,5 +1,7 @@
 "use client";
 
+import { useRef } from "react";
+import { VoidDayText } from "@/modules/history/void-day-text";
 import { deletePostedDocumentAction } from "@/modules/history/actions";
 import { DELETE_POSTED_TEXT } from "@/modules/history/deletable";
 import { useRouter } from "next/navigation";
@@ -20,6 +22,8 @@ type BankingDocument =
 /** Header actions of other money or a transfer: edit, duplicate (a void one too), post or delete a draft, void a posted one. Other money prints as a receipt or a payment. */
 export function BankingDocumentActions({ businessId, id, number, voidNote, ...document }: { businessId: string; id: string; number: string; /** What voiding it does to the bank lines it is matched with (`voidMatchText`). */ voidNote?: string } & BankingDocument) {
   const router = useRouter();
+  const day = useRef<string | undefined>(undefined);
+  const posted = document.kind === "transaction" ? "bank_transaction" as const : "bank_transfer" as const;
   const detour = useDetour();
   const mayEdit = useMayEditDocument();
   const canPost = useActionPermission("post");
@@ -49,10 +53,11 @@ export function BankingDocumentActions({ businessId, id, number, voidNote, ...do
       } : document.status === "void" ? undefined : {
         label: "Delete",
         description: [voidNote, DELETE_POSTED_TEXT].filter(Boolean).join(" "),
+        content: <VoidDayText businessId={businessId} type={posted} id={id} text={[voidNote, DELETE_POSTED_TEXT].filter(Boolean).join(" ")} dayRef={day} deletes />,
         action: async () => {
-          const result = await saveAnswer(deletePostedDocumentAction(businessId, document.kind === "transaction" ? "bank_transaction" : "bank_transfer", id));
+          const result = await saveAnswer(deletePostedDocumentAction(businessId, posted, id, { day: day.current }));
           if (result.error) return result;
-          toast.success(`${label} deleted`);
+          toast.success(result.done ?? `${label} deleted`);
           router.push(document.kind === "transaction" ? `/b/${businessId}${document.type === "money_in" ? "/sales/receipts" : "/purchases/payments"}` : `/b/${businessId}/banking/transfers`);
         },
       }}

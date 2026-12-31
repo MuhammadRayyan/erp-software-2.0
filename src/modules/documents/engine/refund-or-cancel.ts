@@ -19,7 +19,7 @@ import { saveCreditNote } from "@/modules/sales-credit-notes/credit-note-service
 import { closedRestsOn } from "@/modules/settlement/closed-rest-service";
 import { getCreditState } from "@/modules/settlement/credit-sources";
 import { applyPartyCredit, createRefund, listOpenDocumentsForCredit, refundAccounts } from "@/modules/settlement/party-credit-service";
-import { cancelOrCorrectInvoice, getCancelPlan, loadInvoice, noteObstacle, SIDES, type CancelPlan, type CancelWay, type FreedMoney, type InvoiceRow, type InvoiceSide } from "./cancel-or-correct";
+import { type CancelOutcome, cancelDay, checkedCancelDay, cancelOrCorrectInvoice, getCancelPlan, loadInvoice, noteObstacle, SIDES, type CancelPlan, type CancelWay, type FreedMoney, type InvoiceRow, type InvoiceSide } from "./cancel-or-correct";
 
 /**
  * "Refund or cancel" on a posted sales or purchase invoice: one window that
@@ -40,6 +40,8 @@ type Sqlite = Database.Database;
 
 export type RefundAnswer = "cancelled" | "goods" | "price" | "wrong";
 export type RefundOrCancelPlan = CancelPlan & {
+  /** Of goods and a lower price: when the note counts. */
+  partDay: NonNullable<CancelOutcome["day"]>;
   /** A note for a part of it; null when notes cancelled it already. */
   part: {
     blocked: { message: string; links?: { number: string; path: string }[] } | null;
@@ -81,6 +83,8 @@ export type RefundOrCancelInput = {
   noteMinor: number;
   freedMinor: number;
   money: MoneyChoice;
+  /** When it counts; left out: its own day for a void, today for a note. */
+  day?: string;
 };
 
 const partySide = (side: InvoiceSide) => SIDES[side].party;
@@ -146,13 +150,14 @@ export function getRefundOrCancelPlan(businessId: string, userId: string, side: 
       ...refundAccounts(sqlite, party, "payment", paidThrough ?? "", invoice.currencyCode),
       date: latest(getBusinessTodayIso(), invoice.invoiceDate),
     },
+    partDay: cancelDay(sqlite, side, invoice, "note"),
   };
 }
 
 /** What the lines of a note for goods or a lower price are; the window and the server work it out alike. */
 export const PART_WORDS = { goods: "Goods returned", price: "Price lowered" } as const;
 
-type PartInput = Pick<RefundOrCancelInput, "quantities" | "amounts" | "reason" | "reference"> & { answer: "goods" | "price"; /** What the window was opened on; left out when nothing was shown. */ startKey?: string };
+type PartInput = Pick<RefundOrCancelInput, "quantities" | "amounts" | "reason" | "reference" | "day"> & { answer: "goods" | "price"; /** What the window was opened on; left out when nothing was shown. */ startKey?: string };
 
 function postPartNote(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow, input: PartInput, words: string = PART_WORDS[input.answer]): string {
   const { notes, note } = SIDES[side];
@@ -165,7 +170,7 @@ function postPartNote(businessId: string, userId: string, sqlite: Sqlite, side: 
   const minorUnit = getCurrency(sqlite, invoice.currencyCode, false).minor_unit;
   const part = input.answer === "goods" && start.inPieces ? goodsBack(start, input.quantities, minorUnit) : amountOff(start, input.amounts, minorUnit, `${words}, ${side === "purchases" ? header.reference ?? invoice.number : invoice.number}`);
   if (!part.lines.length) throw new Error(input.answer === "goods" ? "Enter what came back." : "Amount must be greater than zero.");
-  const today = getBusinessTodayIso();
+  const today = checkedCancelDay(sqlite, side, invoice, input.day) ?? getBusinessTodayIso();
   const shared = {
     currencyCode: invoice.currencyCode, exchangeRateToBase: header.rate, exchangeRateDate: invoice.exchangeRateDate, exchangeRateSource: invoice.exchangeRateSource,
     projectId: header.projectId ?? "", amountsIncludeTax: part.amountsIncludeTax, documentDiscountType: part.documentDiscountType, documentDiscountValue: part.documentDiscountValue,
@@ -226,7 +231,7 @@ export function refundOrCancelInvoice(businessId: string, userId: string, side: 
       const { total } = sqlite.prepare(`SELECT total_minor AS total FROM ${notes.notes} WHERE id = ?`).get(result.noteId) as { total: number };
       if (total !== input.noteMinor) throw changed(invoice);
     } else {
-      const done = cancelOrCorrectInvoice(businessId, userId, side, invoiceId, { choice: input.answer === "wrong" ? "copy" : "cancel", way: input.way, reason: input.reason, reference: input.reference });
+      const done = cancelOrCorrectInvoice(businessId, userId, side, invoiceId, { choice: input.answer === "wrong" ? "copy" : "cancel", way: input.way, reason: input.reason, reference: input.reference, day: input.day });
       Object.assign(result, { noteId: done.noteId, copyId: done.copyId });
       freed = done.freed;
     }

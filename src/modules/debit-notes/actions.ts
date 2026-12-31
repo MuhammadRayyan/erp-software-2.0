@@ -55,10 +55,10 @@ export async function deleteDebitNoteAction(businessId: string, noteId: string) 
   }
 }
 
-export async function voidDebitNoteAction(businessId: string, noteId: string) {
+export async function voidDebitNoteAction(businessId: string, noteId: string, day?: string) {
   try {
     const { user } = await requirePermission(businessId, "purchases", "delete");
-    voidDebitNote(businessId, user.id, noteId);
+    voidDebitNote(businessId, user.id, noteId, { day });
     revalidateBusinessDocument(businessId, SECTION, [noteId]);
     return {};
   } catch (error) {
