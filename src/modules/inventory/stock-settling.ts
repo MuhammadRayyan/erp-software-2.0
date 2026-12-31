@@ -7,7 +7,7 @@ import { debitedGoodsOfBill } from "@/modules/debit-notes/debited-goods";
 import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import { onInventorySql } from "./billed-goods";
 import { formatQuantityMicros } from "./inventory-format";
-import { coverDifferences, flowOf } from "./paper-goods";
+import { billsOfAgreement, coverDifferences, flowOf } from "./paper-goods";
 import { goodsMicrosSql, goodsTogether, namesAllPiecesSql } from "@/modules/documents/line-part";
 import { agreedLines } from "@/modules/documents/engine/invoice-agreement";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
@@ -98,8 +98,8 @@ const known = (ids: StockChange["billIds"]) => [...new Set((ids ?? []).filter((i
 export function settleStock(sqlite: Sqlite, actor: { businessId: string; userId: string }, changed: StockChange) {
   const billIds = known(changed.billIds);
   const orderIds = known(changed.orderIds);
-  // The parts of one quote or pro forma share what came, as the bills of an order do.
-  const parts = billIds.flatMap((id) => flowOf(sqlite, id).billIds);
+  // The parts of one quote or pro forma share what came, as the bills of an order do; also when the last part was just voided.
+  const parts = billIds.flatMap((id) => billsOfAgreement(sqlite, id).billIds);
   const bills = sqlite.prepare(`SELECT pi.id, pi.invoice_date AS date FROM purchase_invoices pi WHERE pi.document_status = 'posted' AND (pi.id IN (SELECT value FROM json_each(@bills)) OR pi.id IN (SELECT value FROM json_each(@parts))
       OR pi.purchase_order_id IN (SELECT value FROM json_each(@orders)) OR pi.purchase_order_id IN (SELECT purchase_order_id FROM purchase_invoices WHERE id IN (SELECT value FROM json_each(@bills))))
       AND EXISTS (SELECT 1 FROM purchase_invoice_lines l WHERE l.purchase_invoice_id = pi.id AND l.item_id IS NOT NULL AND ${onInventorySql("l")})`)

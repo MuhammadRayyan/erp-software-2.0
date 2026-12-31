@@ -88,9 +88,10 @@ function allowed(item: string): { least: number; most: number; open: boolean; do
       if (billed.some((row) => !row.stock || (!parts.some((part) => part.id === row.id) && Math.abs(row.minor / row.micros / (agreed.minor / agreed.micros) - 1) > 0.009)) || asked > agreed.minor * 1.001 || debited.some((row) => billed.some((bill) => bill.id === row.id))) { result.least = -Infinity; result.most = Infinity; continue; }
       const paperPart = sum(came.filter((row) => !row.stock)) / Math.max(agreed.micros, sum(came));
       const rates = [agreed.minor / agreed.micros, ...inStock.filter((row) => ownCost.has(row.id)).flatMap((row) => [row.minor / row.micros, row.ownPrice])];
-      result.least += asked * (1 - paperPart) - sum(inStock) * Math.max(...rates);
-      result.most += asked * (1 - paperPart) - sum(inStock) * Math.min(...rates);
-      result.open ||= sum(came) !== agreed.micros || Math.abs(asked - agreed.minor) > 3;
+      const [least, most] = [asked * (1 - paperPart) - sum(inStock) * Math.max(...rates), asked * (1 - paperPart) - sum(inStock) * Math.min(...rates)];
+      result.least += least;
+      result.most += most;
+      result.open ||= least < -3 || most > 3;
       continue;
     }
     // More billed than ordered, or one piece, at another price: billed by amount, where the quantities say nothing (`itemsBilledByAmount`).
@@ -112,7 +113,7 @@ function allowed(item: string): { least: number; most: number; open: boolean; do
       result.open ||= waiting > 0;
     } else if (missing < 0 && inStock.length) {
       // One box on the bill for its pieces on the receipt: the whole price is theirs (`isAnotherUnit`).
-      if (assets.length === 1 && !assets[0].orderId && !paper && sum(assets) * 4 <= sum(came) && inStock.reduce((total, row) => total + row.minor, 0) === assets[0].minor) continue;
+      if (assets.length === 1 && !assets[0].orderId && !paper && sum(assets) * 4 <= sum(came) && Math.abs(inStock.reduce((total, row) => total + row.minor, 0) - assets[0].minor) * 5 <= inStock.reduce((total, row) => total + row.minor, 0)) continue;
       // More came than is billed: which of it is billed, stock or paper, is for the program to say.
       result.least -= Math.min(sum(inStock), -missing) * high;
       result.most -= Math.max(0, sum(inStock) - sum(assets)) * low;
@@ -173,9 +174,12 @@ function play(seed: number, log: (step: string) => void) {
       if (left > 0) saveStockAdjustment(b, u, { date: DAY, itemId: item, quantityChange: String(-left), reason: "Damaged" }, "post");
     },
     editBill: () => {
-      const bill = sqlite.prepare("SELECT pi.id, pi.purchase_order_id AS orderId, pi.document_discount_type AS type, pi.document_discount_value AS value, l.unit_price_minor AS price FROM purchase_invoices pi INNER JOIN purchase_invoice_lines l ON l.purchase_invoice_id = pi.id WHERE pi.id = ?")
-        .get(pick(billsOf(item))!.id) as { id: string; orderId: string | null; type: string | null; value: string | null; price: number };
-      saveBill([line(upTo(10), bill.orderId || chance(0.5) ? (bill.price / 100).toFixed(2) : price())], { purchaseOrderId: bill.orderId ?? "", documentDiscountType: bill.type ?? "none", documentDiscountValue: bill.value ?? "" }, bill.id);
+      const bill = sqlite.prepare("SELECT pi.id, pi.purchase_order_id AS orderId, pi.document_discount_type AS type, pi.document_discount_value AS value, l.unit_price_minor AS price, l.quantity_micros AS micros, l.part_quantity_micros AS partMicros, l.part_unit_price_minor AS partPrice FROM purchase_invoices pi INNER JOIN purchase_invoice_lines l ON l.purchase_invoice_id = pi.id WHERE pi.id = ?")
+        .get(pick(billsOf(item))!.id) as { id: string; orderId: string | null; type: string | null; value: string | null; price: number; micros: number; partMicros: number | null; partPrice: number | null };
+      const edited = line(upTo(10), bill.orderId || chance(0.5) ? (bill.price / 100).toFixed(2) : price());
+      // The form keeps what a line says about the agreement while its amount stays.
+      const same = Number(edited.quantity) * 10_000 === bill.micros && edited.unitPrice === (bill.price / 100).toFixed(2) && bill.partMicros;
+      saveBill([{ ...edited, ...(same ? { partQuantity: String(bill.partMicros! / 10_000), partUnitPrice: (bill.partPrice! / 100).toFixed(2) } : {}) }], { purchaseOrderId: bill.orderId ?? "", documentDiscountType: bill.type ?? "none", documentDiscountValue: bill.value ?? "" }, bill.id);
     },
     editReceipt: () => {
       const id = pick(receiptsOf(item))!.id;

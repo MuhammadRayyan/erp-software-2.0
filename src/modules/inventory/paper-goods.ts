@@ -21,6 +21,12 @@ export type Flow = { orderId: string | null; agreement: string | null; billIds: 
 const flowOfOrder = (sqlite: Sqlite, orderId: string): Flow =>
   ({ orderId, agreement: null, billIds: sqlite.prepare("SELECT id FROM purchase_invoices WHERE purchase_order_id = ?").pluck().all(orderId) as string[] });
 
+/** The bills made from the same quote or pro forma as this one, itself too; none without. */
+export function billsOfAgreement(sqlite: Sqlite, billId: string): { agreement: string | undefined; billIds: string[] } {
+  const agreement = agreementsOf(sqlite, PURCHASE_FULFILMENT, [billId]).get(billId);
+  return { agreement, billIds: agreement ? [...invoicesOfAgreements(sqlite, PURCHASE_FULFILMENT, [agreement]).keys()] : [] };
+}
+
 /** A bill's flow; `onOrder`: the order, when its receipt knows it and the bill doesn't. */
 export function flowOf(sqlite: Sqlite, billId: string, onOrder: string | null = null): Flow {
   const orderId = onOrder ?? (sqlite.prepare("SELECT purchase_order_id FROM purchase_invoices WHERE id = ?").pluck().get(billId) as string | null | undefined);
@@ -28,8 +34,7 @@ export function flowOf(sqlite: Sqlite, billId: string, onOrder: string | null = 
     const flow = flowOfOrder(sqlite, orderId);
     return flow.billIds.includes(billId) ? flow : { ...flow, billIds: [...flow.billIds, billId] };
   }
-  const agreement = agreementsOf(sqlite, PURCHASE_FULFILMENT, [billId]).get(billId);
-  const billIds = agreement ? [...invoicesOfAgreements(sqlite, PURCHASE_FULFILMENT, [agreement]).keys()] : [];
+  const { agreement, billIds } = billsOfAgreement(sqlite, billId);
   const inParts = billIds.length && sqlite.prepare(`SELECT 1 FROM purchase_invoice_lines l INNER JOIN purchase_invoices pi ON pi.id = l.purchase_invoice_id WHERE pi.id IN (SELECT value FROM json_each(?)) AND pi.document_status = 'posted' AND ${IN_PART} LIMIT 1`).get(JSON.stringify(billIds));
   return inParts ? { orderId: null, agreement: agreement!, billIds } : { orderId: null, agreement: null, billIds: [billId] };
 }

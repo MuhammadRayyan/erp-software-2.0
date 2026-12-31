@@ -486,6 +486,8 @@ export function costAddedReceipts(sqlite: Sqlite, billId: string, receiptIds: re
   const revaluations = revalueReceiptsFromBill(sqlite, billId, receiptIds);
   const added = stockDifferenceEntries(sqlite, billId, revaluations.flatMap((entry) => entry.costs));
   if (added.length) repostPurchaseInvoice(sqlite, billId, mergedStockDifferences([...booked, ...added]));
+  // More on the bill now than it has: which of the goods are billed goes by the day they came, not by the day they were added.
+  settleBillStock(sqlite, billId);
   return revaluations;
 }
 
