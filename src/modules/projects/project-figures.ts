@@ -1,3 +1,4 @@
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import type Database from "better-sqlite3";
 import { allocateByLargestRemainder } from "@/modules/accounting/calculations/category-vat";
 import { addMinor, roundMinorRatio } from "@/modules/accounting/calculations/money";
@@ -71,6 +72,9 @@ export type ProjectInvoiceFigures = {
 };
 
 /** Table and column names are code constants, never user input. */
+/** What a document is called, with its table as `d`: a purchase invoice by the supplier's number. */
+const nameSql = (number: string) => (number === "internal_number" ? purchaseDocumentNameSql("d") : `d.${number}`);
+
 const SIDES = {
   sales: {
     invoices: "sales_invoices", lines: "sales_invoice_lines", lineParent: "invoice_id",
@@ -126,7 +130,7 @@ function postedShares(sqlite: Sqlite, projectId: string, d: { table: string; lin
       WHERE d.document_status = 'posted' AND COALESCE(l.project_id, d.project_id) = @projectId
       ${others.length ? `UNION SELECT id FROM ${d.table} WHERE document_status = 'posted' AND id IN (SELECT value FROM json_each(@others))` : ""}
     )
-    SELECT d.id, d.${d.number} AS number, d.${d.party} AS party_id, d.base_total_minor,
+    SELECT d.id, ${nameSql(d.number)} AS number, d.${d.party} AS party_id, d.base_total_minor,
       COALESCE(l.project_id, d.project_id) AS project_id,
       SUM(l.gross_amount_minor) AS gross_minor
     FROM touched t
@@ -192,7 +196,7 @@ export function projectInvoiceFigures(sqlite: Sqlite, projectId: string, side: P
 
   const credits = sqlite.prepare(`
     SELECT a.${s.creditParent} AS note_id, cd.${s.creditNumber} AS note_number, cd.${s.creditDate} AS date, cd.created_at, cd.${s.creditSource} AS source_id,
-      a.${s.creditInvoice} AS invoice_id, d.${s.number} AS invoice_number, a.base_carrying_amount_released AS base_minor
+      a.${s.creditInvoice} AS invoice_id, ${nameSql(s.number)} AS invoice_number, a.base_carrying_amount_released AS base_minor
     FROM ${s.credits} a
     INNER JOIN ${s.creditDocuments} cd ON cd.id = a.${s.creditParent} AND cd.document_status = 'posted'
     INNER JOIN ${s.invoices} d ON d.id = a.${s.creditInvoice}

@@ -15,7 +15,7 @@ const CONFIG: TradeDocumentTableConfig = {
   noun: "pro forma",
   listName: "supplier pro formas",
   expectedDateLabel: "Valid until",
-  referenceLabel: "Supplier pro forma no.",
+  referenceLabel: "Our no.",
   statusColumnId: "documentStatus",
   statusOptions: [
     { value: "draft", label: "Draft" },

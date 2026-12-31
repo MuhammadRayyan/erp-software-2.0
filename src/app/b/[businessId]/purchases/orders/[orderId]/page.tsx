@@ -1,3 +1,4 @@
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
@@ -63,7 +64,7 @@ export default async function PurchaseOrderViewPage({ params }: {
   const facts = documentFacts(businessId, user.id, "purchase-order", orderId);
   const partlyInvoiced = invoicing.status === "partly_invoiced";
   const invoiceStep = linkedDocumentsFlowStep(
-    record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, href: `/b/${businessId}/purchases/invoices/${invoice.id}`, status: invoice.payment_status ?? invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+    record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: purchaseDocumentName({ supplierInvoiceNumber: invoice.supplier_invoice_number, internalNumber: invoice.internal_number }), href: `/b/${businessId}/purchases/invoices/${invoice.id}`, status: invoice.payment_status ?? invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
     { key: "invoice", label: "Purchase invoice", many: "invoices" },
   );
   const flowSteps: (FlowStep | null)[] = [

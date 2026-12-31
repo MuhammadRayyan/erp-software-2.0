@@ -167,7 +167,7 @@ test("the list filters by type, status and date, searches names and descriptions
   }
   assert.deepEqual(rows("receipts", { type: "other", sort: "amount_minor", dir: "asc" }).map((row) => row.id), [nameless, scrap]);
   // The names of the columns from before still sort, by whoever's name it is.
-  assert.deepEqual(rows("payments", { sort: "supplier_name", dir: "asc" }).map((row) => row.partyName ?? row.description), ["Money Buyer", "Money Seller", "Money Seller", "Petrol station", "Scrap sold"]);
+  assert.deepEqual(rows("payments", { sort: "supplier_name", dir: "asc" }).map((row) => row.partyName ?? row.description), ["Money Buyer", "Money Seller", "Money Seller", "Scrap sold", "Petrol station"]);
 });
 
 test("totals count every matching row once, per currency, without voided ones", () => {
@@ -248,7 +248,7 @@ test("the name on other money is kept, edited, listed, printed and optional", ()
   saveBankTransaction(b, u, { ...input, contactName: "" }, "draft", draft);
   assert.equal(getBankTransaction(b, u, draft)!.transaction.contact_name, null);
   assert.throws(() => other("money_in", "1.00", { contactName: "x".repeat(201) }));
-  assert.deepEqual(searchBusiness(b, u, "walk-in").map((found) => [found.path, found.detail.split(" · ")[0]]), [[`/banking/transactions/${scrap}`, "Walk-in Ltd"]]);
+  assert.deepEqual(searchBusiness(b, u, "walk-in").map((found) => [found.path, found.label, found.detail.split(" · ")[1]]), [[`/banking/transactions/${scrap}`, "Scrap sold", "Walk-in Ltd"]]);
   assert.match(JSON.stringify(getDocumentViewData(b, u, "Demo", "AED", "money-in", scrap).data), /Walk-in Ltd/);
 });
 
@@ -553,7 +553,7 @@ test("other money leads back to Receipts or Payments, and says only what applies
   assert.ok(!/Emirate|Source|Entered by hand/.test(plain(moneyOut)));
   const edit = await html(u, `/b/${b}/banking/transactions/${waiting}/edit`, await asUser(u, () => EditTransactionPage({ params: Promise.resolve({ businessId: b, transactionId: waiting }) }), "render"));
   assert.match(trail(edit), /Payments .*Edit/);
-  assert.match(plain(edit), /Edit payment DRAFT-PAY-\d+/);
+  assert.match(plain(edit), /Scrap sold Edit Edit payment /);
 
   for (const [type, message] of [["money_in", "Receipt posted"], ["money_out", "Payment posted"]] as const) {
     const input = { ...bankTransactionToInput(getBankTransaction(b, u, waiting)!), type };

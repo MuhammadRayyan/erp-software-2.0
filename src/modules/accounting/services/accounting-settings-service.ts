@@ -9,6 +9,7 @@ import {
 } from "../numbering-input";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { recordChanges, whatChanged } from "@/modules/activity-log/what-changed";
+import { isDraftNumber } from "@/lib/document-name";
 import { highestIssuedNumber, POSTING_NUMBERED, type PostingNumberedKind } from "./numbering-service";
 
 export const getAccountingSettings = cache((businessId: string, userId: string) => {
@@ -30,20 +31,20 @@ export function updateInvoiceNumbering(
   const data = invoiceNumberingInputSchema.parse(input);
   const { sqlite, db } = getBusinessDb(businessId, userId);
   // D1: a fiscal series can never restart at or below a number already issued,
-  // and each draft series must be distinguishable from its fiscal series.
-  const postingSeries: { kind: PostingNumberedKind; prefix: string; next: number; draftPrefix: string }[] = [
-    { kind: "invoice", prefix: data.prefix, next: data.nextNumber, draftPrefix: data.invoiceDraftPrefix },
-    { kind: "creditNote", prefix: data.creditNotePrefix, next: data.creditNoteNextNumber, draftPrefix: data.creditNoteDraftPrefix },
-    { kind: "purchaseInvoice", prefix: data.purchaseInvoicePrefix, next: data.purchaseInvoiceNextNumber, draftPrefix: data.purchaseInvoiceDraftPrefix },
-    { kind: "debitNote", prefix: data.debitNotePrefix, next: data.debitNoteNextNumber, draftPrefix: data.debitNoteDraftPrefix },
-    { kind: "receipt", prefix: data.receiptPrefix, next: data.receiptNextNumber, draftPrefix: data.receiptDraftPrefix },
-    { kind: "supplierPayment", prefix: data.supplierPaymentPrefix, next: data.supplierPaymentNextNumber, draftPrefix: data.supplierPaymentDraftPrefix },
-    { kind: "salesQuote", prefix: data.salesQuotePrefix, next: data.salesQuoteNextNumber, draftPrefix: data.salesQuoteDraftPrefix },
-    { kind: "salesOrder", prefix: data.salesOrderPrefix, next: data.salesOrderNextNumber, draftPrefix: data.salesOrderDraftPrefix },
-    { kind: "purchaseQuote", prefix: data.purchaseQuotePrefix, next: data.purchaseQuoteNextNumber, draftPrefix: data.purchaseQuoteDraftPrefix },
-    { kind: "purchaseOrder", prefix: data.purchaseOrderPrefix, next: data.purchaseOrderNextNumber, draftPrefix: data.purchaseOrderDraftPrefix },
-    { kind: "salesProforma", prefix: data.salesProformaPrefix, next: data.salesProformaNextNumber, draftPrefix: data.salesProformaDraftPrefix },
-    { kind: "purchaseProforma", prefix: data.purchaseProformaPrefix, next: data.purchaseProformaNextNumber, draftPrefix: data.purchaseProformaDraftPrefix },
+  // and no series may look like the references drafts carry.
+  const postingSeries: { kind: PostingNumberedKind; prefix: string; next: number }[] = [
+    { kind: "invoice", prefix: data.prefix, next: data.nextNumber },
+    { kind: "creditNote", prefix: data.creditNotePrefix, next: data.creditNoteNextNumber },
+    { kind: "purchaseInvoice", prefix: data.purchaseInvoicePrefix, next: data.purchaseInvoiceNextNumber },
+    { kind: "debitNote", prefix: data.debitNotePrefix, next: data.debitNoteNextNumber },
+    { kind: "receipt", prefix: data.receiptPrefix, next: data.receiptNextNumber },
+    { kind: "supplierPayment", prefix: data.supplierPaymentPrefix, next: data.supplierPaymentNextNumber },
+    { kind: "salesQuote", prefix: data.salesQuotePrefix, next: data.salesQuoteNextNumber },
+    { kind: "salesOrder", prefix: data.salesOrderPrefix, next: data.salesOrderNextNumber },
+    { kind: "purchaseQuote", prefix: data.purchaseQuotePrefix, next: data.purchaseQuoteNextNumber },
+    { kind: "purchaseOrder", prefix: data.purchaseOrderPrefix, next: data.purchaseOrderNextNumber },
+    { kind: "salesProforma", prefix: data.salesProformaPrefix, next: data.salesProformaNextNumber },
+    { kind: "purchaseProforma", prefix: data.purchaseProformaPrefix, next: data.purchaseProformaNextNumber },
   ];
   for (const series of postingSeries) {
     const label = POSTING_NUMBERED[series.kind].label;
@@ -51,9 +52,7 @@ export function updateInvoiceNumbering(
     if (series.next <= highest) {
       throw new Error(`The next ${label} number must be above ${highest}, the highest ${series.prefix} number already issued.`);
     }
-    if (series.draftPrefix.startsWith(series.prefix) || series.prefix.startsWith(series.draftPrefix)) {
-      throw new Error(`The ${label} draft prefix must differ from the ${label} prefix.`);
-    }
+    if (isDraftNumber(series.prefix)) throw new Error(`${series.prefix} is kept for drafts. Choose another prefix for the ${label}.`);
   }
   assertDistinctPrefixes(data);
   const readSettings = () => sqlite.prepare("SELECT * FROM business_accounting_settings WHERE id = 'default'").get() as Record<string, unknown>;
@@ -61,42 +60,6 @@ export function updateInvoiceNumbering(
   db
     .update(accountingSettings)
     .set({
-      invoiceDraftPrefix: data.invoiceDraftPrefix,
-      invoiceDraftNextNumber: data.invoiceDraftNextNumber,
-      invoiceDraftPadding: data.invoiceDraftPadding,
-      creditNoteDraftPrefix: data.creditNoteDraftPrefix,
-      creditNoteDraftNextNumber: data.creditNoteDraftNextNumber,
-      creditNoteDraftPadding: data.creditNoteDraftPadding,
-      purchaseInvoiceDraftPrefix: data.purchaseInvoiceDraftPrefix,
-      purchaseInvoiceDraftNextNumber: data.purchaseInvoiceDraftNextNumber,
-      purchaseInvoiceDraftPadding: data.purchaseInvoiceDraftPadding,
-      debitNoteDraftPrefix: data.debitNoteDraftPrefix,
-      debitNoteDraftNextNumber: data.debitNoteDraftNextNumber,
-      debitNoteDraftPadding: data.debitNoteDraftPadding,
-      receiptDraftPrefix: data.receiptDraftPrefix,
-      receiptDraftNextNumber: data.receiptDraftNextNumber,
-      receiptDraftPadding: data.receiptDraftPadding,
-      supplierPaymentDraftPrefix: data.supplierPaymentDraftPrefix,
-      supplierPaymentDraftNextNumber: data.supplierPaymentDraftNextNumber,
-      supplierPaymentDraftPadding: data.supplierPaymentDraftPadding,
-      salesQuoteDraftPrefix: data.salesQuoteDraftPrefix,
-      salesQuoteDraftNextNumber: data.salesQuoteDraftNextNumber,
-      salesQuoteDraftPadding: data.salesQuoteDraftPadding,
-      salesOrderDraftPrefix: data.salesOrderDraftPrefix,
-      salesOrderDraftNextNumber: data.salesOrderDraftNextNumber,
-      salesOrderDraftPadding: data.salesOrderDraftPadding,
-      purchaseQuoteDraftPrefix: data.purchaseQuoteDraftPrefix,
-      purchaseQuoteDraftNextNumber: data.purchaseQuoteDraftNextNumber,
-      purchaseQuoteDraftPadding: data.purchaseQuoteDraftPadding,
-      purchaseOrderDraftPrefix: data.purchaseOrderDraftPrefix,
-      purchaseOrderDraftNextNumber: data.purchaseOrderDraftNextNumber,
-      purchaseOrderDraftPadding: data.purchaseOrderDraftPadding,
-      salesProformaDraftPrefix: data.salesProformaDraftPrefix,
-      salesProformaDraftNextNumber: data.salesProformaDraftNextNumber,
-      salesProformaDraftPadding: data.salesProformaDraftPadding,
-      purchaseProformaDraftPrefix: data.purchaseProformaDraftPrefix,
-      purchaseProformaDraftNextNumber: data.purchaseProformaDraftNextNumber,
-      purchaseProformaDraftPadding: data.purchaseProformaDraftPadding,
       salesProformaPrefix: data.salesProformaPrefix,
       salesProformaNextNumber: data.salesProformaNextNumber,
       salesProformaPadding: data.salesProformaPadding,
@@ -194,31 +157,19 @@ export function updateInvoiceNumbering(
 
 const PREFIX_LABELS: Partial<Record<keyof InvoiceNumberingInput, string>> = {
   prefix: "Sales Invoice",
-  invoiceDraftPrefix: "Sales Invoice draft",
   creditNotePrefix: "Sales Credit Note",
-  creditNoteDraftPrefix: "Sales Credit Note draft",
   salesQuotePrefix: "Sales Quote",
-  salesQuoteDraftPrefix: "Sales Quote draft",
   salesOrderPrefix: "Sales Order",
-  salesOrderDraftPrefix: "Sales Order draft",
   receiptPrefix: "Customer Receipt",
-  receiptDraftPrefix: "Customer Receipt draft",
   purchaseQuotePrefix: "Purchase Quote",
-  purchaseQuoteDraftPrefix: "Purchase Quote draft",
   purchaseOrderPrefix: "Purchase Order",
-  purchaseOrderDraftPrefix: "Purchase Order draft",
   salesProformaPrefix: "Pro forma invoice",
-  salesProformaDraftPrefix: "Pro forma invoice draft",
   purchaseProformaPrefix: "Supplier pro forma",
-  purchaseProformaDraftPrefix: "Supplier pro forma draft",
   purchaseInvoicePrefix: "Purchase Invoice",
-  purchaseInvoiceDraftPrefix: "Purchase Invoice draft",
   supplierPaymentPrefix: "Payment",
-  supplierPaymentDraftPrefix: "Payment draft",
   customerRefundPrefix: "Customer Refund",
   supplierRefundPrefix: "Supplier Refund",
   debitNotePrefix: "Supplier Debit Note",
-  debitNoteDraftPrefix: "Supplier Debit Note draft",
   projectPrefix: "Project",
   goodsReceiptPrefix: "Goods Receipt",
   deliveryNotePrefix: "Delivery Note",

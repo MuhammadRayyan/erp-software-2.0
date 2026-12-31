@@ -1,3 +1,4 @@
+import { supplierPaperName } from "@/modules/documents/record-names";
 import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
@@ -79,7 +80,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
         items={items.map(({ id, sku, name, description, purchasePriceMinor, purchaseAccountId }) => ({ id, sku, name, description, purchasePriceMinor, purchaseAccountId }))}
-        quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, supplierId: q.supplier_id, date: q.date, ...usesOf(q.id) }))}
+        quotes={quotes.map((q) => ({ id: q.id, quoteNumber: supplierPaperName({ reference: q.reference, number: q.quote_number }), supplierId: q.supplier_id, date: q.date, ...usesOf(q.id) }))}
         currency={access.business.currency}
         lineCustomFields={lineCustomFields}
         currencies={currencySettings.currencies.filter((currency) => currency.is_active || currency.code === record.order.currencyCode).map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit }))}

@@ -1,5 +1,7 @@
 "use client";
 
+import { otherMoneyName } from "@/modules/documents/record-names";
+import { shownNumber } from "@/lib/document-name";
 import { useMemo, useState, type ReactNode } from "react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { BatchDocumentActions } from "@/components/batch/batch-document-actions";
@@ -32,6 +34,9 @@ type Cell = { row: { original: MoneyDocumentRow } };
 const STATUSES = ["posted", "pending_approval", "draft", "void"].map((value) => ({ value, label: statusLabel(value) }));
 const kindLabel = (list: MoneyListName) => (row: MoneyDocumentRow) => moneyKindLabel(list, MONEY_KINDS.find((kind) => kind.value === row.kind)!);
 const pluralOf = (list: MoneyListName, kind: (typeof MONEY_KINDS)[number]) => (kind.value === "other" ? (list === "payments" ? "Expenses" : MONEY_LISTS[list].other) : kind.plural);
+
+/** Whose money it is, or what it was for. */
+const leadOf = (row: MoneyDocumentRow) => (row.kind === "other" ? otherMoneyName({ type: "", description: row.description, contactName: row.partyName }) : row.partyName ?? "");
 
 /** What each kind of row is, for its menu (`document-steps.ts`). */
 const ROW_KINDS = {
@@ -72,26 +77,32 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
   const columns: any[] = useMemo(() => {
     const href = (row: MoneyDocumentRow) => `/b/${businessId}${config.pages[row.kind]}/${row.id}`;
     return [
-      selectionColumn<MoneyDocumentRow>((row) => row.number),
-      {
-        id: config.ids.number,
-        accessorKey: "number",
-        header: config.numberHeader,
-        enableHiding: false,
-        cell: ({ row: { original: row } }: Cell) => <Link href={href(row)} className="tabular font-medium text-primary hover:underline">{row.number}</Link>,
-      },
+      selectionColumn<MoneyDocumentRow>((row) => `${leadOf(row)} ${shownNumber(row.number)}`),
       {
         id: config.ids.party,
         accessorKey: "partyName",
         header: config.partyHeader,
+        enableHiding: false,
         meta: { name: true },
-        // Other money may have no name: what it was for tells it apart.
-        cell: ({ row: { original: row } }: Cell) => row.partyName || <span className="text-muted-foreground">{row.description || "—"}</span>,
+        // Other money is called by what it was for, with the name behind it.
+        cell: ({ row: { original: row } }: Cell) => (
+          <>
+            <Link href={href(row)} className="font-medium text-primary hover:underline">{leadOf(row)}</Link>
+            {row.kind === "other" && row.partyName && row.partyName !== leadOf(row) && <span className="text-muted-foreground"> · {row.partyName}</span>}
+          </>
+        ),
       },
       { id: "kind", accessorFn: kindOf, header: "Type", meta: { defaultHidden: true } },
       { accessorKey: "date", header: "Date", cell: ({ row: { original: row } }: Cell) => formatDate(row.date) },
       { id: "bank_account_name", accessorKey: "bankAccountName", header: config.accountHeader },
       { accessorKey: "reference", header: "Reference", cell: ({ row: { original: row } }: Cell) => <span className="text-muted-foreground">{row.reference || "—"}</span> },
+      {
+        id: config.ids.number,
+        accessorKey: "number",
+        header: "No.",
+        meta: { label: `${config.numberHeader} no.`, className: "tabular text-muted-foreground" },
+        cell: ({ row: { original: row } }: Cell) => shownNumber(row.number),
+      },
       {
         id: "amount_minor",
         accessorKey: "amountMinor",
@@ -120,7 +131,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
   }, [baseCurrency, businessId, config, foreign, kindOf, page.customFields]);
 
   const csvColumns = useMemo(() => [
-    { header: `${config.numberHeader} #`, accessorKey: "number" },
+    { header: `${config.numberHeader} #`, accessorFn: (row: MoneyDocumentRow) => shownNumber(row.number) },
     { header: config.partyHeader, accessorFn: (row: MoneyDocumentRow) => row.partyName ?? "" },
     { header: "Type", accessorFn: kindOf },
     { header: "Description", accessorFn: (row: MoneyDocumentRow) => row.description ?? "" },

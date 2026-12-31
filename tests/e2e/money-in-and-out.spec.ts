@@ -89,8 +89,8 @@ test.describe("Money in and out", () => {
     await page.getByRole("button", { name: "Post refund" }).click();
 
     await page.waitForURL(/\/purchases\/refunds\/[0-9a-f-]{36}/);
-    const number = (await page.locator("h1.page-title").textContent())!.trim();
-    expect(number).toMatch(/^SRF-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(`Refund from ${supplier.name}`);
+    const number = (await page.getByText(/SRF-\d+/).first().textContent())!.match(/SRF-\d+/)![0];
     await expect(page.getByText("AED 375.00").first()).toBeVisible();
     await shot(page, "supplier-refund-page");
     await page.getByRole("tab", { name: "Details", exact: true }).click();
@@ -100,7 +100,7 @@ test.describe("Money in and out", () => {
     const row = page.locator("tbody tr", { hasText: number });
     await expect(row).toContainText(supplier.name);
     await shot(page, "receipts-list");
-    await row.getByRole("link", { name: number }).click();
+    await row.getByRole("link", { name: supplier.name }).click();
     await page.waitForURL(/\/purchases\/refunds\//);
     expect(errors).toEqual([]);
   });
@@ -117,7 +117,8 @@ test.describe("Money in and out", () => {
     await shot(page, "customer-refund-form");
     await page.getByRole("button", { name: "Post refund" }).click();
     await page.waitForURL(/\/sales\/refunds\/[0-9a-f-]{36}/);
-    const number = (await page.locator("h1.page-title").textContent())!.trim();
+    await expect(page.locator("h1.page-title")).toHaveText(`Refund to ${customer.name}`);
+    const number = (await page.getByText(/CRF-\d+/).first().textContent())!.match(/CRF-\d+/)![0];
 
     await page.getByRole("link", { name: "Edit", exact: true }).click();
     await expect(page.getByLabel(/^Amount to refund: REC-/)).toHaveValue("250.00");

@@ -1,3 +1,4 @@
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { outstandingLines, PURCHASE_FULFILMENT, SALES_FULFILMENT, type FulfilmentSide, type OutstandingLine } from "@/modules/documents/engine/order-fulfilment";
@@ -128,7 +129,7 @@ export function getItemsToReceiveReport(businessId: string, userId: string) {
   return itemsOutstandingReport(sqlite, PURCHASE_FULFILMENT, {
     orders: `SELECT po.id, po.order_number AS number, s.name AS party_name, po.expected_date, COALESCE(po.expected_date, po.date) AS sort_date
       FROM purchase_orders po INNER JOIN suppliers s ON s.id = po.supplier_id WHERE po.id IN (SELECT value FROM json_each(?))`,
-    invoices: `SELECT pi.id, pi.internal_number AS number, s.name AS party_name, NULL AS expected_date, pi.invoice_date AS sort_date
+    invoices: `SELECT pi.id, ${purchaseDocumentNameSql("pi")} AS number, s.name AS party_name, NULL AS expected_date, pi.invoice_date AS sort_date
       FROM purchase_invoices pi INNER JOIN suppliers s ON s.id = pi.supplier_id WHERE pi.id IN (SELECT value FROM json_each(?))`,
   });
 }

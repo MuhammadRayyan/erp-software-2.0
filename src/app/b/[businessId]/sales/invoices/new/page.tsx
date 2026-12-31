@@ -1,3 +1,4 @@
+import { nameDraft } from "@/lib/document-name";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { SetupMissing } from "@/components/documents/setup-missing";
 
@@ -95,7 +96,7 @@ export default async function NewInvoicePage({
         try {
           return deliveryNoteInvoiceStart(businessId, user.id, query.deliveryId!);
         } catch (error) {
-          deliveryError = error instanceof Error ? error.message : "The delivery note could not be invoiced.";
+          deliveryError = error instanceof Error ? nameDraft(error.message).text : "The delivery note could not be invoiced.";
           return null;
         }
       })()

@@ -1,4 +1,5 @@
 import "server-only";
+import { deliveryNameSql } from "@/modules/documents/record-names";
 import { goodsMicrosSql } from "@/modules/documents/line-part";
 
 import type Database from "better-sqlite3";
@@ -75,7 +76,7 @@ export function listLinkableDeliveries(businessId: string, userId: string, kind:
   const invoice = loadInvoice(sqlite, kind, invoiceId, true);
   const lines = (column: string) => `(SELECT ${column} FROM ${side.documentLines} l WHERE l.${side.documentLineParent} = d.id ORDER BY l.position LIMIT 1)`;
   const pattern = buildLikePattern(search);
-  const rows = sqlite.prepare(`SELECT d.id, d.${side.documentNumber} AS number, d.date, o.order_number AS orderNumber, COALESCE(NULLIF(d.subject, ''), ${lines("l.description")}, '') AS about, p.name AS projectName
+  const rows = sqlite.prepare(`SELECT d.id, ${deliveryNameSql(side, "d")} AS number, d.date, o.order_number AS orderNumber, COALESCE(NULLIF(d.subject, ''), ${lines("l.description")}, '') AS about, p.name AS projectName
     FROM ${side.documents} d
     LEFT JOIN ${side.order.orders} o ON o.id = d.${side.documentOrder}
     LEFT JOIN projects p ON p.id = COALESCE(d.project_id, ${lines("l.project_id")})

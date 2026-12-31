@@ -1,3 +1,4 @@
+import { nameDraft } from "@/lib/document-name";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { ATTACHMENT_ACCEPT } from "@/modules/attachments/document-attachment-service";
 import { withMade } from "@/lib/way-back";
@@ -70,7 +71,7 @@ export default async function NewPurchaseInvoicePage({
         try {
           return goodsReceiptBillStart(businessId, user.id, query.receiptId!);
         } catch (error) {
-          receiptError = error instanceof Error ? error.message : "The goods receipt could not be invoiced.";
+          receiptError = error instanceof Error ? nameDraft(error.message).text : "The goods receipt could not be invoiced.";
           return null;
         }
       })()
@@ -213,7 +214,7 @@ export default async function NewPurchaseInvoicePage({
                 exchangeRateToBase: billIsBase ? "1" : "",
                 exchangeRateDate: billIsBase ? bill.invoiceDate : "",
                 exchangeRateSource: (billIsBase ? "Base" : "") as never,
-                reference: bill.reference,
+                reference: "",
                 purchaseOrderId: bill.purchaseOrderId,
                 amountsIncludeTax: bill.amountsIncludeTax,
                 documentDiscountType: bill.documentDiscountType,

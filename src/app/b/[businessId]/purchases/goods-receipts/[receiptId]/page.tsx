@@ -1,3 +1,4 @@
+import { supplierPaperName } from "@/modules/documents/record-names";
 import { DocumentHistory } from "@/modules/history/components/document-history";
 import { notFound } from "next/navigation";
 import { getBusinessDb } from "@/core/db/business";
@@ -22,7 +23,7 @@ export default async function GoodsReceiptPage({ params }: {
   if (!record) notFound();
   const { sqlite } = getBusinessDb(businessId, user.id);
   const document = record.receipt;
-  const number = String(document.receipt_number);
+  const number = supplierPaperName({ reference: document.reference as string | null, number: String(document.receipt_number) });
   const status = String(document.document_status) as InventoryDocumentStatus;
 
   return (
@@ -39,9 +40,9 @@ export default async function GoodsReceiptPage({ params }: {
       location={document.updates_stock && document.location_code ? `${document.location_code} ${document.location_name}` : null}
       party={{ name: String(document.supplier_name), href: `/b/${businessId}/suppliers/${document.supplier_id}` }}
       linked={[
-        { key: "quote", label: "Purchase quote", id: document.purchase_quote_id, number: document.quote_number, path: "purchases/quotes" },
+        { key: "quote", label: "Purchase quote", id: document.purchase_quote_id, number: document.quote_name, path: "purchases/quotes" },
         { key: "order", label: "Purchase order", id: document.purchase_order_id, number: document.order_number, path: "purchases/orders" },
-        { key: "invoice", label: "Purchase invoice", id: document.purchase_invoice_id, number: document.internal_number, path: "purchases/invoices" },
+        { key: "invoice", label: "Purchase invoice", id: document.purchase_invoice_id, number: document.invoice_name, path: "purchases/invoices" },
       ]}
       cancelledInvoice={cancelledInvoiceOf(sqlite, PURCHASE_FULFILMENT, receiptId)}
       notice={notStockedNotice(sqlite, receiptId)}

@@ -1,3 +1,5 @@
+import { documentTitle } from "@/lib/document-name";
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { DocumentHistory } from "@/modules/history/components/document-history";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
@@ -49,7 +51,7 @@ export default async function DebitNoteViewPage({ params }: {
       ? [{
           key: "invoice",
           label: "Purchase invoice",
-          documentNumber: note.purchaseInvoiceNumber ?? undefined,
+          documentNumber: note.purchaseInvoiceNumber ? purchaseDocumentName({ supplierInvoiceNumber: note.supplierInvoiceNumber, internalNumber: note.purchaseInvoiceNumber }) : undefined,
           href: `/b/${businessId}/purchases/invoices/${note.purchaseInvoiceId}`,
           state: "completed" as const,
         }]
@@ -89,21 +91,22 @@ export default async function DebitNoteViewPage({ params }: {
 
   const facts = documentFacts(businessId, user.id, "debit-note", debitNoteId);
 
+  const title = documentTitle(note.debitNoteNumber, "debit note");
   return (
     <div className="page-container">
       <Breadcrumbs
         businessId={businessId}
         items={[
           { label: "Debit notes", href: `/b/${businessId}/purchases/debit-notes` },
-          { label: note.debitNoteNumber },
+          { label: title },
         ]}
       />
       <PageHeader
         stacked
-        title={note.debitNoteNumber}
+        title={title}
         titleClassName="tabular"
         badges={<>
-          <StatusBadge status={note.documentStatus} />
+          {(title === note.debitNoteNumber || note.documentStatus !== "draft") && <StatusBadge status={note.documentStatus} />}
         </>}
         meta={<>
           <p className="mt-2 text-base font-medium">

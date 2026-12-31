@@ -1,3 +1,4 @@
+import { supplierPaperNameSql } from "@/modules/documents/record-names";
 import { orderCancelBlock } from "@/modules/documents/engine/order-cancel";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
@@ -192,7 +193,7 @@ export function getPurchaseOrder(businessId: string, userId: string, orderId: st
   // Received: posted goods receipts made from the order or its bills (one rule with sales orders).
   const fulfilment = getOrderFulfilment(context.sqlite, PURCHASE_FULFILMENT, orderId);
   const linkedQuote = header.order.purchaseQuoteId
-    ? (context.sqlite.prepare("SELECT id, quote_number, document_status FROM purchase_quotes WHERE id = ?").get(header.order.purchaseQuoteId) as { id: string; quote_number: string; document_status: string } | undefined)
+    ? (context.sqlite.prepare(`SELECT id, ${supplierPaperNameSql("purchase_quotes", "quote_number")} AS quote_number, document_status FROM purchase_quotes WHERE id = ?`).get(header.order.purchaseQuoteId) as { id: string; quote_number: string; document_status: string } | undefined)
     : undefined;
   const customFields = getCustomFieldValuesForEntities(businessId, userId, "purchase_order_line", lines.map((l) => l.id));
   return {

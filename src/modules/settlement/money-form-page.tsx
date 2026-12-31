@@ -103,7 +103,7 @@ function payment(context: Context): Loaded {
   const initial = { ...startingValues(context, "supplier_payment", { ...form, minorUnitOf }, invoice), supplierId: invoice?.supplierId ?? query.supplierId ?? "", purchaseInvoiceId: invoice?.id ?? "" };
   return {
     form: <SupplierPaymentForm businessId={businessId} {...form} choice={choice} initial={initial} statementLineId={query.statementLineId} />,
-    invoice: invoice && { number: invoice.internalNumber, href: `/b/${businessId}/purchases/invoices/${invoice.id}` },
+    invoice: invoice && { number: invoice.name, href: `/b/${businessId}/purchases/invoices/${invoice.id}` },
   };
 }
 

@@ -158,7 +158,7 @@ export function StockDocumentForm({
   const meanwhile = useMadeMeanwhile({ setValue, orderField: links.order[0], setLines: replace, onFilled: () => setServerError("") });
   const { order: orderSince } = meanwhile;
   const orderList = orderSince && !orders.some((order) => order.id === orderSince.id) ? [...orders, { ...orderSince, date: "" }] : orders;
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions, behindMore: kind === "goods-receipt" });
   const columns = useDocumentColumnVisibility({ lines: initial.lines, discounts: false, lineTaxCodes: false });
   const [pricesShown, setPricesShown] = useState(!price.optional);
   const plainPrice = useMemo(() => ({ field: price.field, label: price.label, shown: pricesShown }), [price.field, price.label, pricesShown]);

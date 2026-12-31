@@ -1,3 +1,4 @@
+import { shownNumber } from "@/lib/document-name";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
@@ -39,7 +40,7 @@ function DocumentsTable({ businessId, path, headings, rows, inStock }: {
         <tbody>
           {rows.map((row) => (
             <tr key={row.lineId}>
-              <td><Link href={`/b/${businessId}/${path}/${row.id}`} className="tabular font-medium text-primary hover:underline">{row.number}</Link></td>
+              <td><Link href={`/b/${businessId}/${path}/${row.id}`} className="tabular font-medium text-primary hover:underline">{shownNumber(row.number)}</Link></td>
               <td>{row.party}</td>
               <td><StatusBadge status={row.status} /></td>
               <td className="money text-right">{formatQuantityMicros(row.quantityMicros)}</td>

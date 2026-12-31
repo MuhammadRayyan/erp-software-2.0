@@ -1,3 +1,4 @@
+import { documentTitle } from "@/lib/document-name";
 import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
@@ -97,21 +98,22 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
   const eInvoice = getEInvoicePanel(businessId, user.id, "sales_invoice", invoice.id);
   const eInvoiceLock = eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id);
   const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_invoice", sourceId: invoice.id, number: invoice.invoiceNumber, editHref: `/b/${businessId}/sales/invoices/${invoice.id}/edit` });
+  const title = documentTitle(invoice.invoiceNumber, "invoice");
   return (
     <div className="page-container">
       <Breadcrumbs
         businessId={businessId}
         items={[
           { label: "Sales invoices", href: `/b/${businessId}/sales/invoices` },
-          { label: invoice.invoiceNumber },
+          { label: title },
         ]}
       />
       <PageHeader
         stacked
-        title={invoice.invoiceNumber}
+        title={title}
         titleClassName="tabular"
         badges={<>
-          {record.paymentStatus ? <PaymentStatusBadge status={record.paymentStatus} /> : <DocumentStatusBadge status={invoice.documentStatus} />}
+          {record.paymentStatus ? <PaymentStatusBadge status={record.paymentStatus} /> : title === invoice.invoiceNumber || invoice.documentStatus !== "draft" ? <DocumentStatusBadge status={invoice.documentStatus} /> : null}
           <EInvoiceHeaderBadge panel={eInvoice} />
         </>}
         meta={<>

@@ -22,7 +22,7 @@ async function revise(page: Page) {
   await expect(page).toHaveURL((url) => !url.pathname.endsWith("/edit"));
 }
 
-// Draft quotes carry a DRAFT- reference; the quote number is given when issued.
+// A quote has its final number from the first save; the badge says that it is a draft.
 // Revisions: going back to an earlier one with "Make current", numbering forward.
 test.describe("Quote draft numbering and revisions", () => {
   test.beforeEach(async ({ page }) => {
@@ -38,14 +38,14 @@ test.describe("Quote draft numbering and revisions", () => {
     await page.getByLabel("Line 1 unit price").fill("100");
     await page.getByRole("button", { name: "Save draft" }).click();
 
-    // Draft: a draft reference, no New Revision.
-    await expect(heading(page)).toHaveText(/^DRAFT-SQ-\d+$/);
-    await revisionOffered(page, false);
-
-    // Issued: the real number.
-    await page.getByRole("button", { name: "Issue Quote" }).click();
+    // Draft: its number already, no New Revision.
     await expect(heading(page)).toHaveText(/^SQ-\d+$/);
     const base = (await heading(page).textContent())!.trim();
+    await revisionOffered(page, false);
+
+    // Issued: the same number.
+    await page.getByRole("button", { name: "Issue Quote" }).click();
+    await expect(heading(page)).toHaveText(base);
     const quoteUrl = page.url();
 
     // R1 is a draft beside the quote, which stays in force: whoever leaves the form has changed nothing.

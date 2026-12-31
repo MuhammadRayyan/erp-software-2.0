@@ -1,3 +1,4 @@
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { EditLockNotice } from "@/components/documents/held-fields";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { TOLD_NOTHING } from "@/modules/documents/engine/job-documents";
@@ -58,7 +59,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
         businessId={businessId}
         items={[
           { label: "Purchase invoices", href: `/b/${businessId}/purchases/invoices` },
-          { label: record.invoice.internalNumber, href: `/b/${businessId}/purchases/invoices/${invoiceId}` },
+          { label: purchaseDocumentName(record.invoice), href: `/b/${businessId}/purchases/invoices/${invoiceId}` },
           { label: "Edit" },
         ]}
       />

@@ -1,3 +1,4 @@
+import { deliveryNameSql } from "@/modules/documents/record-names";
 import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
 import "server-only";
 
@@ -258,7 +259,7 @@ export type InvoiceDelivery = { id: string; number: string; date: string; status
 
 /** The deliveries on an invoice, void ones too, newest first. */
 export function listInvoiceDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string): InvoiceDelivery[] {
-  const rows = sqlite.prepare(`SELECT d.id, d.${side.documentNumber} AS number, d.date, d.document_status AS status,
+  const rows = sqlite.prepare(`SELECT d.id, ${deliveryNameSql(side, "d")} AS number, d.date, d.document_status AS status,
       (si.document_status <> 'void' AND d.document_status <> 'void' AND NOT ${holdsInvoice(side)}) AS removable
     FROM ${side.documents} d INNER JOIN ${side.order.invoices} si ON si.id = d.${side.documentInvoice}
     WHERE si.id = ? ORDER BY d.date DESC, d.created_at DESC, d.rowid DESC`).all(invoiceId) as (Omit<InvoiceDelivery, "removable"> & { removable: number })[];

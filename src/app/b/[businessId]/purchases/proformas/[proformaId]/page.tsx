@@ -1,3 +1,5 @@
+import { supplierPaperTab } from "@/modules/attachments/supplier-paper-tab";
+import { supplierPaperName } from "@/modules/documents/record-names";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
 import { DetourLink } from "@/components/detour-link";
@@ -7,7 +9,6 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { StatusBadge } from "@/components/status-badge";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
-import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { proformaRequestLabel } from "@/modules/proformas/proforma-math";
@@ -32,28 +33,21 @@ export default async function PurchaseProformaViewPage({
   const viewBundle = getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "purchase-proforma", proformaId);
   const basis = purchaseProformaInvoicingBasis(businessId, user.id, record);
   const askedLabel = proformaRequestLabel({ mode: proforma.requestMode, value: proforma.requestValue });
+  const name = supplierPaperName({ reference: proforma.reference, number: proforma.proformaNumber });
   const flowSteps = proformaFlowSteps({
     businessId,
     side: "purchases",
-    proforma: { number: proforma.proformaNumber },
+    proforma: { number: name },
     links,
   });
-  const emailContext = buildDocumentEmailContext(
-    access.business.name,
-    "Supplier pro forma",
-    { currencyCode: currency, documentNumber: proforma.proformaNumber, documentDate: proforma.proformaDate, dueDate: proforma.expiryDate ?? "-", partyName: supplier.name, totalMinor: proforma.requestTotalMinor },
-    supplier.email ?? "",
-  );
-  const emailDefaults = buildDocumentEmailDefaults(emailContext, supplier.email ?? "", { businessId, userId: user.id, templateType: "purchase-proforma" });
-
   const facts = documentFacts(businessId, user.id, "purchase-proforma", proformaId);
 
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: "Supplier pro formas", href: `${b}/purchases/proformas` }, { label: proforma.proformaNumber }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: "Supplier pro formas", href: `${b}/purchases/proformas` }, { label: name }]} />
       <PageHeader
         stacked
-        title={proforma.proformaNumber}
+        title={name}
         titleClassName="tabular"
         badges={<StatusBadge status={proforma.documentStatus} label={proforma.documentStatus === "sent" ? "Recorded" : undefined} />}
         meta={<>
@@ -74,9 +68,8 @@ export default async function PurchaseProformaViewPage({
         <PurchaseProformaViewActions
           businessId={businessId}
           proformaId={proforma.id}
-          proformaNumber={proforma.proformaNumber}
+          proformaNumber={name}
           documentStatus={proforma.documentStatus}
-          emailDefaults={emailDefaults}
           reopen={record.state.reopen}
           leftToInvoice={!basis.copied && basis.amounts.remaining.net > 0}
         />
@@ -88,7 +81,8 @@ export default async function PurchaseProformaViewPage({
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
-        documentNumber={proforma.proformaNumber}
+        documentNumber={name}
+        leadTab={supplierPaperTab(businessId, user.id, "purchase_proforma", proformaId)}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_proforma", proformaId)}
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy} />

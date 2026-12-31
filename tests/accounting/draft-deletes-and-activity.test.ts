@@ -133,14 +133,13 @@ test("a draft payslip can be deleted; a posted one is voided", () => {
   assert.ok(!JSON.stringify(sqlite.prepare("SELECT * FROM activity_logs WHERE entity_type IN ('payslip', 'employee')").all()).includes("765432"), "no pay in the log");
 });
 
-test("a copied bill has no supplier number, and can't be posted without one", () => {
+test("a copied bill has no supplier number; it may stay empty, but not be another bill's", () => {
   const input = { supplierId, supplierInvoiceNumber: "SUP-1", invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [{ description: "Rent", quantity: "1", unitPrice: "50", discountType: "none", discountValue: "0", expenseAccountId: expense, taxCodeId: "tax-out-of-scope" }] } as never;
   const original = idOf(bills.savePurchaseInvoice(businessId, userId, input, "post"));
   const copies = [1, 2].map(() => idOf(bills.duplicatePurchaseInvoice(businessId, userId, original)));
   for (const copy of copies) assert.equal(bills.getPurchaseInvoice(businessId, userId, copy)!.invoice.supplierInvoiceNumber, "", "two copies can wait at once");
-  assert.throws(() => bills.postPurchaseInvoiceDoc(businessId, userId, copies[0]), /Enter the supplier invoice number first/);
-  assert.throws(() => bills.postPurchaseInvoiceDoc(businessId, userId, copies[0], "submit_approval"), /Enter the supplier invoice number first/);
-  assert.throws(() => bills.savePurchaseInvoice(businessId, userId, { ...(input as object), supplierInvoiceNumber: " " } as never, "draft"), /supplier invoice number/, "a bill typed by hand still needs it");
+  assert.equal(bills.postPurchaseInvoiceDoc(businessId, userId, copies[1]), "posted");
+  assert.equal(bills.getPurchaseInvoice(businessId, userId, copies[0])!.sameAs?.id, original, "one without a number, the same day and amount: a hint");
   assert.throws(() => bills.savePurchaseInvoice(businessId, userId, input, "post", copies[0]), /is already on PI-/);
   bills.savePurchaseInvoice(businessId, userId, { ...(input as object), supplierInvoiceNumber: "SUP-2" } as never, "post", copies[0]);
   assert.equal(pluck("SELECT document_status FROM purchase_invoices WHERE id = ?", copies[0]), "posted");

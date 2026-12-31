@@ -108,7 +108,7 @@ export type NoteDocumentInvoice = {
   id: string;
   invoiceNumber: string;
   /** The supplier's own number of it. */
-  theirNumber?: string | null;
+  otherNumber?: string | null;
   /** Customer or supplier of the invoice. */
   partyId: string;
   balanceMinor: number;
@@ -279,7 +279,7 @@ export function NoteDocumentForm({
       eligibleInvoices.map((invoice) => ({
         value: invoice.id,
         label: invoice.invoiceNumber,
-        ...(invoice.theirNumber ? { description: invoice.theirNumber, keywords: [invoice.theirNumber] } : {}),
+        ...(invoice.otherNumber ? { description: invoice.otherNumber, keywords: [invoice.otherNumber] } : {}),
         badge: `${formatMoney(invoice.balanceMinor, invoice.currencyCode, invoice.minorUnit)} ${config.invoice.balanceWord}`,
       })),
     [eligibleInvoices, config.invoice.balanceWord],

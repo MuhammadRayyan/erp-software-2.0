@@ -1,3 +1,4 @@
+import { supplierPaperName } from "@/modules/documents/record-names";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { withMade } from "@/lib/way-back";
@@ -119,7 +120,7 @@ export default async function NewPurchaseOrderPage({
           purchasePriceMinor,
           purchaseAccountId,
         }))}
-        quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, supplierId: q.supplier_id, date: q.date, ...usesOf(q.id) }))}
+        quotes={quotes.map((q) => ({ id: q.id, quoteNumber: supplierPaperName({ reference: q.reference, number: q.quote_number }), supplierId: q.supplier_id, date: q.date, ...usesOf(q.id) }))}
         currency={access.business.currency}
         currencies={currencySettings.currencies
           .filter((currency) => currency.is_active)

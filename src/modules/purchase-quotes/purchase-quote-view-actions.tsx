@@ -7,9 +7,9 @@ import type { TradeDocumentState } from "@/modules/documents/engine/trade-docume
 import { andList } from "@/lib/and-list";
 
 export function PurchaseQuoteViewActions({
-  businessId, quoteId, quoteNumber, documentStatus, emailDefaults, hasOrders, state,
+  businessId, quoteId, quoteNumber, documentStatus, request, emailDefaults, hasOrders, state,
 }: {
-  businessId: string; quoteId: string; quoteNumber: string; documentStatus: PurchaseQuoteStatus; emailDefaults: DocumentEmailDefaults;
+  businessId: string; quoteId: string; quoteNumber: string; documentStatus: PurchaseQuoteStatus; /** It only asks for prices. */ request: boolean; emailDefaults: DocumentEmailDefaults;
   /** The quote already has one or more orders (it can still take another: the supplier's quote ordered in parts). */
   hasOrders: boolean;
   /** Its revisions, the way back and the goods received on it. */
@@ -22,6 +22,7 @@ export function PurchaseQuoteViewActions({
       documentId={quoteId}
       documentNumber={quoteNumber}
       kind="purchase-quote"
+      steps={request ? "price-request" : undefined}
       status={documentStatus}
       emailDefaults={emailDefaults}
       without={[

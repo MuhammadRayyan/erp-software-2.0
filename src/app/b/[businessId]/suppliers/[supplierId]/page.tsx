@@ -1,3 +1,4 @@
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { termLabel } from "@/modules/payment-terms/terms";
@@ -140,8 +141,7 @@ function SupplierTransactions({ businessId, userId, supplierId, supplierName, pa
       label="Purchase invoices" rows={invoices} emptyText="No purchase invoices" minWidth="min-w-table-lg"
       viewAllHref={`${base}/invoices?supplierId=${supplierId}`}
       columns={[
-        { header: "Invoice", cell: (row) => <DocumentNumberLink href={`${base}/invoices/${row.id}`}>{row.internal_number}</DocumentNumberLink> },
-        { header: "Supplier invoice", cell: (row) => <span className="tabular text-muted-foreground">{row.supplier_invoice_number || "—"}</span> },
+        { header: "Invoice", cell: (row) => <DocumentNumberLink href={`${base}/invoices/${row.id}`}>{purchaseDocumentName({ supplierInvoiceNumber: row.supplier_invoice_number, internalNumber: row.internal_number })}</DocumentNumberLink> },
         { header: "Date", cell: (row) => formatDate(row.invoice_date) },
         { header: "Total", align: "right", cell: (row) => formatMoney(row.total_minor, row.currency_code, row.currency_minor_unit) },
         { header: "Balance", align: "right", cell: (row) => (row.document_status === "posted" ? formatMoney(row.balanceMinor, row.currency_code, row.currency_minor_unit) : "—") },

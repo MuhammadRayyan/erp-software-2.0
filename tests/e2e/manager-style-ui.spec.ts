@@ -144,7 +144,7 @@ test.describe("Manager-style UI", () => {
     // Saved multi-line descriptions keep their line breaks on the document.
     await page.getByLabel("Line 1 unit price").fill("100");
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^SQ-\d+$/);
     const sheet = documentPaper(page);
     await expect(sheet).toContainText("Second line: labour");
     // Each line of the description starts on its own line on the paper.

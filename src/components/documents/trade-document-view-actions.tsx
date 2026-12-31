@@ -23,16 +23,19 @@ type TradeKind = Extract<DocumentKind, "sales-quote" | "purchase-quote" | "sales
  * be refused, and adds what its own figures allow (`also`).
  */
 export function TradeDocumentViewActions({
-  businessId, documentId, documentNumber, kind, status, without = [], also = [], emailDefaults, cancelText, cancelBlock, reopenPermission, convertNext = false,
+  businessId, documentId, documentNumber, kind, steps = kind, status, without = [], also = [], emailDefaults, cancelText, cancelBlock, reopenPermission, convertNext = false,
 }: {
   businessId: string;
   documentId: string;
   documentNumber: string;
   kind: TradeKind;
+  /** The steps it is offered, when they are not its kind's. */
+  steps?: DocumentKind;
   status: string;
   without?: readonly (StepName | false)[];
   also?: readonly (StepName | false)[];
-  emailDefaults: DocumentEmailDefaults;
+  /** Without it nothing is sent: the supplier's own paper. */
+  emailDefaults?: DocumentEmailDefaults;
   /** Said when cancelling, before what cancelling means: what was delivered on it. */
   cancelText?: string;
   /** Orders: what was made from it holds it, so it is completed instead, or a draft goes first. */
@@ -42,7 +45,7 @@ export function TradeDocumentViewActions({
   /** Something is left to make from it, so that is the next step; else it stands under More. */
   convertNext?: boolean;
 }) {
-  const { offered, stepOf, hintOf, run, page, listHref, may } = useDocumentSteps(businessId, kind);
+  const { offered, stepOf, hintOf, run, page, listHref, may } = useDocumentSteps(businessId, steps);
   const [emailOpen, setEmailOpen] = useState(false);
   const [pending, setPending] = useState<StepName | null>(null);
   const has = (name: StepName) => !without.includes(name) && (offered(name, status) || (also.includes(name) && may(stepOf(name).permission)));
@@ -124,7 +127,7 @@ export function TradeDocumentViewActions({
         extraPrimaryActions={buttons.length ? <>{buttons}</> : undefined}
         hint={hintOf(status)}
       />
-      <DocumentEmailDialog
+      {emailDefaults && <DocumentEmailDialog
         open={emailOpen}
         onOpenChange={setEmailOpen}
         businessId={businessId}
@@ -133,7 +136,7 @@ export function TradeDocumentViewActions({
         documentNumber={documentNumber}
         defaults={emailDefaults}
         pdfAvailable
-      />
+      />}
     </>
   );
 }

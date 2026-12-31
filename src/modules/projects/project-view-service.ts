@@ -1,3 +1,5 @@
+import { supplierPaperNameSql } from "@/modules/documents/record-names";
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import { getBusinessDb } from "@/core/db/business";
 import { reportEnd } from "@/modules/reports/report-periods";
 import { validIsoDate } from "@/core/dates";
@@ -91,7 +93,7 @@ function purchaseOrders(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], proj
 
 function purchaseInvoices(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], projectId: string) {
   return sqlite.prepare(`
-    SELECT i.id, i.internal_number AS number, i.invoice_date AS date, s.name AS party,
+    SELECT i.id, ${purchaseDocumentNameSql("i")} AS number, i.invoice_date AS date, s.name AS party,
       i.document_status AS status, i.total_minor, i.base_total_minor, i.currency_code,
       i.exchange_rate_to_base, ccy.minor_unit,
       SUM(CASE WHEN COALESCE(l.project_id, i.project_id) = ? THEN l.net_amount_minor ELSE 0 END) AS net_minor
@@ -115,7 +117,7 @@ function revisedDocuments(
   spec: { table: string; lineTable: string; lineParent: string; number: string; date: string; partyTable: string; partyColumn: string },
 ) {
   return sqlite.prepare(`
-    SELECT d.id, d.${spec.number} AS number, d.${spec.date} AS date, p.name AS party,
+    SELECT d.id, ${spec.table === "purchase_quotes" ? supplierPaperNameSql("d", spec.number) : `d.${spec.number}`} AS number, d.${spec.date} AS date, p.name AS party,
       d.document_status AS status, d.total_minor, d.base_total_minor, d.currency_code,
       d.exchange_rate_to_base, ccy.minor_unit,
       SUM(CASE WHEN COALESCE(l.project_id, d.project_id) = ? THEN l.net_amount_minor ELSE 0 END) AS net_minor

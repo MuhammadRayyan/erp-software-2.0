@@ -393,8 +393,8 @@ function retakeSource(sqlite: Sqlite, config: TradeDocumentConfig, target: Row, 
 }
 
 /**
- * Replaces a draft reference with the document's number when it is issued
- * (no-op once numbered). A new quote family takes the number as its base.
+ * The document's number when it is issued. An older draft gets it only now,
+ * in place of its draft reference; a new quote family takes it as its base.
  */
 function assignIssuedNumber(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string) {
   const number = assignFiscalNumberAtPosting(sqlite, config.numbering, documentId);
@@ -657,7 +657,7 @@ export function saveTradeDocument(
       sqlite.prepare(`DELETE FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).run(documentId);
     } else {
       finalStatus = nextStatus(config, null, effectiveIntent);
-      // A draft gets a draft reference; the number is assigned when it is issued.
+      // The number is final from the first save; `draft_number` repeats it until the document is issued.
       const issuedNow = finalStatus === config.statuses.open;
       assertDocumentCapacity(businessId, sqlite, config.table);
       number = allocateDocumentNumber(sqlite, config.numbering, issuedNow);

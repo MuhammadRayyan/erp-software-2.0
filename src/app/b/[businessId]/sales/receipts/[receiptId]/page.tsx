@@ -1,3 +1,5 @@
+import { isDraftNumber } from "@/lib/document-name";
+import { receiptName } from "@/modules/documents/record-names";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
 import { DetourLink } from "@/components/detour-link";
@@ -103,22 +105,17 @@ export default async function ReceiptViewPage({ params }: {
         businessId={businessId}
         items={[
           { label: "Receipts", href: `/b/${businessId}/sales/receipts` },
-          { label: number },
+          { label: receiptName(String(receipt.customer_name)) },
         ]}
       />
       <PageHeader
         stacked
-        title={number}
-        titleClassName="tabular"
+        title={<>{receiptName("")}<DetourLink href={`/b/${businessId}/customers/${String(receipt.customer_id)}`} className="hover:text-primary hover:underline transition-colors">{String(receipt.customer_name)}</DetourLink></>}
         badges={<StatusBadge status={status} />}
         meta={<>
-          <p className="mt-2 font-medium">
-            <DetourLink href={`/b/${businessId}/customers/${String(receipt.customer_id)}`} className="hover:text-primary hover:underline transition-colors">
-              {String(receipt.customer_name)}
-            </DetourLink>
-          </p>
           <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-receipt" id={receiptId} facts={facts} edits={record.edits}>
             {formatDate(String(receipt.date))}
+            {!isDraftNumber(number) && number}
           </DocumentFactLine>
           <p className="money mt-3 text-xl font-semibold">
             {formatMoney(Number(receipt.amount_minor), String(receipt.currency_code))}

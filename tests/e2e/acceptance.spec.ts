@@ -51,13 +51,13 @@ for (const purchase of [false, true]) {
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/quotes/[a-f0-9-]{36}(?:\\?.*)?$`));
     const quoteId = new URL(page.url()).pathname.split("/").pop()!;
-    await page.getByRole("button", { name: "Issue quote", exact: true }).click();
+    await page.getByRole("button", { name: purchase ? "Record quote" : "Issue quote", exact: true }).click();
     await convertTo(page, "order");
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/orders/[a-f0-9-]{36}(?:\\?.*)?$`));
     const orderId = new URL(page.url()).pathname.split("/").pop()!;
     await page.getByRole("button", { name: /issue order|activate order/i }).click();
-    // The form opens with everything that is left; the supplier's invoice number must be typed in.
+    // The form opens with everything that is left; the supplier's number is his own.
     await convertTo(page, purchase ? "purchase invoice" : "invoice");
     if (purchase) await page.getByLabel(/^Supplier invoice no\./).fill(`SUP-ACC-${Date.now()}`);
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
