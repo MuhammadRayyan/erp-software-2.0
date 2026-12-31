@@ -19,6 +19,7 @@ import {
 import type { InventoryDocumentIntent, InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
 import { blankLocationId } from "@/modules/inventory/inventory-location-service";
 import { itemsThatMove } from "@/modules/inventory/stock-items";
+import { settleStock } from "@/modules/inventory/stock-settling";
 import { deleteSourceMovements, insertInventoryMovement } from "@/modules/inventory/inventory-valuation";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { markDocumentImagesUsed } from "@/modules/document-images/document-image-service";
@@ -96,6 +97,8 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   validateSources: (sqlite: Sqlite, data: Data, lines: Line[], documentId?: string) => void;
   /** Re-values lines before posting (goods receipts costed from a purchase invoice). */
   valueLines?: (sqlite: Sqlite, lines: Line[], data: Data, documentId?: string) => Line[];
+  /** The items that move stock although they are not tracked. */
+  dueInStock?: (sqlite: Sqlite, data: Data) => readonly string[];
   /** The lines with goods that move no stock all the same (their ids). */
   staysOut?: (sqlite: Sqlite, lines: readonly StockLine<Line>[], data: Data, documentId?: string) => ReadonlySet<string>;
   /** Reads what a re-post needs to know about the posted version. */
@@ -226,7 +229,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     const enteredLines = prepareStockLines(config, sqlite, data, documentId);
     config.validateSources(sqlite, data, enteredLines, documentId);
     const lines = config.valueLines ? config.valueLines(sqlite, enteredLines, data, documentId) : enteredLines;
-    const moving = data.updatesStock ? itemsThatMove(sqlite, lines.map((line) => line.itemId), { type: config.sourceType, id }) : null;
+    const moving = data.updatesStock ? itemsThatMove(sqlite, lines.map((line) => line.itemId), { type: config.sourceType, id }, config.dueInStock?.(sqlite, data)) : null;
     const goodsLines = lines.filter((line): line is StockLine<Line> => Boolean(line.itemId && moving?.has(line.itemId)));
     const out = goodsLines.length ? config.staysOut?.(sqlite, goodsLines, data, documentId) : undefined;
     const stockLines = out?.size ? goodsLines.filter((line) => !out.has(line.id)) : goodsLines;
@@ -289,6 +292,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     const { invoiceId: previousInvoiceId, orderId: previousOrderId } = documentId ? linksOf(sqlite, config, documentId) : { invoiceId: null, orderId: null };
     if (header.customer_id) addCustomerToProjects(sqlite, businessId, userId, header.customer_id as string, [data.projectId, ...data.lines.map((line) => line.projectId)], { module: config.scope, id: documentId });
     markDocumentImagesUsed(sqlite, header.content_sections as string | null);
+    const itemsBefore = sqlite.prepare(`SELECT DISTINCT item_id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ? AND item_id IS NOT NULL`).pluck().all(id) as string[];
     const oldLineIds = (sqlite.prepare(`SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(id) as { id: string }[]).map((row) => row.id);
     if (documentId) {
       updateRow(sqlite, config.table, documentId, { ...header, updated_at: now });
@@ -325,6 +329,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       if (kept ? previousInvoiceId !== invoiceId || previousOrderId !== orderId : stockLines.length || movedStock) {
         config.afterGoodsMoved?.(sqlite, { businessId, userId }, { invoiceIds: [previousInvoiceId, invoiceId], orderIds: [previousOrderId, orderId] });
       }
+      settleStock(sqlite, { businessId, userId }, { itemIds: [...itemsBefore, ...lines.map((line) => line.itemId)], ...(side === PURCHASE_FULFILMENT ? { received: true, billIds: [previousInvoiceId, invoiceId], orderIds: [previousOrderId, orderId] } : {}) });
     }
     const action = shouldPost && !wasPosted ? "posted" : documentId ? "updated" : "created";
     logStockDocument(config, businessId, userId, sqlite, id, number, action, action === "posted" ? "Posted" : wasPosted ? "Updated posted" : documentId ? "Updated draft" : "Created draft");
@@ -450,11 +455,12 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
     }
     config.afterVoidMovements?.(sqlite, { ...header, id: documentId });
     sqlite.prepare(`UPDATE ${config.table} SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?`).run(now, now, documentId);
+    const { invoiceId, orderId } = linksOf(sqlite, config, documentId);
     if (moved.length) {
-      const { invoiceId, orderId } = linksOf(sqlite, config, documentId);
       if (invoiceId) config.afterStockChanged?.(sqlite, [invoiceId]);
       config.afterGoodsMoved?.(sqlite, { businessId, userId }, { invoiceIds: [invoiceId], orderIds: [orderId] });
     }
+    settleStock(sqlite, { businessId, userId }, { itemIds: lines.map((line) => line.item_id), ...(config.sourceType === "goods_receipt" ? { received: true, billIds: [invoiceId], orderIds: [orderId] } : {}) });
     logStockDocument(config, businessId, userId, sqlite, documentId, header.number, "voided", "Voided");
   }).immediate();
 }

@@ -15,6 +15,7 @@ import { postTransaction } from "@/modules/accounting/services/posting-service";
 import { ensureOpeningBalanceEquityAccount, hasOpeningBalance } from "@/modules/accounting/services/opening-balances-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { stockItemSql } from "./stock-items";
+import { settleStock } from "./stock-settling";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
 import {
   assertInventoryPostingOrder,
@@ -421,6 +422,7 @@ export function saveStockAdjustment(
         SET document_status = 'posted', posted_at = COALESCE(posted_at, ?)
         WHERE id = ?
       `).run(now, id);
+      settleStock(context.sqlite, { businessId, userId }, { itemIds: [data.itemId, posted?.item_id] });
     }
 
     recordActivity(businessId, {
@@ -516,6 +518,7 @@ export function voidStockAdjustment(
       SET document_status = 'void', voided_at = ?, updated_at = ?
       WHERE id = ?
     `).run(now, now, adjustmentId);
+    settleStock(context.sqlite, { businessId, userId }, { itemIds: [adjustment.item_id] });
 
     recordActivity(businessId, {
       userId,

@@ -13,6 +13,8 @@ import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links"
 import { syncPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
 import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { billItemAccounts, onDueSide } from "@/modules/inventory/billed-goods";
+import { coverDifferences } from "@/modules/inventory/paper-goods";
+import { settleStock } from "@/modules/inventory/stock-settling";
 import { revalueReceiptsFromBill, type ReceiptRevaluation } from "@/modules/inventory/goods-receipt-service";
 import { keptRecords } from "@/modules/documents/engine/kept-records";
 import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
@@ -33,7 +35,7 @@ import { purchaseInvoiceLines, purchaseInvoices, suppliers } from "@/core/db/bus
 import {     quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { settleDebitedGoods } from "@/modules/accounting/services/debit-note-posting-service";
-import { bookedStockDifferences, postPurchaseInvoice, stockDifferenceEntries, stockDifferenceNotes, type BookedStockDifference } from "@/modules/accounting/services/purchase-invoice-posting-service";
+import { bookedStockDifferences, isCoverDifference, postPurchaseInvoice, stockDifferenceEntries, stockDifferenceNotes, type BookedStockDifference } from "@/modules/accounting/services/purchase-invoice-posting-service";
 import {
   describeAmendment,
   keepLineIds,
@@ -621,7 +623,7 @@ export function savePurchaseInvoice(
   const effectivePurchaseOrderId = data.purchaseOrderId || ("purchaseOrderId" in input ? null : currentHeader?.purchaseOrderId) || null;
   const replacedId = currentHeader ? currentHeader.replacesInvoiceId : options?.replacesInvoiceId;
   // What is received already decides where an item goes, whether or not it is tracked by now.
-  const itemAccounts = billItemAccounts(context.sqlite, data.lines.map((line) => line.itemId), {
+  const itemAccounts = billItemAccounts(context.sqlite, data.lines, {
     billIds: [invoiceId, replacedId].filter((id) => id != null), receiptId: data.goodsReceiptId, orderId: effectivePurchaseOrderId, postedLines: posted.lines, posted: currentHeader?.documentStatus === "posted",
   });
   const postedLines = currentHeader?.documentStatus === "posted" ? posted.lines : onDueSide(context.sqlite, posted.lines, itemAccounts);
@@ -834,13 +836,14 @@ export function savePurchaseInvoice(
       }
       const postingLines = lines.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, data.projectId) }));
       let differences: BookedStockDifference[] = [];
-      if (replace) differences = bookedStockDifferences(context.sqlite, id);
+      if (replace) differences = bookedStockDifferences(context.sqlite, id).filter((entry) => !isCoverDifference(entry));
       else {
         // The stock takes the bill's cost first: what it can't take is booked with the bill.
         context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
         revaluations = revalueReceiptsFromBill(context.sqlite, id);
         differences = stockDifferenceEntries(context.sqlite, id, revaluations.flatMap((entry) => entry.costs));
       }
+      differences = [...differences, ...stockDifferenceEntries(context.sqlite, id, coverDifferences(context.sqlite, id, differences))];
       if (replace && postingChanged) {
         amendment = takeBackPosting(context.sqlite, {
           sourceType: "purchase_invoice",
@@ -910,6 +913,7 @@ export function savePurchaseInvoice(
       }
     }
     if (projectsBefore) moveNotesWithInvoice(context.sqlite, { businessId, userId }, PURCHASE_NOTES, id, projectsBefore);
+    if (shouldPost) settleStock(context.sqlite, { businessId, userId }, { billIds: [id], orderIds: [previousOrderId, effectiveOrderId], received: true, itemIds: [...previousLines, ...lines].map((line) => line.itemId) });
     if (shouldPost && (!replace || figuresPosted || previousOrderId !== effectiveOrderId)) settleDebitedGoods(context.sqlite, { businessId, userId }, { billIds: [id], orderIds: [previousOrderId, effectiveOrderId] });
     // The order closes once its posted bills cover it, and reopens when they no longer do (also the order it was moved from).
     syncPurchaseOrderBilling(context.sqlite, effectiveOrderId);
@@ -1126,6 +1130,7 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
     context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'void', voided_at = ?, void_reason = ?, updated_at = ? WHERE id = ?").run(now, options.reason?.trim() || null, now, invoiceId);
     // What was received stays received and can be billed again.
     if (!options.keepDeliveries) released = releaseDeliveries(context.sqlite, PURCHASE_FULFILMENT, invoiceId, "voided");
+    settleStock(context.sqlite, { businessId, userId }, { billIds: [invoiceId], orderIds: [invoice.purchaseOrderId], received: true, itemIds: context.sqlite.prepare("SELECT DISTINCT item_id FROM purchase_invoice_lines WHERE purchase_invoice_id = ?").pluck().all(invoiceId) as (string | null)[] });
     settleDebitedGoods(context.sqlite, { businessId, userId }, { orderIds: [invoice.purchaseOrderId] });
     // The order reopens when what is left no longer covers it.
     syncPurchaseOrderBilling(context.sqlite, invoice.purchaseOrderId);

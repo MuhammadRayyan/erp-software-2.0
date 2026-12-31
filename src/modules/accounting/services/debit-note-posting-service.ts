@@ -113,11 +113,12 @@ type StoredNote = { id: string; number: string; supplierId: string; projectId: s
 function postingOfNote(sqlite: Database.Database, noteId: string) {
   const row = sqlite.prepare(`SELECT id, debit_note_number AS number, supplier_id AS supplierId, project_id AS projectId, debit_note_date AS date, tax_date AS taxDate, total_minor AS totalMinor, base_total_minor AS baseTotalMinor,
       currency_code AS currencyCode, exchange_rate_to_base AS exchangeRateToBase, exchange_rate_date AS exchangeRateDate, exchange_rate_source AS exchangeRateSource FROM debit_notes WHERE id = ?`).get(noteId) as StoredNote;
-  const lines = (sqlite.prepare(`SELECT id, expense_account_id AS expenseAccountId, tax_code_id AS taxCodeId, project_id AS projectId, net_amount_minor AS netAmountMinor, tax_amount_minor AS taxAmountMinor, gross_amount_minor AS grossAmountMinor
+  const lines = (sqlite.prepare(`SELECT id, expense_account_id AS expenseAccountId, tax_code_id AS taxCodeId, project_id AS projectId, item_id AS itemId, net_amount_minor AS netAmountMinor, tax_amount_minor AS taxAmountMinor, gross_amount_minor AS grossAmountMinor
     FROM debit_note_lines WHERE debit_note_id = ? ORDER BY position`).all(noteId) as (PostedDebitNoteLine & { projectId: string | null })[]).map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, row.projectId), kept: true }));
   const note: PostedDebitNote = { id: row.id, debitNoteNumber: row.number, supplierId: row.supplierId, date: row.date, totalMinor: row.totalMinor, rate: storedRateSnapshot(sqlite, row), baseCarryingAmountReleased: row.baseTotalMinor };
   const goods = goodsOfNote(sqlite, noteId);
-  const accounts = new Set([...goods.values()].flatMap((item) => [item.inventoryAccountId, item.costAccountId]));
+  // Also when nothing is on the inventory account any more: the bill has the goods as a cost now.
+  const accounts = new Set((sqlite.prepare("SELECT inventory_asset_account_id, cost_of_sales_account_id FROM inventory_items WHERE id IN (SELECT item_id FROM debit_note_lines WHERE debit_note_id = ?)").raw().all(noteId) as string[][]).flat());
   const live = sqlite.prepare("SELECT jl.account_id AS accountId, jl.debit_minor AS debitMinor, jl.credit_minor AS creditMinor FROM journal_entries je INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id WHERE je.source_type = 'debit_note' AND je.source_id = ?").all(noteId) as JournalLineInput[];
   const on = (journal: readonly JournalLineInput[], accountId: string) => journal.reduce((total, line) => total + (line.accountId === accountId ? (line.debitMinor ?? 0) - (line.creditMinor ?? 0) : 0), 0);
   const wanted = accounts.size ? buildJournalForDebitNote(sqlite, note, lines, goods) : [];
@@ -131,15 +132,15 @@ export const goodsAreSettled = (sqlite: Database.Database, noteId: string) => po
  * Posts the debit notes of a bill again whose goods stand elsewhere now, after
  * the bill, one of its goods receipts or another of its notes changed. VAT and
  * settlement stay. The notes of the other bills of the same order (`orderIds`) too, whose share
- * in the order's receipts changed with it; of those, one in a closed period
+ * in the order's receipts changed with it, and those of the bills with the items (`itemIds`) of a receipt that is on no bill; of those, one in a closed period
  * stays as it is. Call inside the transaction, last.
  */
-export function settleDebitedGoods(sqlite: Database.Database, actor: { businessId: string; userId: string }, changed: { billIds?: readonly (string | null | undefined)[]; orderIds?: readonly (string | null | undefined)[] }) {
+export function settleDebitedGoods(sqlite: Database.Database, actor: { businessId: string; userId: string }, changed: { billIds?: readonly (string | null | undefined)[]; orderIds?: readonly (string | null | undefined)[]; itemIds?: readonly string[] }) {
   const [billIds, orderIds] = [changed.billIds, changed.orderIds].map((ids) => (ids ?? []).filter((id): id is string => Boolean(id)));
   const notes = sqlite.prepare(`SELECT n.id, n.purchase_invoice_id AS billId FROM debit_notes n INNER JOIN purchase_invoices pi ON pi.id = n.purchase_invoice_id
-    WHERE n.document_status = 'posted' AND pi.document_status = 'posted' AND (pi.id IN (SELECT value FROM json_each(@bills)) OR pi.purchase_order_id IN (SELECT value FROM json_each(@orders)) OR pi.purchase_order_id IN (SELECT purchase_order_id FROM purchase_invoices WHERE id IN (SELECT value FROM json_each(@bills))))
+    WHERE n.document_status = 'posted' AND pi.document_status = 'posted' AND (pi.id IN (SELECT value FROM json_each(@bills)) OR pi.purchase_order_id IN (SELECT value FROM json_each(@orders)) OR pi.id IN (SELECT purchase_invoice_id FROM purchase_invoice_lines WHERE item_id IN (SELECT value FROM json_each(@items))) OR pi.purchase_order_id IN (SELECT purchase_order_id FROM purchase_invoices WHERE id IN (SELECT value FROM json_each(@bills))))
       AND EXISTS (SELECT 1 FROM debit_note_lines l WHERE l.debit_note_id = n.id AND l.item_id IS NOT NULL)
-    ORDER BY n.posted_at, n.rowid`).all({ bills: JSON.stringify(billIds), orders: JSON.stringify(orderIds) }) as { id: string; billId: string }[];
+    ORDER BY n.posted_at, n.rowid`).all({ bills: JSON.stringify(billIds), orders: JSON.stringify(orderIds), items: JSON.stringify(changed.itemIds ?? []) }) as { id: string; billId: string }[];
   for (const { id, billId } of notes) {
     const { note, lines, settled } = postingOfNote(sqlite, id);
     if (settled || (!billIds.includes(billId) && isDateLocked(sqlite, note.date))) continue;

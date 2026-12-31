@@ -24,19 +24,20 @@ import {
   hasMovedStock,
   stockDocumentEditLock,
 } from "@/modules/documents/engine/stock-document-engine";
-import { billMadeFromReceipt, canBeInvoiced, itemsBilledAhead, linkDeliveryLines, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
+import { billMadeFromReceipt, canBeInvoiced, linkDeliveryLines, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
 import { isDateLocked } from "@/modules/accounting/services/financial-lock-service";
-import { bookedStockDifferences, mergedStockDifferences, repostPurchaseInvoice, stockDifferenceEntries, type StockDifference } from "@/modules/accounting/services/purchase-invoice-posting-service";
+import { bookedStockDifferences, isCoverDifference, mergedStockDifferences, repostPurchaseInvoice, stockDifferenceEntries, type StockDifference } from "@/modules/accounting/services/purchase-invoice-posting-service";
 import { settleDebitedGoods } from "@/modules/accounting/services/debit-note-posting-service";
 import type { InventoryDocumentIntent } from "./inventory-document";
 import { keptRecords } from "@/modules/documents/engine/kept-records";
-import { linesBilledAsCost } from "./billed-goods";
+import { goodsBilledForStock, linesBilledAsCost } from "./billed-goods";
 import { itemsUsedSinceReceipt } from "./inventory-chronology";
 import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import { goodsReceiptInputSchema, type GoodsReceiptInput } from "./goods-receipt-input";
 import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, assertLinkedQuote, matchSourceLines } from "./stock-document-links";
 import { documentSectionColumns, documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { postedBillLines, type BillLine } from "./bill-costs";
+import { itemsBilledByAmount, paperOnBill } from "./paper-goods";
 import {
   getStockBalance,
   insertInventoryMovement,
@@ -100,17 +101,18 @@ function applyPurchaseInvoiceCosts<Line extends CostedLine & { id: string }>(lin
  * its price and the rest, not billed yet, keeps the receipt's own cost.
  */
 function costReceivedGoods<Line extends CostedLine & { id: string }>(sqlite: Sqlite, receiptIds: readonly string[], lines: readonly Line[], bill: { id: string; lines: readonly BillLine[] }): Line[] {
-  // What the bill's other receipts have of it (value: null without stock).
+  // What the bill's other receipts have of it; on paper as much as the bill counts of that (`coverDifferences`).
   const others = sqlite.prepare(`SELECT grl.item_id AS itemId, grl.purchase_invoice_line_id AS billLineId, SUM(grl.quantity_micros) AS quantityMicros, SUM(im.value_delta_minor) AS valueMinor
       FROM goods_receipts gr INNER JOIN goods_receipt_lines grl ON grl.goods_receipt_id = gr.id
-      LEFT JOIN inventory_movements im ON im.source_type = 'goods_receipt' AND im.source_id = gr.id AND im.source_line_id = grl.id
+      INNER JOIN inventory_movements im ON im.source_type = 'goods_receipt' AND im.source_id = gr.id AND im.source_line_id = grl.id
       WHERE gr.purchase_invoice_id = ? AND gr.id NOT IN (SELECT value FROM json_each(?)) AND gr.document_status = 'posted' AND grl.item_id IS NOT NULL
-      GROUP BY 1, 2, im.id IS NULL`).all(bill.id, JSON.stringify(receiptIds)) as { itemId: string; billLineId: string | null; quantityMicros: number; valueMinor: number | null }[];
-  const booked = others.length ? bookedStockDifferences(sqlite, bill.id) : [];
+      GROUP BY 1, 2`).all(bill.id, JSON.stringify(receiptIds)) as { itemId: string; billLineId: string | null; quantityMicros: number; valueMinor: number | null }[];
+  const booked = others.length ? bookedStockDifferences(sqlite, bill.id).filter((entry) => !isCoverDifference(entry)) : [];
+  const paper = paperOnBill(sqlite, bill.id);
   const quantity = (list: readonly { quantityMicros: number }[]) => list.reduce((sum, line) => sum + line.quantityMicros, 0);
   return inOrder(lines, [...Map.groupBy(lines.filter((line) => line.itemId), (line) => line.itemId!)].flatMap(([itemId, received]) => {
     const billed = bill.lines.filter((line) => line.itemId === itemId);
-    const taken = others.filter((row) => row.itemId === itemId);
+    const taken = [...others.filter((row) => row.itemId === itemId), ...(paper(itemId) ? [{ itemId, billLineId: null, quantityMicros: paper(itemId), valueMinor: null }] : [])];
     const takenOf = (billLineId: string) => quantity(taken.filter((row) => row.billLineId === billLineId));
     const whole = { quantityMicros: quantity(billed), valueMinor: billed.reduce((sum, line) => sum + line.valueMinor, 0) };
     // Shared over what the other receipts left, so all of them together are worth what the bill says.
@@ -279,10 +281,11 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     const madeFrom = billMadeFromReceipt(sqlite, receiptId);
     if (!madeFrom || madeFrom.id !== data.purchaseInvoiceId) return keepStoredValues(sqlite, lines, applyPurchaseInvoiceCosts(lines, bill), receiptId, data.purchaseInvoiceId ?? "");
     // The same costs as when its bill was posted (revalueReceiptsFromBill).
-    const ahead = itemsBilledAhead(sqlite, madeFrom.orderId, madeFrom.id);
+    const ahead = itemsBilledByAmount(sqlite, madeFrom.orderId);
     const costed = bill.length ? costReceivedGoods(sqlite, [receiptId], lines, { id: madeFrom.id, lines: bill }) : lines;
     return keepStoredValues(sqlite, lines, costed.map((line, index) => (line.itemId && ahead.has(line.itemId) ? lines[index] : line)), receiptId, madeFrom.id);
   },
+  dueInStock: (sqlite, data) => goodsBilledForStock(sqlite, data.purchaseInvoiceId),
   staysOut: (sqlite, lines, data, receiptId) => linesBilledAsCost(sqlite, lines, { id: receiptId, billId: data.purchaseInvoiceId, orderId: data.purchaseOrderId }),
   loadPostedState(sqlite, receiptId) {
     const oldMovements = sqlite.prepare(`
@@ -428,7 +431,7 @@ export function revalueReceiptsFromBill(sqlite: Sqlite, invoiceId: string, added
   const valued = costReceivedGoods(sqlite, ids, lines, { id: invoiceId, lines: bill });
   const costed = Map.groupBy(valued, (line) => line.receiptId);
   return receipts.flatMap((receipt): ReceiptRevaluation[] => {
-    const ahead = itemsBilledAhead(sqlite, receipt.orderId, invoiceId);
+    const ahead = itemsBilledByAmount(sqlite, receipt.orderId);
     const closed = isDateLocked(sqlite, receipt.date);
     const used = itemsUsedSinceReceipt(sqlite, receipt.id);
     const result: ReceiptRevaluation = { receiptId: receipt.id, number: receipt.number, changedMinor: 0, keptMinor: 0, kept: null, costs: [] };
@@ -475,17 +478,27 @@ export function costAddedReceipts(sqlite: Sqlite, billId: string, receiptIds: re
  * which of its goods are billed when more were received.
  */
 function settleBillStock(sqlite: Sqlite, billId: string) {
-  const booked = bookedStockDifferences(sqlite, billId);
-  if (!booked.length && !hasMoreThanBilled(sqlite, billId)) return;
+  const entries = bookedStockDifferences(sqlite, billId);
+  const booked = entries.filter((entry) => !isCoverDifference(entry));
+  if (!booked.length && !hasOtherValue(sqlite, billId)) return;
   const differences = stockDifferenceEntries(sqlite, billId, revalueReceiptsFromBill(sqlite, billId).flatMap((entry) => entry.costs));
-  if (JSON.stringify(differences) !== JSON.stringify(booked)) repostPurchaseInvoice(sqlite, billId, differences);
+  if (JSON.stringify(differences) !== JSON.stringify(booked)) repostPurchaseInvoice(sqlite, billId, [...differences, ...entries.filter(isCoverDifference)]);
 }
 
-const hasMoreThanBilled = (sqlite: Sqlite, billId: string) => Boolean(sqlite.prepare(`SELECT 1 FROM goods_receipts gr
-    INNER JOIN inventory_movements m ON m.source_type = 'goods_receipt' AND m.source_id = gr.id
-    WHERE gr.purchase_invoice_id = @bill AND gr.document_status = 'posted' AND EXISTS (SELECT 1 FROM purchase_invoices WHERE id = @bill AND document_status = 'posted')
-    GROUP BY m.item_id
-    HAVING SUM(m.quantity_delta_micros) > (SELECT COALESCE(SUM(quantity_micros), 0) FROM purchase_invoice_lines WHERE purchase_invoice_id = @bill AND item_id = m.item_id) LIMIT 1`).get({ bill: billId }));
+/** Whether stock on the bill can have another value than the bill says: more came than was billed, or it was so until now and what is left still has its own cost. */
+function hasOtherValue(sqlite: Sqlite, billId: string): boolean {
+  const stock = sqlite.prepare(`SELECT m.item_id AS itemId, SUM(m.quantity_delta_micros) AS micros, SUM(m.value_delta_minor) AS valueMinor, COUNT(*) AS movements FROM goods_receipts gr
+      INNER JOIN inventory_movements m ON m.source_type = 'goods_receipt' AND m.source_id = gr.id
+      WHERE gr.purchase_invoice_id = ? AND gr.document_status = 'posted' GROUP BY m.item_id`).all(billId) as { itemId: string; micros: number; valueMinor: number; movements: number }[];
+  if (!stock.length) return false;
+  const lines = postedBillLines(sqlite, billId);
+  return lines.length > 0 && stock.some((row) => {
+    const billed = lines.filter((line) => line.itemId === row.itemId);
+    const micros = billed.reduce((sum, line) => sum + line.quantityMicros, 0);
+    const valueMinor = billed.reduce((sum, line) => sum + line.valueMinor, 0);
+    return row.micros > micros || Math.abs(row.valueMinor - proportionalValueMinor(valueMinor, row.micros, micros)) > row.movements;
+  });
+}
 
 export function goodsReceiptToInput(
   record: NonNullable<ReturnType<typeof getGoodsReceipt>>,

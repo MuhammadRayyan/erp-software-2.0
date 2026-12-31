@@ -12,8 +12,7 @@ import { runBatch } from "@/modules/shared/batch";
 import { FieldInputError } from "@/lib/action-result";
 import { formatQuantityMicros } from "./inventory-format";
 import { averageUnitCostMicros } from "./inventory-valuation";
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
-import { billedNotReceived } from "./billed-goods";
+import { openStock } from "./stock-settling";
 import { stockItemSql } from "./stock-items";
 import { keepsStock } from "./stock-use";
 import { hasSeveralLocations } from "./inventory-location-service";
@@ -224,11 +223,8 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
       if ((toService || (wasTracked && !tracked)) && current.quantity_micros !== 0) {
         throw new FieldInputError(field, `${toService ? "A service has no stock, but there" : "There"} are ${formatQuantityMicros(current.quantity_micros)} ${current.unit} of ${current.name}${toService ? "" : " in stock"}. Adjust the stock to 0 first.`);
       }
-      // Its cost waits on the inventory account until it is received.
-      const billed = wasTracked && !tracked ? billedNotReceived(sqlite, itemId) : null;
-      if (billed) {
-        throw new FieldInputError(field, `${formatQuantityMicros(billed.leftMicros)} ${current.unit} of ${current.name} on purchase invoice ${billed.number} are still to receive. Receive them first. If they were never ${toService ? "goods" : "for stock"}, use ${CANCEL_OR_CORRECT} on that invoice, change the item, then post the copy.`);
-      }
+      const open = wasTracked && !tracked ? openStock(sqlite, itemId, { ...current, what: toService ? "goods" : "for stock" }) : null;
+      if (open) throw new FieldInputError(field, open);
       sqlite.prepare(`UPDATE inventory_items SET sku = ?, name = ?, description = ?, unit_id = ?, item_type = ?, hs_code = ?,
         service_accounting_code = ?, sales_price_minor = ?, purchase_price_minor = ?, sales_account_id = ?, inventory_asset_account_id = ?,
         cost_of_sales_account_id = ?, is_active = ?, track_stock = ?, updated_at = ? WHERE id = ?`)

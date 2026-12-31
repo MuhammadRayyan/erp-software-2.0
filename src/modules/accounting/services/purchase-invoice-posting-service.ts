@@ -16,14 +16,17 @@ type PostedPurchaseInvoiceLine = { expenseAccountId: string; taxCodeId: string; 
 
 /**
  * What a bill cost more (or less: negative) than the stock of its goods could
- * take, in the base currency, and why: they were used before the bill came or
- * received in a closed period.
+ * take, in the base currency, and why: they were used before the bill came,
+ * received in a closed period, received on paper only, or received on the order
+ * at another price.
  */
 export type StockDifference = { itemId: string; amountMinor: number; reason: keyof typeof DIFFERENCE_REASONS };
 
 const DIFFERENCE_REASONS = {
   used: "was used before the invoice",
   closed: "was received in a closed period",
+  paper: "didn't go into stock",
+  price: "came at another price on the order",
 };
 
 /**
@@ -33,6 +36,12 @@ const DIFFERENCE_REASONS = {
  */
 export type BookedStockDifference = { /** Null when the item was renamed since. */ itemId: string | null; amountMinor: number; costAccountId: string; inventoryAccountId: string; projectId: string | null; description: string };
 const DIFFERENCE = "Price difference: ";
+
+/** Its goods took nothing of the bill (`coverDifferences`): that changes with every goods receipt and is worked out anew, unlike what the bill's own receipts couldn't take. */
+export const isCoverDifference = ({ description }: Pick<BookedStockDifference, "description">) => [DIFFERENCE_REASONS.paper, DIFFERENCE_REASONS.price].some((reason) => description.endsWith(` ${reason}`));
+
+/** Goods of the order's other receipts, that came at another price than the bill's. */
+export const isPriceDifference = ({ description }: Pick<BookedStockDifference, "description">) => description.endsWith(` ${DIFFERENCE_REASONS.price}`);
 
 type BillItem = { id: string; name: string; costAccountId: string; inventoryAccountId: string; projectIds: Set<string | null> };
 

@@ -1,9 +1,10 @@
 import "server-only";
 
 import type Database from "better-sqlite3";
-import { bookedStockDifferences } from "@/modules/accounting/services/purchase-invoice-posting-service";
+import { bookedStockDifferences, isPriceDifference } from "@/modules/accounting/services/purchase-invoice-posting-service";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { postedBillLines } from "@/modules/inventory/bill-costs";
+import { paperOnBill } from "@/modules/inventory/paper-goods";
 import { proportionalValueMinor } from "@/modules/inventory/inventory-valuation";
 
 /**
@@ -79,6 +80,8 @@ export function debitedGoodsOfBill(sqlite: Database.Database, billId: string): D
     const otherMicros = Math.min(elsewhereMicros, Math.max(0, billMicros - ownMicros));
     const missingMicros = Math.max(0, billMicros - ownMicros - otherMicros);
     const ownMinor = sum(own.map((row) => row.valueMinor)) + sum(bill.booked.filter((entry) => entry.itemId === itemId).map((entry) => entry.amountMinor));
+    // Of those, what came on paper only is a cost on the bill already.
+    const toComeMicros = Math.max(0, missingMicros - (bill.paper(itemId)));
     const missingMinor = Math.max(0, billMinor - ownMinor - proportionalValueMinor(billMinor, otherMicros, billMicros));
 
     // One piece at far more than the bill's price is the amount an earlier note left of the line (`asAmount` in note-rest.ts): it is for all goods that are left.
@@ -89,7 +92,7 @@ export function debitedGoodsOfBill(sqlite: Database.Database, billId: string): D
     const openMicros = Math.max(0, missingMicros - takenMicros);
     const below = bill.isBelow(line, cheapest, 99n);
     const neverMicros = !below ? Math.min(quantityMicros, openMicros) : quantityMicros <= openMicros && !bill.isBelow(line, cheapest, 50n) ? quantityMicros : 0;
-    const upTo = (micros: number) => (micros ? proportionalValueMinor(missingMinor, micros, missingMicros) : 0);
+    const upTo = (micros: number) => (micros && toComeMicros ? proportionalValueMinor(missingMinor, Math.min(micros, toComeMicros), toComeMicros) : 0);
     const neverMinor = neverMicros ? upTo(takenMicros + neverMicros) - upTo(takenMicros) : 0;
     never.set(key, takenMicros + neverMicros);
     if (!below || neverMicros) debited.set(key, (debited.get(key) ?? 0) + quantityMicros);
@@ -109,8 +112,9 @@ function billGoods(sqlite: Database.Database, billId: string) {
   return {
     lines,
     costs: postedBillLines(sqlite, billId),
-    booked: bookedStockDifferences(sqlite, billId),
+    booked: bookedStockDifferences(sqlite, billId).filter((entry) => !isPriceDifference(entry)),
     receipts: goodsReceivedOf(sqlite, billId),
+    paper: paperOnBill(sqlite, billId),
     /** A price below `percent` of the other, before and after a discount of a fixed amount: that stays as it is on a note for some of the goods, or is typed off the price. */
     isBelow: (line: Amounts, source: Amounts, percent: bigint) => lower(line, source, percent, (row) => row.netMinor) && lower(line, source, percent, (row) => row.netMinor + fixed(row)),
   };
