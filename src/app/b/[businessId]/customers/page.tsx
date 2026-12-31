@@ -30,7 +30,7 @@ export default async function CustomersPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
-  const { user } = await requireModule(businessId, "sales");
+  const { user, access } = await requireModule(businessId, "sales");
   const sp = await loadDirectoryListParams(searchParams);
   const page = sanitizePage(sp.page);
   const pageSize = sanitizePageSize(sp.pageSize, 50);
@@ -83,6 +83,7 @@ export default async function CustomersPage({
       {hasAnyRecords || hasActiveFilters ? (
         <CustomerTable
           businessId={businessId}
+          currency={access.business.currency}
           customers={customers}
           summary={summary}
           customFields={customFields}
