@@ -35,6 +35,7 @@ import { getSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
 import { getGoodsReceipt } from "@/modules/inventory/goods-receipt-service";
 import { getDeliveryNote } from "@/modules/inventory/delivery-note-service";
+import { maySeeCosts } from "@/modules/inventory/item-costs";
 import { SUPPLIER_NOTE_NUMBER } from "@/modules/debit-notes/debit-note-input";
 import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { getReceipt } from "@/modules/receipts/receipt-service";
@@ -268,6 +269,8 @@ export function buildDocumentTemplateData(
   // A pro forma: the advance asked for, under the totals (or in their place), and the amount spelt out.
   let extraTotals: DocumentTemplateData["extraTotals"];
   let onlyExtraTotals = false;
+  /** This person may not see what goods were bought for: no amount leaves here, whatever the template or the document switches on. */
+  let costsHidden = false;
   let titleNote: string | undefined = undefined;
   let wordsMinor: number | null = null;
   // Unit codes for line units (unit_id on every document line table).
@@ -739,9 +742,10 @@ export function buildDocumentTemplateData(
     ({ contentSections, termsSections } = printableDocumentSections({ contentSections: header.content_sections, termsSections: header.terms_sections }));
     taxMinor = 0;
     const lineFields = getLineCustomFieldPairsByLineId(businessId, userId, sales ? "delivery_note_line" : "goods_receipt_line", lines.map((line) => String(line.id)), { forPdf: true });
-    // Prices as typed on the lines (off on the PDF until ticked); never what the stock cost.
+    // Prices as typed on the lines (off on the PDF until ticked); never what the stock cost. Those of a goods receipt are purchase prices.
+    costsHidden = !sales && !maySeeCosts(businessId, userId);
     rows = lines.map((line) => {
-      const price = sales ? line.unit_price_minor : line.unit_cost_minor;
+      const price = sales ? line.unit_price_minor : costsHidden ? null : line.unit_cost_minor;
       const priceMinor = price == null ? null : Number(price);
       const amountMinor = priceMinor == null ? 0 : multiplyMoneyByQuantity(priceMinor, Number(line.quantity_micros));
       totalMinor += amountMinor;
@@ -1109,6 +1113,7 @@ export function buildDocumentTemplateData(
         : {}),
     tax: formatMoney(taxMinor, currency),
     total: formatMoney(totalMinor, currency),
+    ...(costsHidden ? { subtotal: "", tax: "", total: "" } : {}),
     // Stock documents carry no amount to spell out.
     totalInWords: printable("amountInWords", true) ? amountInWords(wordsMinor ?? totalMinor, currency, getCurrencyMinorUnit(currency)) : undefined,
     extraTotals,

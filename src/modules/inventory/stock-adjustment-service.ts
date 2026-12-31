@@ -56,9 +56,10 @@ function parseSignedQuantity(value: string) {
 }
 
 export function listStockAdjustments(businessId: string, userId: string) {
-  return getBusinessDb(businessId, userId).sqlite.prepare(`
+  const costs = maySeeCosts(businessId, userId);
+  const rows = getBusinessDb(businessId, userId).sqlite.prepare(`
     SELECT sa.*, i.name AS item_name, i.sku, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name, l.code AS location_code,
-      ${maySeeCosts(businessId, userId) ? "" : "0 * "}COALESCE((
+      ${costs ? "" : "0 * "}COALESCE((
         SELECT value_delta_minor
         FROM inventory_movements m
         WHERE m.source_type = 'stock_adjustment' AND m.source_id = sa.id
@@ -68,6 +69,7 @@ export function listStockAdjustments(businessId: string, userId: string) {
     LEFT JOIN inventory_locations l ON l.id = sa.location_id AND ${USES_LOCATIONS_SQL}
     ORDER BY sa.date DESC, sa.created_at DESC, sa.rowid DESC
   `).all() as Record<string, unknown>[];
+  return costs ? rows : rows.map((row): Record<string, unknown> => ({ ...row, unit_cost_minor: null }));
 }
 
 export function getStockAdjustment(

@@ -47,6 +47,16 @@ const { createSupplier } = await import("../../src/modules/suppliers/supplier-se
 const { generateFtaAuditFile } = await import("../../src/modules/tax/faf-service");
 const V = await import("../../src/modules/tax/vat-period-service");
 const VatActions = await import("../../src/modules/tax/actions");
+const { buildDocumentTemplateData, getDocumentViewData, resolveDocumentVariant } = await import("../../src/modules/document-templates/document-data-extractor");
+const { setDocumentFieldOverridesAction } = await import("../../src/modules/document-templates/actions");
+const { getDocumentTemplateSettings } = await import("../../src/modules/document-templates/template-service");
+const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
+const { pageLayoutOf } = await import("../../src/modules/document-templates/layout/page-layout");
+const { getDocumentHistory } = await import("../../src/modules/history/history-view");
+const { versionFacts, versionLines } = await import("../../src/modules/history/history-changes");
+const Deliveries = await import("../../src/modules/inventory/delivery-note-service");
+const { createProject } = await import("../../src/modules/projects/project-service");
+const { listProjectOtherResults } = await import("../../src/modules/projects/project-view-service");
 const DrilldownRoute = await import("../../src/app/api/businesses/[businessId]/reports/drilldown/route");
 const CsvRoute = await import("../../src/app/api/businesses/[businessId]/reports/[report]/csv/route");
 const FafRoute = await import("../../src/app/api/businesses/[businessId]/tax/vat/faf/route");
@@ -204,6 +214,88 @@ test("a storekeeper receives goods without seeing what they cost, and the stock 
   assert.equal(item.purchasePrice, "");
   Items.saveInventoryItem(b, keeper, { ...item, name: "Pump 2", purchasePrice: "1" }, itemId);
   assert.equal(Items.getInventoryItem(b, u, itemId)!.item.purchase_price_minor, 2_750);
+});
+
+// Purchase prices nobody types elsewhere, so that a search of everything handed out finds them: 43.21, then 47.89.
+const LEAK = /43[.,]?21|47[.,]?89|129[.,]?63|143[.,]?67/;
+const costlyItem = idOf(Items.saveInventoryItem(b, u, { ...Items.newInventoryItemInput(b, u), name: "Valve", sku: "V-1", salesPrice: "90", purchasePrice: "" }));
+const received = Receipts.saveGoodsReceipt(b, u, { supplierId, date: DAY, updatesStock: true, locationId, lines: [{ itemId: costlyItem, description: "Valve", quantity: "3", unitCost: "43.21" }] } as never, "post");
+
+test("the paper of a goods receipt has its prices only for who may see them, whatever is switched on", async () => {
+  const columns = { "lines.unit-price": true, "lines.amount": true, "totals.totals": true };
+  // The storekeeper may choose what prints, prices included.
+  assert.deepEqual(await as(who.inventory, () => setDocumentFieldOverridesAction(b, "goods-receipt", received, columns)), {});
+  const paper = (user: string) => {
+    const { data } = buildDocumentTemplateData(b, user, "Roles LLC", "AED", "goods-receipt", received);
+    const settings = getDocumentTemplateSettings(b, user, "goods-receipt", received) as never;
+    // The PDF, the batch and the email all print this.
+    const html = renderLayoutDocument(pageLayoutOf(settings)!, { data, variant: resolveDocumentVariant("goods-receipt", settings, data), settings });
+    return { data, html, view: getDocumentViewData(b, user, "Roles LLC", "AED", "goods-receipt", received) };
+  };
+  for (const user of [who.inventory, who.sales]) {
+    const { data, html, view } = paper(user);
+    assert.doesNotMatch(JSON.stringify([data, view]) + html, LEAK);
+    assert.deepEqual([data.lines[0].unitPrice, data.lines[0].amount, data.subtotal, data.total, view.totalMinor, data.lines[0].quantity], ["", "", "", "", 0, "3"]);
+    assert.match(html, /Valve/);
+    assert.doesNotMatch(html, /AED\s*0\.00/, "no total of nothing either");
+  }
+  for (const user of [u, who.purchasing]) {
+    const { data, html, view } = paper(user);
+    assert.match(data.lines[0].unitPrice, /43\.21/);
+    assert.match(data.total, /129\.63/);
+    assert.ok(/43\.21/.test(html) && /129\.63/.test(html));
+    assert.equal(view.totalMinor, 12_963);
+  }
+});
+
+test("the history of stock documents says what goods cost only to who may see it", () => {
+  const input = Receipts.goodsReceiptToInput(Receipts.getGoodsReceipt(b, u, received)!);
+  Receipts.saveGoodsReceipt(b, u, { ...input, notes: "Two boxes", lines: [{ ...input.lines[0], unitCost: "47.89" }] }, "post", received);
+  const projectId = idOf(createProject(b, u, { code: "", name: "Site", status: "active", customerId } as never));
+  const delivery = Deliveries.saveDeliveryNote(b, u, { customerId, date: DAY, updatesStock: true, locationId, projectId, lines: [{ itemId: costlyItem, description: "Valve", quantity: "1", unitPrice: "90", projectId }] } as never, "post");
+  const delivered = Deliveries.deliveryNoteToInput(Deliveries.getDeliveryNote(b, u, delivery)!);
+  Deliveries.saveDeliveryNote(b, u, { ...delivered, lines: [{ ...delivered.lines[0], quantity: "2" }] }, "post", delivery);
+  // A version from before whole documents were kept: only its entry, whose accounts are compared.
+  const old = { children: {}, vat: [], files: [], names: { "acct-inventory-1300": "Inventory" }, entries: [{ number: "J-1", date: DAY, sourceType: "delivery_note", description: "", postedAt: DAY, lines: [{ account_id: "acct-inventory-1300", debit_minor: 0, credit_minor: 4_321 }] }] };
+  sqlite.prepare("INSERT INTO document_history (id, document_type, document_id, document_number, revision, action, reason, user_id, user_name, created_at, content_hash, snapshot_json) VALUES ('old-note', 'delivery_note', ?, 'D', 0, 'edited', NULL, '', 'x', ?, 'x', ?)").run(delivery, DAY, JSON.stringify(old));
+  const opening = { date: DAY, locationId, itemId: costlyItem, quantityChange: "1", unitCost: "43.21", reason: "Opening Balance", accountId: "", projectId: "", notes: "" };
+  const adjustment = idOf(saveStockAdjustment(b, u, opening as never, "post"));
+  saveStockAdjustment(b, u, { ...opening, unitCost: "47.89" } as never, "post", adjustment);
+
+  const documents = [["goods_receipt", received], ["delivery_note", delivery], ["stock_adjustment", adjustment]] as const;
+  const read = (user: string, [type, id]: (typeof documents)[number]) => {
+    const steps = getDocumentHistory(b, user, type, id);
+    return { steps, all: JSON.stringify([steps, steps.map((step) => [versionFacts(step.before, "AED"), versionLines(step.before, "AED")])]) };
+  };
+  for (const document of documents) {
+    for (const user of [who.inventory, who.sales]) {
+      const { steps, all } = read(user, document);
+      assert.ok(steps.length, document[0]);
+      assert.doesNotMatch(all, LEAK, document[0]);
+      assert.ok(steps.every((step) => step.before.entries.every((entry) => entry.date === DAY && !entry.lines.length)));
+    }
+    assert.match(read(u, document).all, LEAK, document[0]);
+  }
+  // What isn't about money is still told.
+  const [step] = read(who.inventory, documents[0]).steps;
+  assert.deepEqual(step.changes, [{ what: "Notes", from: "none", to: "Two boxes" }]);
+  assert.ok(read(u, documents[0]).steps[0].changes.some((change) => /Cost$/.test(change.what)));
+  // The list of adjustments goes to the browser as it is.
+  for (const user of [who.inventory, who.sales]) assert.doesNotMatch(JSON.stringify(listStockAdjustments(b, user)), LEAK);
+  assert.match(JSON.stringify(listStockAdjustments(b, u)), LEAK);
+});
+
+test("what goods on a project cost asks for the right to purchase prices", async () => {
+  const projectId = idOf(createProject(b, u, { code: "", name: "Tower", status: "active", customerId } as never));
+  Deliveries.saveDeliveryNote(b, u, { customerId, date: DAY, updatesStock: true, locationId, projectId, lines: [{ itemId: costlyItem, description: "Valve", quantity: "1", unitPrice: "90", projectId }] } as never, "post");
+  saveStockAdjustment(b, u, { date: DAY, locationId, itemId: costlyItem, quantityChange: "-1", unitCost: "", reason: "Damaged", accountId: "acct-operating-expenses-6000", projectId, notes: "" } as never, "post");
+  const siteKeeper = await person({ ...getEmptyCapabilities(), projects: ["view"], inventory: ["view"], sales: ["view"] });
+  for (const user of [who.inventory, who.sales, siteKeeper]) assert.deepEqual(listProjectOtherResults(b, user, projectId, "expense"), { rows: [], leftOut: true });
+  for (const user of [u, who.accountant]) {
+    const { rows, leftOut } = listProjectOtherResults(b, user, projectId, "expense");
+    assert.deepEqual([rows.map((row) => row.sourceType).sort(), leftOut], [["delivery_note", "stock_adjustment"], false]);
+    assert.ok(rows.every((row) => row.amountMinor > 0));
+  }
 });
 
 test("the right to create is enough for the drafts one made oneself, and for no others", async () => {
