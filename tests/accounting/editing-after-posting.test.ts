@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { setOtherCurrencies } from "../support/other-currencies";
 import test, { afterEach } from "node:test";
 
 // Everything stays editable after posting. Figures worked out by hand: an
@@ -359,6 +360,29 @@ test("a receipt in dollars that comes back takes its exchange difference with it
   assert.equal(getVoidDay(b, u, "sales_invoice", id)?.day, day(-30));
   invoices.voidInvoice(b, u, id);
   assert.deepEqual(entryDates(id), [`sales_invoice ${day(-30)}`, `sales_invoice_void ${day(-5)}`]);
+});
+
+test("other currencies are off: an invoice in dollars from before is lowered, moved, corrected and cancelled in dollars", () => {
+  const usd = { currencyCode: "USD", lines: priced([{ unitPrice: "1000" }], { salesAccountId: INCOME, taxCodeId: "tax-out-of-scope" }) };
+  const lower = { ...usd, lines: priced([{ unitPrice: "900" }], { salesAccountId: INCOME, taxCodeId: "tax-out-of-scope" }) };
+  const [c, d] = [customer(), customer("Other")];
+  const id = invoice(c, "", usd);
+  const receipt = receive(c, id, "1000", { currencyCode: "USD" });
+  setOtherCurrencies(sqlite, false);
+  try {
+    edit(id, sale(c, "", lower));
+    assert.equal(unused(receipt), 10_000);
+    assert.match(edit(id, sale(d, "", lower), { move: true }).money!, /moved along/);
+    assert.deepEqual([invoices.getInvoice(b, u, id)!.balanceMinor, unused(receipt)], [0, 10_000]);
+    const { copyId } = correctWithCreditNote(b, u, id, sale(d, "", { ...lower, reference: "New" }) as never);
+    invoices.postInvoice(b, u, copyId);
+    assert.deepEqual(sqlite.prepare("SELECT currency_code AS code, total_minor AS total FROM sales_invoices WHERE id = ?").get(copyId), { code: "USD", total: 90_000 });
+    assert.equal(invoices.getInvoice(b, u, copyId)!.balanceMinor, 0);
+    voidReceipt(b, u, receipt, { cameBack: true });
+    assert.ok(invoices.getInvoice(b, u, copyId)!.balanceMinor >= 0);
+  } finally {
+    setOtherCurrencies(sqlite);
+  }
 });
 
 test("a purchase invoice of a closed month keeps its date and counts on the first open day", () => {
