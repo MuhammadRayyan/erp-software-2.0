@@ -1,5 +1,4 @@
 import { getBusinessDb } from "@/core/db/business";
-import { resolveBaseCurrencyCode } from "./currency-fallback";
 import { partyStartCurrency } from "@/modules/currency/currency";
 import { getBusinessTodayIso } from "@/core/format";
 import { partyBalancesSql } from "@/modules/shared/party-balances";
@@ -199,7 +198,7 @@ export function getPartyAging(
   asOfDate?: string,
   currencyCode?: string,
 ): AgingBuckets {
-  const { sqlite, business } = getBusinessDb(businessId, userId);
+  const { sqlite } = getBusinessDb(businessId, userId);
   const targetAsOf = asOfDate || getBusinessTodayIso();
   const { partyColumn: party, documents, payments, notes, refunds } = config;
 

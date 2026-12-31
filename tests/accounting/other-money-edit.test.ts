@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 // Other money and transfers: only sales and purchases reach the VAT records, a
 // posted one is changed under its number (the old entry reversed on its own
@@ -46,6 +47,7 @@ let made = 0;
 function books() {
   const b = createBusiness({ name: `Other money ${++made} LLC`, country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, u).id;
   const { sqlite } = getBusinessDb(b, u);
+  setOtherCurrencies(sqlite);
   sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 1, default_supply_emirate = 'dubai'").run();
   const pluck = <V>(sql: string, ...params: unknown[]) => sqlite.prepare(sql).pluck().get(...params) as V;
   const all = (sql: string, ...params: unknown[]) => sqlite.prepare(sql).all(...params) as Record<string, any>[];

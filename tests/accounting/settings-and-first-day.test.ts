@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 // The first day of a new business: what it starts with, the money that is in
 // the bank already, a menu that grows with use, and one page of defaults.
@@ -47,6 +48,7 @@ function business(starter = true) {
   const b = createBusiness({ name: `First Day ${++made} LLC`, country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, u).id;
   if (starter) setUpNewBusiness(b, u);
   const { sqlite } = getBusinessDb(b, u);
+  setOtherCurrencies(sqlite);
   /** The one opening entry: account → [debit less credit, in its own currency]. */
   const opening = () => {
     const entries = sqlite.prepare("SELECT id, date FROM journal_entries WHERE source_type = 'opening_balance'").all() as { id: string; date: string }[];

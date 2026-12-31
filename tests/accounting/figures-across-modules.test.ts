@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-figures-")),
@@ -59,6 +60,7 @@ const RATE_CHANGE = ago(30);
 function setUp(name: string) {
   const b = createBusiness({ name, country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, user).id;
   const { sqlite } = getBusinessDb(b, user);
+  setOtherCurrencies(sqlite);
   sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 1, default_supply_emirate = 'dubai'").run();
   try { saveCurrency(b, user, { code: "USD", name: "US Dollar", symbol: "$", minorUnit: 2, isActive: true } as never); } catch { /* there already */ }
   for (let date = ago(130); date <= ahead(5); date = addDaysIso(date, 1)) {

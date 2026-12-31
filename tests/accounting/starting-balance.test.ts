@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 // The starting balance on a bank account's form: an older open form never puts an older balance back, and a rate
 // comes back as it was typed.
@@ -18,6 +19,7 @@ const { saveCurrency } = await import("../../src/modules/currency/exchange-rate"
 const u = (await seedDemoData()).admin.id;
 const b = createBusiness({ name: "Starting LLC", country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, u).id;
 const { sqlite } = getBusinessDb(b, u);
+setOtherCurrencies(sqlite);
 saveCurrency(b, u, { code: "USD", name: "US Dollar", symbol: "$", minorUnit: 2, isActive: true });
 const ledgerOf = (accountId: string | null) => (accountId ? (sqlite.prepare("SELECT ledger_account_id FROM bank_accounts WHERE id = ?").pluck().get(accountId) as string) : null);
 const open = (accountId: string | null) => getStartingBalanceForForm(b, u, ledgerOf(accountId))!.startingBalance;

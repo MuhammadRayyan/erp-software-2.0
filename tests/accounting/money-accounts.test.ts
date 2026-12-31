@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 // One list of accounts to pay from and into: what a business starts with, what
 // inactive accounts still do, which account a form starts with, one name for an
@@ -52,6 +53,7 @@ let made = 0;
 function books(currency = "AED") {
   const b = createBusiness({ name: `Accounts ${++made} LLC`, country: "United Arab Emirates", currency, financialYearStartMonth: 1 }, u).id;
   const { sqlite } = getBusinessDb(b, u);
+  setOtherCurrencies(sqlite);
   const pluck = <V>(sql: string, ...params: unknown[]) => sqlite.prepare(sql).pluck().get(...params) as V;
   const account = (name: string, more: object = {}, id?: string) => A.saveBankAccount(b, u, { name, currencyCode: currency, ...more } as never, id);
   const ledgerOf = (id: string) => pluck<string>("SELECT ledger_account_id FROM bank_accounts WHERE id = ?", id);

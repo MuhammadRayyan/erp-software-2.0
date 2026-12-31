@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-overview-summary-")),
@@ -35,6 +36,7 @@ const businessId = createBusiness(
   userId,
 ).id;
 const { sqlite } = getBusinessDb(businessId, userId);
+setOtherCurrencies(sqlite);
 const settings = sqlite.prepare(`
   SELECT accounts_receivable_account_id AS ar, accounts_payable_account_id AS ap, vat_output_account_id AS vat,
     input_vat_account_id AS input_vat, default_sales_account_id AS sales, default_purchase_expense_account_id AS purchases,
