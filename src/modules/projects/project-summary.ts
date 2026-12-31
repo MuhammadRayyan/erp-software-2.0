@@ -56,7 +56,7 @@ export function buildProjectSummaryCards(
     { id: "quoted", label: "Quoted", valueMinor: figures.quotedMinor, note: without(figures.withoutRate?.quoted), hidden: true, area: "sales" },
     { id: "ordered", label: "Ordered", valueMinor: figures.orderedMinor, note: without(figures.withoutRate?.ordered), hidden: true, area: "sales" },
     { id: "to-invoice", label: "To invoice", valueMinor: figures.toInvoiceMinor, note: without(figures.withoutRate?.toInvoice), hidden: false, area: "sales" },
-    { id: "outstanding", label: "Outstanding", valueMinor: figures.outstandingMinor, note: "incl. VAT", hidden: false, area: "sales" },
+    { id: "outstanding", label: "Customers owe you", valueMinor: figures.outstandingMinor, note: "incl. VAT", hidden: false, area: "sales" },
     { id: "collected", label: "Collected", valueMinor: figures.collectedMinor, note: "incl. VAT", hidden: true, area: "sales" },
     { id: "committed", label: "Committed", valueMinor: figures.committedMinor, note: without(figures.withoutRate?.committed), hidden: false, area: "purchases" },
     { id: "to-pay", label: "To pay", valueMinor: figures.toPayMinor, note: "incl. VAT", hidden: true, area: "purchases" },

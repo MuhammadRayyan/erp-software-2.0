@@ -1,5 +1,6 @@
 "use client";
 
+import { startCurrency } from "@/modules/currency/rates";
 import { CreditLimitNote } from "@/modules/customers/credit-limit-note";
 import { NoneYet } from "@/components/none-yet";
 import { Held, holds } from "@/components/documents/held-fields";
@@ -80,6 +81,7 @@ export function InvoiceForm({
   partOf,
   paymentTerms,
   salesAccounts,
+  defaultSalesAccountId,
   taxCodes,
   taxDefaults,
   projects,
@@ -115,6 +117,8 @@ export function InvoiceForm({
   /** The due date of a draft follows its date and customer. */
   paymentTerms?: PaymentTermRules;
   salesAccounts: AccountOption[];
+  /** What a new line posts to (`defaultInvoiceLineAccountId`); the Account column shows only when a line differs. */
+  defaultSalesAccountId: string;
   taxCodes: TaxCodeOption[];
   /** New invoices only: the default tax follows the date. */
   taxDefaults?: TaxDefaults;
@@ -168,7 +172,7 @@ export function InvoiceForm({
   const meanwhile = useMadeMeanwhile<InvoicePartOf | null>({ setValue, orderField: "salesOrderId", setLines: replace, onFilled: () => { partBusy.current = ""; setServerError(""); } });
   const part = meanwhile.partOf ?? partOf;
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
-  const colVis = useDocumentColumnVisibility({ lines: initial.lines });
+  const colVis = useDocumentColumnVisibility({ defaultSalesAccountId, lines: initial.lines });
 
   function duplicateLine(index: number) {
     const currentLine = getValues(`lines.${index}`);
@@ -221,12 +225,11 @@ export function InvoiceForm({
   );
 
   const cancelHref = invoiceId ? `/b/${businessId}/sales/invoices/${invoiceId}` : `/b/${businessId}/sales/invoices`;
-  const defaultSalesAccountId = salesAccounts[0]?.id ?? "";
 
   function handleCustomerChange(newCustomerId: string, sourceCustomers = customerList) {
     if (documentStatus === "draft" && newCustomerId) {
       const customer = sourceCustomers.find((c) => c.id === newCustomerId);
-      const code = customer?.defaultCurrencyCode ?? currency;
+      const code = startCurrency(currencies, customer?.defaultCurrencyCode, currency);
       if (code !== getValues("currencyCode")) {
         setValue("currencyCode", code);
         setValue("exchangeRateToBase", code === currency ? "1" : "");

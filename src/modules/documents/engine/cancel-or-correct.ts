@@ -197,7 +197,7 @@ function voidObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
   if (fails(() => assertVatSourceUnlocked(sqlite, source, invoice.id, invoice.taxDate))) return { because: "its VAT return is finalized" };
   const due = side === "sales" ? overdueVatReturn(sqlite, invoice.taxDate, getBusinessTodayIso()) : null;
   if (due) return { because: `its VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed` };
-  if (!may("delete")) return { because: "you don't have the right to void it", ...(side === "purchases" ? { stop: noRight("void purchase invoices") } : {}) };
+  if (!may("delete")) return { because: "you don't have the right to cancel it", ...(side === "purchases" ? { stop: noRight("cancel purchase invoices") } : {}) };
   if (side === "purchases" && settledMinor > 0 && !may("post")) return { because: "payments or credit are applied to it", stop: noRight("take payments off a purchase invoice") };
   return null;
 }
@@ -286,7 +286,7 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
   if (cancelledBy.length) {
     const names = cancelledBy.map((note) => note.number).join(", ");
     const inStock = side === "purchases" && debitNoteStockBlock(sqlite, invoice.id)
-      ? `The cost of the inventory items on ${number} is still on the inventory account, so a copy would count it twice. Void debit note${cancelledBy.length > 1 ? "s" : ""} ${names} first, then use ${REFUND_OR_CANCEL} on ${number}.`
+      ? `The cost of the inventory items on ${number} is still on the inventory account, so a copy would count it twice. Cancel debit note${cancelledBy.length > 1 ? "s" : ""} ${names} first, then use ${REFUND_OR_CANCEL} on ${number}.`
       : null;
     const blocked = copyObstacle(businessId, userId, sqlite, side, invoice) ?? inStock;
     return { question: null, outcomes: [{ choice: "copy", way: "none", lines: blocked ? [] : [`${number} stays cancelled with ${s.note}${cancelledBy.length > 1 ? "s" : ""} ${names}. ${opens}`, ...goesToCopy(cancelledBy.reduce((sum, note) => sum + (getCreditState(sqlite, s.party, "note", note.id)?.unallocatedMinor ?? 0), 0)), ...toCopy], blocked, ...noteLinks(side, cancelledBy), reasonRequired: true }] };
@@ -322,7 +322,7 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
   ];
   const waiting = waitingFor(sqlite, side, invoice);
   // That an earlier credit note stands in the way of a void is no news beside a note for the rest.
-  const cantVoid = noVoid && !(side === "sales" && invoice.notes.length) ? `${number} can't be voided, because ${noVoid.because}.` : "";
+  const cantVoid = noVoid && !(side === "sales" && invoice.notes.length) ? `${number} can't be cancelled, because ${noVoid.because}.` : "";
   const noteNumbers = shortList(invoice.notes.map((note) => note.number));
   const several = invoice.notes.length > 1;
   const outcome = (choice: CancelChoice, way: CancelWay): CancelOutcome => {
@@ -331,7 +331,7 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
     const blocked = (way === "note" ? noNote?.message : null) ?? (choice === "copy" ? copyObstacle(businessId, userId, sqlite, side, invoice) : null) ?? null;
     if (blocked) return { choice, way, lines: cantVoid ? [cantVoid] : [], blocked, ...noteLinks(side, invoice.notes), reasonRequired: false };
     const first = way === "void"
-      ? invoice.notes.length ? `${number} and ${s.note}${several ? "s" : ""} ${noteNumbers} are voided. They stay in the list and no longer count.` : `${number} is voided. ${NO_LONGER_COUNTS}`
+      ? invoice.notes.length ? `${number} and ${s.note}${several ? "s" : ""} ${noteNumbers} are cancelled. They stay in the list and no longer count.` : `${number} is cancelled. ${NO_LONGER_COUNTS}`
       : invoice.notes.length ? `${side === "sales" ? "A credit note" : "A debit note"} for the rest, ${money(leftMinor)}, is issued today. ${s.note.charAt(0).toUpperCase()}${s.note.slice(1)}${several ? "s" : ""} ${noteNumbers} for ${money(invoice.notedMinor)} ${several ? "stay" : "stays"}.${cantVoid && ` ${cantVoid}`}`
       : `${side === "sales" ? "A credit note" : "A debit note"} for the full ${money(invoice.totalMinor)} is issued today.${cantVoid && ` ${cantVoid}`}`;
     const goods = choice === "copy" ? toCopy

@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-phase-9-")),
@@ -285,6 +286,7 @@ test("Phase 9 Purchases, inventory valuation, reports, and isolation", async (su
 test("Phase 9 backup v2 preserves fiscal/base currency configuration and excludes provider execution secrets", async () => {
   const portable = createBusiness({ name: "Phase 9 Portable Business", country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 7 }, adminId);
   changeBaseCurrency(portable.id, adminId, "USD");
+  setOtherCurrencies(getBusinessDb(portable.id, adminId).sqlite);
   saveCurrency(portable.id, adminId, { code: "KWD", name: "Kuwaiti Dinar", symbol: "KD", minorUnit: 3, isActive: true });
   saveExchangeRate(portable.id, adminId, { currencyCode: "EUR", rateDate: "2036-01-01", rateToBase: "1.090000", source: "Manual", sourceReference: "Portable backup fixture" });
   const backup = await exportBusinessBackup(portable.id, adminId);

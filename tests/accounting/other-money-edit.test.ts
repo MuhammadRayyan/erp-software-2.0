@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 // Other money and transfers: only sales and purchases reach the VAT records, a
 // posted one is changed under its number (the old entry reversed on its own
@@ -46,6 +47,7 @@ let made = 0;
 function books() {
   const b = createBusiness({ name: `Other money ${++made} LLC`, country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, u).id;
   const { sqlite } = getBusinessDb(b, u);
+  setOtherCurrencies(sqlite);
   sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 1, default_supply_emirate = 'dubai'").run();
   const pluck = <V>(sql: string, ...params: unknown[]) => sqlite.prepare(sql).pluck().get(...params) as V;
   const all = (sql: string, ...params: unknown[]) => sqlite.prepare(sql).all(...params) as Record<string, any>[];
@@ -182,7 +184,7 @@ test("a posted expense is changed under its number: ledger, VAT, project and ban
   // Void takes back what stands, and nothing more.
   T.voidBankTransaction(b, u, id);
   assert.deepEqual([balance(second.ledger), balance(EQUITY), vat(id).sum], [0, 0, [0, 0]]);
-  assert.throws(() => edit(id, { description: "x" }), /A void receipt can’t be edited\. Duplicate it instead\./);
+  assert.throws(() => edit(id, { description: "x" }), /A cancelled receipt can’t be edited\. Duplicate it instead\./);
   agrees();
 });
 
@@ -349,7 +351,7 @@ test("a transfer from euros to dirhams, edited and voided: the exchange result g
   setFinancialLockDate(b, u, null);
   X.voidBankTransfer(b, u, id);
   assert.deepEqual(books4(), [0, 0, 0, 0, 0]);
-  assert.throws(() => X.updateBankTransfer(b, u, id, now()), /A void transfer can’t be edited/);
+  assert.throws(() => X.updateBankTransfer(b, u, id, now()), /A cancelled transfer can’t be edited/);
   const copy = X.bankTransferToInput(X.getBankTransfer(b, u, id)!, { copy: true });
   assert.deepEqual([copy.version, copy.date, copy.amount, copy.toAmount, copy.reference, copy.description], [undefined, getBusinessTodayIso(), "430.00", "100.00", "", "To dirhams"]);
   agrees();

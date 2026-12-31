@@ -14,6 +14,8 @@ import { differingSupplyEmirate } from "@/modules/tax/tax-entry-service";
 import { requireModule } from "@/core/permissions/require-module";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
+import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
+import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { salesTaxCodesForEdit } from "@/modules/tax/uae-vat-config";
@@ -73,6 +75,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
       customers={customers.map(({ id, name, isActive }) => ({ id, name, isActive }))}
       invoices={invoices.map((invoice) => ({ id: invoice.id, invoiceNumber: invoice.invoiceNumber, customerId: invoice.customerId, balanceMinor: invoice.balanceMinor, currencyCode: invoice.currencyCode, minorUnit: minorUnits.get(invoice.currencyCode) ?? 2, exchangeRateToBase: invoice.exchangeRateToBase, exchangeRateDate: invoice.exchangeRateDate, exchangeRateSource: invoice.exchangeRateSource }))}
       salesAccounts={accounts.map(({ id, name }) => ({ id, name }))}
+      defaultSalesAccountId={defaultInvoiceLineAccountId(sqlite, "sales", getFormDefaults(businessId, user.id, "sales-credit-note").defaultSalesAccountId)}
       taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects}
       currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "sales_invoice")}

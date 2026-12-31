@@ -326,7 +326,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
   beforeVoidLine(sqlite, line, locationId) {
     const balance = getStockBalance(sqlite, line.item_id, locationId);
     if (balance.quantityMicros < line.quantity_micros) {
-      throw new Error("Cannot void this goods receipt because the stock has already been consumed.");
+      throw new Error("Cannot cancel this goods receipt because the stock has already been consumed.");
     }
   },
   afterStockChanged(sqlite, invoiceIds) {

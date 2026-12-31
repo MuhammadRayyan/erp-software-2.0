@@ -23,7 +23,7 @@ const PAYMENTS = {
     postedNotice: "Payment posted",
     updateFailed: "The payment could not be updated.",
     createFailed: "The payment could not be posted.",
-    voidFailed: "The payment could not be voided.",
+    voidFailed: "The payment could not be cancelled.",
     submitFailed: "The payment could not be submitted.",
     deleteFailed: "The draft payment could not be deleted.",
   },

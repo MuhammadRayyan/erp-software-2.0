@@ -262,7 +262,7 @@ export async function voidPayslipAction(businessId: string, id: string): Promise
     voidPayslip(businessId, user.id, id);
     refreshMoney(businessId);
     return {};
-  } catch (error) { return failed(error, "The payslip could not be voided."); }
+  } catch (error) { return failed(error, "The payslip could not be cancelled."); }
 }
 
 export async function deleteDraftPayslipAction(businessId: string, id: string): Promise<ActionResult> {
@@ -361,7 +361,7 @@ export async function voidAdvanceAction(businessId: string, id: string): Promise
     voidAdvance(businessId, user.id, id);
     refreshMoney(businessId);
     return {};
-  } catch (error) { return failed(error, "The advance could not be voided."); }
+  } catch (error) { return failed(error, "The advance could not be cancelled."); }
 }
 
 export async function deleteDraftAdvanceAction(businessId: string, id: string): Promise<ActionResult> {
@@ -402,7 +402,7 @@ export async function voidAdvanceRepaymentAction(businessId: string, repaymentId
     voidAdvanceRepayment(businessId, user.id, repaymentId);
     refreshMoney(businessId);
     return {};
-  } catch (error) { return failed(error, "The repayment could not be voided."); }
+  } catch (error) { return failed(error, "The repayment could not be cancelled."); }
 }
 
 // Salary payments
@@ -461,7 +461,7 @@ export async function voidSalaryPaymentAction(businessId: string, id: string): P
     voidSalaryPayment(businessId, user.id, id);
     refreshMoney(businessId);
     return {};
-  } catch (error) { return failed(error, "The salary payment could not be voided."); }
+  } catch (error) { return failed(error, "The salary payment could not be cancelled."); }
 }
 
 export async function deleteDraftSalaryPaymentAction(businessId: string, id: string): Promise<ActionResult> {

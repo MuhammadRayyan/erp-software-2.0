@@ -122,7 +122,7 @@ test("a receipt voided the old way stays with its pair of entries", async () => 
     reverseTransaction(sqlite, { originalSourceType: "receipt", originalSourceId: id, reversalSourceType: "receipt_void", reversalSourceId: id, date: "2026-05-10", description: "Void" });
     sqlite.prepare("UPDATE receipts SET document_status = 'void', voided_at = '2026-05-10' WHERE id = ?").run(id);
   })();
-  assert.throws(() => deletePostedDocument(b, u, "receipt", id), /was voided when a void was still an entry of its own/);
+  assert.throws(() => deletePostedDocument(b, u, "receipt", id), /was cancelled when that was still an entry of its own/);
   for (const day of ["2026-03-31", "2026-04-30", "2026-05-31"]) assert.equal(getReceivablesAging(b, u, day).tieOut.differenceMinor, 0);
   assert.deepEqual([pluck("SELECT COUNT(*) FROM receipts"), pluck("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?", id), pluck("SELECT COUNT(*) FROM document_history")], [1, 2, 0]);
 });

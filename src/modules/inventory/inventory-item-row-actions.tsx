@@ -69,8 +69,8 @@ export function InventoryItemRowActions({
             </DetourLink>
           </DropdownMenuItem>}
           {inStock && <DropdownMenuItem permission="view" permissionModule="inventory" asChild>
-            <Link href={`/b/${businessId}/reports/inventory-movement?itemId=${itemId}`}>
-              <BarChart3 className="size-4 text-muted-foreground" /> Stock movement report
+            <Link href={`/b/${businessId}/reports/inventory-movement?itemId=${itemId}&dateFrom=`}>
+              <BarChart3 className="size-4 text-muted-foreground" /> Stock movement
             </Link>
           </DropdownMenuItem>}
           {canEdit && <DropdownMenuSeparator />}

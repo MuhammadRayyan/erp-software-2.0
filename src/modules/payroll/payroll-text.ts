@@ -21,7 +21,7 @@ export const ledgerText = {
   /** Gratuity on a payslip: the part set aside before, and the rest. */
   fromSetAside: "from what was set aside",
   aboveSetAside: "above what was set aside",
-  voided: (text: string) => `${text}, voided`,
+  voided: (text: string) => `${text}, cancelled`,
   undone: (text: string) => `${text}, undone`,
 };
 

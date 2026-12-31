@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { and, eq, notInArray } from "drizzle-orm";
 import { getSystemDb } from "@/core/db/system";
 import { userBusinessPreferences } from "@/core/db/system-schema";
@@ -46,7 +47,7 @@ function assertMembership(businessId: string, userId: string): void {
  * inside server components; the call is cached per-request by React's
  * `cache()` wrapping the `getSystemDb` provider.
  */
-export function listPreferences(businessId: string, userId: string): Record<string, string> {
+export const listPreferences = cache((businessId: string, userId: string): Record<string, string> => {
   assertMembership(businessId, userId);
   const rows = getSystemDb()
     .select({ key: userBusinessPreferences.key, value: userBusinessPreferences.value })
@@ -56,7 +57,7 @@ export function listPreferences(businessId: string, userId: string): Record<stri
   const out: Record<string, string> = {};
   for (const row of rows) out[row.key] = row.value;
   return out;
-}
+});
 
 /**
  * Upsert up to `MAX_PAIRS_PER_WRITE` preference keys atomically. Each

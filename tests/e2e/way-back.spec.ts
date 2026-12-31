@@ -268,10 +268,12 @@ test("Duplicate opens the copy's form at once, and signing in leads to the whole
 
 test("what follows the supplier and the rate by itself leaves text alone that is put back", async ({ page }) => {
   const { getSystemSqlite } = await import("../../src/core/db/system");
+  const { setOtherCurrencies } = await import("../../src/modules/currency/exchange-rate");
   const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
   const { updateTaxSettings } = await import("../../src/modules/tax/tax-settings-service");
   const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
   const business = own.base.replace("/b/", "");
+  setOtherCurrencies(business, admin, true);
   updateTaxSettings(business, admin, { vatRegistered: true, trn: "100000000000003", vatRegistrationEffectiveDate: "2020-01-01", defaultSupplyEmirate: "dubai" } as never);
   createSupplier(business, admin, { name: "Abroad supplier", countryCode: "US", isActive: true } as never);
 
@@ -302,10 +304,12 @@ test("what follows the supplier and the rate by itself leaves text alone that is
 
 test("a rate typed beside an invoice goes along to the full form", async ({ page }) => {
   const { getSystemSqlite } = await import("../../src/core/db/system");
+  const { setOtherCurrencies } = await import("../../src/modules/currency/exchange-rate");
   const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
   const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
   const today = new Date().toISOString().slice(0, 10);
   const line = { itemId: "", description: "Dollars", quantity: "1", unitPrice: "100.00", taxCodeId: "tax-out-of-scope", projectId: "", discountType: "none", discountValue: "0", salesAccountId: read("SELECT id FROM accounts WHERE type = 'income' LIMIT 1") };
+  setOtherCurrencies(own.base.replace("/b/", ""), admin, true);
   createInvoice(own.base.replace("/b/", ""), admin, { customerId: own.customerId, invoiceDate: today, dueDate: today, currencyCode: "USD", lines: [line] } as never, "post");
   await page.goto(`${own.base}/sales/invoices/${read("SELECT id FROM sales_invoices WHERE currency_code = 'USD'")}`);
   await page.getByRole("button", { name: "Record receipt", exact: true }).click();
@@ -390,11 +394,11 @@ test("a list opened while a new form is still starting stays open", async ({ pag
     await cdp.send("Emulation.setCPUThrottlingRate", { rate });
     for (let round = 0; round < 3; round++) {
       await page.goto(`${own.base}/sales/invoices/new`, { waitUntil: "domcontentloaded" });
-      const account = page.getByLabel("Line 1 sales account", { exact: true });
-      await account.click();
-      await expect(account).toHaveAttribute("aria-expanded", "true");
+      const tax = page.getByLabel("Default tax", { exact: true });
+      await tax.click();
+      await expect(tax).toHaveAttribute("aria-expanded", "true");
       await page.waitForTimeout(1_000);
-      await expect(account).toHaveAttribute("aria-expanded", "true");
+      await expect(tax).toHaveAttribute("aria-expanded", "true");
     }
   }
 });

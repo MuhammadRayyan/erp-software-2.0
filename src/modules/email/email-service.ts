@@ -249,7 +249,7 @@ export async function sendEmail(
 export function listSentEmails(
   businessId: string,
   userId: string,
-  filter?: { relatedEntityType?: string; relatedEntityId?: string },
+  filter?: { relatedEntityType?: string; relatedEntityId?: string; /** Only the newest few. */ take?: number },
 ): SentEmailRow[] {
   const { sqlite } = getBusinessDb(businessId, userId);
   const where: string[] = [];
@@ -274,8 +274,13 @@ export function listSentEmails(
        ORDER BY created_at DESC
        LIMIT 200`,
     )
-    .all(...values) as SentEmailSqlRow[];
-  return rows.filter(row => canReadEmail(businessId, userId, row)).map(toRow);
+    .iterate(...values) as Iterable<SentEmailSqlRow>;
+  const readable: SentEmailRow[] = [];
+  for (const row of rows) {
+    if (canReadEmail(businessId, userId, row)) readable.push(toRow(row));
+    if (readable.length === filter?.take) break;
+  }
+  return readable;
 }
 
 /**

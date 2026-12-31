@@ -245,7 +245,7 @@ test("a bill whose goods are in stock: due date, reference and wording can chang
   const id = post("purchases", lines, { invoiceDate: today, dueDate: today });
   const receipt = idOf(goods.saveGoodsReceipt(b, u, { supplierId, purchaseInvoiceId: id, date: today, locationId: location, lines: get("purchases", id).lines.map((row, index) => ({ itemId: item, description: row.description, quantity: index ? "2" : "4", unitCost: "10", purchaseInvoiceLineId: row.id })) } as never, "post"));
   const number = pluck<string>("SELECT receipt_number FROM goods_receipts WHERE id = ?", receipt);
-  const lock = `Goods receipt ${number} moved stock for this purchase invoice. ${HELD} For the rest, void the goods receipt first.`;
+  const lock = `Goods receipt ${number} moved stock for this purchase invoice. ${HELD} For the rest, cancel the goods receipt first.`;
   assert.equal(get("purchases", id).editLock?.text, lock);
   const links = () => rows("SELECT gl.quantity_micros AS received, pl.quantity_micros AS billed FROM goods_receipt_lines gl INNER JOIN purchase_invoice_lines pl ON pl.id = gl.purchase_invoice_line_id WHERE gl.goods_receipt_id = ? ORDER BY gl.position", receipt);
   const stock = () => rows("SELECT * FROM inventory_movements ORDER BY id");

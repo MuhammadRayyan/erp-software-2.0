@@ -1,7 +1,7 @@
 import "server-only";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
-import { listAccounts } from "@/modules/accounting/services/account-service";
+import { offeredAccounts } from "@/modules/accounting/services/account-service";
 import { accountFits, accountsForUse } from "@/modules/accounting/services/account-use-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
@@ -35,7 +35,7 @@ export function getBankTransactionFormData(businessId: string, userId: string, p
     // Only of the currencies of the accounts, so usually none.
     rates: getCurrencySettings(businessId, userId).rates.filter((rate) => currencies.has(rate.currency_code))
       .map((rate) => ({ id: rate.id, currencyCode: rate.currency_code, rateDate: rate.rate_date, rateToBase: rate.rate_to_base, source: rate.source, sourceReference: rate.source_reference })),
-    counterAccounts: listAccounts(businessId, userId).filter((a) => usedAccounts.includes(a.id) || (a.isActive && accountFits("bank_transaction", forUse.get(a.id)!)))
+    counterAccounts: offeredAccounts(businessId, userId, usedAccounts).filter((a) => usedAccounts.includes(a.id) || (a.isActive && accountFits("bank_transaction", forUse.get(a.id)!)))
       .map((a) => ({ id: a.id, name: a.name, type: a.type })),
     taxCodes: getActiveTaxCodes(businessId, userId, used("tax_code_id")).filter((code) => code.vatCategory),
     projects: listProjectOptions(businessId, userId, used("project_id")).map((p) => ({ id: p.id, code: p.code, name: p.name })),

@@ -1,5 +1,7 @@
+import { openWithPeriod } from "@/modules/reports/report-start";
 import { Fragment } from "react";
 import { ReportFilter, ReportFilterBar } from "@/components/reports/report-filter-bar";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { ReportPeriod } from "@/components/reports/report-period";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { LaterEntries, ReportBody } from "@/components/reports/report-notes";
@@ -16,11 +18,9 @@ import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjects } from "@/modules/projects/project-service";
 import { listSuppliers } from "@/modules/suppliers/supplier-service";
 import { BROUGHT_FORWARD } from "@/modules/reports/report-periods";
-import { countLaterLedgerEntries, getLedgerByAccount, ledgerFilters, ledgerWords } from "@/modules/reports/report-service";
-import { listSavedReports } from "@/modules/reports/saved-report-service";
+import { countLaterLedgerEntries, getLedgerByAccount, hasEarlierVersions, ledgerFilters, ledgerWords } from "@/modules/reports/report-service";
 import { Select } from "@/components/ui/select";
 import { BackLink } from "@/components/back-link";
-import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 import { ListPagination } from "@/components/list-pagination";
 import { pageGroups, REPORT_PAGE_SIZE } from "@/lib/page-rows";
 
@@ -36,7 +36,7 @@ export default async function GeneralLedgerPage({
     party?: string;
     customerId?: string;
     projectId?: string;
-    viewId?: string;
+    earlier?: string;
     page?: string;
     pageSize?: string;
   }>;
@@ -45,12 +45,12 @@ export default async function GeneralLedgerPage({
   const query = await searchParams;
   const filters = ledgerFilters(query);
   const { user, access } = await requireModule(businessId, "financials");
+  openWithPeriod(access.business, user.id, "general-ledger", query);
   const accounts = listAccounts(businessId, user.id);
   const projects = access.modules.includes("projects") ? listProjects(businessId, user.id) : [];
   // Balances run over every line; the page shows a part of them.
   const { groups, info, searchParams: pageParams } = pageGroups(getLedgerByAccount(businessId, user.id, filters), (account) => account.entries, query);
   const links = openableLinks(businessId, user.id);
-  const savedViews = listSavedReports(businessId, user.id, "general_ledger");
   const from = validIsoDate(filters.dateFrom);
   const money = (minor: number) => formatMoney(minor, access.business.currency);
   const amount = (minor: number) => (minor ? money(minor) : "—");
@@ -59,20 +59,6 @@ export default async function GeneralLedgerPage({
     <div className="page-container">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
       <PageHeader title="General ledger">
-        <SavedReportToolbar
-          businessId={businessId}
-          reportType="general_ledger"
-          currentConfig={{
-            dateFrom: filters.dateFrom ?? "",
-            dateTo: filters.dateTo ?? "",
-            accountId: filters.accountId ?? "",
-            party: filters.party,
-            projectId: filters.projectId ?? "",
-          }}
-          savedViews={savedViews}
-          activeViewId={query.viewId}
-          basePath={`/b/${businessId}/reports/general-ledger`}
-        />
         <ReportExportButtons businessId={businessId} report="general-ledger" />
       </PageHeader>
       <ReportFilterBar>
@@ -113,6 +99,7 @@ export default async function GeneralLedgerPage({
             />
           </ReportFilter>
         )}
+        {hasEarlierVersions(businessId, user.id) && <CheckboxField name="earlier" value="1" defaultChecked={Boolean(filters.earlier)} label="Show earlier versions" className="no-print h-9" />}
       </ReportFilterBar>
       <ReportBody query={filters}>
         {groups.length ? (

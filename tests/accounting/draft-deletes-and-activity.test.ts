@@ -196,7 +196,7 @@ test("money and stock: each change is logged once, with what it was", () => {
     ["created", "bank_transaction", `Created draft bank transaction ${draft}: money out AED 105.00`],
     ["updated", "bank_transaction", `Updated draft bank transaction ${draft}: money out AED 90.00`],
     ["posted", "bank_transaction", `Posted bank transaction ${name}: money out AED 90.00`],
-    ["voided", "bank_transaction", `Voided bank transaction ${name}`],
+    ["voided", "bank_transaction", `Cancelled bank transaction ${name}`],
   ]);
   fails(() => banking.voidBankTransaction(businessId, userId, id), /Only a posted/);
   fails(() => banking.saveBankTransaction(businessId, userId, spend("10.00", { bankAccountId: randomUUID() }), "post"), /active bank account/);

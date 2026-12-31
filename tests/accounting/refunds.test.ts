@@ -142,7 +142,7 @@ test("one refund pays back an overpayment and a credit note: a line for each, on
   assert.throws(() => receipts.voidReceipt(b, u, receipt.id), /Delete the refund first/);
   refunds.voidRefund(b, u, "customer", created.id);
   assert.deepEqual([left("customer", "payment", receipt.id), left("customer", "note", note), balance(main.ledger) - before], [20_000, 12_000, 0]);
-  assert.match(summaries(note).at(-1)!, /^Voided refund PAY-\d+ \(AED 100\.50\)/);
+  assert.match(summaries(note).at(-1)!, /^Cancelled refund PAY-\d+ \(AED 100\.50\)/);
   assert.throws(() => refunds.voidRefund(b, u, "customer", created.id), /Only a posted refund/);
 });
 
@@ -252,7 +252,7 @@ test("a posted refund is edited like a receipt: reversed on its own date and pos
   assert.throws(() => refunds.updateRefund(b, u, "customer", id, { ...changed, version: undefined, amount: undefined, lines: [from("payment", two.id, "80.01")] }), /Only AED 80\.00/);
   assert.deepEqual([left("customer", "payment", one.id), left("customer", "payment", two.id)], [10_000, 0]);
   refunds.voidRefund(b, u, "customer", id);
-  assert.throws(() => refunds.updateRefund(b, u, "customer", id, changed), /void refund cannot be edited/);
+  assert.throws(() => refunds.updateRefund(b, u, "customer", id, changed), /cancelled refund cannot be edited/);
 
   const abroad = pays(who, "50.00", [], usd("3.600000"));
   const kept = refund("customer", [from("payment", abroad.id, "20.00")], usd("3.672500"));

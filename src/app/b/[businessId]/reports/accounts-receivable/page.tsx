@@ -25,7 +25,7 @@ export default async function AccountsReceivablePage({
   const minorUnits = new Map(settings.currencies.map((currency) => [currency.code, currency.minor_unit]));
   return <div className="page-container">
     <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
-    <PageHeader title="Accounts receivable"><ReportExportButtons businessId={businessId} report="accounts-receivable" /></PageHeader>
+    <PageHeader title="Customers who owe you"><ReportExportButtons businessId={businessId} report="accounts-receivable" /></PageHeader>
     <AgingReportView businessId={businessId} userId={user.id} side="receivable" report={report} baseCurrency={access.business.currency} minorUnits={minorUnits} query={query} changedRevaluations={changedRevaluations} />
   </div>;
 }

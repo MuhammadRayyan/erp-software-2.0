@@ -1,3 +1,4 @@
+import type { TradeSaveOptions } from "@/modules/documents/engine/trade-document-engine";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
@@ -105,11 +106,11 @@ export function getSalesProforma(businessId: string, userId: string, proformaId:
   };
 }
 
-export function saveSalesProforma(businessId: string, userId: string, input: SalesProformaInput, intent: SalesProformaIntent, proformaId?: string) {
+export function saveSalesProforma(businessId: string, userId: string, input: SalesProformaInput, intent: SalesProformaIntent, proformaId?: string, options?: Pick<TradeSaveOptions, "copiedCurrency">) {
   const data = salesProformaInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   assertProformaLinks(sqlite, SALES_PROFORMA_SIDE, { partyId: data.customerId, orderId: data.salesOrderId, quoteId: data.salesQuoteId, currencyCode: data.currencyCode }, currentProformaLinks(sqlite, SALES_PROFORMA_SIDE, proformaId));
-  const savedId = saveTradeDocument(salesProformaDocument, businessId, userId, input, intent, proformaId);
+  const savedId = saveTradeDocument(salesProformaDocument, businessId, userId, input, intent, proformaId, options);
   forgetInvoiceOfAnotherParty(sqlite, SALES_PROFORMA_SIDE, savedId);
   return savedId;
 }

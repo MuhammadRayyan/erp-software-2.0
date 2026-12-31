@@ -144,7 +144,7 @@ export function SentEmailTable({
       {
         accessorKey: "status",
         header: "Status",
-        cell: ({ row }: { row: { original: SentEmailRow } }) => <StatusBadge status={row.original.status} />,
+        cell: ({ row }: { row: { original: SentEmailRow } }) => <StatusBadge status={row.original.status} label={row.original.status === "sent" ? "Sent" : undefined} />,
       },
     ],
     [businessId],
@@ -199,7 +199,7 @@ export function SentEmailTable({
       </ListToolbar>
       {hasActiveFilter && (
         <ActiveFiltersRow onClearAll={clearFilters}>
-          {status && <FilterChip onRemove={() => setFilter("status", "")}>Status: {statusLabel(status)}</FilterChip>}
+          {status && <FilterChip onRemove={() => setFilter("status", "")}>Status: {status === "sent" ? "Sent" : statusLabel(status)}</FilterChip>}
           {query && <FilterChip onRemove={() => setFilter("q", "")}>Search: {query}</FilterChip>}
         </ActiveFiltersRow>
       )}

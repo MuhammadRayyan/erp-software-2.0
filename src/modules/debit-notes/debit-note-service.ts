@@ -1,3 +1,4 @@
+import { assertHasLines } from "@/modules/documents/document-lines";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
@@ -229,6 +230,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   const context = getBusinessDb(businessId, userId);
   const existingNote = noteId ? context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get() : undefined;
   const posted = existingNote?.documentStatus === "posted";
+  if (posted || intent === "post") assertHasLines(data.lines);
   if (posted && (existingNote.purchaseInvoiceId ?? null) !== (data.purchaseInvoiceId || null)) {
     assertNoteEditable(context.sqlite, PURCHASE_NOTES, editedNote(existingNote), { posting: "none", invoiceId: data.purchaseInvoiceId || null, partyChanged: false, dateChanged: false, totalMinor: existingNote.totalMinor });
   }
@@ -251,6 +253,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   }
   const rateInput = {
     currencyCode: data.currencyCode ?? "AED",
+    follows: [existingNote?.currencyCode],
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,
@@ -371,7 +374,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     if (noteId) {
       const current = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
       if (!current) throw new Error("Debit note not found.");
-      if (current.documentStatus === "void") throw new Error("A void debit note cannot be edited.");
+      if (current.documentStatus === "void") throw new Error("A cancelled debit note cannot be edited.");
       assertUnchanged(context.sqlite, "debit_notes", noteId, data.version, "debit note");
       keepVersion(context.sqlite, { type: "debit_note", id: noteId, action: "edited", userId });
       if (edit?.change === "figures") assertVatSourceUnlocked(context.sqlite, "debit_note", noteId, current.taxDate);
@@ -572,12 +575,12 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
   const context = getBusinessDb(businessId, userId); 
   const note = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
   if (!note) throw new Error("Debit note not found."); 
-  if (note.documentStatus !== "posted") throw new Error("Only posted debit notes can be voided.");
+  if (note.documentStatus !== "posted") throw new Error("Only posted debit notes can be cancelled.");
   const lock = noteVoidLock(context.sqlite, PURCHASE_NOTES, editedNote(note));
   if (lock) throw new LinkedError(lock.text, lock.links ?? []);
   const now = new Date().toISOString();
   context.sqlite.transaction(() => { 
-    assertDateNotLocked(context.sqlite, note.debitNoteDate, "Debit note void");
+    assertDateNotLocked(context.sqlite, note.debitNoteDate, "Debit note cancelled");
     assertVatSourceUnlocked(context.sqlite, "debit_note", noteId, note.taxDate); 
     keepVersion(context.sqlite, { type: "debit_note", id: noteId, action: "voided" });
     removePosting(context.sqlite, "debit_note", noteId);
@@ -596,7 +599,7 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
       entityType: "debit_note",
       entityId: noteId,
       entityNumber: note.debitNoteNumber,
-      summary: `Voided debit note ${note.debitNoteNumber}`,
+      summary: `Cancelled debit note ${note.debitNoteNumber}`,
       details: { debitNoteNumber: note.debitNoteNumber, totalMinor: note.totalMinor, supplierId: note.supplierId },
       sqlite: context.sqlite,
     });

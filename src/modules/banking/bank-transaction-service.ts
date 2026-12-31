@@ -186,7 +186,7 @@ export function saveBankTransaction(
     `).get(transactionId) as CurrentTransaction | undefined : undefined;
     if (transactionId && !current) throw new Error("Bank transaction not found.");
     if (current) assertUnchanged(sqlite, "bank_transactions", id, data.version, noun);
-    if (current?.document_status === "void") throw new Error(`A void ${noun} can’t be edited. Duplicate it instead.`);
+    if (current?.document_status === "void") throw new Error(`A cancelled ${noun} can’t be edited. Duplicate it instead.`);
     const posted = current?.document_status === "posted";
     if (posted) assertMutationPermission(businessId, userId, scope, "post");
     const post = posted || intent === "post";
@@ -213,6 +213,7 @@ export function saveBankTransaction(
     // the rate (the Central Bank's when VAT applies, else the bank's) and base total.
     const rateInput = {
       currencyCode: bankCurrency.code,
+      follows: [bankCurrency.code],
       exchangeRateToBase: data.exchangeRateToBase,
       exchangeRateDate: data.exchangeRateDate,
       exchangeRateSource: data.exchangeRateSource,
@@ -426,7 +427,7 @@ export function voidBankTransaction(businessId: string, userId: string, transact
       FROM bank_transactions WHERE id = ?
     `).get(transactionId) as { transaction_number: string; document_status: string; statement_line_id: string | null; date: string; tax_date: string } | undefined;
     if (!transaction) throw new Error("Bank transaction not found.");
-    if (transaction.document_status !== "posted") throw new Error("Only a posted bank transaction can be voided.");
+    if (transaction.document_status !== "posted") throw new Error("Only a posted bank transaction can be cancelled.");
     assertDateNotLocked(context.sqlite, transaction.date, "Bank transaction");
     assertVatSourceUnlocked(context.sqlite, "bank_transaction", transactionId, transaction.tax_date);
     releaseStatementMatchesForSource(context.sqlite, "bank_transaction", transactionId);
@@ -441,7 +442,7 @@ export function voidBankTransaction(businessId: string, userId: string, transact
       entityType: "bank_transaction",
       entityId: transactionId,
       entityNumber: transaction.transaction_number,
-      summary: `Voided bank transaction ${transaction.transaction_number}`,
+      summary: `Cancelled bank transaction ${transaction.transaction_number}`,
       sqlite: context.sqlite,
     });
   }).immediate();

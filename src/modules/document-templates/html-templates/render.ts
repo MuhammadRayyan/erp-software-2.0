@@ -46,7 +46,7 @@ function payrollText(htmlTemplate: string, { customerAddress, notes, partyDetail
 /**
  * The page a custom HTML design prints: the template filled in, plus what
  * the template cannot leave out: that a paper no longer counts
- * (CANCELLED, VOID, REPLACED), and TRIAL for a trial account.
+ * (CANCELLED, REPLACED), and TRIAL for a trial account.
  */
 export function composeHtmlTemplate(htmlTemplate: string, data: unknown, settings: unknown): string {
   const template = Handlebars.compile(htmlTemplate);

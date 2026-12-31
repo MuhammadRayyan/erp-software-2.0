@@ -48,7 +48,7 @@ const filterLabels: Record<string, string> = {
   "document:draft": "Draft",
   "document:pending_approval": "Pending approval",
   "document:posted": "Posted",
-  "document:void": "Void",
+  "document:void": "Cancelled",
   "payment:open": "Open (all unsettled)",
   "payment:unpaid": "Unpaid",
   "payment:partially_paid": "Partially paid",
@@ -87,7 +87,7 @@ const CONFIG: InvoiceListTableConfig = {
   totals: { totalLabel: "Total invoiced", balanceLabel: "Balance due", overdueValue: (count) => String(count) },
   postedToast: (count) => `Posted ${count} ${count === 1 ? "invoice" : "invoices"}.`,
   voidDialog: {
-    title: "Void selected invoices",
+    title: "Cancel selected invoices",
     description:
       `They stay in the list and no longer count. Drafts are not affected; delete them separately. For invoices that were paid or emailed, use ${REFUND_OR_CANCEL} on the invoice.`,
     confirmLabel: `${VOID} invoices`,

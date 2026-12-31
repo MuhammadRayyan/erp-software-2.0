@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import { getBusinessDb } from "@/core/db/business";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
+import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
+import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { differingSupplyEmirate } from "@/modules/tax/tax-entry-service";
@@ -40,7 +42,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
   const record = getInvoice(businessId, user.id, invoiceId);
   if (!record) notFound();
   if (record.invoice.documentStatus === "void") {
-    return <div className="page-container"><PageHeader title="Void invoice" description="Void invoices are retained for history and cannot be edited." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
+    return <div className="page-container"><PageHeader title="Cancelled invoice" description="Cancelled invoices are retained for history and cannot be edited." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
   if (record.invoice.documentStatus === "pending_approval") {
     return <div className="page-container"><PageHeader title="Pending approval" description="This sales invoice is awaiting approval. Withdraw or reject it to draft before editing." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
@@ -89,6 +91,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       customers={customers as any}
       paymentTerms={getPaymentTermRules(businessId, user.id, "sales")}
       salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
+      defaultSalesAccountId={defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "sales", getFormDefaults(businessId, user.id, "sales-invoice").defaultSalesAccountId)}
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects}
       items={items.map(({ id, sku, name, description, salesPriceMinor, salesAccountId }) => ({ id, sku, name, description, salesPriceMinor, salesAccountId }))}

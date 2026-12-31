@@ -1,3 +1,4 @@
+import { BULK_ACCOUNT_CHANGE } from "@/modules/accounting/journal-source";
 import { lockDateOf } from "./financial-lock-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { countLabel } from "@/core/format";
@@ -620,7 +621,7 @@ export function recodeSelectedLines(
       const customer = sqlite.prepare("SELECT name FROM customers WHERE id = ?").get(inv.customer_id) as { name: string };
       // Accounts and projects are internal; a tax-code change alters the issued document.
       assertSourceMutable(sqlite, "sales_invoice", invoiceId, payload.action.type === "taxCode" ? "fiscal" : "internal", { businessId, userId });
-      keepVersion(sqlite, { type: "sales_invoice", id: invoiceId, action: "edited", userId, reason: "Find & recode" });
+      keepVersion(sqlite, { type: "sales_invoice", id: invoiceId, action: "edited", userId, reason: BULK_ACCOUNT_CHANGE });
 
       for (const lineId of lineIds) {
         if (payload.action.type === "account") {
@@ -773,7 +774,7 @@ export function recodeSelectedLines(
       assertNoDocumentDiscountForTaxRecode(bill, payload.action.type);
 
       assertDateNotLocked(sqlite, bill.invoice_date, "Recode Transactions");
-      keepVersion(sqlite, { type: "purchase_invoice", id: billId, action: "edited", userId, reason: "Find & recode" });
+      keepVersion(sqlite, { type: "purchase_invoice", id: billId, action: "edited", userId, reason: BULK_ACCOUNT_CHANGE });
       const billTaxCodeIds = (sqlite
         .prepare("SELECT tax_code_id FROM purchase_invoice_lines WHERE purchase_invoice_id = ?")
         .all(billId) as Array<{ tax_code_id: string | null }>)

@@ -5,7 +5,7 @@ import { closedPeriodText, lockDateOf } from "@/modules/accounting/services/fina
 export type VoidHold = { reason: string; links: { text: string; href: string }[] };
 
 /** What makes room for the void: a draft is deleted, a posted document voided. */
-export const putAside = (documents: readonly { isDraft: number }[]) => (documents.every((document) => document.isDraft) ? "Delete" : "Void");
+export const putAside = (documents: readonly { isDraft: number }[]) => (documents.every((document) => document.isDraft) ? "Delete" : "Cancel");
 
 /** `closedPeriodText` for the dates of a list: the lock date is read once. */
 export function closedTexts(sqlite: Database.Database) {

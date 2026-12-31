@@ -230,7 +230,7 @@ export function saveAdvance(businessId: string, userId: string, input: AdvanceIn
   sqlite.transaction(() => {
     const current = data.id ? readAdvance(sqlite, id) : null;
     if (data.id && !current) throw new Error("Advance not found.");
-    if (current?.status === "void") throw new Error("A void advance can't be changed.");
+    if (current?.status === "void") throw new Error("A cancelled advance can't be changed.");
     if (current) {
       assertUnchanged(sqlite, "employee_advances", id, data.version, "advance");
       keepVersion(sqlite, { type: "employee_advance", id, action: "edited", userId });
@@ -318,7 +318,7 @@ function voidHoldOf(businessId: string, sqlite: Sqlite, advance: AdvanceRecord):
     reason: `${advance.advanceNumber} is deducted on ${payslips.map((row) => row.number).join(", ")}. ${putAside(payslips)} or change ${payslips.length === 1 ? "that payslip" : "those payslips"} first.`,
     links: payslips.map(({ id, number }) => ({ text: number, href: `/b/${businessId}/payroll/payslips/${id}` })),
   };
-  if (advance.repaidMinor) return { reason: `${advance.advanceNumber} has a repayment. Void the repayment first.`, links: [] };
+  if (advance.repaidMinor) return { reason: `${advance.advanceNumber} has a repayment. Cancel the repayment first.`, links: [] };
   return null;
 }
 
@@ -328,14 +328,14 @@ export function voidAdvance(businessId: string, userId: string, id: string) {
   sqlite.transaction(() => {
     const advance = readAdvance(sqlite, id);
     if (!advance) throw new Error("Advance not found.");
-    if (advance.status !== "posted") throw new Error("Only a posted advance can be voided.");
+    if (advance.status !== "posted") throw new Error("Only a posted advance can be cancelled.");
     assertNotHeld(voidHoldOf(businessId, sqlite, advance));
     releaseStatementMatchesForSource(sqlite, "employee_advance", id);
     keepVersion(sqlite, { type: "employee_advance", id: id, action: "voided" });
     removePosting(sqlite, "employee_advance", id);
     const now = new Date().toISOString();
     sqlite.prepare("UPDATE employee_advances SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, id);
-    log(businessId, userId, sqlite, "voided", { id, number: advance.advanceNumber, employeeId: advance.employeeId }, "Voided");
+    log(businessId, userId, sqlite, "voided", { id, number: advance.advanceNumber, employeeId: advance.employeeId }, "Cancelled");
   }).immediate();
 }
 
@@ -420,13 +420,13 @@ export function voidAdvanceRepayment(businessId: string, userId: string, repayme
       FROM employee_advance_repayments r INNER JOIN employee_advances a ON a.id = r.advance_id WHERE r.id = ?
     `).get(repaymentId) as { advanceId: string; date: string; status: string; number: string; employeeId: string } | undefined;
     if (!repayment) throw new Error("Repayment not found.");
-    if (repayment.status !== "posted") throw new Error("This repayment is already void.");
+    if (repayment.status !== "posted") throw new Error("This repayment is already cancelled.");
     advanceId = repayment.advanceId;
     assertNotHeld(closedHold(sqlite, repayment.date));
     releaseStatementMatchesForSource(sqlite, "employee_advance_repayment", repaymentId);
     removePosting(sqlite, "employee_advance_repayment", repaymentId);
     sqlite.prepare("UPDATE employee_advance_repayments SET document_status = 'void', voided_at = ? WHERE id = ?").run(new Date().toISOString(), repaymentId);
-    log(businessId, userId, sqlite, "updated", { id: repayment.advanceId, number: repayment.number, employeeId: repayment.employeeId }, "Voided a repayment of");
+    log(businessId, userId, sqlite, "updated", { id: repayment.advanceId, number: repayment.number, employeeId: repayment.employeeId }, "Cancelled a repayment of");
   }).immediate();
   return advanceId;
 }

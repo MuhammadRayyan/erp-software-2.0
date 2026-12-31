@@ -1,3 +1,4 @@
+import { startCurrency } from "@/modules/currency/rates";
 import { nameDraft } from "@/lib/document-name";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { SetupMissing } from "@/components/documents/setup-missing";
@@ -120,7 +121,8 @@ export default async function NewInvoicePage({
     selectedProject?.customerId ??
     (customers.some((customer) => customer.isActive && customer.id === query.customerId) ? query.customerId! : "");
 
-  const documentCurrency = advance?.currencyCode ?? customers.find((customer) => customer.id === selectedCustomerId)?.defaultCurrencyCode ?? access.business.currency;
+  // Money that came in dollars stays in dollars, also while other currencies are off.
+  const documentCurrency = advance?.currencyCode ?? startCurrency(currencySettings.currencies, customers.find((customer) => customer.id === selectedCustomerId)?.defaultCurrencyCode, access.business.currency);
   const selectedCustomer = customers.find((customer) => customer.id === selectedCustomerId);
   const paymentTerms = getPaymentTermRules(businessId, user.id, "sales");
   const due = dueDateFor(today, selectedCustomer, paymentTerms);
@@ -159,6 +161,7 @@ export default async function NewInvoicePage({
           taxDefaults={taxDefaults}
           paymentTerms={paymentTerms}
           salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
+          defaultSalesAccountId={defaultSalesAccount}
           taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
           projects={projects}
           items={items.map(({ id, sku, name, description, salesPriceMinor, salesAccountId }) => ({
@@ -180,7 +183,7 @@ export default async function NewInvoicePage({
           lineCustomFields={lineCustomFields}
           currency={access.business.currency}
           currencies={currencySettings.currencies
-            .filter((entry) => entry.is_active)
+            .filter((entry) => entry.is_active || entry.code === documentCurrency)
             .map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}
           rates={currencySettings.rates.map((entry) => ({
             id: entry.id,

@@ -308,7 +308,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     // 6. Test Delivery Note Guard on Invoice Voiding BEFORE receipts are allocated:
     assert.throws(
       () => voidInvoice(businessId, userId, invoiceId),
-      /moved stock for this sales invoice\. Void the delivery note first/,
+      /moved stock for this sales invoice\. Cancel the delivery note first/,
       "An invoice whose delivery note moved stock can't be voided"
     );
 
@@ -485,7 +485,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     // 5. Guard check: Cannot void bill with active goods receipts
     assert.throws(
       () => voidPurchaseInvoice(businessId, userId, billId),
-      /moved stock for this purchase invoice\. Void the goods receipt first/
+      /moved stock for this purchase invoice\. Cancel the goods receipt first/
     );
 
     // 6. Pay the bill

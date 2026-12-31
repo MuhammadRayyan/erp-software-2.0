@@ -1,3 +1,5 @@
+import { withoutEmptyLines } from "@/modules/documents/empty-lines";
+import { partyStartCurrency } from "@/modules/currency/currency";
 import { FieldInputError } from "@/lib/action-result";
 import { LinkedError } from "@/lib/document-links";
 import type { CancelBlock } from "@/modules/documents/engine/order-cancel";
@@ -92,6 +94,8 @@ export type TradeSaveOptions = {
    * (`SourceAlreadyUsedError`).
    */
   ordersKnown?: readonly string[];
+  /** The currency of the document this new one is a duplicate of: its prices are in it. */
+  copiedCurrency?: string;
 };
 
 /** The quote got another order since this one was started; `orders`: all it has now. */
@@ -490,10 +494,12 @@ function saveWordsOfClosed(config: TradeDocumentConfig, businessId: string, user
     assertCurrentRevision(config, current);
     if (current[config.statusColumn] !== config.statuses.closed) throw new Error(WORDS_ONLY);
     const minorUnit = documentCurrencyMinorUnit(sqlite, current.currency_code as string);
-    const stored = sqlite.prepare(`SELECT item_id, tax_code_id, quantity_micros, unit_price_minor FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ? ORDER BY position`).raw().all(documentId);
+    const stored = sqlite.prepare(`SELECT item_id AS itemId, tax_code_id AS taxCodeId, quantity_micros AS quantity, unit_price_minor AS unitPrice, description FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ? ORDER BY position`).all(documentId) as { itemId: string | null; taxCodeId: string; quantity: number; unitPrice: number; description: string }[];
+    // An empty line of older days is no change: the form no longer sends it.
+    const agreed = withoutEmptyLines(stored).map((line) => [line.itemId, line.taxCodeId, line.quantity, line.unitPrice]);
     const typed = (data.lines as unknown as { itemId?: string; taxCodeId: string; quantity: string; unitPrice: string }[])
       .map((line) => [line.itemId || null, line.taxCodeId, parseQuantityToMicros(line.quantity), parseCurrencyAmountToMinor(line.unitPrice, minorUnit)]);
-    if (data[config.party.field] !== current[config.party.column] || data.date !== current[config.dateColumn] || JSON.stringify(stored) !== JSON.stringify(typed)) throw new Error(WORDS_ONLY);
+    if (data[config.party.field] !== current[config.party.column] || data.date !== current[config.dateColumn] || JSON.stringify(agreed) !== JSON.stringify(typed)) throw new Error(WORDS_ONLY);
     const wording = documentSectionColumns(data);
     updateRow(sqlite, config.table, documentId, {
       [config.expected.column]: (data[config.expected.field] as string) || config.expected.empty,
@@ -553,7 +559,8 @@ export function saveTradeDocument(
   ]);
   if (!party || (!party.is_active && !kept.partyIds.includes(partyId))) throw new Error(config.party.inactiveMessage);
   const rate = resolveRateSnapshot(sqlite, {
-    currencyCode: (input.currencyCode as string | undefined) ?? party.default_currency_code ?? data.currencyCode!,
+    currencyCode: (input.currencyCode as string | undefined) ?? partyStartCurrency(sqlite, party.default_currency_code),
+    follows: [...kept.currencyCodes, options?.copiedCurrency],
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,
@@ -901,7 +908,7 @@ export function reopenTradeDocument(config: TradeDocumentConfig, businessId: str
       if (made) throw new Error(`${label(config)} ${number} is linked to ${made}. Changes are made there.`);
       const delivered = config.deliveredOn?.(sqlite, documentId) ?? [];
       if (delivered.length) {
-        throw new Error(`${andList(delivered.map((note) => note.number))} ${delivered.length === 1 ? "was" : "were"} ${config.module === "sales" ? "delivered" : "received"} on this quote. Change it in a new revision, or void ${delivered.length === 1 ? "it" : "them"} first.`);
+        throw new Error(`${andList(delivered.map((note) => note.number))} ${delivered.length === 1 ? "was" : "were"} ${config.module === "sales" ? "delivered" : "received"} on this quote. Change it in a new revision, or cancel ${delivered.length === 1 ? "it" : "them"} first.`);
       }
     }
     if (cancelled) {

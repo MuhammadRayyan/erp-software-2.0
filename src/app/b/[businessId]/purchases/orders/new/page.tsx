@@ -1,3 +1,4 @@
+import { startCurrency } from "@/modules/currency/rates";
 import { supplierPaperName } from "@/modules/documents/record-names";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
@@ -71,8 +72,7 @@ export default async function NewPurchaseOrderPage({
 
   const documentCurrency =
     sourceQuote?.quote.currencyCode ??
-    suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode ??
-    access.business.currency;
+    startCurrency(currencySettings.currencies, suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode, access.business.currency);
 
   const documentMinorUnit =
     currencySettings.currencies.find((c) => c.code === documentCurrency)?.minor_unit ?? 2;

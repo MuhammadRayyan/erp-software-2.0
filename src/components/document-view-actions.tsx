@@ -300,7 +300,7 @@ export function DocumentViewActions({
         onOpenChange={(open) => {
           if (!open && !pending) setAsking(false);
         }}
-        title={asked && (asked.held ? `${documentNumber} can't be voided now` : `${asked.label}${askedNumber(documentNumber)}${asked.action ? "?" : ""}`)}
+        title={asked && (asked.held ? `${documentNumber} can't be cancelled now` : `${asked.label}${askedNumber(documentNumber)}${asked.action ? "?" : ""}`)}
         description={asked && (asked.held ?? <LinkedText text={asked.description} links={asked.links} />)}
         confirmLabel={asked?.action ? asked.confirmLabel ?? asked.label : null}
         cancelLabel={asked?.held ? undefined : asked?.keep}

@@ -25,9 +25,8 @@ export function getSettlementFormOptions(
     currency: baseCurrency,
     cash: cashInHand(businessId, userId),
     minorUnitOf: (code: string) => minorUnits.get(code) ?? 2,
-    currencies: settings.currencies
-      .filter((currency) => currency.is_active || currency.code === current?.currency_code)
-      .map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit })),
+    // Each of them: an open document or an account may be in one that is not on offer.
+    currencies: settings.currencies.map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit, offered: Boolean(currency.is_active) || currency.code === current?.currency_code })),
     rates: settings.rates.map((rate) => ({ id: rate.id, currencyCode: rate.currency_code, rateDate: rate.rate_date, rateToBase: rate.rate_to_base, source: rate.source, sourceReference: rate.source_reference })),
     // Books from before may have used a ledger account that is no account of its own.
     bankAccounts: keeping(settlementAccounts(getBusinessDb(businessId, userId).sqlite, current?.bank_account_id, owner), current && { id: current.bank_account_id, name: current.bank_account_name, currencyCode: null }),

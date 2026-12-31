@@ -252,7 +252,7 @@ test("money handed back clears an advance, and can be undone", () => {
   assertTied();
   assert.equal(advances.voidAdvanceRepayment(businessId, userId, repayment), advance500);
   assert.equal(advances.getAdvance(businessId, userId, advance500)!.advance.balanceMinor, 5_000);
-  assert.throws(() => advances.voidAdvanceRepayment(businessId, userId, repayment), /already void/);
+  assert.throws(() => advances.voidAdvanceRepayment(businessId, userId, repayment), /already cancelled/);
   assertTied();
 });
 

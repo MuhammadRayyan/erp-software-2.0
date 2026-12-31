@@ -309,8 +309,8 @@ test("import: tracked with opening stock or when the file says so", () => {
 test("migration: on for goods that moved, also with none left, and for goods billed and still to come; off for the others and for services; no figure moves", () => {
   const db = new Database(":memory:");
   migrateBusinessDatabase(db, "fresh");
-  assert.equal(db.prepare("SELECT MAX(version) FROM schema_migrations").pluck().get(), 101);
-  db.exec("ALTER TABLE inventory_items DROP COLUMN track_stock; DELETE FROM schema_migrations WHERE name = 'track_stock'"); // as v100 left it
+  assert.equal(db.prepare("SELECT version FROM schema_migrations WHERE name = 'track_stock'").pluck().get(), 101);
+  db.exec("ALTER TABLE inventory_items DROP COLUMN track_stock; ALTER TABLE business_currency_settings DROP COLUMN other_currencies; DELETE FROM schema_migrations WHERE version > 100"); // as v100 left it
   const add = db.prepare(`INSERT INTO inventory_items (id, name, item_type, unit_id, sales_account_id, inventory_asset_account_id, cost_of_sales_account_id, is_active, created_at, updated_at)
     SELECT ?, ?, ?, (SELECT id FROM units_of_measure LIMIT 1), default_sales_account_id, default_inventory_asset_account_id, default_cost_of_sales_account_id, 1, '', '' FROM business_accounting_settings`);
   const move = db.prepare(`INSERT INTO inventory_movements (id, date, item_id, location_id, movement_type, quantity_delta_micros, unit_cost_micros, value_delta_minor, source_type, source_id, created_at)

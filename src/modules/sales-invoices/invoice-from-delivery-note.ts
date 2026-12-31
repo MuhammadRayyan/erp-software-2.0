@@ -5,7 +5,7 @@ import "server-only";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
-import { getBaseCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, partyStartCurrency } from "@/modules/currency/currency";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { defaultInvoiceLineAccountId, withLineAccount } from "@/modules/documents/engine/document-action-helpers";
 import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
@@ -70,7 +70,7 @@ export function deliveryNoteInvoiceInput(businessId: string, userId: string, del
   const base = getBaseCurrency(sqlite);
   // A note always names a currency, but only its prices say that it was chosen.
   const noteCurrency = noteLines.some((line) => line.unit_price_minor != null) ? String(note.currency_code ?? base.code) : null;
-  const currencyCode = header?.currencyCode ?? noteCurrency ?? customer.currencyCode ?? base.code;
+  const currencyCode = header?.currencyCode ?? noteCurrency ?? partyStartCurrency(sqlite, customer.currencyCode);
   const projectId = String(note.project_id ?? "");
 
   const itemPrice = sqlite.prepare("SELECT sales_price_minor FROM inventory_items WHERE id = ?").pluck();

@@ -1,3 +1,6 @@
+import { accountUses } from "@/modules/accounting/services/account-visibility";
+import { isSummaryAccountVisible } from "@/modules/reports/overview-summary";
+import { BANK_AND_CASH } from "@/modules/banking/words";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
@@ -24,7 +27,7 @@ import {
   type AccountType,
   type ChartGroup,
 } from "../chart-layout";
-import { getBaseCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, idleExchangeAccounts } from "@/modules/currency/currency";
 import { nameKey } from "@/lib/same-name";
 import { accountNamed, insertAccountRow, isNameGivenFor, nextSortOrderInGroup, readAccountGroup, readAccountGroups } from "./account-group-service";
 import { accountFits, accountsForUse } from "./account-use-service";
@@ -106,7 +109,7 @@ const moneyAccountOf = (sqlite: Database.Database, accountId: string) =>
   sqlite.prepare("SELECT name, is_active AS isActive FROM bank_accounts WHERE ledger_account_id = ? AND is_owner = 0 ORDER BY is_active DESC, name LIMIT 1").get(accountId) as { name: string; isActive: number } | undefined;
 
 const keptUnderAccounts = (name: string, accountName: string, verb: string) =>
-  `${isNameGivenFor(name, accountName) ? `${accountName} is kept` : `${name} belongs to ${accountName}`} under Accounts. ${verb} it there.`;
+  `${isNameGivenFor(name, accountName) ? `${accountName} is kept` : `${name} belongs to ${accountName}`} under ${BANK_AND_CASH}. ${verb} it there.`;
 
 /** A new account, last in its group; its type and subtype follow from the group. */
 export function createAccount(businessId: string, userId: string, input: AccountInput) {
@@ -286,11 +289,17 @@ function lineAccountOptions<T extends { id: string; isActive: boolean }>(account
   return [...defaultFirst(accounts.filter((account) => account.isActive), defaultId), ...accounts.filter((account) => !account.isActive && usedIds.includes(account.id))];
 }
 
+/** The accounts a form can offer, in chart order: all but the exchange accounts nobody needs while other currencies are off. */
+export function offeredAccounts(businessId: string, userId: string, usedIds: readonly string[] = []) {
+  const idle = idleExchangeAccounts(getBusinessDb(businessId, userId).sqlite);
+  return listAccounts(businessId, userId).filter((account) => !idle.has(account.id) || usedIds.includes(account.id));
+}
+
 export const getSalesAccountOptions = (businessId: string, userId: string, usedIds: readonly string[] = []) =>
-  lineAccountOptions(listAccounts(businessId, userId).filter((account) => account.type === "income"), defaultLineAccountIds(businessId, userId).sales, usedIds);
+  lineAccountOptions(offeredAccounts(businessId, userId, usedIds).filter((account) => account.type === "income"), defaultLineAccountIds(businessId, userId).sales, usedIds);
 
 export const getExpenseAccountOptions = (businessId: string, userId: string, usedIds: readonly string[] = []) =>
-  lineAccountOptions(listAccounts(businessId, userId).filter((account) => account.type === "expense"), defaultLineAccountIds(businessId, userId).purchase, usedIds);
+  lineAccountOptions(offeredAccounts(businessId, userId, usedIds).filter((account) => account.type === "expense"), defaultLineAccountIds(businessId, userId).purchase, usedIds);
 
 /**
  * What a line of a purchase invoice or debit note can be booked on: the costs,
@@ -323,6 +332,8 @@ export function getAssetAccountOptions(businessId: string, userId: string) {
 export function listAccountsWithBalances(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const inUse = accountsInUse(sqlite);
+  const idle = idleExchangeAccounts(sqlite);
+  const useOf = accountUses(sqlite);
   const rows = sqlite
     .prepare(`
       SELECT a.id, a.name, a.type, a.subtype, a.is_system as isSystem,
@@ -349,7 +360,7 @@ export function listAccountsWithBalances(businessId: string, userId: string) {
       later: number;
     }[];
 
-  return sortByChart(rows, readAccountGroups(sqlite)).map((r) => {
+  return sortByChart(rows.filter((row) => !idle.has(row.id)), readAccountGroups(sqlite)).map((r) => {
     const sign = r.type === "asset" || r.type === "expense" ? 1 : -1;
     return {
       id: r.id,
@@ -360,6 +371,8 @@ export function listAccountsWithBalances(businessId: string, userId: string) {
       isActive: Boolean(r.isActive),
       moneyAccount: Boolean(r.moneyAccount),
       inUse: inUse.get(r.id) ?? null,
+      /** Built in for something this business doesn't use, and nothing was ever booked on it. */
+      unused: !isSummaryAccountVisible({ ...useOf({ id: r.id, subtype: r.subtype, is_system: r.isSystem }), isActive: true, amountMinor: r.balance || r.later }),
       groupId: r.groupId,
       sortOrder: r.sortOrder,
       balanceMinor: addMinor([sign * r.balance]),

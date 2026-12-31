@@ -34,6 +34,7 @@ import { useDocumentFormExtras } from "@/modules/documents/use-document-form-ext
 import { convertToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import {
   DocumentCurrencyFields,
+  offeredCurrencies,
   type DocumentCurrencyFieldsHandle,
   type DocumentCurrencyOption,
   type DocumentRateOption,
@@ -156,7 +157,7 @@ const COPY = {
     chooseCounterpartyHint: "Choose a customer to see their unpaid invoices.",
     advanceTitle: "No open invoices",
     advanceHint: "This customer has no open {currencyCode} invoices. The whole amount stays unused until there is one.",
-    docNumberHeader: "Invoice #",
+    docNumberHeader: "Invoice",
     docTotalHeader: "Invoice total",
     balanceHeader: DOCUMENT_WORDS.balanceDue,
     allocationHeader: DOCUMENT_WORDS.forThisInvoice,
@@ -172,7 +173,7 @@ const COPY = {
     chooseCounterpartyHint: "Choose a supplier to see their unpaid purchase invoices.",
     advanceTitle: "No open purchase invoices",
     advanceHint: "This supplier has no open {currencyCode} purchase invoices. The whole amount stays unused until there is one.",
-    docNumberHeader: "Invoice #",
+    docNumberHeader: "Invoice",
     docTotalHeader: "Invoice total",
     balanceHeader: DOCUMENT_WORDS.balanceDue,
     allocationHeader: DOCUMENT_WORDS.forThisInvoice,
@@ -418,6 +419,10 @@ export function SettlementAllocationForm({
   const holds = (field: HeldMoneyField) => Boolean(editing?.lock?.held.includes(field));
   const heldAmount = holds("amount");
   const heldLines = holds("lines");
+  const currencyOptions = useMemo(
+    () => offeredCurrencies(currencies, [currencyCode, ...documents.filter((doc) => doc.counterpartyId === counterpartyId).map((doc) => doc.currencyCode)]),
+    [currencies, currencyCode, documents, counterpartyId],
+  );
   const filteredDocuments = useMemo(() => documentsOf(documents, counterpartyId, currencyCode), [counterpartyId, documents, currencyCode]);
 
   const { totalAmountMinor, totalAllocatedMinor, unallocatedMinor, isOverAllocated } = useMemo(
@@ -502,7 +507,7 @@ export function SettlementAllocationForm({
     // Their documents may be in another currency than the one chosen now.
     const targetCode = editing?.posted || accountCurrency(selectedBankAccountId) || openForCounterparty.some((doc) => doc.currencyCode === currencyCode)
       ? currencyCode
-      : openForCounterparty[0]?.currencyCode ?? currencyCode;
+      : openForCounterparty[0]?.currencyCode ?? (currencies.some((entry) => entry.code === currencyCode && entry.offered !== false) ? currencyCode : currency);
     rowsByHand.current = false;
     const amount = carryLine(targetCode);
     if (amountByHand.current) spread(amount, documentsOf(documents, newId, targetCode));
@@ -702,7 +707,7 @@ export function SettlementAllocationForm({
             ref={currencyFields}
             saved={Boolean(editing)}
             baseCurrencyCode={currency}
-            currencies={currencies}
+            currencies={currencyOptions}
             rates={rates}
             currencyCode={currencyCode}
             exchangeRateToBase={exchangeRateToBase}

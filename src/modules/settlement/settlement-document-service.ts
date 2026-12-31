@@ -333,7 +333,7 @@ export function voidSettlementDocument<Input, Line extends SettledLine>(
     entityType: definition.entityType,
     entityId: paymentId,
     entityNumber: payment?.number ?? null,
-    summary: `Voided ${definition.recordNoun} ${payment?.number || paymentId}`,
+    summary: `Cancelled ${definition.recordNoun} ${payment?.number || paymentId}`,
     details: { [definition.partyKey]: payment?.party_id },
   });
 }

@@ -579,6 +579,12 @@ export const businessMigrations = [
     name: "track_stock",
     up: migrateTrackStock,
   },
+  {
+    // One switch for other currencies, off for everybody; nothing that is stored changes.
+    version: 102,
+    name: "other_currencies",
+    up: (sqlite) => addColumnIfMissing(sqlite, "business_currency_settings", "other_currencies", "INTEGER NOT NULL DEFAULT 0 CHECK (other_currencies IN (0, 1))"),
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 

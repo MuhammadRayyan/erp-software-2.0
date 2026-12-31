@@ -123,7 +123,7 @@ export function FinancialLockForm({
                 className="w-full"
               />
               <p className="text-xs text-muted-foreground">
-                Nothing dated on or before this date can be added or voided. Only its wording can still be changed.
+                Nothing dated on or before this date can be added or cancelled. Only its wording can still be changed.
               </p>
             </div>
 

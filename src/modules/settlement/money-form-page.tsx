@@ -49,7 +49,7 @@ type Context = {
 /** A form, and the invoice it was opened from. */
 type Loaded = { form: ReactNode; invoice?: { number: string; href: string } };
 
-type FormOptions = { currencies: { code: string }[]; minorUnitOf: (code: string) => number };
+type FormOptions = { currencies: { code: string; offered: boolean }[]; minorUnitOf: (code: string) => number };
 type OpenInvoice = { currencyCode: string; balanceMinor: number };
 
 /** The amount typed so far, unless it was in another currency. */
@@ -64,7 +64,7 @@ const typedRate = (currencyCode: string, date: string, { baseCurrency, query }: 
 function startingValues(context: Context, kind: MoneyKind, options: FormOptions, invoice?: OpenInvoice) {
   const { businessId, userId, baseCurrency, query } = context;
   // A foreign-currency account only settles its own currency, so the form starts in it; else in the one typed so far.
-  const typed = options.currencies.find((entry) => entry.code === query.currency)?.code;
+  const typed = options.currencies.find((entry) => entry.offered && entry.code === query.currency)?.code;
   const account = startingAccount(getBusinessDb(businessId, userId).sqlite, kind, { from: query.bankAccountId, currencyCode: invoice?.currencyCode ?? (query.bankAccountId ? undefined : typed) });
   const currencyCode = invoice?.currencyCode ?? account?.currencyCode ?? typed ?? baseCurrency;
   const foreign = currencyCode !== baseCurrency;

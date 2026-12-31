@@ -94,19 +94,19 @@ export function VoidRepaymentButton({ businessId, repaymentId, held }: {
   const { ask, dialog } = useConfirmDialog();
   return (
     <>
-      <Button permission="delete" type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => ask(held ? { title: "This repayment can't be voided now", description: held, tone: "warning" } : {
-        title: "Void this repayment?",
+      <Button permission="delete" type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => ask(held ? { title: "This repayment can't be cancelled now", description: held, tone: "warning" } : {
+        title: "Cancel this repayment?",
         description: "The amount is owed again.",
-        confirmLabel: "Void repayment",
+        confirmLabel: "Cancel repayment",
         tone: "danger",
         record: repaymentId,
         onConfirm: async () => {
           const result = await saveAnswer(voidAdvanceRepaymentAction(businessId, repaymentId));
           if (result.error) throw new Error(result.error);
-          toast.success("Repayment voided");
+          toast.success("Repayment cancelled");
           router.refresh();
         },
-      })}><Undo2 className="size-3.5" /> Void</Button>
+      })}><Undo2 className="size-3.5" /> Cancel</Button>
       {dialog}
     </>
   );

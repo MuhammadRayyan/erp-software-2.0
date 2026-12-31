@@ -120,7 +120,7 @@ test("amount, date, bank and customer of a posted receipt: the ledger ends as if
   receipts.updateReceipt(b, u, id, terms(right, { amount: "500.00", allocations: [{ invoiceId: second, amount: "500.00" }] }));
   receipts.voidReceipt(b, u, id);
   assert.deepEqual([balance(bank) - start[0], balance(otherBank) - start[1], party("customer_id", right, ar), open(second)], [0, 0, 50_000, 50_000]);
-  assert.throws(() => receipts.updateReceipt(b, u, id, terms(right, { amount: "1.00" })), /void receipt cannot be edited/);
+  assert.throws(() => receipts.updateReceipt(b, u, id, terms(right, { amount: "1.00" })), /cancelled receipt cannot be edited/);
   sound();
 });
 

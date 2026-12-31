@@ -1,6 +1,7 @@
 import { versionInput } from "@/modules/shared/record-version-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
+import { documentLines } from "@/modules/documents/document-lines";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
   moneySchema,
@@ -44,7 +45,7 @@ export const debitNoteInputSchema = z.object({
   date: z.iso.date("Enter a valid debit note date"),
   taxDate: z.union([z.literal(""), z.iso.date("Enter a valid tax date")]).optional().default(""),
   reference: z.string().trim().max(100).optional().default(""),
-  lines: z.array(debitNoteLineSchema).min(1, "Add at least one line").max(100),
+  lines: documentLines(debitNoteLineSchema),
 });
 
 export type DebitNoteInput = z.input<typeof debitNoteInputSchema>;

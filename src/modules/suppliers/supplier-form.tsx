@@ -87,13 +87,13 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
         if (hasEInvoicingError(Object.keys(invalid))) setEInvoicingOpen(true);
         focusFirstInvalidField(invalid, event);
       })}
-      className="space-y-7 max-w-4xl"
+      className="space-y-5 max-w-4xl"
       noValidate
     >
       <UnfinishedBanner unfinished={form.unfinished} />
       {serverError && <FormError message={serverError} />}
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Primary details</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
@@ -115,12 +115,12 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
         </div>
       </section>
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Address</h2>
         <div className="mt-5"><PartyAddressFields form={form} /></div>
       </section>
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Additional options</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <PaymentTermField control={control} setValue={form.setValue} rules={paymentTerms} initialDays={initial?.paymentTermsId ? 0 : Number(initial?.paymentTermsDays ?? 0)} />
@@ -138,7 +138,7 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
       {(eInvoicingActive || eInvoicingOpen) && <details
         open={eInvoicingOpen}
         onToggle={(event) => setEInvoicingOpen(event.currentTarget.open)}
-        className="group border-b border-border pb-7"
+        className="form-section group"
       >
         <summary className="cursor-pointer text-base font-semibold text-foreground select-none">
           E-invoicing
@@ -147,7 +147,7 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
       </details>}
 
       {customFields.length > 0 && (
-        <section className="border-b border-border pb-7">
+        <section className="form-section">
           <h2 className="text-base font-semibold">Custom fields</h2>
           <CustomFieldInputs
             definitions={customFields}
@@ -161,7 +161,7 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
 
       <DocumentFormFooter {...(onCancel ? { onCancel } : { cancelHref })}>
         <Button permission={"save"} type="submit" loading={isSubmitting}>
-          {supplierId ? "Save changes" : "Save supplier"}
+          {supplierId ? "Save changes" : "Save"}
         </Button>
       </DocumentFormFooter>
     </form>

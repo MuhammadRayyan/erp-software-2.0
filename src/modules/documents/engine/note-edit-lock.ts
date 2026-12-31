@@ -31,9 +31,9 @@ const notePeriodLock = (sqlite: Sqlite, side: NoteSide, note: EditedNote) =>
   });
 
 function belongsTo(sqlite: Sqlite, side: NoteSide, invoiceId: string | null) {
-  if (!invoiceId) return { text: `This note belongs to no ${side.invoiceLabel}. To put it on one, void it and make a new one.`, links: [] };
+  if (!invoiceId) return { text: `This note belongs to no ${side.invoiceLabel}. To put it on one, cancel it and make a new one.`, links: [] };
   const number = sqlite.prepare(`SELECT ${side.order.invoiceNumber} FROM ${side.order.invoices} WHERE id = ?`).pluck().get(invoiceId) as string;
-  return { text: `This note belongs to ${number}. For another invoice, void it and make a new one.`, links: [{ number, path: `${side.party === "customer" ? "sales" : "purchases"}/invoices/${invoiceId}` }] };
+  return { text: `This note belongs to ${number}. For another invoice, cancel it and make a new one.`, links: [{ number, path: `${side.party === "customer" ? "sales" : "purchases"}/invoices/${invoiceId}` }] };
 }
 
 const minorUnitOf = (sqlite: Sqlite, currencyCode: string) => sqlite.prepare("SELECT minor_unit FROM currencies WHERE code = ?").pluck().get(currencyCode) as number;
@@ -93,5 +93,5 @@ export function noteVoidLock(sqlite: Sqlite, side: NoteSide, note: EditedNote): 
   if (!copy) return null;
   const { number, left } = sqlite.prepare(`SELECT i.${side.order.invoiceNumber} AS number, i.total_minor - COALESCE((SELECT SUM(n.total_minor) FROM ${side.notes} n WHERE n.${side.invoiceColumn} = i.id AND n.document_status = 'posted' AND n.id <> ?), 0) AS left
     FROM ${side.order.invoices} i WHERE i.id = ?`).get(note.id, note.invoiceId) as { number: string; left: number };
-  return left > 0 ? { text: `${number} has a corrected copy, ${copy.number}. Void or delete ${copy.number} first.`, links: [{ number: copy.number, path: `${side.party === "customer" ? "sales" : "purchases"}/invoices/${copy.id}` }], because: `${number} has a corrected copy` } : null;
+  return left > 0 ? { text: `${number} has a corrected copy, ${copy.number}. Cancel or delete ${copy.number} first.`, links: [{ number: copy.number, path: `${side.party === "customer" ? "sales" : "purchases"}/invoices/${copy.id}` }], because: `${number} has a corrected copy` } : null;
 }

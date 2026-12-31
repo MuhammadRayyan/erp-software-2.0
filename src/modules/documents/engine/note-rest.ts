@@ -144,7 +144,7 @@ export type NoteStart = {
 
 /** Why the rest of an invoice can't be worked out, and what to do. */
 export const restUnclear = (note: "credit note" | "debit note") =>
-  `Its ${note}s take off more at one VAT rate than the invoice has there, so the rest can't be worked out. Void them first, or make a new ${note} yourself.`;
+  `Its ${note}s take off more at one VAT rate than the invoice has there, so the rest can't be worked out. Cancel them first, or make a new ${note} yourself.`;
 
 export function noteStart(sqlite: Sqlite, side: NoteSide, invoiceId: string): NoteStart {
   const invoice = invoiceSource(sqlite, side, invoiceId);

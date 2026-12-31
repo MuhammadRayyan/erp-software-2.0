@@ -17,7 +17,7 @@ import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } fr
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { exportDocumentListAction } from "@/modules/documents/lists/document-list-actions";
 import type { DocumentListPage } from "@/modules/documents/lists/document-list-query";
-import { journalSourceLabel } from "../journal-source";
+import { ALL_ENTRIES, journalListQuery, journalSourceLabel } from "../journal-source";
 import type { ManualJournalStatus } from "../manual-journal-input";
 import { ManualJournalActions } from "./manual-journal-actions-menu";
 
@@ -93,18 +93,10 @@ export function JournalTable({
       },
       {
         accessorKey: "debit_minor",
-        header: "Debit",
+        header: "Amount",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: JournalEntryRow } }) => (
           <span className="money">{formatMoney(row.original.debit_minor, currency)}</span>
-        ),
-      },
-      {
-        accessorKey: "credit_minor",
-        header: "Credit",
-        meta: { numeric: true },
-        cell: ({ row }: { row: { original: JournalEntryRow } }) => (
-          <span className="money">{formatMoney(row.original.credit_minor, currency)}</span>
         ),
       },
       {
@@ -138,7 +130,8 @@ export function JournalTable({
     onSortingChange,
   });
 
-  const hasActiveFilter = Boolean(query || sourceType || fromDate || toDate);
+  const oneSource = sourceType === ALL_ENTRIES ? "" : sourceType;
+  const hasActiveFilter = Boolean(query || oneSource || fromDate || toDate);
 
   // Drafts are not in the ledger, so not in the totals.
   const totals = list.currencies[0]?.amounts;
@@ -152,7 +145,7 @@ export function JournalTable({
           onChange={(val) => setFilter("type", val)}
           ariaLabel="Filter by source"
           className="min-w-36 max-w-52"
-          options={[{ value: "", label: "All sources" }, ...list.options.sources]}
+          options={[{ value: "", label: "Own entries" }, { value: ALL_ENTRIES, label: "All entries" }, ...list.options.sources.filter(({ value }) => value !== "manual_journal")]}
         />
         <DateRangeFilter
           fromDate={fromDate}
@@ -168,7 +161,7 @@ export function JournalTable({
             filename={`journal-entries-${getBusinessTodayIso()}.csv`}
             data={rows}
             totalCount={total}
-            loadAll={() => exportDocumentListAction(businessId, "journal", state) as Promise<{ rows?: JournalEntryRow[]; error?: string }>}
+            loadAll={() => exportDocumentListAction(businessId, "journal", journalListQuery(state)) as Promise<{ rows?: JournalEntryRow[]; error?: string }>}
             columns={[
               { header: "Entry", accessorKey: "entry_number" },
               { header: "Date", accessorKey: "date" },
@@ -184,7 +177,7 @@ export function JournalTable({
       </ListToolbar>
       {hasActiveFilter && (
         <ActiveFiltersRow onClearAll={clearFilters}>
-          {sourceType && <FilterChip onRemove={() => setFilter("type", "")}>Source: {journalSourceLabel(sourceType)}</FilterChip>}
+          {oneSource && <FilterChip onRemove={() => setFilter("type", "")}>Source: {journalSourceLabel(oneSource)}</FilterChip>}
           {fromDate && <FilterChip onRemove={() => setFilter("from", "")}>From: {formatDate(fromDate)}</FilterChip>}
           {toDate && <FilterChip onRemove={() => setFilter("to", "")}>To: {formatDate(toDate)}</FilterChip>}
           {query && <FilterChip onRemove={() => setFilter("q", "")}>Search: {query}</FilterChip>}
@@ -196,8 +189,8 @@ export function JournalTable({
           density={density}
           framed={false}
           minWidth="min-w-table-lg"
-          noResultsMessage="No journal entries match"
-          onClearFilters={clearFilters}
+          noResultsMessage={hasActiveFilter ? "No journal entries match" : "No entries of your own yet"}
+          onClearFilters={hasActiveFilter ? clearFilters : undefined}
           getRowHref={(row: JournalEntryRow) => entryHref(businessId, row)}
         />
         {total > 0 && (
@@ -205,8 +198,7 @@ export function JournalTable({
             count={total}
             itemLabel="entries"
             metrics={[
-              { label: "Total debit", value: formatMoney(totals?.debit ?? 0, currency) },
-              { label: "Total credit", value: formatMoney(totals?.credit ?? 0, currency), tone: "primary" },
+              { label: "Total", value: formatMoney(totals?.debit ?? 0, currency), tone: "primary" },
             ]}
           />
         )}

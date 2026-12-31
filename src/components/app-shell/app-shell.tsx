@@ -7,7 +7,9 @@ import {
   Activity,
   ArrowRightLeft,
   Banknote,
+  BarChart3,
   CircleHelp,
+  Coins,
   ContactRound,
   FileInput,
   FileMinus2,
@@ -38,13 +40,15 @@ import { DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/compone
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ModuleCapabilities, ModuleKey } from "@/core/permissions/permissions";
 import type { AccountFeatures } from "@/core/permissions/account-features";
-import { hasPermission } from "@/core/permissions/module-access";
+import { hasPermission, mayOpen } from "@/core/permissions/module-access";
+import { BULK_ACCOUNT_CHANGE, MONTH_END_RATES } from "@/modules/accounting/journal-source";
+import { REPORT_GROUPS } from "@/modules/reports/report-list";
 import { useUiState } from "@/core/theme/ui-state-provider";
 import { requestGuardedNavigation } from "@/hooks/use-unsaved-changes";
 import { AccountMenu } from "@/components/account-menu";
 import { getFlatSettingsItems } from "@/modules/settings/settings-registry";
 import { isNavItemAllowed, settingsNav } from "./nav-items";
-import { isNavPathVisible, resolveDefaultLandingPath, resolveNavGroups, type NavGroup, type NavLayoutGroup } from "./nav-customization";
+import { FX_REVALUATION_PATH, isNavPathVisible, resolveDefaultLandingPath, resolveNavGroups, type NavGroup, type NavLayoutGroup } from "./nav-customization";
 import { SidebarNav } from "./sidebar-nav";
 import { NotificationBell } from "./notification-bell";
 import { cn } from "@/lib/cn";
@@ -105,6 +109,19 @@ function buildCommands(
         keywords: [group.label, item.label, item.path, item.keywords].filter(Boolean).join(" "),
         onSelect: go(item.path),
       });
+    }
+  }
+
+  const base = `/b/${business.id}`;
+  const may = (path: string) => (capabilities ? mayOpen(capabilities, `${base}${path}`) : modules.includes("reports"));
+  const pages: CommandItem[] = REPORT_GROUPS.flatMap((group) => group.reports)
+    .filter(({ path }) => may(path))
+    .map((report) => ({ group: "Reports", label: report.title, hint: "Report", icon: BarChart3, keywords: `report ${report.keywords}`, onSelect: go(report.path) }));
+  // Tools the menu leaves out.
+  if (modules.includes("accounting")) {
+    pages.push({ group: "Navigation", label: BULK_ACCOUNT_CHANGE, hint: "Chart of accounts", icon: SlidersHorizontal, keywords: "find and recode reclassify move entries account tax code", onSelect: go("/accounting/find-and-recode") });
+    if (isNavPathVisible(FX_REVALUATION_PATH, hiddenNavPaths)) {
+      pages.push({ group: "Navigation", label: MONTH_END_RATES, hint: "Journal", icon: Coins, keywords: "fx revaluation foreign exchange currency unrealized gain loss period end closing rate", onSelect: go(FX_REVALUATION_PATH) });
     }
   }
 
@@ -224,7 +241,7 @@ function buildCommands(
   }
   if (canCreate("banking") && isNavPathVisible("/banking/accounts", hiddenNavPaths)) {
     actions.push(
-      { group: "Create", label: "New bank account", hint: "Create", icon: Banknote, keywords: "new create add bank account", onSelect: go("/banking/accounts/new?type=bank") },
+      { group: "Create", label: "New bank account", hint: "Create", icon: Banknote, keywords: "new create add bank account iban", onSelect: go("/banking/accounts/new?type=bank") },
       { group: "Create", label: "New cash account", hint: "Create", icon: Banknote, keywords: "new create add cash account petty", onSelect: go("/banking/accounts/new?type=cash") },
     );
     if (canPost("banking")) {
@@ -241,7 +258,7 @@ function buildCommands(
     actions.push({ group: "Create", label: "New payslip", hint: "Create", icon: ReceiptText, keywords: "new create add payroll payslip salary", onSelect: go("/payroll/payslips/new") });
   }
 
-  return [...actions, ...navigation, ...settings];
+  return [...actions, ...navigation, ...pages, ...settings];
 }
 
 function ActiveBusinessLabel({

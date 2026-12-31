@@ -11,7 +11,7 @@ import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { ActiveFiltersRow, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { StatusBadge } from "@/components/status-badge";
+import { ActiveBadge } from "@/components/status-badge";
 import { ListRowActions } from "@/components/list-row-actions";
 import { TableTotalsBar } from "@/components/table-totals-bar";
 import { Badge } from "@/components/ui/badge";
@@ -119,7 +119,7 @@ export function InventoryLocationTable({
         accessorKey: "is_active",
         header: "Status",
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
-          <StatusBadge status={row.original.is_active ? "active" : "inactive"} />
+          <ActiveBadge active={Boolean(row.original.is_active)} />
         ),
       },
       {

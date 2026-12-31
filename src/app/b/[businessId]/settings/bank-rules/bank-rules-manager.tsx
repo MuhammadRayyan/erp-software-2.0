@@ -502,7 +502,7 @@ export function BankRulesManager({
                 Cancel
               </Button>
               <Button permission="edit" type="submit" size="sm" loading={pending}>
-                {editingRule ? "Save changes" : "Create rule"}
+                {editingRule ? "Save changes" : "Save"}
               </Button>
             </div>
           </form>

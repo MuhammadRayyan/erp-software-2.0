@@ -25,7 +25,7 @@ export default async function AccountsPayablePage({
   const minorUnits = new Map(settings.currencies.map((currency) => [currency.code, currency.minor_unit]));
   return <div className="page-container">
     <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
-    <PageHeader title="Accounts payable"><ReportExportButtons businessId={businessId} report="accounts-payable" /></PageHeader>
+    <PageHeader title="Suppliers to pay"><ReportExportButtons businessId={businessId} report="accounts-payable" /></PageHeader>
     <AgingReportView businessId={businessId} userId={user.id} side="payable" report={report} baseCurrency={access.business.currency} minorUnits={minorUnits} query={query} changedRevaluations={changedRevaluations} />
   </div>;
 }

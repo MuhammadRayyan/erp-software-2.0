@@ -251,7 +251,7 @@ test.describe("Manager-style UI", () => {
     for (const path of ["/sales/quotes/new", "/purchases/quotes/new"]) {
       await page.goto(`/b/${businessId}${path}`);
       await expect(page.locator("main").getByRole("checkbox", { name: "Valid until" })).toHaveCount(0);
-      await expect(page.locator("main input[type=date]").nth(1)).toBeVisible();
+      await expect(page.locator("main input[data-date]").nth(1)).toBeVisible();
       await expect(page.locator("main").getByText("Valid until", { exact: true })).toBeVisible();
     }
     for (const [path, boxes] of forms) {

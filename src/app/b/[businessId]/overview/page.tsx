@@ -29,7 +29,9 @@ import { CardCustomization, CardCustomizeMenu, CardGate, CustomizableSection } f
 import { getPayablesDueSummary } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { BANK_LINES_TO_CHECK } from "@/modules/banking/words";
 import { getNextVatReturn, getUnreconciledStatementSummary } from "@/modules/reports/overview-metrics-service";
-import { OverviewControls, type ServerDateRange } from "./overview-controls";
+import { OverviewControls } from "./overview-controls";
+import { OVERVIEW_PERIOD_KEY, storedPeriod } from "@/lib/period-presets";
+import { periodText } from "@/modules/reports/report-periods";
 import { getCashFlowForecastOverview } from "@/modules/reports/cash-flow-forecast-service";
 import type { OverviewChartsPayload } from "./overview-charts-panel";
 import { OverviewTabsLayout } from "./overview-tabs-layout";
@@ -44,22 +46,6 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const PERIOD_CARD_IDS = ["posted-sales"] as const;
 const PERIOD_SECTION_IDS = ["financial-summary"] as const;
 
-function decodeServerRange(preferences: Record<string, string>): ServerDateRange | undefined {
-  const raw = preferences["overview.range"];
-  if (!raw) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
-    const record = parsed as Record<string, unknown>;
-    const from = typeof record.from === "string" && (record.from === "" || DATE_PATTERN.test(record.from)) ? record.from : "";
-    const to = typeof record.to === "string" && (record.to === "" || DATE_PATTERN.test(record.to)) ? record.to : "";
-    if (!from && !to) return undefined;
-    return { from, to };
-  } catch {
-    return undefined;
-  }
-}
-
 export default async function OverviewPage({
   params,
   searchParams,
@@ -73,8 +59,12 @@ export default async function OverviewPage({
   const access = getBusinessAccess(businessId, user.id);
   if (!access) notFound();
 
-  const from = DATE_PATTERN.test(rawFrom ?? "") ? rawFrom : undefined;
-  const to = DATE_PATTERN.test(rawTo ?? "") ? rawTo : undefined;
+  const preferences = listPreferences(businessId, user.id);
+  const today = getBusinessTodayIso();
+  // Without dates in the address: what was chosen last, else this financial year.
+  const period = rawFrom === undefined && rawTo === undefined ? storedPeriod(preferences[OVERVIEW_PERIOD_KEY], today, access.business.financialYearStartMonth) : { from: rawFrom ?? "", to: rawTo ?? "" };
+  const from = DATE_PATTERN.test(period.from) ? period.from : undefined;
+  const to = DATE_PATTERN.test(period.to) ? period.to : undefined;
   const currency = access.business.currency;
 
   const canViewBanking = hasActionPermission(businessId, user.id, "banking", "view");
@@ -103,9 +93,7 @@ export default async function OverviewPage({
   const showPdcsNav = canViewBanking && isNavPathVisible("/banking/pdcs", hiddenNavPaths);
   const isChartView = initialView === "charts";
 
-  const periodLabel = from || to
-    ? `${from ? formatDate(from, { day: "numeric", month: "short", year: "numeric" }) : "start"} – ${to ? formatDate(to, { day: "numeric", month: "short", year: "numeric" }) : "today"}`
-    : "all time";
+  const periodLabel = periodText(from, to);
 
   // Defer off-tab work: initial financial view never computes charts/trend/aging/forecast,
   // and chart view never queries financial KPIs or recent lists.
@@ -114,9 +102,7 @@ export default async function OverviewPage({
     : null;
   const recentInvoices = invoiceMetrics?.recentInvoices ?? [];
   const bankBalance = !isChartView && canViewBanking ? getBankBalance(businessId, user.id) : null;
-  const recentEmails = !isChartView && showEmailsWidget ? listSentEmails(businessId, user.id).slice(0, 4) : [];
-  const preferences = !isChartView ? listPreferences(businessId, user.id) : {};
-  const serverRange = !isChartView ? decodeServerRange(preferences) : undefined;
+  const recentEmails = !isChartView && showEmailsWidget ? listSentEmails(businessId, user.id, { take: 4 }) : [];
 
   // All 4 primary cards: posted sales, what customers owe, overdue, and Bank & Cash
   const allCards: KpiCardData[] = !isChartView
@@ -124,12 +110,12 @@ export default async function OverviewPage({
         {
           id: "posted-sales",
           icon: "sales",
-          label: "Posted sales",
-          value: formatMoney(invoiceMetrics?.postedSalesBaseMinor ?? 0, currency),
-          note: countLabel(invoiceMetrics?.postedSalesCount ?? 0, "posted invoice"),
+          label: "Sales",
+          value: formatMoney(invoiceMetrics?.salesBaseMinor ?? 0, currency),
+          note: countLabel(invoiceMetrics?.salesCount ?? 0, "invoice"),
           caption: periodLabel,
-          tooltip: "Sales invoices less credit notes, dated in the selected period.",
-          href: `/b/${businessId}/sales/invoices`,
+          tooltip: "Sales invoices less credit notes, before VAT.",
+          href: `/b/${businessId}/reports/sales-by-customer?${new URLSearchParams({ dateFrom: from ?? "", dateTo: to ?? "" })}`,
         },
         {
           id: "outstanding",
@@ -164,7 +150,6 @@ export default async function OverviewPage({
       ]
     : [];
 
-  const today = getBusinessTodayIso();
   const payablesDue = !isChartView && canViewPurchases ? getPayablesDueSummary(businessId, user.id, today, 7) : null;
   const nextVat = !isChartView && canViewTax ? getNextVatReturn(businessId, user.id, today) : null;
   const unreconciled = !isChartView && canViewBanking ? getUnreconciledStatementSummary(businessId, user.id) : null;
@@ -174,13 +159,13 @@ export default async function OverviewPage({
     ...(payablesDue ? [{
       id: "payables-due",
       icon: "payables" as const,
-      label: "Purchase invoices due (7 days)",
-      value: formatMoney(payablesDue.dueBaseMinor, currency),
+      label: "You owe suppliers",
+      value: formatMoney(payablesDue.openBaseMinor, currency),
       note: payablesDue.overdueCount > 0
-        ? `${countLabel(payablesDue.dueCount, "invoice")} · ${payablesDue.overdueCount} overdue`
-        : `${countLabel(payablesDue.dueCount, "invoice")} due`,
+        ? `${countLabel(payablesDue.openCount, "invoice")} · ${payablesDue.overdueCount} overdue`
+        : `${countLabel(payablesDue.openCount, "invoice")} · ${payablesDue.dueCount} due in 7 days`,
       caption: "as of today",
-      tooltip: "Unpaid purchase invoices due in the next 7 days, including overdue ones.",
+      tooltip: "Unpaid amounts on all purchase invoices, whatever the period.",
       href: `/b/${businessId}/purchases/invoices?status=unpaid`,
       attention: payablesDue.overdueCount > 0,
     }] : []),
@@ -212,8 +197,8 @@ export default async function OverviewPage({
       value: String(unreconciled.count),
       note: "from imported statements",
       tooltip: "Lines of your bank statement that nothing in your books is matched with yet.",
-      href: unreconciled.busiestAccountId
-        ? `/b/${businessId}/banking/accounts/${unreconciled.busiestAccountId}?section=imported&status=unmatched`
+      href: unreconciled.onlyAccountId
+        ? `/b/${businessId}/banking/accounts/${unreconciled.onlyAccountId}?section=imported&status=unmatched`
         : `/b/${businessId}/banking/accounts`,
       attention: unreconciled.count > 0,
     }] : []),
@@ -289,7 +274,7 @@ export default async function OverviewPage({
             <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
               {/* The picker goes when nothing shown depends on the period. */}
               <CardGate ids={PERIOD_CARD_IDS} sectionIds={PERIOD_SECTION_IDS}>
-                <OverviewControls from={from} to={to} serverRange={serverRange} businessId={businessId} />
+                <OverviewControls from={from} to={to} businessId={businessId} />
               </CardGate>
               <div className="ml-auto"><CardCustomizeMenu /></div>
             </div>
@@ -355,7 +340,6 @@ export default async function OverviewPage({
                 ) : (
                   <div className="p-8 text-center">
                     <p className="font-medium">No recent invoices</p>
-                    <p className="mt-1 text-sm text-muted-foreground">Create an invoice to see it listed here.</p>
                   </div>
                 )}
               </section></CustomizableSection>}
@@ -391,7 +375,6 @@ export default async function OverviewPage({
                   ) : (
                     <div className="px-4 py-8 text-center">
                       <p className="text-sm font-medium">No emails sent yet</p>
-                      <p className="mt-1 text-sm text-muted-foreground">Open an invoice and use the Email action.</p>
                     </div>
                   )}
                 </section></CustomizableSection>

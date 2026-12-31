@@ -1,3 +1,4 @@
+import { startCurrency } from "@/modules/currency/rates";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { withMade } from "@/lib/way-back";
 import { VatQuestion } from "@/modules/tax/vat-question";
@@ -50,7 +51,7 @@ export default async function NewQuotePage({
   const projectId = projects.some((project) => project.id === query.projectId) ? query.projectId! : "";
   const customerId = customers.some((customer) => customer.isActive && customer.id === query.customerId) ? query.customerId! : "";
   const documentCurrency =
-    customers.find((customer) => customer.id === customerId)?.defaultCurrencyCode ?? access.business.currency;
+    startCurrency(currencySettings.currencies, customers.find((customer) => customer.id === customerId)?.defaultCurrencyCode, access.business.currency);
 
   return (
     <div className="page-container">

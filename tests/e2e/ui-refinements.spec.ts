@@ -49,9 +49,8 @@ test("a list: dates on one button, columns and row height behind one icon", asyn
   // Typing another year loads the list once, not for year 2, 20 and 201.
   const asked: string[] = [];
   page.on("request", (request) => { if (request.url().includes("from=")) asked.push(new URL(request.url()).searchParams.get("from")!); });
-  await page.getByLabel("Invoice date from").press("Tab");
-  await page.getByLabel("Invoice date from").press("Tab");
-  await page.keyboard.type("2019");
+  await page.getByLabel("Invoice date from").press("Control+a");
+  await page.keyboard.type("31/1/2019");
   await expect(page).toHaveURL(/from=2019-01-31/);
   expect(asked.filter((date) => date < "1000")).toEqual([]);
   await page.getByLabel("Invoice date from").fill("2020-01-31");

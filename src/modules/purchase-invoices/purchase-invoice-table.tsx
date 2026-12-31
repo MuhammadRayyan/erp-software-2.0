@@ -65,7 +65,7 @@ const CONFIG: InvoiceListTableConfig = {
   totals: { totalLabel: "Total billed", balanceLabel: "Balance payable", overdueValue: (count) => String(count) },
   postedToast: (count) => `Posted ${countLabel(count, "purchase invoice")}`,
   voidDialog: {
-    title: "Void selected purchase invoices",
+    title: "Cancel selected purchase invoices",
     description:
       `They stay in the list and no longer count. Drafts are not affected; delete them separately. For those that were paid, use ${REFUND_OR_CANCEL} on the purchase invoice.`,
     confirmLabel: `${VOID} purchase invoices`,

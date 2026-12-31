@@ -201,7 +201,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
     const title = type === "earnings" ? "Earnings" : "Deductions";
     const choices = items.filter((item) => item.type === type && item.kind !== "advance");
     return (
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">{title}</h2>
         <div className="relative mt-4 overflow-x-auto">
         <table className="line-item-table w-full min-w-xl">
@@ -283,11 +283,11 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   };
 
   return (
-    <div className="max-w-4xl space-y-7">
+    <div className="max-w-4xl space-y-5">
       <UnfinishedBanner unfinished={unfinished} />
       <FormError message={refusal?.message} attempt={refusal} />
       {closed && <Callout tone="warning">{closed}</Callout>}
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr]">
           <FormField label="Employee" htmlFor="employeeId" required error={noEmployee && !employeeId ? "Choose an employee" : undefined} className="sm:col-span-2 lg:col-span-1">
             <Select id="employeeId" ariaInvalid={noEmployee && !employeeId} searchable value={employeeId} disabled={posted} onValueChange={(value) => void choose(value, period)} options={employees} noneYet={<NoneYet kind="employee" />} placeholder="Choose an employee" />
@@ -302,7 +302,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
         {(leavingDate ?? lastDay) && (
           <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <span className="text-muted-foreground">Last working day</span> <span className="font-medium">{formatDate(leavingDate ?? lastDay)}</span>
-            {payslipId ? <InfoTip label="About the last working day">To change it, {posted ? "void this payslip" : "delete this draft"} and make it again under End of service.</InfoTip>
+            {payslipId ? <InfoTip label="About the last working day">To change it, {posted ? "cancel this payslip" : "delete this draft"} and make it again under End of service.</InfoTip>
               : <Link href={back?.href ?? `/b/${businessId}/payroll/end-of-service/${employeeId}?lastDay=${leavingDate}`} className="text-primary hover:underline">Change</Link>}
           </div>
         )}
@@ -314,12 +314,12 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
         )}
       </section>
 
-      <div className={loading ? "pointer-events-none space-y-7 opacity-60" : "space-y-7"} aria-busy={loading}>
+      <div className={loading ? "pointer-events-none space-y-5 opacity-60" : "space-y-5"} aria-busy={loading}>
         {table("earnings")}
         {table("deduction")}
       </div>
 
-      <div className="flex flex-wrap items-start justify-between gap-6">
+      <div className="form-section flex flex-wrap items-start justify-between gap-6">
         <div className="min-w-64 flex-1 space-y-4">
           <RevealField label="Payslip number" checked={showNumber} onCheckedChange={setShowNumber} contentClassName={FIELD_WIDTH.sm}>
             <Input aria-label="Payslip number" className="tabular" value={payslipNumber} onChange={(event) => { setDirty(true); setPayslipNumber(event.target.value); }} />

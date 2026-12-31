@@ -1,3 +1,4 @@
+import { BULK_ACCOUNT_CHANGE } from "@/modules/accounting/journal-source";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -22,7 +23,7 @@ import {
   type ManualJournalIntent,
   type ManualJournalStatus,
 } from "../manual-journal-input";
-import { listAccounts } from "./account-service";
+import { offeredAccounts } from "./account-service";
 import { accountHint, accountRefusal, accountsForUse, type AccountForUse } from "./account-use-service";
 import { assertDateNotLocked, closedPeriodText, isDateLocked } from "./financial-lock-service";
 import { allocateNumber } from "./numbering-service";
@@ -100,7 +101,7 @@ export function listJournalAccountOptions(businessId: string, userId: string, us
   const { sqlite } = getBusinessDb(businessId, userId);
   const forUse = accountsForUse(sqlite);
   const banks = Map.groupBy(sqlite.prepare("SELECT ledger_account_id AS id, name FROM bank_accounts WHERE is_active = 1 AND is_owner = 0 ORDER BY name").all() as { id: string; name: string }[], (bank) => bank.id);
-  const listed = listAccounts(businessId, userId).filter((account) => account.isActive || usedIds.includes(account.id)).map((account) => forUse.get(account.id)!);
+  const listed = offeredAccounts(businessId, userId, usedIds).filter((account) => account.isActive || usedIds.includes(account.id)).map((account) => forUse.get(account.id)!);
   const fits = (account: AccountForUse) => !accountRefusal("manual_journal", account);
   return [
     ...listed.filter(fits).map(({ id, name }) => ({ id, name })),
@@ -265,7 +266,7 @@ export function saveManualJournal(
   sqlite.transaction(() => {
     const current = journalId ? readJournal(sqlite, journalId) : undefined;
     if (journalId && !current) throw new Error("Journal entry not found.");
-    if (current?.document_status === "void") throw new Error("A void journal entry cannot be edited.");
+    if (current?.document_status === "void") throw new Error("A cancelled journal entry cannot be edited.");
     if (current) {
       assertUnchanged(sqlite, "manual_journals", id, data.version, "journal entry");
       keepVersion(sqlite, { type: "manual_journal", id, action: "edited", userId });
@@ -359,7 +360,7 @@ export function voidManualJournal(businessId: string, userId: string, journalId:
   sqlite.transaction(() => {
     const journal = readJournal(sqlite, journalId);
     if (!journal) throw new Error("Journal entry not found.");
-    if (journal.document_status !== "posted") throw new Error("Only a posted journal entry can be voided.");
+    if (journal.document_status !== "posted") throw new Error("Only a posted journal entry can be cancelled.");
     assertDateNotLocked(sqlite, journal.date, "Journal entries");
     keepVersion(sqlite, { type: "manual_journal", id: journalId, action: "voided" });
     const taken = removePosting(sqlite, "manual_journal", journalId);
@@ -367,7 +368,7 @@ export function voidManualJournal(businessId: string, userId: string, journalId:
     sqlite.prepare("UPDATE manual_journals SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, journalId);
     recordActivity(businessId, {
       userId, action: "voided", entityType: "manual_journal", entityId: journalId, entityNumber: journal.journal_number,
-      summary: `Voided journal entry ${journal.journal_number}`, sqlite,
+      summary: `Cancelled journal entry ${journal.journal_number}`, sqlite,
     });
   }).immediate();
 }
@@ -405,7 +406,7 @@ export function recodeManualJournalLines(
     ? { sql: "UPDATE manual_journal_lines SET account_id = ? WHERE id = ? AND manual_journal_id = ?", value: change.accountId }
     : { sql: "UPDATE manual_journal_lines SET project_id = ? WHERE id = ? AND manual_journal_id = ?", value: change.projectId };
   const keptIds = readLines(sqlite, journalId).map((line) => line.account_id);
-  keepVersion(sqlite, { type: "manual_journal", id: journalId, action: "edited", reason: "Find & recode" });
+  keepVersion(sqlite, { type: "manual_journal", id: journalId, action: "edited", reason: BULK_ACCOUNT_CHANGE });
   let changed = 0;
   for (const lineId of lineIds) changed += sqlite.prepare(update.sql).run(update.value, lineId, journalId).changes;
   if (changed) markPosted(sqlite, journalId, new Date().toISOString(), keptIds);

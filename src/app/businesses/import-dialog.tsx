@@ -62,6 +62,8 @@ type ImportResult = {
   businessId?: string;
   businessName?: string;
   source?: string;
+  /** Other currencies were switched on for it. */
+  otherCurrency?: string;
   error?: string;
 };
 
@@ -159,7 +161,7 @@ export function ImportDialog() {
     setInspection(null);
     toast.success(
       result.source === "manager.io"
-        ? "Manager.io business workspace migrated successfully!"
+        ? `Manager.io business workspace migrated successfully!${result.otherCurrency ? ` It uses ${result.otherCurrency}, so other currencies are switched on.` : ""}`
         : "Business imported as a separate copy",
     );
     if (result.businessId) router.push(`/b/${result.businessId}/overview`);

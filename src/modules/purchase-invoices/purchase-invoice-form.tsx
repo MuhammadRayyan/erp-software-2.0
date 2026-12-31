@@ -1,5 +1,6 @@
 "use client";
 
+import { startCurrency } from "@/modules/currency/rates";
 import { NoneYet } from "@/components/none-yet";
 import { Held, holds } from "@/components/documents/held-fields";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
@@ -363,7 +364,7 @@ export function PurchaseInvoiceForm({
                       setValue("purchaseOrderId", "");
                       if (documentStatus === "draft" && next) {
                         const supplier = supplierList.find((s) => s.id === next);
-                        const code = supplier?.defaultCurrencyCode ?? currency;
+                        const code = startCurrency(currencies, supplier?.defaultCurrencyCode, currency);
                         if (code !== getValues("currencyCode")) {
                           setValue("currencyCode", code);
                           setValue("exchangeRateToBase", code === currency ? "1" : "");

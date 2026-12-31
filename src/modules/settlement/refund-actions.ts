@@ -23,7 +23,7 @@ const shared = {
     postedNotice: "Refund posted",
     updateFailed: "The refund could not be updated.",
     createFailed: "The refund could not be posted.",
-    voidFailed: "The refund could not be voided.",
+    voidFailed: "The refund could not be cancelled.",
     submitFailed: "The refund could not be submitted.",
     deleteFailed: "The draft refund could not be deleted.",
   },

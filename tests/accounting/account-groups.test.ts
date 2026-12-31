@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-account-groups-")),
@@ -38,6 +39,7 @@ const businessId = createBusiness(
   owner,
 ).id;
 const { sqlite } = getBusinessDb(businessId, owner);
+setOtherCurrencies(sqlite);
 
 const superAdmin = `root-${randomUUID().slice(0, 8)}`;
 {

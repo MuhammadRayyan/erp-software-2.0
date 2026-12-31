@@ -421,7 +421,7 @@ test("voiding an old bank entry: salaries it had paid are owed again, a loan now
   settlePayslipsFromLedger(sqlite);
   assert.deepEqual(listUnpaidPayslips(b, u).map((payslip) => [payslip.period, payslip.balanceMinor]), [["2026-02", 20_000]]);
   const advance = saveAdvance(b, u, { employeeId: ali, date: "2026-01-05", amountMinor: 60_000, deductFrom: "2026-04" } as never, "post");
-  assert.throws(() => voidBankTransaction(b, u, loan), /Void that advance first/);
+  assert.throws(() => voidBankTransaction(b, u, loan), /Cancel that advance first/);
   voidBankTransaction(b, u, salary);
   assert.deepEqual(listUnpaidPayslips(b, u).map((payslip) => [payslip.period, payslip.balanceMinor]), [["2026-02", 60_000], ["2026-01", 60_000]]);
   assert.equal(account("acct-payroll-payable-2200"), -120_000);

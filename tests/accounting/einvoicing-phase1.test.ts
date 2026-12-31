@@ -371,7 +371,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     const id = post([{ unitPrice: "60.00" }]);
     voidInvoice(businessId, adminId, id);
     assert.equal(doc(id).status, "NotApplicable");
-    assert.match(doc(id).not_applicable_reason!, /voided/i);
+    assert.match(doc(id).not_applicable_reason!, /cancelled/i);
   });
 
   await t.test("delayed acceptance is resolved by polling", async () => {

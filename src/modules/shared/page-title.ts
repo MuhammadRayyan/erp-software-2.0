@@ -1,3 +1,4 @@
+import { BULK_ACCOUNT_CHANGE, MONTH_END_RATES } from "@/modules/accounting/journal-source";
 import "server-only";
 
 import { primaryNav, settingsNav } from "@/components/app-shell/nav-items";
@@ -65,6 +66,8 @@ const NAMES: Record<string, string> = {
   "tax/vat": "VAT return",
   "tax/vat/review": "VAT data review",
   "reports/vat-transactions": "VAT transactions",
+  "accounting/find-and-recode": BULK_ACCOUNT_CHANGE,
+  "accounting/fx-revaluation": MONTH_END_RATES,
   forbidden: "No access",
 };
 

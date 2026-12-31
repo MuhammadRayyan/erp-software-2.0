@@ -37,7 +37,6 @@ const { listStockAdjustments, saveStockAdjustment } = await import("../../src/mo
 const { getStockDocumentFormOptions, newGoodsReceiptInput } = await import("../../src/modules/inventory/stock-document-form-data");
 const { savePurchaseOrder } = await import("../../src/modules/purchase-orders/purchase-order-service");
 const { getReportDrilldown } = await import("../../src/modules/reports/drilldown-service");
-const { listSavedReports, saveCustomReportView } = await import("../../src/modules/reports/saved-report-service");
 const { getTradeByParty } = await import("../../src/modules/reports/trade-report-service");
 const Invoices = await import("../../src/modules/sales-invoices/invoice-service");
 const InvoiceActions = await import("../../src/modules/sales-invoices/actions");
@@ -59,6 +58,8 @@ const { createProject } = await import("../../src/modules/projects/project-servi
 const { listProjectOtherResults } = await import("../../src/modules/projects/project-view-service");
 const DrilldownRoute = await import("../../src/app/api/businesses/[businessId]/reports/drilldown/route");
 const CsvRoute = await import("../../src/app/api/businesses/[businessId]/reports/[report]/csv/route");
+const { exportInvoiceListAction } = await import("../../src/modules/documents/lists/invoice-list-actions");
+const { REPORT_GROUPS } = await import("../../src/modules/reports/report-list");
 const FafRoute = await import("../../src/app/api/businesses/[businessId]/tax/vat/faf/route");
 
 const u = (await seedDemoData()).admin.id;
@@ -147,11 +148,6 @@ test("the routes behind the reports ask for the same rights", async () => {
   // The check at the end of a trade report holds the profit and loss: not for who can't open that.
   assert.equal(getTradeByParty(b, who.sales, "sales", {}).check, null);
   assert.ok(getTradeByParty(b, who.accountant, "sales", {}).check);
-  // Saved views: only of reports one may open.
-  const view = { name: "Profit so far", reportType: "profit_loss" as const, config: {} };
-  saveCustomReportView(b, u, view);
-  assert.throws(() => saveCustomReportView(b, who.sales, view), /PERMISSION_DENIED/);
-  assert.deepEqual([who.sales, who.accountant].map((user) => listSavedReports(b, user).length), [0, 1]);
 });
 
 test("the bookkeeper makes the VAT return; filed and opening it again are for an administrator", async () => {
@@ -338,4 +334,20 @@ test("who buys may enter an expense, sees the own ones, and no other money", () 
   const allowed = (user: string, list: "payments" | "receipts") => moneyKinds(b, user, getBusinessAccess(b, user)!, list).allowed.map((kind) => kind.value);
   assert.deepEqual([allowed(buyer, "payments"), allowed(buyer, "receipts")], [["supplier", "other"], ["supplier"]]);
   deletePostedDocument(b, buyer, "bank_transaction", mine);
+});
+
+test("the invoice list exports every invoice its filters match, for who may export them", async () => {
+  const all = await as(u, () => exportInvoiceListAction(b, "customer", { status: "", page: "1", pageSize: "1" }));
+  assert.equal(all.rows?.length, Invoices.listInvoices(b, u).length);
+  const posted = await as(u, () => exportInvoiceListAction(b, "customer", { status: "document:posted" }));
+  assert.equal(posted.rows?.length, Invoices.listInvoices(b, u, { status: "document:posted" }).length);
+  assert.deepEqual((await as(typist, () => exportInvoiceListAction(b, "customer", {}))).rows, undefined);
+  assert.deepEqual((await as(who.sales, () => exportInvoiceListAction(b, "supplier", {}))).rows, undefined);
+});
+
+test("the search and the Reports page list a report only for who may open it", () => {
+  const listed = (user: string) => REPORT_GROUPS.flatMap((group) => group.reports).map(({ path }) => path).filter((path) => mayOpen(getBusinessAccess(b, user)!.capabilities, `/b/${b}${path}`));
+  assert.ok(listed(who.sales).includes("/reports/sales-by-customer"));
+  for (const hidden of ["/reports/profit-loss", "/reports/general-ledger", "/reports/purchases-by-supplier"]) assert.ok(!listed(who.sales).includes(hidden), hidden);
+  assert.ok(listed(who.accountant).includes("/reports/profit-loss"));
 });

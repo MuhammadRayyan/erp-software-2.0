@@ -14,7 +14,6 @@ type ExportCsvButtonProps<T extends Record<string, any> = Record<string, any>> =
   totalCount?: number;
   /** Fetches every matching row, so a list that holds one page still exports them all. */
   loadAll?: () => Promise<{ rows?: T[]; error?: string }>;
-  label?: string;
   permissionModule?: PermissionScope | PermissionScope[];
   className?: string;
   variant?: "primary" | "secondary" | "ghost" | "danger";
@@ -27,7 +26,6 @@ export function ExportCsvButton<T extends Record<string, any> = Record<string, a
   data,
   totalCount,
   loadAll,
-  label,
   permissionModule,
   className,
   variant = "secondary",
@@ -36,7 +34,6 @@ export function ExportCsvButton<T extends Record<string, any> = Record<string, a
   const isTruncated = totalCount != null && totalCount > data.length;
   const [loading, setLoading] = useState(false);
   const pageOnly = isTruncated && !loadAll;
-  const buttonLabel = label ?? (pageOnly ? `Export page (${data.length})` : "Export CSV");
   const title = pageOnly
     ? `Exports the ${data.length} visible rows on this page out of ${totalCount} matching records`
     : "Export to CSV";
@@ -64,7 +61,7 @@ export function ExportCsvButton<T extends Record<string, any> = Record<string, a
       disabled={data.length === 0}
     >
       <Download className="size-3.5" aria-hidden="true" />
-      <span>{buttonLabel}</span>
+      <span>{pageOnly ? "Export page" : "Export"}</span>
     </Button>
   );
 }

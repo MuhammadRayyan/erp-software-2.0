@@ -361,6 +361,22 @@ export function insertBusinessWithQuota(
   }).immediate();
 }
 
+/** The start accounts under names people use. Only a new business gets them; accountants' own words (receivable, payable, cost of sales) stay. */
+const START_ACCOUNT_NAMES: Record<string, string> = {
+  "acct-equity-3000": "Owner's money",
+  "acct-input-vat-2110": "VAT paid on purchases",
+  "acct-vat-payable-2100": "VAT charged on sales",
+  "acct-purchases-6100": "Purchases",
+  "acct-operating-expenses-6000": "General expenses",
+  "acct-inventory-1210": "Inventory",
+  "acct-inventory-adjustment-5010": "Stock adjustments",
+  "acct-salaries-expense-6100": "Salaries",
+  "acct-payroll-payable-2200": "Salaries to pay",
+  "acct-payroll-deductions-4200": "Deductions from salaries",
+  "acct-realized-fx-gain-4200": "Exchange gain",
+  "acct-realized-fx-loss-6200": "Exchange loss",
+};
+
 export function createBusiness(
   input: BusinessInput,
   userId: string,
@@ -393,6 +409,8 @@ export function createBusiness(
     );
     // The profile starts with the name too: papers, e-invoices and the list of businesses say the same one.
     context.sqlite.prepare("UPDATE business_profile SET legal_name = ?, trading_name = ?, updated_at = ? WHERE id = 'default'").run(data.name, data.name, now);
+    const rename = context.sqlite.prepare("UPDATE accounts SET name = ? WHERE id = ?");
+    for (const [accountId, name] of Object.entries(START_ACCOUNT_NAMES)) rename.run(name, accountId);
     synchronizeBusinessBaseCurrency(context.sqlite, data.currency);
   } catch (error) {
     closeBusinessConnection(directoryKey);

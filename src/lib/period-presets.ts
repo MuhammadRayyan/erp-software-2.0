@@ -18,3 +18,24 @@ export function periodPresets(today: string, { untilToday = false, startMonth = 
   ];
   return untilToday ? periods.map((period) => (period.to > today ? { ...period, to: today } : period)) : periods;
 }
+
+export const ALL_DATES = "All dates";
+/** Preference keys of the period chosen last: one for all reports, one for the Overview. */
+export const REPORT_PERIOD_KEY = "reports.period";
+export const OVERVIEW_PERIOD_KEY = "overview.period";
+
+/** A period as it was chosen; `label` when with one click ("This month"). */
+export type ChosenPeriod = { from: string; to: string; label?: string };
+
+/** How it is remembered: by its name, so "This month" is the month it is then; typed dates as they are. */
+export const periodToStore = ({ from, to, label }: ChosenPeriod) => label ?? (!from && !to ? ALL_DATES : `${from}/${to}`);
+
+/** The days of the period chosen last; "This year" for who never chose one. The current ones end today, so what is dated ahead waits. */
+export function storedPeriod(stored: string | undefined, today: string, startMonth: number): { from: string; to: string } {
+  if (stored === ALL_DATES) return { from: "", to: "" };
+  const presets = periodPresets(today, { untilToday: true, startMonth });
+  const [, from, to] = /^(\d{4}-\d{2}-\d{2})?\/(\d{4}-\d{2}-\d{2})?$/.exec(stored ?? "") ?? [];
+  if (from || to) return { from: from ?? "", to: to ?? "" };
+  const { from: start, to: end } = presets.find((preset) => preset.label === stored) ?? presets.find((preset) => preset.label === "This year")!;
+  return { from: start, to: end };
+}

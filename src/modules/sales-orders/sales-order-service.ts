@@ -63,7 +63,7 @@ export const salesOrderDocument: TradeDocumentConfig = {
     lockedStatuses: ["cancelled"],
     notEditable: "This order is cancelled. Reopen it to change it.",
     issueOnlyDraft: "Only a draft sales order can be issued.",
-    closeOnlyOpen: "Only an active sales order can be completed.",
+    closeOnlyOpen: "Only an issued sales order can be completed.",
     cancelClosed: "This order is completed already.",
   },
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Completed", revisionSource: "sales order", revisionSourceIdKey: "sourceOrderId" },
@@ -164,7 +164,7 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
   };
 }
 
-export function saveSalesOrder(businessId: string, userId: string, input: SalesOrderInput, intent: SalesOrderIntent, orderId?: string, options?: Pick<TradeSaveOptions, "ordersKnown">) {
+export function saveSalesOrder(businessId: string, userId: string, input: SalesOrderInput, intent: SalesOrderIntent, orderId?: string, options?: Pick<TradeSaveOptions, "ordersKnown" | "copiedCurrency">) {
   return saveTradeDocument(salesOrderDocument, businessId, userId, input, intent, orderId, options);
 }
 
@@ -222,7 +222,7 @@ export function createInvoiceFromSalesOrder(businessId: string, userId: string, 
   assertMutationPermission(businessId, userId, "sales", "create");
   const orderData = getSalesOrder(businessId, userId, orderId);
   if (!orderData) throw new Error("Order not found.");
-  if (orderData.order.documentStatus !== "active" && orderData.order.documentStatus !== "completed") throw new Error("Only an active or completed order can be invoiced.");
+  if (orderData.order.documentStatus !== "active" && orderData.order.documentStatus !== "completed") throw new Error("Only an issued or completed order can be invoiced.");
   const part = orderInvoiceLinesInput(getBusinessDb(businessId, userId).sqlite, orderData, choice);
   return createDraftInvoiceFromPart(businessId, userId, orderData.order, part, { salesOrderId: orderId, quoteId: orderData.order.salesQuoteId ?? "" });
 }

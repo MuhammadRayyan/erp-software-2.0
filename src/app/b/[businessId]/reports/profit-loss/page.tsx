@@ -1,3 +1,4 @@
+import { openWithPeriod } from "@/modules/reports/report-start";
 import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { Fragment } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -12,13 +13,11 @@ import {
 import { countLaterEntries } from "@/modules/reports/later-entries";
 import { arrangeProfitAndLoss, type ReportGroup } from "@/modules/reports/report-groups";
 import { COMPARE_WORDS, resolveComparativePnlPeriods, shownPeriod } from "@/modules/reports/report-periods";
-import { listSavedReports } from "@/modules/reports/saved-report-service";
 import { getChartLayout } from "@/modules/accounting/services/account-group-service";
 import { BackLink } from "@/components/back-link";
 import { ProfitLossFilterForm } from "@/components/reports/comparative-report-filters";
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
 import { LaterEntries, ReportBody } from "@/components/reports/report-notes";
-import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 
 export const metadata = { title: "Profit & loss" };
 
@@ -34,7 +33,6 @@ export default async function ProfitAndLossReportPage({
     compareMode?: string;
     compareDateFrom?: string;
     compareDateTo?: string;
-    viewId?: string;
   }>;
 }) {
   const { businessId } = await params;
@@ -42,6 +40,7 @@ export default async function ProfitAndLossReportPage({
   const basis = filters.basis === "cash" ? "cash" : "accrual";
   const compareMode = filters.compareMode || "none";
   const { user, access } = await requireModule(businessId, "financials");
+  openWithPeriod(access.business, user.id, "profit-loss", filters);
 
   const periods = resolveComparativePnlPeriods({
     dateFrom: filters.dateFrom,
@@ -53,7 +52,6 @@ export default async function ProfitAndLossReportPage({
   const shown = shownPeriod(filters, periods);
 
   const rows = getComparativeProfitAndLoss(businessId, user.id, periods, basis);
-  const savedViews = listSavedReports(businessId, user.id, "profit_loss");
   const showVariance = periods.length === 2;
   const totalCols = 1 + periods.length + (showVariance ? 2 : 0);
 
@@ -146,27 +144,12 @@ export default async function ProfitAndLossReportPage({
 
       <PageHeader title="Profit & loss">
         <div className="flex flex-wrap items-center gap-2">
-          <SavedReportToolbar
-            businessId={businessId}
-            reportType="profit_loss"
-            currentConfig={{
-              dateFrom: filters.dateFrom ?? "",
-              dateTo: filters.dateTo ?? "",
-              basis,
-              compareMode,
-              compareDateFrom: filters.compareDateFrom ?? "",
-              compareDateTo: filters.compareDateTo ?? "",
-            }}
-            savedViews={savedViews}
-            activeViewId={filters.viewId}
-            basePath={`/b/${businessId}/reports/profit-loss`}
-          />
           <ReportExportButtons businessId={businessId} report="profit-loss" />
         </div>
       </PageHeader>
 
       <ProfitLossFilterForm
-        key={`${filters.dateFrom ?? ""}|${filters.dateTo ?? ""}|${basis}|${compareMode}|${filters.compareDateFrom ?? ""}|${filters.compareDateTo ?? ""}|${filters.viewId ?? ""}`}
+        key={`${filters.dateFrom ?? ""}|${filters.dateTo ?? ""}|${basis}|${compareMode}|${filters.compareDateFrom ?? ""}|${filters.compareDateTo ?? ""}`}
         dateFrom={shown.dateFrom}
         dateTo={shown.dateTo}
         basis={basis}

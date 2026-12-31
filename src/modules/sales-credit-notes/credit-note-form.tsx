@@ -79,6 +79,7 @@ export function CreditNoteForm({
   customers,
   invoices,
   salesAccounts,
+  defaultSalesAccountId,
   taxCodes,
   taxDefaults,
   projects,
@@ -101,6 +102,7 @@ export function CreditNoteForm({
   customers: Option[];
   invoices: InvoiceOption[];
   salesAccounts: AccountOption[];
+  defaultSalesAccountId: string;
   taxCodes: TaxOption[];
   taxDefaults?: TaxDefaults;
   projects: ProjectOption[];
@@ -120,6 +122,7 @@ export function CreditNoteForm({
       parties={customers}
       invoices={invoices.map(({ customerId, ...invoice }) => ({ ...invoice, partyId: customerId }))}
       accounts={salesAccounts}
+      defaultSalesAccountId={defaultSalesAccountId}
       taxCodes={taxCodes}
       taxDefaults={taxDefaults}
       projects={projects}

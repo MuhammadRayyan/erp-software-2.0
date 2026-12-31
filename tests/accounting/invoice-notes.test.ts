@@ -73,7 +73,7 @@ test("a paid invoice cancelled by a credit note lists the note and says it is ca
 test("an invoice its credit note cancels cannot be voided once its receipt is gone", () => {
   const { id, receiptId, noteId, number } = cancelledWithoutReceipt();
   voidReceipt(b, u, receiptId);
-  const refusal = new RegExp(`Credit note ${number} already cancels this invoice\\. Void it first\\.$`);
+  const refusal = new RegExp(`Credit note ${number} already cancels this invoice\\. Cancel it first\\.$`);
   assert.throws(() => sales.voidInvoice(b, u, id), refusal);
   assert.equal(reissue.canVoidInvoice(b, u, id), false);
   assert.equal(reissue.getReissuePlan(b, u, id).method, "copy_only", "only a corrected copy is left to make");
@@ -134,7 +134,7 @@ test("a bill its debit note cancels: listed, not voidable, and no other supplier
   voidSupplierPayment(b, u, paymentId);
   assert.equal(billView(id).paidMinor, 10_500, "without the payment the debit note settles its own bill again");
 
-  assert.throws(() => purchases.voidPurchaseInvoice(b, u, id), /^Error: Debit note \S+ already cancels this purchase invoice\. Void it first\.$/);
+  assert.throws(() => purchases.voidPurchaseInvoice(b, u, id), /^Error: Debit note \S+ already cancels this purchase invoice\. Cancel it first\.$/);
   assert.throws(() => purchases.savePurchaseInvoice(b, u, billInput("100", { supplierId: otherSupplier }), "post", id), /so its supplier stays/);
   assert.throws(() => purchases.savePurchaseInvoice(b, u, billInput("99.99"), "post", id), /takes AED 105\.00 off this purchase invoice/);
 

@@ -22,17 +22,19 @@ const TABLES = {
 
 export type KeptFrom = readonly [table: keyof typeof TABLES, id: string | null | undefined];
 
-export function keptRecords(sqlite: Database.Database, documents: readonly KeptFrom[]): { partyIds: string[]; projectIds: string[] } {
+export function keptRecords(sqlite: Database.Database, documents: readonly KeptFrom[]): { partyIds: string[]; projectIds: string[]; currencyCodes: string[] } {
   const partyIds: string[] = [];
   const projectIds: string[] = [];
+  const currencyCodes: string[] = [];
   for (const [table, id] of documents) {
     if (!id) continue;
     const { party, lines, parent } = TABLES[table];
-    const header = sqlite.prepare(`SELECT ${party} AS party, project_id AS project FROM ${table} WHERE id = ?`).get(id) as { party: string; project: string | null } | undefined;
+    const header = sqlite.prepare(`SELECT ${party} AS party, project_id AS project, ${table === "goods_receipts" ? "NULL" : "currency_code"} AS currency FROM ${table} WHERE id = ?`).get(id) as { party: string; project: string | null; currency: string | null } | undefined;
     if (!header) continue;
     partyIds.push(header.party);
+    if (header.currency) currencyCodes.push(header.currency);
     if (header.project) projectIds.push(header.project);
     projectIds.push(...sqlite.prepare(`SELECT DISTINCT project_id FROM ${lines} WHERE ${parent} = ? AND project_id IS NOT NULL`).pluck().all(id) as string[]);
   }
-  return { partyIds, projectIds };
+  return { partyIds, projectIds, currencyCodes };
 }

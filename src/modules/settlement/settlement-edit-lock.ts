@@ -1,3 +1,4 @@
+import { statusLabel } from "@/lib/status-label";
 import type Database from "better-sqlite3";
 import { shortList } from "@/lib/and-list";
 import type { DocumentLink } from "@/lib/document-links";
@@ -92,7 +93,7 @@ export function moneyEditLock(sqlite: Sqlite, type: MoneyType, document: EditedM
 /** Voided before v97: its entry and the one that reversed it are in different months, so both stay. */
 export const hasOldVoid = (sqlite: Sqlite, id: string) => Boolean(sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_id = ? LIMIT 1").get(id));
 export const oldVoidText = (number: string, alsoStays?: string) =>
-  `${number} was voided when a void was still an entry of its own. It stays, so that the months in between keep their figures${alsoStays ? `, and ${alsoStays} stays with it` : ""}.`;
+  `${number} was cancelled when that was still an entry of its own. It stays, so that the months in between keep their figures${alsoStays ? `, and ${alsoStays} stays with it` : ""}.`;
 
 /** Refunds that pay nothing back and still name a receipt or payment: drafts and void ones. */
 function idleRefundsOf(sqlite: Sqlite, side: PartySide, paymentId: string) {
@@ -119,7 +120,7 @@ export function moneyDeleteLock(sqlite: Sqlite, type: MoneyType, document: Edite
   const refundLock = refunds.length ? {
     text: [
       paidBack && `${paidBackText(sqlite, document, paidBack)}.`,
-      idle.length && `${shortList(idle.map((refund) => `${refund.number} (${refund.status.replace("_", " ")})`))} still name${idle.length === 1 ? "s" : ""} ${number}.`,
+      idle.length && `${shortList(idle.map((refund) => `${refund.number} (${statusLabel(refund.status).toLowerCase()})`))} still name${idle.length === 1 ? "s" : ""} ${number}.`,
       `Delete the refund${refunds.length === 1 ? "" : "s"} first.`,
     ].filter(Boolean).join(" "),
     links: refunds,

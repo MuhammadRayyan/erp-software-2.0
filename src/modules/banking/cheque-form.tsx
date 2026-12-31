@@ -138,7 +138,7 @@ export function ChequeForm({
     const send = (sure: boolean) => saveAnswer(pdcId ? updatePdcAction(businessId, pdcId, values, sure) : createPdcAction(businessId, values, sure));
     let result = await send(false);
     if (result.sameNumber) {
-      if (!await confirmed({ title: result.sameNumber, confirmLabel: pdcId ? "Save anyway" : "Register anyway", tone: "warning" })) return setSubmitting(false);
+      if (!await confirmed({ title: result.sameNumber, confirmLabel: "Save anyway", tone: "warning" })) return setSubmitting(false);
       result = await send(true);
     }
     if (result.fieldErrors || result.error || !result.id) {
@@ -155,11 +155,11 @@ export function ChequeForm({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-7" noValidate>
+    <form onSubmit={submit} className="space-y-5" noValidate>
       <UnfinishedBanner unfinished={unfinished} />
       {question}
       {error && <FormError message={error} />}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <section className="form-section grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="pdc-party" required>{isReceivable ? "Customer" : "Supplier"}</Label>
           <Select
@@ -252,7 +252,7 @@ export function ChequeForm({
       </section>
       <DocumentFormFooter cancelHref={pdcId ? `/b/${businessId}/banking/pdcs/${pdcId}` : `/b/${businessId}/banking/pdcs`}>
         <Button permission={pdcId ? "edit" : "create"} type="submit" loading={submitting}>
-          {pdcId ? "Save cheque" : "Register cheque"}
+          {pdcId ? "Save changes" : "Save"}
         </Button>
       </DocumentFormFooter>
     </form>

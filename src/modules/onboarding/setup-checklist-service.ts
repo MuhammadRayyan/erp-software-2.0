@@ -29,7 +29,16 @@ export interface SetupChecklist {
 
 export function getSetupChecklist(businessId: string, userId: string): SetupChecklist {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const has = (sql: string, ...params: unknown[]) => Boolean(sqlite.prepare(`${sql} LIMIT 1`).get(...params));
+  // One question for all the steps: the Overview asks it on every visit.
+  const done = sqlite.prepare(`SELECT
+    EXISTS (SELECT 1 FROM business_profile WHERE id = 'default' AND COALESCE(TRIM(address_line_1), '') <> '') AS company,
+    EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.is_cash_account = 0 AND (
+      ba.id <> ? OR ba.name <> 'Bank' OR COALESCE(ba.iban, '') <> '' OR EXISTS (SELECT 1 FROM journal_lines jl WHERE jl.account_id = ba.ledger_account_id))) AS bank,
+    EXISTS (SELECT 1 FROM customers) AS customer,
+    EXISTS (SELECT 1 FROM sales_invoices WHERE document_status = 'posted') AS invoice,
+    EXISTS (SELECT 1 FROM email_settings WHERE id = 'default' AND is_active = 1 AND smtp_host IS NOT NULL) AS email,
+    EXISTS (SELECT 1 FROM business_profile WHERE id = 'default' AND COALESCE(TRIM(logo_url), '') <> '') AS logo
+  `).get(READY_MADE_BANK_ID) as Record<SetupStep["key"], number>;
   const may = (module: ModuleKey) => hasActionPermission(businessId, userId, module, "view");
 
   const steps: SetupStep[] = [
@@ -37,32 +46,31 @@ export function getSetupChecklist(businessId: string, userId: string): SetupChec
       key: "company",
       title: "Business details and VAT",
       path: "/settings/get-started",
-      done: vatAnswered(sqlite) && has("SELECT 1 FROM business_profile WHERE id = 'default' AND COALESCE(TRIM(address_line_1), '') <> ''"),
+      done: Boolean(done.company) && vatAnswered(sqlite),
     },
     ...(may("banking") ? [{
       key: "bank" as const,
       title: "Bank account and its balance",
       path: "/banking/accounts/new?type=bank",
       // Not the "Bank" every business starts with, as long as nobody touched it.
-      done: has(`SELECT 1 FROM bank_accounts ba WHERE ba.is_cash_account = 0 AND (
-        ba.id <> ? OR ba.name <> 'Bank' OR COALESCE(ba.iban, '') <> '' OR EXISTS (SELECT 1 FROM journal_lines jl WHERE jl.account_id = ba.ledger_account_id))`, READY_MADE_BANK_ID),
+      done: Boolean(done.bank),
     }] : []),
     ...(may("sales") ? [
-      { key: "customer" as const, title: "First customer", path: "/customers/new", done: has("SELECT 1 FROM customers") },
-      { key: "invoice" as const, title: "First invoice", path: "/sales/invoices/new", done: has("SELECT 1 FROM sales_invoices WHERE document_status = 'posted'") },
+      { key: "customer" as const, title: "First customer", path: "/customers/new", done: Boolean(done.customer) },
+      { key: "invoice" as const, title: "First invoice", path: "/sales/invoices/new", done: Boolean(done.invoice) },
     ] : []),
     // Left out while the platform admin has emailing documents off for the account.
     ...(hasAccountFeature(businessId, userId, "email.send_documents") ? [{
       key: "email" as const,
       title: "Your email, to send invoices",
       path: "/settings/email",
-      done: has("SELECT 1 FROM email_settings WHERE id = 'default' AND is_active = 1 AND smtp_host IS NOT NULL"),
+      done: Boolean(done.email),
     }] : []),
     {
       key: "logo",
       title: "Logo",
       path: "/settings/business-profile?tab=branding",
-      done: has("SELECT 1 FROM business_profile WHERE id = 'default' AND COALESCE(TRIM(logo_url), '') <> ''"),
+      done: Boolean(done.logo),
     },
   ];
   const doneCount = steps.filter((step) => step.done).length;

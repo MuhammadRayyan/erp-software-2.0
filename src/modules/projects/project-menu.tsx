@@ -70,7 +70,7 @@ export function ProjectMenu({ businessId, project, onPage = false }: { businessI
             <DetourLink back="cancel" href={`/b/${businessId}/purchases/invoices/new?projectId=${project.id}`}><FileInput className="size-4 text-muted-foreground" /> New purchase invoice</DetourLink>
           </DropdownMenuItem>
           <DropdownMenuItem permission="view" permissionModule="financials" asChild>
-            <Link href={`/b/${businessId}/reports/project-profitability?projectId=${project.id}`}><BarChart3 className="size-4 text-muted-foreground" /> Profitability report</Link>
+            <Link href={`/b/${businessId}/reports/project-profitability?projectId=${project.id}&dateFrom=`}><BarChart3 className="size-4 text-muted-foreground" /> Profitability report</Link>
           </DropdownMenuItem>
           <DropdownMenuItem permission="edit" permissionModule="projects" disabled={pending} onSelect={() => void setCompleted(!done)}>
             {done ? <><RotateCcw className="size-4 text-muted-foreground" /> Reopen</> : <><CircleCheck className="size-4 text-muted-foreground" /> Mark as completed</>}

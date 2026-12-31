@@ -60,6 +60,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         businessId: result.businessId,
         businessName: result.businessName,
+        otherCurrency: result.otherCurrency,
         source: "manager.io",
         summary: result.summary,
       });

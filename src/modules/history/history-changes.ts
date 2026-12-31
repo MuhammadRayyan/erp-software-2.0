@@ -54,8 +54,8 @@ function shown(version: DocumentVersion, row: Row | undefined, [column, , kind]:
 export function versionFacts(version: DocumentVersion, baseCurrency: string) {
   return HEADER_FIELDS.filter(([column]) => version.header && column in version.header)
     .map((field) => ({ what: field[1], value: shown(version, version.header, field, baseCurrency) }))
-    // An invoice in dirhams has no exchange rate to speak of, and no discount is none.
-    .filter((fact) => fact.value !== EMPTY && !(fact.what === "Exchange rate" && Number(fact.value) === 1) && !(fact.what === "Discount on the total" && Number(fact.value) === 0));
+    // An invoice in dirhams has no currency or exchange rate to speak of, and no discount is none.
+    .filter((fact) => fact.value !== EMPTY && !(fact.what === "Exchange rate" && Number(fact.value) === 1) && !(fact.what === "Currency" && fact.value === baseCurrency) && !(fact.what === "Discount on the total" && Number(fact.value) === 0));
 }
 
 /** Its lines (or what it settled) as they were, one text each. */

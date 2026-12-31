@@ -20,10 +20,10 @@ const listed = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).jo
 /** "bank line of 29 Dec 2026, AED 800.00" */
 export const bankLinesText = (lines: BankMatch["lines"]) =>
   `bank ${lines.length === 1 ? "line" : "lines"} of ${listed(lines.map((line) => `${formatDate(line.date)}, ${formatMoney(line.amountMinor, line.currencyCode)}`))}`;
-/** What voiding or changing it did to them. */
+/** What cancelling or changing it did to them. */
 export const linesOpenText = (lines: BankMatch["lines"]) => `The ${bankLinesText(lines)}, ${lines.length === 1 ? "is" : "are"} open again.`;
 
-/** What its Void window says about them; a reconciled one is refused with its reason (`reconciledText`). */
+/** What its cancel window says about them; a reconciled one is refused with its reason (`reconciledText`). */
 export const voidMatchText = (match: BankMatch | null | undefined) =>
   !match || match.reconciliation ? "" : `The ${bankLinesText(match.lines)}, ${match.lines.length === 1 ? "opens" : "open"} again.`;
 
@@ -41,3 +41,6 @@ export function deactivateQuestion(account: { book_balance_minor: number; later_
 /** Where an entry of a bank account stands: "" for what no statement will show (opening balance, void pair, before the first statement). */
 export type EntryState = "" | "open" | "matched" | "reconciled";
 export const ENTRY_STATE: Record<Exclude<EntryState, "">, string> = { reconciled: "Reconciled", matched: "Matched", open: NOT_ON_STATEMENT };
+
+/** The menu entry and page of the bank and cash accounts; "Accounts" beside "Chart of accounts" meant two things. */
+export const BANK_AND_CASH = "Bank & cash";

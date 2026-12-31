@@ -66,7 +66,7 @@ test("a note that moved stock locks the invoice until it is void; then the edit 
   const invoiceId = invoice([{ itemId: valve, description: "Valve", quantity: "5" }]);
   const deliveryId = deliver(invoiceId, "2", { stock: true });
   const number = pluck<string>("SELECT delivery_number FROM delivery_notes WHERE id = ?", deliveryId);
-  const expected = `Delivery note ${number} moved stock for this sales invoice, so its items, their quantities and the sales order stay. To change those, void the delivery note first.`;
+  const expected = `Delivery note ${number} moved stock for this sales invoice, so its items, their quantities and the sales order stay. To change those, cancel the delivery note first.`;
   assert.equal(lockOf(invoiceId), expected);
   assert.throws(() => edit(invoiceId, [{ itemId: valve, description: "Valve", quantity: "6" }]), { message: expected });
 
@@ -165,7 +165,7 @@ test("bills and goods receipts follow the same rule", () => {
 
   const locked = bill(lines);
   const moved = receive(locked, true);
-  assert.throws(() => editBill(locked, more), /Goods receipt .+ moved stock for this purchase invoice\. .+ void the goods receipt first\./);
+  assert.throws(() => editBill(locked, more), /Goods receipt .+ moved stock for this purchase invoice\. .+ cancel the goods receipt first\./);
   receipts.voidGoodsReceipt(businessId, userId, moved);
   editBill(locked, more);
 

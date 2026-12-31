@@ -136,7 +136,7 @@ export async function duplicatePurchaseOrderAction(businessId: string, orderId: 
       terms: order.terms || "",
       ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, order, "Base"),
       lines: pricedLinesToInput(orderData.lines, order.currencyCode, { minorUnit, customFields: true }),
-    }, "draft");
+    }, "draft", undefined, { copiedCurrency: order.currencyCode });
   } catch (error) {
     return { error: actionErrorMessage(error, "The purchase order could not be duplicated.") };
   }

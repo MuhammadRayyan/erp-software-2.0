@@ -1,3 +1,4 @@
+import { assertHasLines } from "@/modules/documents/document-lines";
 import { supplierPaperNameSql } from "@/modules/documents/record-names";
 import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
@@ -63,7 +64,7 @@ import {
   type InvoiceListSummary,
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
-import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, getCurrency, partyStartCurrency } from "@/modules/currency/currency";
 import { typedRateNote } from "@/modules/currency/rates";
 import { correctedCopyRate, moveToRate, rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
@@ -601,10 +602,11 @@ export function savePurchaseInvoice(
   const currentHeader = invoiceId
     ? context.db.select().from(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).get()
     : undefined;
+  if (intent !== "draft" || currentHeader?.documentStatus === "posted") assertHasLines(data.lines);
   // The posted bill itself, or for a corrected copy the one it replaces: what that uses may be inactive since.
   const posted = postedVersionOf(context.sqlite, currentHeader?.documentStatus === "posted" ? invoiceId : currentHeader ? currentHeader.replacesInvoiceId : options?.replacesInvoiceId);
   const kept = keptRecords(context.sqlite, [
-    ["purchase_invoices", invoiceId], ["purchase_invoices", options?.copiedFrom], ["purchase_orders", data.purchaseOrderId],
+    ["purchase_invoices", invoiceId], ["purchase_invoices", options?.copiedFrom ?? options?.replacesInvoiceId], ["purchase_orders", data.purchaseOrderId],
     ["purchase_proformas", data.purchaseProformaId], ["goods_receipts", data.goodsReceiptId],
   ]);
   if (!supplier || (!supplier.isActive && ![posted.supplierId, ...kept.partyIds].includes(supplier.id))) throw new Error("Choose an active supplier.");
@@ -612,7 +614,8 @@ export function savePurchaseInvoice(
   const calculationVersion = calculationVersionFor(currentHeader);
   const taxDate = data.taxDate || data.invoiceDate;
   const rateInput = {
-    currencyCode: input.currencyCode ?? supplier.defaultCurrencyCode ?? data.currencyCode,
+    currencyCode: input.currencyCode ?? partyStartCurrency(context.sqlite, supplier.defaultCurrencyCode),
+    follows: kept.currencyCodes,
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,
@@ -755,7 +758,7 @@ export function savePurchaseInvoice(
       ).map((r) => r.id);
       const current = currentHeader;
       if (!current) throw new Error("Purchase invoice not found.");
-      if (current.documentStatus === "void") throw new Error("A void purchase invoice cannot be edited.");
+      if (current.documentStatus === "void") throw new Error("A cancelled purchase invoice cannot be edited.");
       if (current.documentStatus === "pending_approval" && !options?.bypassApprovalPolicy) {
         throw new Error("This purchase invoice is pending approval. Withdraw or reject it to draft before editing.");
       }
@@ -1142,7 +1145,7 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).get();
   if (!invoice) throw new Error("Purchase invoice not found.");
-  if (invoice.documentStatus !== "posted") throw new Error("Only posted purchase invoices can be voided.");
+  if (invoice.documentStatus !== "posted") throw new Error("Only posted purchase invoices can be cancelled.");
   const noteBlock = noteVoidBlock(context.sqlite, PURCHASE_NOTES, invoice);
   if (noteBlock) throw new Error(noteBlock);
   if (paidForPurchaseInvoice(context.sqlite, invoiceId) > 0) throw new Error(`Payments or credit are applied to it. Use ${REFUND_OR_CANCEL} on ${invoice.internalNumber}.`);
@@ -1151,7 +1154,7 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
   const now = new Date().toISOString();
   let released: Delivery[] = [];
   context.sqlite.transaction(() => {
-    assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Purchase invoice void");
+    assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Purchase invoice cancelled");
     assertVatSourceUnlocked(context.sqlite, "purchase_invoice", invoiceId, invoice.taxDate);
     keepVersion(context.sqlite, { type: "purchase_invoice", id: invoiceId, action: "voided", reason: options.reason });
     removePosting(context.sqlite, "purchase_invoice", invoiceId);
@@ -1170,10 +1173,10 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
     entityType: "purchase_invoice",
     entityId: invoiceId,
     entityNumber: invoice.internalNumber,
-    summary: `Voided purchase invoice ${invoice.internalNumber}${options.reason?.trim() ? ` (${options.reason.trim()})` : ""}`,
+    summary: `Cancelled purchase invoice ${invoice.internalNumber}${options.reason?.trim() ? ` (${options.reason.trim()})` : ""}`,
     details: { supplierId: invoice.supplierId, supplierInvoiceNumber: invoice.supplierInvoiceNumber },
   });
-  logDeliveries(businessId, userId, PURCHASE_FULFILMENT, released, (receipt, returnedTo) => (returnedTo ? `Moved ${receipt} back to purchase invoice ${returnedTo} from its voided corrected copy ${invoice.internalNumber}` : `Took ${receipt} off voided purchase invoice ${invoice.internalNumber}`));
+  logDeliveries(businessId, userId, PURCHASE_FULFILMENT, released, (receipt, returnedTo) => (returnedTo ? `Moved ${receipt} back to purchase invoice ${returnedTo} from its cancelled corrected copy ${invoice.internalNumber}` : `Took ${receipt} off cancelled purchase invoice ${invoice.internalNumber}`));
 }
 
 function buildPurchaseInvoiceInputFromRecord(
@@ -1229,7 +1232,7 @@ export function postPurchaseInvoiceDoc(
   const forApproval = intent === "submit_approval" || evaluateApprovalRequirement(businessId, userId, "purchase_invoice", record.invoice.baseTotalMinor, context.sqlite).requiresApproval;
   assertPostDraftPermission(businessId, userId, "purchases", forApproval);
   if (record.invoice.documentStatus === "posted") return "posted";
-  if (record.invoice.documentStatus === "void") throw new Error("A void purchase invoice cannot be posted.");
+  if (record.invoice.documentStatus === "void") throw new Error("A cancelled purchase invoice cannot be posted.");
   if (record.invoice.documentStatus === "pending_approval") {
     throw new Error("This purchase invoice is pending approval and must be finalized through the approval queue.");
   }
@@ -1243,7 +1246,7 @@ export function postPendingPurchaseInvoice(businessId: string, userId: string, i
   const record = getPurchaseInvoice(businessId, userId, invoiceId);
   if (!record) throw new Error("Purchase invoice not found.");
   if (record.invoice.documentStatus === "posted") return;
-  if (record.invoice.documentStatus === "void") throw new Error("A void purchase invoice cannot be posted.");
+  if (record.invoice.documentStatus === "void") throw new Error("A cancelled purchase invoice cannot be posted.");
   const context = getBusinessDb(businessId, userId);
   savePurchaseInvoice(
     businessId,
@@ -1311,7 +1314,7 @@ export function batchPostPurchaseInvoices(
       }
       if (record.invoice.documentStatus === "void") {
         result.failedCount++;
-        result.errors.push({ id, number: billNumber, error: "A void purchase invoice cannot be posted" });
+        result.errors.push({ id, number: billNumber, error: "A cancelled purchase invoice cannot be posted" });
         continue;
       }
       const nextStatus = postPurchaseInvoiceDoc(businessId, userId, id, intent);
@@ -1347,14 +1350,14 @@ export function batchVoidPurchaseInvoices(businessId: string, userId: string, in
       if (record.invoice.documentStatus !== "posted") {
         // Voiding never deletes: drafts and bills awaiting approval are removed only by an explicit Delete.
         result.failedCount++;
-        result.errors.push({ id, number: record.invoice.internalNumber, error: "Only posted purchase invoices can be voided. Delete drafts instead." });
+        result.errors.push({ id, number: record.invoice.internalNumber, error: "Only posted purchase invoices can be cancelled. Delete drafts instead." });
         continue;
       }
       voidPurchaseInvoice(businessId, userId, id);
       result.successCount++;
     } catch (err) {
       result.failedCount++;
-      result.errors.push({ id, number: (getPurchaseInvoice(businessId, userId, id)?.invoice.internalNumber) || id, error: err instanceof Error ? err.message : "Void failed" });
+      result.errors.push({ id, number: (getPurchaseInvoice(businessId, userId, id)?.invoice.internalNumber) || id, error: err instanceof Error ? err.message : "Cancel failed" });
     }
   }
   return result;
@@ -1376,6 +1379,8 @@ export function batchDeletePurchaseInvoices(businessId: string, userId: string, 
 }
 
 export type PayablesDueSummary = {
+  openCount: number;
+  openBaseMinor: number;
   dueCount: number;
   dueBaseMinor: number;
   overdueCount: number;
@@ -1383,7 +1388,7 @@ export type PayablesDueSummary = {
 };
 
 /**
- * Open posted bills due on or before `today + horizonDays` (overdue included),
+ * What is owed on posted bills, and of that what is due on or before `today + horizonDays` (overdue included),
  * in base currency. Foreign bills are converted pro rata from their base total.
  */
 export function getPayablesDueSummary(businessId: string, userId: string, today: string, horizonDays = 7): PayablesDueSummary {
@@ -1403,6 +1408,8 @@ export function getPayablesDueSummary(businessId: string, userId: string, today:
       WHERE pi.document_status = 'posted'
     )
     SELECT
+      COUNT(*) AS openCount,
+      COALESCE(SUM(base_open), 0) AS openBaseMinor,
       COALESCE(SUM(CASE WHEN due_date <= @horizon THEN 1 ELSE 0 END), 0) AS dueCount,
       COALESCE(SUM(CASE WHEN due_date <= @horizon THEN base_open ELSE 0 END), 0) AS dueBaseMinor,
       COALESCE(SUM(CASE WHEN due_date < @today THEN 1 ELSE 0 END), 0) AS overdueCount,

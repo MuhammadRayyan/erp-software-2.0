@@ -62,7 +62,7 @@ export async function voidDebitNoteAction(businessId: string, noteId: string) {
     revalidateBusinessDocument(businessId, SECTION, [noteId]);
     return {};
   } catch (error) {
-    return { error: actionErrorMessage(error, "The debit note could not be voided.") };
+    return { error: actionErrorMessage(error, "The debit note could not be cancelled.") };
   }
 }
 

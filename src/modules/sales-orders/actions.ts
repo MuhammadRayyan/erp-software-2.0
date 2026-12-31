@@ -123,7 +123,7 @@ export async function duplicateSalesOrderAction(businessId: string, orderId: str
       terms: order.terms || "",
       ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, order, "Base"),
       lines: pricedLinesToInput(orderData.lines, order.currencyCode, { minorUnit, customFields: true }),
-    }, "draft");
+    }, "draft", undefined, { copiedCurrency: order.currencyCode });
   } catch (error) {
     return { error: actionErrorMessage(error, "The sales order could not be duplicated.") };
   }

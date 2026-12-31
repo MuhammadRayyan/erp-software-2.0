@@ -123,7 +123,7 @@ test("Activity & Audit Logging Suite", async (suite) => {
     const invoiceVoidLog = updatedLogs.logs.find((l) => l.entityId === invoiceId && l.action === "voided");
     assert.ok(invoiceVoidLog, "Invoice void activity log should exist");
     assert.equal(invoiceVoidLog.userId, standardUserId);
-    assert.match(invoiceVoidLog.summary, /Voided sales invoice/);
+    assert.match(invoiceVoidLog.summary, /Cancelled sales invoice/);
   });
 
   await suite.test("3. Payment receipt recording and voiding log events", () => {
