@@ -48,7 +48,7 @@ export default async function BankTransactionsReportPage({
 }) {
   const { businessId } = await params;
   const query = await searchParams;
-  const { user } = await requireModule(businessId, "bank-reports");
+  const { user } = await requireModule(businessId, "banking");
   await requireModule(businessId, "banking");
 
   const accounts = listBankAccounts(businessId, user.id);

@@ -255,9 +255,10 @@ const LISTED_DOCUMENTS: Record<ProjectResultSide, string> = {
 /**
  * What somebody must be able to view for an entry to be listed: the document's
  * own area; for one without a page the journal; for goods delivered Inventory,
- * because the amount is what they cost, which the delivery note doesn't say.
+ * because the amount is what they cost, which the delivery note doesn't say;
+ * other money is Banking's, whoever may enter an expense.
  */
-const areaOf = (businessId: string, sourceType: string) => (sourceType === "delivery_note" ? "inventory"
+const areaOf = (businessId: string, sourceType: string) => (sourceType === "delivery_note" ? "inventory" : sourceType === "bank_transaction" ? "banking"
   : moduleForBusinessPath((journalSourceHref(businessId, sourceType, "-") ?? `/b/${businessId}/accounting/journal`).split("?")[0])?.module ?? "accounting");
 
 /**

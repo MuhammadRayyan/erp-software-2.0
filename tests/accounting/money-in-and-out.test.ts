@@ -399,7 +399,7 @@ test("employees: unpaid payslips are paid and advances handed back, for people w
   assert.throws(() => recordAdvanceRepayments(b, cashier, { date: LATER, bankAccountId: bank.id, reference: "", lines: [{ advanceId: newer, amountMinor: 1 }] }), /PERMISSION_DENIED/);
   // Creating without posting: salaries can be drafted, a repayment can't be recorded.
   const clerk = await member({ purchases: all, sales: all, payroll: ["view", "create"] });
-  assert.deepEqual(kindsOf(await form("payments", {}, clerk)), ["Supplier*", "Customer", "Employee"]);
+  assert.deepEqual(kindsOf(await form("payments", {}, clerk)), ["Supplier*", "Customer", "Employee", "Other"]);
   assert.deepEqual(kindsOf(await form("receipts", {}, clerk)), ["Customer*", "Supplier"]);
 });
 

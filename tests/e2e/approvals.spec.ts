@@ -157,6 +157,7 @@ test.describe("switched on", () => {
     await expect(approvalSelect).toHaveAttribute("data-value", "rules");
     await selectComboboxOption(page, approvalSelect, "always");
     await page.getByRole("tab", { name: "Permissions", exact: true }).click();
+    await page.getByText("Detailed rights", { exact: true }).click();
     await page.getByRole("checkbox", { name: "Purchases: Full access", exact: true }).check();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect(page.getByText(/Saved .* access/i)).toBeVisible();

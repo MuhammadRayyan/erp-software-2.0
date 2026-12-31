@@ -173,16 +173,17 @@ export function getEmptyCapabilities(): ModuleCapabilities {
  * can have, such as the pictures in its sections. "emails" is the page with
  * the email settings and the sent emails. Reports open with the right of their
  * own module: "sales-reports" with Sales, "purchase-reports" with Purchases,
- * those on stock with Inventory ("stock-files" are their CSV and PDF),
- * "financials" (profit, ledger, trial balance, VAT) with Accounting; the right
- * to Financial reports opens all but those on stock. "any-report" is the page
+ * those on stock with Inventory, on the bank with Banking ("stock-files" and
+ * "bank-files" are their CSV and PDF), "financials" (profit, ledger, trial
+ * balance, VAT) with Accounting; the right to Financial reports opens all but
+ * those on stock and the bank. "any-report" is the page
  * that lists them. "costs" is what goods were bought for: whoever keeps stock
  * or sells without a right to purchases or the books sees quantities only.
  * "expenses" is other money paid out: Banking's, and who buys may enter one
  * and see the ones entered by oneself (`otherMoneyScope`).
  */
 export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts" | "payments" | "documents" | "emails"
-  | "sales-reports" | "purchase-reports" | "stock-files" | "bank-reports" | "financials" | "any-report" | "costs" | "expenses";
+  | "sales-reports" | "purchase-reports" | "stock-files" | "bank-files" | "financials" | "any-report" | "costs" | "expenses";
 const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
   "delivery-notes": ["sales", "inventory"],
   "goods-receipts": ["purchases", "inventory"],
@@ -192,7 +193,7 @@ const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
   "sales-reports": ["sales", "reports"],
   "purchase-reports": ["purchases", "reports"],
   "stock-files": ["inventory", "reports"],
-  "bank-reports": ["banking", "reports"],
+  "bank-files": ["banking", "reports"],
   financials: ["accounting", "reports"],
   costs: ["purchases", "accounting", "reports"],
   expenses: ["banking", "purchases"],
@@ -279,12 +280,15 @@ const REPORT_SCOPES: Record<string, PermissionScope> = {
   "sales-by-customer": "sales-reports", "sales-by-item": "sales-reports", "customer-statement": "sales-reports", "accounts-receivable": "sales-reports",
   "purchases-by-supplier": "purchase-reports", "supplier-statement": "purchase-reports", "accounts-payable": "purchase-reports",
   "stock-on-hand": "inventory", "inventory-movement": "inventory", "items-to-deliver": "inventory", "items-to-receive": "inventory",
-  "bank-transactions": "bank-reports", "reconciliation-summary": "bank-reports",
+  "bank-transactions": "banking", "reconciliation-summary": "banking",
 };
 /** Whose view right opens a report, by the name of its page. */
 export const reportScope = (page: string): PermissionScope => REPORT_SCOPES[page] ?? "financials";
 /** Whose export right gives its CSV and PDF, besides the right to open it. */
-export const reportFileScope = (page: string): PermissionScope => (reportScope(page) === "inventory" ? "stock-files" : reportScope(page));
+export function reportFileScope(page: string): PermissionScope {
+  const scope = reportScope(page);
+  return scope === "inventory" ? "stock-files" : scope === "banking" ? "bank-files" : scope;
+}
 
 /**
  * What it takes to open a page of a business: each of `scopes`, with each of

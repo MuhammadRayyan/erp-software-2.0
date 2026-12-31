@@ -205,15 +205,18 @@ test("a loan booked by hand before payroll kept the account is taken over, not c
   clean();
 });
 
-test("someone who may create but not edit makes payslips and types amounts, and can't post, change a payslip or a salary", async () => {
+test("someone who may create but not edit makes payslips and types amounts, and can't post, change somebody else's payslip or a salary", async () => {
   const { b, line, employee } = books("Clerks LLC");
   const [one, two] = [employee("One", 100_000), employee("Two", 100_000)];
   const clerk = (await M.createAndAddBusinessUser(b, u, { name: "Clerk", email: "clerk@corners.test", password: "password123", role: "standard", capabilities: { payroll: ["view", "create"] } } as never)).userId;
   const { made, payslipIds: [id] } = saveMonth(b, clerk, "2026-01", [one], { post: false });
   assert.equal(made, 1);
   saveEntries(b, clerk, { period: "2026-01", rows: [{ employeeId: two, items: { [BONUS]: { amountMinor: 1_000 } } }] });
+  // The own draft can be put right, somebody else's not.
+  savePayslip(b, clerk, { id, employeeId: one, period: "2026-01", date: "2026-01-31", lines: [line(BASIC, 1_000)] } as never);
+  const { payslipIds: [theirs] } = saveMonth(b, u, "2026-02", [one], { post: false });
   for (const change of [
-    () => savePayslip(b, clerk, { id, employeeId: one, period: "2026-01", date: "2026-01-31", lines: [line(BASIC, 1)] } as never),
+    () => savePayslip(b, clerk, { id: theirs, employeeId: one, period: "2026-02", date: "2026-02-28", lines: [line(BASIC, 1)] } as never),
     () => saveMonth(b, clerk, "2026-01", [one]),
     () => saveMonth(b, clerk, "2026-01", [two]),
     () => saveSalary(b, clerk, { employeeId: one, fromPeriod: "2026-02", items: [{ itemId: BASIC, amountMinor: 1 }] }),

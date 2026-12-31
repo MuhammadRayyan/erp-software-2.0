@@ -149,7 +149,7 @@ test("navigation includes inventory adjustments and UAE VAT return; command pale
   assert.equal(stockAdj?.label, "Stock adjustments");
   assert.equal(stockAdj?.module, "inventory");
   assert.equal(vatReturn?.label, "UAE VAT return");
-  assert.equal(vatReturn?.module, "reports");
+  assert.deepEqual(vatReturn?.modules, ["accounting", "reports"]);
 
   const paletteSrc = readFileSync(
     path.join(process.cwd(), "src/components/command-palette.tsx"),
