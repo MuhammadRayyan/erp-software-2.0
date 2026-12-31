@@ -1,3 +1,4 @@
+import { startsWithVatInPrices } from "@/modules/tax/tax-settings-service";
 import { ATTACHMENT_ACCEPT } from "@/modules/attachments/document-attachment-service";
 import { withMade } from "@/lib/way-back";
 import { VatQuestion } from "@/modules/tax/vat-question";
@@ -190,7 +191,7 @@ export default async function NewPurchaseInvoicePage({
           dueDate: due,
           reference: "",
           purchaseOrderId: "",
-          amountsIncludeTax: Boolean(formDefaults.amountsIncludeTax),
+          amountsIncludeTax: startsWithVatInPrices(businessId, user.id, formDefaults),
           ...documentDiscountInputOf(undefined),
           ...documentSectionsInputOf(undefined),
           lines: [blankLine],
