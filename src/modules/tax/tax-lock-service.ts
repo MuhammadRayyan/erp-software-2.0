@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { addDaysIso } from "@/core/dates";
 import { formatDate } from "@/core/format";
 import { categoryIsVatAffecting, type VatCategory } from "./uae-vat-config";
 
@@ -52,6 +53,14 @@ export const reachesVat = (sqlite: Database.Database, sourceType: string, source
 /** Whether a date is in a VAT period that is finalized. */
 export function isVatDateLocked(sqlite: Database.Database, date: string): boolean {
   return lockHolding(sqlite, date) !== null;
+}
+
+/** The first day from `date` on that no finalized return holds: in a return that was reopened, else after the last finalized one. */
+export function firstOpenVatDay(sqlite: Database.Database, date: string): string {
+  const lockedThrough = lockHolding(sqlite, date);
+  if (!lockedThrough) return date;
+  const reopened = sqlite.prepare("SELECT MIN(start_date) FROM vat_periods WHERE start_date > ? AND start_date <= ? AND status NOT IN ('finalized', 'filed_externally')").pluck().get(date, lockedThrough) as string | null;
+  return reopened ?? addDaysIso(lockedThrough, 1);
 }
 
 /** A source's VAT date and whether it reaches the VAT return: its earliest tax entry that does, else an open VAT review row, else the fallback. */
