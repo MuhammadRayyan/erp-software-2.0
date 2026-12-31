@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { addDaysIso, isDateOnly } from "@/core/dates";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
-import { assertVatDayOpen, isVatDateLocked, isVatSourceLocked, reachesVat } from "@/modules/tax/tax-lock-service";
+import { assertVatDayOpen, firstOpenVatDay, isVatDateLocked, isVatSourceLocked, reachesVat } from "@/modules/tax/tax-lock-service";
 import { reverseTaxEntries } from "@/modules/tax/tax-entry-service";
 import { assertDateNotLocked, isDateLocked, lockDateOf } from "./financial-lock-service";
 import { removePosting, type TakenLine } from "./posting-amendment-service";
@@ -15,26 +15,24 @@ import { reverseTransaction } from "./posting-service";
  *
  * On its own day the entry goes. On another day it stays in its month and a
  * counter-entry (`…_void`) stands on the chosen day, with the VAT rows turned
- * round on it: reports of the days in between keep the document, so whoever
- * reads documents on a past day asks for that entry too (`liveAtSql`).
+ * round on it, or on its tax date when that is later: reports of the days in
+ * between keep the document, so whoever reads documents on a past day asks for
+ * that entry too (`liveAtSql`).
  */
 export type PostedSource = { type: string; id: string; date: string; /** Of money and stock papers there is none. */ taxDate?: string | null };
 
 /** The first day from `from` on that the books take, and with `vat` the VAT return as well. */
 export function firstOpenDay(sqlite: Database.Database, from: string, vat: boolean): string {
-  let day = from;
-  for (let step = 0; step < 400; step += 1) {
-    const lockDate = lockDateOf(sqlite);
-    if (lockDate && day <= lockDate) day = addDaysIso(lockDate, 1);
-    else if (vat && isVatDateLocked(sqlite, day)) day = addDaysIso(day, 1);
-    else return day;
-  }
-  // Closed for more than a year ahead: whoever posts on it is told so.
-  return day;
+  const lockDate = lockDateOf(sqlite);
+  const day = lockDate && from <= lockDate ? addDaysIso(lockDate, 1) : from;
+  return vat ? firstOpenVatDay(sqlite, day) : day;
 }
 
 const later = (a: string, b: string) => (a > b ? a : b);
 export const laterOf = (chosen: string | undefined, earliest: string) => later(chosen ?? earliest, earliest);
+
+/** The day its VAT is turned round when it leaves the books on `day`: never before the day it counted. */
+const vatDayOf = (source: PostedSource, day: string) => later(day, source.taxDate || day);
 
 export type VoidDay = {
   /** What is proposed. */
@@ -54,7 +52,9 @@ export function voidDayOf(sqlite: Database.Database, source: PostedSource, cameB
   const vat = reachesVat(sqlite, source.type, source.id);
   const own = !isDateLocked(sqlite, source.date) && !isVatSourceLocked(sqlite, source.type, source.id, source.taxDate || source.date);
   const today = later(getBusinessTodayIso(), source.date);
-  const day = own && !cameBack ? source.date : firstOpenDay(sqlite, today, vat);
+  const open = firstOpenDay(sqlite, today, false);
+  const vatDay = vatDayOf(source, open);
+  const day = own && !cameBack ? source.date : vat && isVatDateLocked(sqlite, vatDay) ? firstOpenDay(sqlite, vatDay, true) : open;
   return { day, ownDay: source.date, own, latest: later(today, day), stays: cameBack || day !== source.date };
 }
 
@@ -66,7 +66,7 @@ export function chosenVoidDay(sqlite: Database.Database, source: PostedSource, c
   if (chosen < source.date) throw new Error(`Choose ${formatDate(source.date)} or a later day.`);
   if (chosen > proposed.latest) throw new Error(`Choose ${formatDate(proposed.latest)} or an earlier day.`);
   assertDateNotLocked(sqlite, chosen);
-  if (chosen === source.date ? !proposed.own : reachesVat(sqlite, source.type, source.id)) assertVatDayOpen(sqlite, chosen === source.date ? source.taxDate || chosen : chosen);
+  if (chosen === source.date ? !proposed.own : reachesVat(sqlite, source.type, source.id)) assertVatDayOpen(sqlite, chosen === source.date ? source.taxDate || chosen : vatDayOf(source, chosen));
   return { ...proposed, day: chosen, stays: cameBack || chosen !== source.date };
 }
 
@@ -108,7 +108,7 @@ function counterEntry(sqlite: Database.Database, type: string, id: string, day: 
 export function takeOutOfBooks(sqlite: Database.Database, source: PostedSource, day: VoidDay): TakenLine[] | null {
   if (!day.stays) return removePosting(sqlite, source.type, source.id)?.lines ?? [];
   counterEntry(sqlite, source.type, source.id, day.day);
-  reverseTaxEntries(sqlite, { sourceType: source.type, sourceId: source.id, taxDate: day.day });
+  reverseTaxEntries(sqlite, { sourceType: source.type, sourceId: source.id, taxDate: vatDayOf(source, day.day) });
   return null;
 }
 

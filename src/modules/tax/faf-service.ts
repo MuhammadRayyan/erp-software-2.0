@@ -8,6 +8,7 @@ import { validateUaeTrn, type TrnValidationResult } from "./trn-validation";
 import { emirateLabels, type Emirate } from "./uae-vat-config";
 import { getBusinessTodayIso } from "@/core/format";
 import { addMinor } from "@/modules/accounting/calculations/money";
+import { supplierDateSql } from "@/modules/purchase-invoices/late-bill";
 import { maySeePay, onePayrollRow, PAYROLL_DAY, PAYROLL_DAY_WORDS } from "@/modules/accounting/services/payroll-privacy";
 
 export interface FafAuditOptions {
@@ -49,6 +50,8 @@ function fmtAmount(minor: number, currencyCode = "AED", minorUnitMap?: Map<strin
 type FafTaxRow = {
   id: string;
   tax_date: string;
+  /** The date on the document: a purchase invoice booked later (`late-bill.ts`) has the supplier's. */
+  document_date: string;
   source_type: string;
   source_id: string;
   source_number: string;
@@ -170,7 +173,7 @@ export function generateFtaAuditFile(
   const taxEntryRows = withoutReplacedVersions(sqlite
     .prepare(`
       SELECT
-        te.id, te.tax_date, te.source_type, te.source_id, te.source_number, te.party_name, te.tax_code_name, te.direction,
+        te.id, te.tax_date, COALESCE(${supplierDateSql("pi")}, te.tax_date) AS document_date, te.source_type, te.source_id, te.source_number, te.party_name, te.tax_code_name, te.direction,
         te.document_currency, te.foreign_net_minor, te.foreign_vat_minor, te.base_net_minor, te.base_vat_minor, te.supply_emirate,
         CASE WHEN te.direction = 'purchases' THEN NULLIF(TRIM(COALESCE(pi.supplier_invoice_number, dn.reference, bt.reference, '')), '') END AS supplier_number,
         COALESCE(si.customer_trn, scn.customer_trn, cust.trn, sup.trn, bt.contact_trn, '') AS party_trn,
@@ -336,7 +339,7 @@ export function generateFtaAuditFile(
       entry.party_name || "Unknown Supplier",
       entry.party_country,
       entry.party_trn || "",
-      entry.tax_date,
+      entry.document_date,
       entry.supplier_number ?? entry.source_number,
       "",
       entry.source_number,
