@@ -139,6 +139,17 @@ test("lowered below what one receipt paid, prices including VAT", () => {
   assert.equal(invoices.getInvoice(b, u, id)!.balanceMinor, 21_000);
 });
 
+test("a sent e-invoice stays locked, and its money stays on it", () => {
+  const c = customer();
+  const id = invoice(c, "1000");
+  const receipt = receive(c, id, "1050");
+  sqlite.prepare("DELETE FROM einvoice_documents WHERE source_id = ?").run(id);
+  sqlite.prepare("INSERT INTO einvoice_documents (id, source_type, source_id, document_type, uuid, specification_version, status, created_at, updated_at) VALUES (?, 'sales_invoice', ?, 'invoice', ?, '1.0.5', 'Accepted', ?, ?)").run(randomUUID(), id, randomUUID(), today, today);
+  assert.throws(() => edit(id, sale(c, "900")), /e-invoice/i);
+  assert.throws(() => edit(id, sale(customer(), "1000"), { move: true }), /e-invoice/i);
+  assert.deepEqual([pluck("SELECT total_minor FROM sales_invoices WHERE id = ?", id), unused(receipt)], [105_000, 0]);
+});
+
 test("lowered below what two receipts paid: the newest gives way first", () => {
   const c = customer();
   const id = invoice(c, "1000", { invoiceDate: day(-9), dueDate: today });
