@@ -29,7 +29,6 @@ test.describe("Custom sections and terms & conditions", () => {
 
     // Settings: a business-specific section, included on new quotes.
     await page.goto(`/b/${businessId}/settings/terms`);
-    await page.getByRole("tab", { name: "Terms & conditions" }).click();
     await expect(page.locator("[data-settings-row='Payment Terms']")).toBeVisible();
     await page.getByRole("button", { name: "Add section" }).click();
     const dialog = page.getByRole("dialog");

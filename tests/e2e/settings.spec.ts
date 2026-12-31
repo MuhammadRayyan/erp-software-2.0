@@ -125,8 +125,9 @@ test.describe('Settings Module', () => {
 
   test('can view appearance settings', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.locator('main').getByRole('link', { name: /^My account/i }).click();
-    await page.getByRole('tab', { name: 'Appearance' }).click();
+    // It belongs to the login, not to the business: the search leads there.
+    await page.getByPlaceholder('Search settings', { exact: true }).fill('appearance');
+    await page.locator('main').getByRole('link', { name: /Appearance/ }).first().click();
     await expect(page.getByRole('heading', { name: 'My account', exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Appearance' })).toHaveAttribute('data-state', 'active');
 
@@ -140,8 +141,8 @@ test.describe('Settings Module', () => {
   test('can view tax codes settings', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
     await page.getByPlaceholder('Search settings', { exact: true }).fill('tax codes');
-    await page.locator('main').getByRole('link', { name: /Tax › Tax codes/ }).click();
-    await expect(page.getByRole('heading', { name: /^Tax/ })).toBeVisible();
+    await page.locator('main').getByRole('link', { name: /VAT › Tax codes/ }).click();
+    await expect(page.getByRole('heading', { name: /^VAT/ })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Tax codes' })).toHaveAttribute('data-state', 'active');
   });
 

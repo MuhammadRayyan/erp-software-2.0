@@ -337,7 +337,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     // 5. Read-only settings:view user can save personal Appearance Settings without permission="save" lock or Zod JIT errors
     await login(page, "settingsviewer");
     await page.goto(`/b/${f.businessId}/settings/appearance`);
-    const appearanceSaved = page.waitForResponse((response) => response.request().method() === "POST" && response.ok());
+    const appearanceSaved = page.waitForResponse((response) => (response.request().postData() ?? "").includes("roboto") && response.ok());
     await page.getByRole("radio", { name: /^Roboto/ }).click();
     await appearanceSaved;
     await page.reload();
