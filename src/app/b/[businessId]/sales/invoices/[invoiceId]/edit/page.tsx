@@ -1,3 +1,4 @@
+import { shownNumber } from "@/lib/document-name";
 import { EditLockNotice } from "@/components/documents/held-fields";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { TOLD_NOTHING } from "@/modules/documents/engine/job-documents";
@@ -70,7 +71,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       businessId={businessId}
       items={[
         { label: "Sales invoices", href: `/b/${businessId}/sales/invoices` },
-        { label: record.invoice.invoiceNumber, href: `/b/${businessId}/sales/invoices/${invoiceId}` },
+        { label: shownNumber(record.invoice.invoiceNumber), href: `/b/${businessId}/sales/invoices/${invoiceId}` },
         { label: "Edit" },
       ]}
     />

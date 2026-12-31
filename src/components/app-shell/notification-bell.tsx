@@ -1,5 +1,6 @@
 "use client";
 
+import { nameDraft } from "@/lib/document-name";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, CheckCheck, CircleCheck, CircleX, Clock } from "lucide-react";
@@ -188,14 +189,14 @@ export function NotificationBell({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <p className="truncate text-xs font-semibold text-foreground">
-                        {item.title}
+                        {nameDraft(item.title).text}
                       </p>
                       {!item.isRead && (
                         <span className="size-2 shrink-0 rounded-full bg-primary" />
                       )}
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">
-                      {item.message}
+                      {nameDraft(item.message).text}
                     </p>
                     <p className="mt-1 text-[10px] text-muted-foreground/80">
                       {formatDateTime(item.createdAt)}

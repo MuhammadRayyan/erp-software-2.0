@@ -1,5 +1,6 @@
 "use client";
 
+import { askedNumber, shownNumber } from "@/lib/document-name";
 import { createContext, use, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { MoreHorizontal } from "lucide-react";
@@ -154,7 +155,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, on
       <div className="flex items-center justify-end gap-1">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${row.number}`}>
+            <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${shownNumber(row.number)}`}>
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -174,7 +175,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, on
         <ConfirmDialog
           open={asking}
           onOpenChange={(open) => { if (!open && !pending) setAsking(false); }}
-          title={`${step.label} ${asked.row.number}${refusal ? "" : "?"}`}
+          title={`${step.label}${askedNumber(asked.row.number)}${refusal ? "" : "?"}`}
           description={refusal ? <LinkedText text={refusal.error} links={refusal.links} /> : step.asks?.description}
           confirmLabel={refusal ? null : step.label}
           cancelLabel={refusal ? "Close" : step.asks?.tone === "primary" ? "Cancel" : keepWord(step.label)}

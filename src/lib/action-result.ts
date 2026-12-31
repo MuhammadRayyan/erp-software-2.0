@@ -1,3 +1,4 @@
+import { nameDraft } from "@/lib/document-name";
 import { connectionFailure } from "@/lib/save-failure";
 
 /**
@@ -89,7 +90,7 @@ export function actionErrorMessage(error: unknown, fallback: string): string {
   }
   if (error.message === "BUSINESS_ACCESS_DENIED") return NO_LONGER_ACCESS;
   const message = error.message.replace(/^[A-Z][A-Z_]+:\s*/, "").trim();
-  return message || fallback;
+  return nameDraft(message).text || fallback;
 }
 
 /**

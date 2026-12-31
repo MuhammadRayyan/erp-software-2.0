@@ -1,5 +1,6 @@
 "use client";
 
+import { shownNumber } from "@/lib/document-name";
 import Link from "@/components/ui/link";
 import { ChevronDown } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -18,7 +19,7 @@ export function FlowStepDocumentsMenu({ label, documents }: { label: string; doc
         {documents.map((document) => (
           <DropdownMenuItem key={document.id} asChild>
             <Link href={document.href} className="flex items-center justify-between gap-3">
-              <span className="tabular font-medium">{document.number}</span>
+              <span className="tabular font-medium">{shownNumber(document.number)}</span>
               <span className="flex items-center gap-2">
                 {document.amount && <span className="money text-xs text-muted-foreground">{document.amount}</span>}
                 <StatusBadge status={document.status} />

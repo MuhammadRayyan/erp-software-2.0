@@ -1,3 +1,4 @@
+import { documentTitle } from "@/lib/document-name";
 import { DocumentHistory } from "@/modules/history/components/document-history";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
@@ -83,20 +84,21 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
   const eInvoice = getEInvoicePanel(businessId, user.id, "sales_credit_note", note.id);
   const eInvoiceLock = eInvoiceSourceLock(businessId, user.id, "sales_credit_note", note.id);
   const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_credit_note", sourceId: note.id, number: note.creditNoteNumber, editHref: `/b/${businessId}/sales/credit-notes/${note.id}/edit` });
+  const title = documentTitle(note.creditNoteNumber, "credit note");
   return (
     <div className="page-container">
       <Breadcrumbs
         businessId={businessId}
         items={[
           { label: "Sales credit notes", href: `/b/${businessId}/sales/credit-notes` },
-          { label: note.creditNoteNumber },
+          { label: title },
         ]}
       />
       <PageHeader
         stacked
-        title={note.creditNoteNumber}
+        title={title}
         titleClassName="tabular"
-        badges={<><StatusBadge status={note.documentStatus} /><EInvoiceHeaderBadge panel={eInvoice} /></>}
+        badges={<>{(title === note.creditNoteNumber || note.documentStatus !== "draft") && <StatusBadge status={note.documentStatus} />}<EInvoiceHeaderBadge panel={eInvoice} /></>}
         meta={<>
           <p className="mt-2 text-base font-medium">
             <DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
