@@ -1,4 +1,4 @@
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import "server-only";
 
 import type Database from "better-sqlite3";
@@ -139,7 +139,7 @@ export function noteVoidBlock(sqlite: Sqlite, side: NoteSide, invoice: { id: str
   if (!notes.length) return draftNoteOn(sqlite, side, invoice.id)?.message ?? null;
   return sumOf(notes) >= invoice.totalMinor
     ? `${named(side, notes, "already cancels", "already cancel")} this ${side.invoiceLabel}. Void ${notes.length > 1 ? "them" : "it"} first.`
-    : `${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}. Use ${CANCEL_OR_CORRECT}.`;
+    : `${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}. Use ${REFUND_OR_CANCEL}.`;
 }
 
 /** What is applied to an invoice from elsewhere: receipts (payments), and notes issued against other invoices. A rest that wasn't worth chasing was never paid. */
@@ -173,7 +173,7 @@ export function assertSettledStillFits(
   const money = (minor: number) => moneyText(minor, edited.currencyCode, edited.minorUnit);
   const numbers = shortList(paid.map((entry) => entry.link.number));
   if (edited.partyChanged && notes.length) {
-    throw new LinkedError(`${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}, so its ${side.party} stays. For another ${side.party}, use ${CANCEL_OR_CORRECT}.`, noteLinks(side, notes));
+    throw new LinkedError(`${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}, so its ${side.party} stays. For another ${side.party}, use ${REFUND_OR_CANCEL}.`, noteLinks(side, notes));
   }
   if (edited.partyChanged && paid.length) {
     throw new LinkedError(`${numbers} ${paid.length > 1 ? "are" : "is"} on this ${side.invoiceLabel}. Take ${paid.length > 1 ? "them" : "it"} off first, then change the ${side.party}.`, paid.map((entry) => entry.link));
@@ -185,10 +185,10 @@ export function assertSettledStillFits(
   if (edited.totalMinor >= paidMinor + ownMinor && edited.totalMinor >= noted) return;
   const who = side.party === "customer" ? "The customer" : "You";
   const links = [...paid.map((entry) => entry.link), ...noteLinks(side, notes)];
-  if (!notes.length) throw new LinkedError(`${who} already paid ${money(paidMinor)} (${numbers}), so the total can't be lower. Use ${CANCEL_OR_CORRECT}.`, links);
+  if (!notes.length) throw new LinkedError(`${who} already paid ${money(paidMinor)} (${numbers}), so the total can't be lower. Use ${REFUND_OR_CANCEL}.`, links);
   const taken = `${named(side, notes, "takes", "take")} ${money(noted)} off this ${side.invoiceLabel}`;
   if (edited.totalMinor < noted || !paid.length) throw new LinkedError(`${taken}, so its total can't be lower than that.`, links);
-  throw new LinkedError(`${who} already paid ${money(paidMinor)} (${numbers}) and ${taken.charAt(0).toLowerCase()}${taken.slice(1)}, so the total can't be lower than ${money(paidMinor + ownMinor)}. Use ${CANCEL_OR_CORRECT}.`, links);
+  throw new LinkedError(`${who} already paid ${money(paidMinor)} (${numbers}) and ${taken.charAt(0).toLowerCase()}${taken.slice(1)}, so the total can't be lower than ${money(paidMinor + ownMinor)}. Use ${REFUND_OR_CANCEL}.`, links);
 }
 
 /** The live corrected copy that stands in for an invoice: its own, or the copy of a void one. */

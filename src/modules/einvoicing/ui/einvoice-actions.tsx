@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Ban, RefreshCw, Send } from "lucide-react";
-import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
+import { RefundOrCancelDialog } from "@/components/documents/refund-or-cancel-lazy";
 import { Button } from "@/components/ui/button";
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import type { EInvoiceStatus } from "@/modules/einvoicing/outbox/document-service";
 import {
   cancelQueuedEInvoiceAction,
@@ -79,8 +79,8 @@ export function EInvoiceActions({
   if (status === "Rejected" && !rebuildable && sourceType === "sales_invoice") {
     return (
       <>
-        <Button size="sm" permission="create" permissionModule="sales" onClick={() => setCorrecting(true)}><Ban className="size-3.5" /> {CANCEL_OR_CORRECT}</Button>
-        {correcting && <CancelOrCorrectDialog businessId={businessId} side="sales" invoiceId={sourceId} invoiceNumber={number} start="copy" onClose={() => setCorrecting(false)} />}
+        <Button size="sm" permission="create" permissionModule="sales" onClick={() => setCorrecting(true)}><Ban className="size-3.5" /> {REFUND_OR_CANCEL}</Button>
+        {correcting && <RefundOrCancelDialog businessId={businessId} side="sales" invoiceId={sourceId} invoiceNumber={number} start="wrong" onClose={() => setCorrecting(false)} />}
       </>
     );
   }

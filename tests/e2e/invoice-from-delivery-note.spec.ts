@@ -78,7 +78,7 @@ test("6 of 10 delivered, invoiced at the order's price, once", async ({ page }) 
   // Everything on it is delivered: no new delivery note; it can still be edited and voided.
   await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^More/ }).first().click();
-  await expect(page.getByRole("menuitem", { name: "New credit note" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Refund or cancel" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Convert to delivery note" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.getByRole("tab", { name: "Details", exact: true }).click();

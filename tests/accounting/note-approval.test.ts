@@ -210,7 +210,7 @@ approvalTest("by amount: each side by its own rule, on the total with VAT in the
   }
 });
 
-approvalTest("Cancel or correct answers as before: it names the approver first, and lets everyone else through", () => {
+approvalTest("Refund or cancel answers as before: it names the approver first, and lets everyone else through", () => {
   for (const side of SIDES) {
     const s = books[side];
     const large = s.invoice("100.00");

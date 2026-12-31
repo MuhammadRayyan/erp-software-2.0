@@ -606,7 +606,7 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
  * finalized, or its period closed). Refused for stock lines: a debit note
  * doesn't take goods off the inventory account. Returns the debit note's id.
  */
-export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: string, invoiceId: string, options: { reason?: string } = {}) {
+export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: string, invoiceId: string, options: { reason?: string; /** The number of the supplier's credit note. */ reference?: string } = {}) {
   assertMutationPermission(businessId, userId, "purchases", "post");
   const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite.transaction(() => {
@@ -632,7 +632,7 @@ export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: s
       // Never before the bill it takes back.
       date: invoice.invoiceDate > today ? invoice.invoiceDate : today,
       taxDate: invoice.taxDate > today ? invoice.taxDate : today,
-      reference: "",
+      reference: options.reference ?? "",
       lines: carryLineFields(businessId, userId, "debit_note_line", start.lines).map(({ accountId, ...line }) => ({ ...line, expenseAccountId: accountId })),
     } as DebitNoteInput, "post");
     carryHeaderFields(businessId, userId, { documentType: "debit-note", documentId: noteId }, [{ documentType: "purchase-invoice", documentId: invoiceId }]);
