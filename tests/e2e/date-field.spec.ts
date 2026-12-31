@@ -45,3 +45,30 @@ test("a date is typed day first, chosen in the calendar with the keyboard, and r
   await type("29/12/2026");
   await expect(page.getByText("This is not a date.")).toHaveCount(0);
 });
+
+for (const [name, path, open] of [
+  ["a cheque", "/banking/pdcs/new", null],
+  ["a customer's receipt", "/sales/receipts/new", null],
+  ["an employee's leave", null, "leave"],
+] as const) {
+  test(`a wrong date holds the save of ${name}`, async ({ page }) => {
+    await login(page);
+    if (path) await page.goto(`/b/${businessId}${path}`);
+    else {
+      await page.goto(`/b/${businessId}/payroll/employees`);
+      await page.locator("main tbody a").first().click();
+      await page.getByRole("button", { name: /Add leave|Record leave|leave/i }).first().click();
+    }
+    const place = open ? page.getByRole("dialog") : page.locator("main");
+    const date = place.locator("input[data-date]").first();
+    await date.fill("31/2/2026");
+    await date.blur();
+    await expect(place.getByText("This is not a date.")).toBeVisible();
+    const sent: string[] = [];
+    page.on("request", (request) => { if (request.method() === "POST" && request.headers()["next-action"]) sent.push(request.url()); });
+    await place.locator("button[data-saves], button[type=submit]").last().click();
+    await expect(date).toBeFocused();
+    await expect(date).toHaveValue("31/2/2026");
+    expect(sent).toEqual([]);
+  });
+}

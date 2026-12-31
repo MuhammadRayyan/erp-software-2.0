@@ -5,7 +5,6 @@ import { useForm, type FieldValues, type Path, type UseFormProps, type UseFormRe
 import { useUnfinished, type Unfinished } from "@/hooks/use-unfinished";
 import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
-import { wrongDateInTheWay } from "@/lib/wrong-date";
 import { withoutEmptyLines } from "@/modules/documents/empty-lines";
 
 /** What a form holds outside react-hook-form (custom fields, template choice): kept and put back with it. */
@@ -57,7 +56,7 @@ export function useSaveForm<TFieldValues extends FieldValues = FieldValues, TCon
   const handleSubmit = useCallback<typeof submitForm>(
     (onValid, onInvalid) => async (event) => {
       event?.preventDefault?.();
-      if (locked.current || wrongDateInTheWay()) return;
+      if (locked.current) return;
       locked.current = true;
       let done = false;
       try {

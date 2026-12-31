@@ -4,6 +4,7 @@ import * as React from "react";
 import { CalendarDays } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { dateText, finishedDateText, parseDateText } from "@/lib/date-text";
+import { watchSaves } from "@/lib/wrong-date";
 import { textControl } from "./control-styles";
 
 /** Only fetched when a calendar is opened. */
@@ -24,8 +25,9 @@ type DateHandle = Pick<HTMLInputElement, "value" | "type" | "focus" | "blur" | "
  * whatever the browser's language, reads what people type day first (see
  * `parseDateText`), and hands on the ISO date: `value`, `defaultValue`,
  * `onChange` and a form's `register` work as on the browser's own. What is no
- * date stays in the field with a message under it, and counts as empty;
- * `useSaveForm` doesn't save meanwhile.
+ * date stays in the field with a message under it: the field keeps its last
+ * date (so a list or report keeps its range), and nothing near it is saved
+ * until it is put right (`watchSaves`).
  */
 export function DateInput({
   className,
@@ -48,24 +50,26 @@ export function DateInput({
   const [own, setOwn] = React.useState(String(defaultValue ?? ""));
   // What is being typed, until it is read; afterwards only what is no date.
   const [typed, setTyped] = React.useState<string | null>(null);
-  const [refused, setRefused] = React.useState(false);
+  // The date the field kept when what was typed was none.
+  const [refused, setRefused] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState<false | "typing" | "calendar">(false);
   const iso = value === undefined ? own : String(value ?? "");
   // A date set from outside replaces what was no date.
-  const wrong = refused && !iso;
-  const text = typed !== null && (wrong || !refused) ? typed : dateText(iso);
+  const wrong = typed !== null && refused === iso;
+  const text = typed !== null && (wrong || refused === null) ? typed : dateText(iso);
   const problem = wrong ? NOT_A_DATE : outOfRange(iso, min as string | undefined, max as string | undefined);
   const editable = !props.disabled && !props.readOnly;
   const messageId = `${id ?? fallbackId}-date-problem`;
   // The form says it itself under the field.
-  const showProblem = Boolean(problem) && !props["aria-invalid"];
+  const showProblem = wrong || (Boolean(problem) && !props["aria-invalid"]);
 
   const latest = React.useRef({ iso, name: name ?? "", id: id ?? "" });
   React.useLayoutEffect(() => {
     latest.current = { iso, name: name ?? "", id: id ?? "" };
-    // `useSaveForm` reads it, and the browser in forms that leave the check to it.
+    // What a save looks at.
     input.current?.setCustomValidity(problem);
   });
+  React.useEffect(watchSaves, []);
 
   const [handle] = React.useState<DateHandle>(() => ({
     type: "date",
@@ -76,7 +80,7 @@ export function DateInput({
       latest.current.iso = String(next ?? "");
       setOwn(latest.current.iso);
       setTyped(null);
-      setRefused(false);
+      setRefused(null);
     },
     focus: (options) => input.current?.focus(options),
     blur: () => input.current?.blur(),
@@ -96,16 +100,18 @@ export function DateInput({
     if (typed === null || wrong) return;
     const next = typed.trim() === "" ? "" : parseDateText(typed);
     if (next === null) {
-      setRefused(true);
-      // At once, for a save on the same key press.
+      setRefused(latest.current.iso);
+      // At once, for a save on the same key press or click.
       input.current?.setCustomValidity(NOT_A_DATE);
-    } else setTyped(null);
-    change(next ?? "");
+      return;
+    }
+    setTyped(null);
+    change(next);
   }
 
   function choose(next: string) {
     setTyped(null);
-    setRefused(false);
+    setRefused(null);
     setOpen(false);
     change(next);
     input.current?.focus();
@@ -130,7 +136,7 @@ export function DateInput({
           onChange={(event) => {
             const next = event.target.value;
             setTyped(next);
-            setRefused(false);
+            setRefused(null);
             setOpen(false);
             const finished = next.trim() === "" ? "" : finishedDateText(next);
             if (finished !== null) change(finished);

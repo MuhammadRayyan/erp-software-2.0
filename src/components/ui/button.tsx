@@ -60,6 +60,8 @@ export function Button({
   const allowed = useActionPermission(permission, permissionModule);
   const mayOpen = useMayOpen();
   if (!allowed || (asChild && !mayOpen(hrefOf(children)))) return null;
+  // Waits while a date near it can't be read (lib/wrong-date.ts).
+  const saves = variant == null || variant === "primary" || variant === "danger" || permission != null;
   const pressable = (press ?? (variant == null || variant === "primary" || variant === "danger")) && size !== "icon";
   const pressAttr = pressable ? { "data-press": "" } : undefined;
   if (asChild) {
@@ -86,6 +88,7 @@ export function Button({
       className={cn(buttonVariants({ variant, size }), disabled && props.title && "disabled:pointer-events-auto disabled:cursor-not-allowed", className)}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
+      data-saves={saves ? "" : undefined}
       {...pressAttr}
       {...props}
     >
