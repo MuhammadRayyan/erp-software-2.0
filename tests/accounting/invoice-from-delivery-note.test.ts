@@ -553,7 +553,7 @@ test("a credit-note re-issue undone: the original has its notes again, so the go
     const lastNumber = invoiceNumber(last);
     if (undo === "delete") invoices.deleteInvoice(businessId, userId, last);
     else invoices.voidInvoice(businessId, userId, last);
-    assert.equal(lastActivity(deliveryId), `Moved delivery note ${numberOf(deliveryId)} back to sales invoice ${invoiceNumber(original)} from its ${undo === "delete" ? "deleted" : "voided"} corrected copy ${lastNumber}`);
+    assert.equal(lastActivity(deliveryId), `Moved delivery note ${numberOf(deliveryId)} back to sales invoice ${invoiceNumber(original)} from its ${undo === "delete" ? "deleted" : "cancelled"} corrected copy ${lastNumber}`);
     assert.deepEqual([invoiceOn(deliveryId), linkedLines(deliveryId), offered(deliveryId)], [original, [0, 1], false]);
     creditNotes.voidCreditNote(businessId, userId, creditNoteId);
     assert.deepEqual([offered(deliveryId), toDeliver(a), toDeliver(b)], [false, 0, 0]);

@@ -29,7 +29,7 @@ export default async function CashFlowStatementPage({ params, searchParams }: { 
   );
   const total = (label: string, minor: number) => <tr className="bg-surface font-semibold"><td>{label}</td><td className="money text-right">{money(minor)}</td></tr>;
   return (
-    <PeriodReportShell business={access.business} userId={user.id} report="cash-flow-statement" title="Cash flow statement" query={query} later={countLaterEntries(businessId, user.id, "cash", query)}>
+    <PeriodReportShell business={access.business} report="cash-flow-statement" title="Cash flow statement" query={query} later={countLaterEntries(businessId, user.id, "cash", query)}>
       {statement.accounts.length || statement.sections.length || statement.otherLines.length ? (
         <>
           <div className="data-panel overflow-x-auto">

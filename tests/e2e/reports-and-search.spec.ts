@@ -1,6 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
-import { selectComboboxOption } from "./helpers/combobox";
 
 // Every report's PDF button prints the report on screen, filters included; and
 // Ctrl+K finds documents, customers and items. SHOTS=<dir> saves screenshots.
