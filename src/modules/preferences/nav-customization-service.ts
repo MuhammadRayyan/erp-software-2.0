@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
@@ -70,12 +71,12 @@ function store(sqlite: Database.Database, nav: StoredNav) {
 }
 
 /** The sidebar setup of a business: hidden items (`waiting`: those of them that show by themselves with their first record), and its own order and groups if it has any. */
-export function readNavCustomization(businessId: string, userId: string): NavCustomization & { waiting: string[] } {
+export const readNavCustomization = cache((businessId: string, userId: string): NavCustomization & { waiting: string[] } => {
   const { sqlite } = getBusinessDb(businessId, userId);
   const { untilUsed = [], ...nav } = readStored(businessId, userId);
   const waiting = untilUsed.length ? stillWaiting(sqlite, untilUsed) : [];
   return { ...nav, hiddenPaths: waiting.length ? normalizeHiddenNavPaths([...nav.hiddenPaths, ...waiting]) : nav.hiddenPaths, waiting };
-}
+});
 
 export function getNavCustomization(businessId: string, userId: string): NavCustomization {
   const { hiddenPaths, groups } = readNavCustomization(businessId, userId);
@@ -99,13 +100,13 @@ function readStored(businessId: string, userId: string): StoredNav {
 }
 
 /** Pages of something that is switched off: they are neither in the menu nor in its setup. */
-export function switchedOffNavPaths(businessId: string, userId: string): string[] {
+export const switchedOffNavPaths = cache((businessId: string, userId: string): string[] => {
   return [
     ...(approvalsEnabled() ? [] : [APPROVAL_QUEUE_PATH]),
     ...(eInvoicingOn(businessId, userId) ? [] : [EINVOICING_PATH]),
     ...(showsOtherCurrencies(businessId, userId) ? [] : [FX_REVALUATION_PATH]),
   ];
-}
+});
 
 /** What the sidebar leaves out: what the business hid, and what is switched off. */
 export function getHiddenNavPaths(businessId: string, userId: string): string[] {

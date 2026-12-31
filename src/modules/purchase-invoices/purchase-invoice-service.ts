@@ -1379,6 +1379,8 @@ export function batchDeletePurchaseInvoices(businessId: string, userId: string, 
 }
 
 export type PayablesDueSummary = {
+  openCount: number;
+  openBaseMinor: number;
   dueCount: number;
   dueBaseMinor: number;
   overdueCount: number;
@@ -1386,7 +1388,7 @@ export type PayablesDueSummary = {
 };
 
 /**
- * Open posted bills due on or before `today + horizonDays` (overdue included),
+ * What is owed on posted bills, and of that what is due on or before `today + horizonDays` (overdue included),
  * in base currency. Foreign bills are converted pro rata from their base total.
  */
 export function getPayablesDueSummary(businessId: string, userId: string, today: string, horizonDays = 7): PayablesDueSummary {
@@ -1406,6 +1408,8 @@ export function getPayablesDueSummary(businessId: string, userId: string, today:
       WHERE pi.document_status = 'posted'
     )
     SELECT
+      COUNT(*) AS openCount,
+      COALESCE(SUM(base_open), 0) AS openBaseMinor,
       COALESCE(SUM(CASE WHEN due_date <= @horizon THEN 1 ELSE 0 END), 0) AS dueCount,
       COALESCE(SUM(CASE WHEN due_date <= @horizon THEN base_open ELSE 0 END), 0) AS dueBaseMinor,
       COALESCE(SUM(CASE WHEN due_date < @today THEN 1 ELSE 0 END), 0) AS overdueCount,

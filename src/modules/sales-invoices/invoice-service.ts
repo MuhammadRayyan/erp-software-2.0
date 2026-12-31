@@ -504,9 +504,9 @@ type OverviewRecentInvoice = {
 
 export type OverviewInvoiceMetrics = {
   /** Invoices less credit notes, each by its own date: a corrected invoice counts once. */
-  postedSalesBaseMinor: number;
+  salesBaseMinor: number;
   /** Without those that credit notes cancelled in full. */
-  postedSalesCount: number;
+  salesCount: number;
   outstandingBaseMinor: number;
   openCount: number;
   overdueBaseMinor: number;
@@ -530,15 +530,15 @@ export function getOverviewInvoiceMetrics(
   const sales = sqlite
     .prepare(`
       SELECT
-        COALESCE((SELECT SUM(i.base_total_minor) FROM sales_invoices i
+        COALESCE((SELECT SUM(i.base_subtotal_minor) FROM sales_invoices i
             WHERE i.document_status = 'posted' AND (@from IS NULL OR i.invoice_date >= @from) AND i.invoice_date <= @to), 0)
-          - COALESCE((SELECT SUM(cn.base_total_minor) FROM sales_credit_notes cn
-              WHERE cn.document_status = 'posted' AND (@from IS NULL OR cn.date >= @from) AND cn.date <= @to), 0) AS postedSalesBaseMinor,
+          - COALESCE((SELECT SUM(cn.base_subtotal_minor) FROM sales_credit_notes cn
+              WHERE cn.document_status = 'posted' AND (@from IS NULL OR cn.date >= @from) AND cn.date <= @to), 0) AS salesBaseMinor,
         (SELECT COUNT(*) FROM sales_invoices si
           WHERE si.document_status = 'posted' AND (@from IS NULL OR si.invoice_date >= @from) AND si.invoice_date <= @to
-            AND ${notFullyCredited(SALES_ORDER_SIDE)}) AS postedSalesCount
+            AND ${notFullyCredited(SALES_ORDER_SIDE)}) AS salesCount
     `)
-    .get({ from: dateFrom, to: dateTo }) as { postedSalesBaseMinor: number; postedSalesCount: number };
+    .get({ from: dateFrom, to: dateTo }) as { salesBaseMinor: number; salesCount: number };
   // The open invoices of the receivables ageing, so the cards and the reports say the same today.
   const open = openInvoicesToday(businessId, userId);
   const overdue = open.filter((row) => row.overdue_minor > 0);

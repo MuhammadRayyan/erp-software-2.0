@@ -37,11 +37,10 @@ export function getUnreconciledStatementSummary(businessId: string, userId: stri
     INNER JOIN bank_accounts ba ON ba.id = bsl.bank_account_id AND ba.is_active = 1
     WHERE bsl.match_status = 'unmatched'
     GROUP BY bsl.bank_account_id
-    ORDER BY count DESC
   `).all() as { bankAccountId: string; count: number }[];
   return {
     count: rows.reduce((sum, row) => sum + row.count, 0),
-    /** The account with the most work, so the card can deep-link to it. */
-    busiestAccountId: rows[0]?.bankAccountId ?? null,
+    /** When they are all on one account: the card opens them there. */
+    onlyAccountId: rows.length === 1 ? rows[0].bankAccountId : null,
   };
 }
