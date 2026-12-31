@@ -31,6 +31,7 @@ const { correctWithCreditNote, withCreditNote } = await import("../../src/module
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
 const { suggestMatchesForLines } = await import("../../src/modules/banking/matching-service");
 const { applyPartyCredit } = await import("../../src/modules/settlement/party-credit-service");
+const { generateFtaAuditFile } = await import("../../src/modules/tax/faf-service");
 const vatPeriods = await import("../../src/modules/tax/vat-period-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
@@ -388,4 +389,105 @@ test("a dollar bill booked later keeps the rate of its own date", () => {
   assert.equal(pluck("SELECT base_total_minor FROM purchase_invoices WHERE id = ?", id), 36_725);
   bill({ ...input, reference: "x", lines: priced([{ unitPrice: "200" }], { expenseAccountId: EXPENSE, taxCodeId: "tax-out-of-scope" }) }, id, {});
   assert.equal(pluck("SELECT base_total_minor FROM purchase_invoices WHERE id = ?", id), 73_450);
+});
+
+test("corrected with a credit note for another customer: nothing offers to move the money, and it is said where it stays", () => {
+  const [from, to] = [customer("From"), customer("To")];
+  const id = invoice(from, "1000");
+  const receipt = receive(from, id, "1050");
+  emailed(id);
+  const typed = sale(to, "900");
+  const question = withCreditNote(b, u, id, asked(() => edit(id, typed, {}))!);
+  assert.deepEqual([Boolean(question.emailed), question.emailed?.noNote, question.move], [true, undefined, null]);
+  // "Just change it" asks for the money next.
+  const next = withCreditNote(b, u, id, asked(() => edit(id, typed, { emailed: "change" }))!);
+  assert.equal(next.emailed, null);
+  assert.equal(next.move?.numbers.length, 1);
+  const { copyId, stays } = correctWithCreditNote(b, u, id, typed as never);
+  assert.match(stays!, /^AED\s1,050\.00 is unused with From \d+ now$/);
+  invoices.postInvoice(b, u, copyId);
+  assert.equal(invoices.getInvoice(b, u, copyId)!.balanceMinor, 94_500);
+  assert.equal(pluck("SELECT customer_id FROM receipts WHERE id = ?", receipt), from);
+
+  // Unpaid, or for the same customer: nothing stays behind.
+  const unpaid = invoice(from, "100");
+  assert.equal(correctWithCreditNote(b, u, unpaid, sale(to, "90") as never).stays, null);
+  const same = invoice(from, "100");
+  receive(from, same, "105");
+  assert.equal(correctWithCreditNote(b, u, same, sale(from, "90") as never).stays, null);
+  // A credit note can't do it: one window with both, as there is one way only.
+  const noted = invoice(from, "100");
+  receive(from, noted, "105");
+  emailed(noted);
+  const both = asked(() => edit(noted, sale(to, "90"), {}))!;
+  setFinancialLockDate(b, u, day(1), "test");
+  const closed = withCreditNote(b, u, noted, both);
+  assert.ok(closed.emailed?.noNote);
+  assert.equal(closed.move?.numbers.length, 1);
+});
+
+test("a purchase invoice from long before the finished return: the day after it, at any distance", () => {
+  const s = supplier();
+  const input = purchase(s, "1000", { invoiceDate: day(-500), dueDate: today });
+  finishVat(day(-120), day(-31));
+  const book = () => asked(() => bill(input, undefined, {}))?.book;
+  assert.equal(book()?.day, day(-30));
+  assert.match(book()!.advice!, /tax adviser/);
+  // The books are closed further than the return, and the other way round.
+  setFinancialLockDate(b, u, day(-10), "test");
+  assert.equal(book()?.day, day(-9));
+  setFinancialLockDate(b, u, day(-450), "test");
+  assert.equal(book()?.day, day(-30));
+  setFinancialLockDate(b, u, null, "test");
+  // A return in between that was reopened takes it.
+  const middle = finishVat(day(-300), day(-211));
+  assert.equal(book()?.day, day(-30));
+  vatPeriods.reopenVatPeriod(b, u, middle, { reason: "Something was missing" } as never);
+  assert.equal(book()?.day, day(-300));
+  const id = bill(input, undefined, { bookOn: day(-300) });
+  assert.deepEqual(entryDates(id), [`purchase_invoice ${day(-300)}`]);
+  bills.voidPurchaseInvoice(b, u, id);
+  openVat();
+});
+
+test("a void before the tax date takes the VAT back on the tax date", () => {
+  const c = customer();
+  const make = (taxDate: string) => invoice(c, "1000", { invoiceDate: day(-30), dueDate: day(-30), taxDate });
+  const vat = (id: string) => sqlite.prepare("SELECT tax_date, output_vat_minor FROM tax_entries WHERE source_id = ? ORDER BY tax_date, rowid").raw().all(id);
+  const [before, after] = [make(day(-5)), make(day(-5))];
+  invoices.voidInvoice(b, u, before, { day: day(-20) });
+  assert.deepEqual(entryDates(before), [`sales_invoice ${day(-30)}`, `sales_invoice_void ${day(-20)}`]);
+  assert.deepEqual(vat(before), [[day(-5), 5_000], [day(-5), -5_000]]);
+  invoices.voidInvoice(b, u, after, { day: day(-2) });
+  assert.deepEqual(vat(after), [[day(-5), 5_000], [day(-2), -5_000]]);
+  // Its VAT is in a finished return: no day before the end of that will do, though the books are open.
+  const [filed, open] = [make(day(-5)), make(day(-5))];
+  finishVat(day(-9), day(-4));
+  vatPeriods.reopenVatPeriod(b, u, finishVat(day(-25), day(-10)), { reason: "Something was missing" } as never);
+  assert.throws(() => invoices.voidInvoice(b, u, filed, { day: day(-20) }), /finalized/);
+  assert.equal(getVoidDay(b, u, "sales_invoice", filed)?.day, today);
+  invoices.voidInvoice(b, u, filed, { day: today });
+  assert.deepEqual(vat(filed), [[day(-5), 5_000], [today, -5_000]]);
+  openVat();
+  // The day is in a finished return, the tax date after it.
+  finishVat(day(-25), day(-10));
+  invoices.voidInvoice(b, u, open, { day: day(-20) });
+  assert.deepEqual(vat(open), [[day(-5), 5_000], [day(-5), -5_000]]);
+  openVat();
+});
+
+test("the audit file has a late purchase invoice in the return that claims it, with the date on the paper", () => {
+  const s = supplier();
+  finishVat(day(-60), day(-31));
+  const input = purchase(s, "1000", { invoiceDate: day(-40), dueDate: today });
+  const id = bill(input, undefined, { bookOn: day(-30) });
+  const rows = (dateFrom: string, dateTo: string) => generateFtaAuditFile(b, u, { dateFrom, dateTo }).csvContent.split(/\r?\n/).filter((line) => line.includes(input.supplierInvoiceNumber));
+  assert.equal(rows(day(-60), day(-31)).length, 0);
+  assert.equal(rows(day(-30), today).length, 1);
+  assert.ok(rows(day(-30), today)[0].includes(day(-40)));
+  assert.ok(!rows(day(-30), today)[0].includes(day(-30)));
+  // Taken back later: the same paper, twice.
+  bills.voidPurchaseInvoice(b, u, id, { day: day(-3) });
+  assert.deepEqual(rows(day(-30), today).map((row) => row.includes(day(-40))), [true, true]);
+  openVat();
 });
