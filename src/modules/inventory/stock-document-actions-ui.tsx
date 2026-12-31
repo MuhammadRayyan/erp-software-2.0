@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { VoidDayText } from "@/modules/history/void-day-text";
+import { useRef, useState } from "react";
 import { DetourLink } from "@/components/detour-link";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
@@ -27,12 +28,14 @@ export function StockDocumentViewActions({ kind, businessId, documentId, number,
 }) {
   const { offered, stepOf, hintOf, run, page, listHref } = useDocumentSteps(businessId, kind);
   const [emailOpen, setEmailOpen] = useState(false);
+  const day = useRef<string | undefined>(undefined);
   const has = (name: StepName) => offered(name, status);
   const edit = has("edit") ? `${page(documentId)}/edit` : undefined;
   const ask = (name: "void" | "deleteDraft", after?: string) => ({
     label: stepOf(name).label,
     description: name === "void" && !movedStock ? NO_LONGER_COUNTS : stepOf(name).asks!.description,
-    action: async () => run(name, documentId, { quiet: true, after }),
+    content: name === "void" && movedStock && <VoidDayText businessId={businessId} id={documentId} text={stepOf(name).asks!.description} dayRef={day} {...stepOf(name).asks!.day!} />,
+    action: async () => run(name, documentId, { quiet: true, after, day: day.current }),
   });
   const invoice = has("invoice") && canBeInvoiced ? stepOf("invoice") : null;
 

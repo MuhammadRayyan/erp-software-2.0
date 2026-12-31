@@ -28,8 +28,8 @@ export async function postGoodsReceiptAction(businessId: string, receiptId: stri
   return stockDocumentCommandAction(target(businessId), businessId, receiptId, "post", (userId) => postDraftGoodsReceipt(businessId, userId, receiptId));
 }
 
-export async function voidGoodsReceiptAction(businessId: string, receiptId: string) {
-  return stockDocumentCommandAction(target(businessId), businessId, receiptId, "void", (userId) => voidGoodsReceipt(businessId, userId, receiptId));
+export async function voidGoodsReceiptAction(businessId: string, receiptId: string, day?: string) {
+  return stockDocumentCommandAction(target(businessId), businessId, receiptId, "void", (userId) => voidGoodsReceipt(businessId, userId, receiptId, { day }));
 }
 
 export async function deleteGoodsReceiptAction(businessId: string, receiptId: string) {

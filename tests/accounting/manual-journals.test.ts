@@ -323,7 +323,7 @@ test("the financial lock date closes a period; the VAT lock does not concern the
   assert.throws(() => J.postManualJournal(b, owner, draft), /Books are closed/);
   assert.throws(() => save(pair("1"), "post", { date: "2025-07-01" }, inPeriod), /Books are closed/, "moving it out");
   assert.throws(() => save(pair("1"), "post", { date: old }, open), /Books are closed/, "moving one in");
-  assert.throws(() => J.voidManualJournal(b, owner, inPeriod), /Books are closed/);
+  assert.throws(() => J.voidManualJournal(b, owner, inPeriod, { day: old }), /Books are closed/);
   setFinancialLockDate(b, owner, null);
   J.deleteManualJournal(b, owner, draft);
 });

@@ -144,6 +144,7 @@ export default async function SupplierPaymentViewPage({ params }: {
           reopensDocuments={record.allocations.map((allocation) => allocation.internal_number)}
           bankNote={voidMatchText(getBankMatch(businessId, user.id, "supplier_payment", paymentId))}
           deleteLock={moneyDeleteLock(getBusinessDb(businessId, user.id).sqlite, "supplier_payment", { id: paymentId, number, date: payment.date, documentStatus: status, currencyCode: payment.currency_code })}
+          cameBackLock={status === "posted" ? moneyDeleteLock(getBusinessDb(businessId, user.id).sqlite, "supplier_payment", { id: paymentId, number, date: payment.date, documentStatus: status, currencyCode: payment.currency_code }, true) : null}
           emailDefaults={emailDefaults}
         />
       </PageHeader>

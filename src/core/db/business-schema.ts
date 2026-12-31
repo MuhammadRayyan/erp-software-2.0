@@ -1003,7 +1003,10 @@ export const purchaseInvoices = sqliteTable(
     supplierId: text("supplier_id").notNull().references(() => suppliers.id),
     projectId: text("project_id").references(() => projects.id),
     supplierInvoiceNumber: text("supplier_invoice_number").notNull(),
+    /** The day the books have it on. */
     invoiceDate: text("invoice_date").notNull(),
+    /** The day on the paper, when that was closed and it is booked later (late-bill.ts); else null. */
+    supplierInvoiceDate: text("supplier_invoice_date"),
     taxDate: text("tax_date").notNull(),
     dueDate: text("due_date").notNull(),
     reference: text("reference"),

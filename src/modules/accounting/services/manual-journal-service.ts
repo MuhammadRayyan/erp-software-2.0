@@ -1,5 +1,5 @@
 import { BULK_ACCOUNT_CHANGE } from "@/modules/accounting/journal-source";
-import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { chosenVoidDay, onDayText, takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { afterOldEntryVoided } from "@/modules/payroll/services/payroll-control-accounts";
@@ -353,7 +353,8 @@ export function postManualJournal(businessId: string, userId: string, journalId:
   }).immediate();
 }
 
-export function voidManualJournal(businessId: string, userId: string, journalId: string) {
+/** `day`: when it leaves the books (void-day-service.ts). */
+export function voidManualJournal(businessId: string, userId: string, journalId: string, options: { day?: string } = {}) {
   assertMutationPermission(businessId, userId, "accounting", "delete");
   const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
@@ -361,14 +362,15 @@ export function voidManualJournal(businessId: string, userId: string, journalId:
     const journal = readJournal(sqlite, journalId);
     if (!journal) throw new Error("Journal entry not found.");
     if (journal.document_status !== "posted") throw new Error("Only a posted journal entry can be cancelled.");
-    assertDateNotLocked(sqlite, journal.date, "Journal entries");
+    const source = { type: "manual_journal", id: journalId, date: journal.date };
+    const day = chosenVoidDay(sqlite, source, options.day);
     keepVersion(sqlite, { type: "manual_journal", id: journalId, action: "voided" });
-    const taken = removePosting(sqlite, "manual_journal", journalId);
-    if (taken) afterOldEntryVoided(sqlite, taken.lines);
+    const taken = takeOutOfBooks(sqlite, source, day);
+    if (taken) afterOldEntryVoided(sqlite, taken);
     sqlite.prepare("UPDATE manual_journals SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, journalId);
     recordActivity(businessId, {
       userId, action: "voided", entityType: "manual_journal", entityId: journalId, entityNumber: journal.journal_number,
-      summary: `Cancelled journal entry ${journal.journal_number}`, sqlite,
+      summary: `Cancelled journal entry ${journal.journal_number}${onDayText(day)}`, sqlite,
     });
   }).immediate();
 }

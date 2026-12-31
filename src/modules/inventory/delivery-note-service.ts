@@ -1,4 +1,4 @@
-import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
 import { goodsMicrosSql } from "@/modules/documents/line-part";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
@@ -260,8 +260,8 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
   },
   post: (sqlite, header, lines, replace) => postDelivery(sqlite, header, lines, replace),
   projectsChanged: (sqlite, header) => postCostOfSales(sqlite, header, true),
-  afterVoidMovements(sqlite, delivery) {
-    removePosting(sqlite, "delivery_note", delivery.id);
+  afterVoidMovements(sqlite, delivery, day) {
+    takeOutOfBooks(sqlite, { type: "delivery_note", id: delivery.id, date: delivery.date }, day);
   },
 };
 
@@ -322,8 +322,8 @@ export function postDraftDeliveryNote(businessId: string, userId: string, delive
   return saveStockDocument(deliveryNoteDocument, businessId, userId, deliveryNoteToInput(record), "post", deliveryId, true);
 }
 
-export function voidDeliveryNote(businessId: string, userId: string, deliveryId: string) {
-  voidStockDocument(deliveryNoteDocument, businessId, userId, deliveryId);
+export function voidDeliveryNote(businessId: string, userId: string, deliveryId: string, options: { day?: string } = {}) {
+  voidStockDocument(deliveryNoteDocument, businessId, userId, deliveryId, options);
 }
 
 export function deleteDeliveryNote(businessId: string, userId: string, deliveryId: string) {

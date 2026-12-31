@@ -141,19 +141,22 @@ test("a lowered invoice needs less of the rest, and can go down to what was paid
   const receipt = receive(c, id, "600.00", "write_off");
   invoices.updateInvoice(b, u, id, saleInput(c, "800.00") as never, "post");
   assert.deepEqual([invoices.getInvoice(b, u, id)!.balanceMinor, onEntry(receipt, "Small differences"), credit("customer", c)], [0, 20_000, 0]);
-  assert.throws(() => invoices.updateInvoice(b, u, id, saleInput(c, "599.99") as never, "post"), /already paid AED 600\.00/);
   invoices.updateInvoice(b, u, id, saleInput(c, "600.00") as never, "post");
   assert.deepEqual([invoices.getInvoice(b, u, id)!.balanceMinor, onEntry(receipt, "Small differences"), credit("customer", c)], [0, 0, 0]);
-  // Up again: it is owed, nothing closes by itself.
+  // Lower than that: the money is unused, and up again it stays so.
+  invoices.updateInvoice(b, u, id, saleInput(c, "599.99") as never, "post");
+  assert.equal(credit("customer", c), 1);
   invoices.updateInvoice(b, u, id, saleInput(c, "700.00") as never, "post");
-  assert.equal(invoices.getInvoice(b, u, id)!.balanceMinor, 10_000);
+  assert.equal(invoices.getInvoice(b, u, id)!.balanceMinor, 10_001);
 });
 
-test("a bank charge holds the total like money does", () => {
+test("of a bank charge only what is too much goes back", () => {
   const c = customer();
   const id = invoice(c, "1000.00");
-  receive(c, id, "985.00", "bank_charge");
-  assert.throws(() => invoices.updateInvoice(b, u, id, saleInput(c, "990.00") as never, "post"), /already paid AED 1,000\.00/);
+  const receipt = receive(c, id, "985.00", "bank_charge");
+  invoices.updateInvoice(b, u, id, saleInput(c, "990.00") as never, "post");
+  assert.deepEqual([invoices.getInvoice(b, u, id)!.balanceMinor, credit("customer", c)], [0, 0]);
+  assert.equal(sqlite.prepare("SELECT closed_minor FROM receipts WHERE id = ?").pluck().get(receipt), 500);
 });
 
 test("the receipt deleted, before and after cancelling", () => {

@@ -398,8 +398,8 @@ export function postDraftGoodsReceipt(businessId: string, userId: string, receip
   return saveStockDocument(goodsReceiptDocument, businessId, userId, goodsReceiptToInput(record), "post", receiptId, true);
 }
 
-export function voidGoodsReceipt(businessId: string, userId: string, receiptId: string) {
-  voidStockDocument(goodsReceiptDocument, businessId, userId, receiptId);
+export function voidGoodsReceipt(businessId: string, userId: string, receiptId: string, options: { day?: string } = {}) {
+  voidStockDocument(goodsReceiptDocument, businessId, userId, receiptId, options);
 }
 
 export function deleteGoodsReceipt(businessId: string, userId: string, receiptId: string) {

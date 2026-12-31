@@ -13,8 +13,8 @@ const isOut = (status: string | undefined) => status !== undefined && status !==
  * The message for a document: "posted" (or "issued") only when this save did
  * that. `before`: its status until now, undefined for a new one.
  */
-export function documentNotice(label: string, before: string | undefined, after: string | undefined, verb = "posted"): string {
+export function documentNotice(label: string, before: string | undefined, after: string | undefined, verb = "posted", /** What else happened to an edited one. */ more = ""): string {
   if (after === "pending_approval" && before !== after) return "Submitted for approval";
   if (isOut(after) && !isOut(before)) return `${label} ${verb}`;
-  return before === undefined ? "Draft saved" : CHANGES_SAVED;
+  return before === undefined ? "Draft saved" : [CHANGES_SAVED, more].filter(Boolean).join(". ");
 }

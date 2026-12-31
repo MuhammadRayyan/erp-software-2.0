@@ -30,12 +30,24 @@ export function assertVatDateUnlocked(
 ) {
   const lockedThrough = taxCodeIds.length ? lockHolding(sqlite, taxDate) : null;
   if (!lockedThrough) return;
-  const ids = [...new Set(taxCodeIds)];
-  const rows = sqlite.prepare(`
-    SELECT vat_category FROM tax_codes WHERE id IN (${ids.map(() => "?").join(", ")})
-  `).all(...ids) as { vat_category: VatCategory | null }[];
-  if (rows.some((row) => categoryIsVatAffecting(row.vat_category))) throw lockedError(lockedThrough);
+  if (codesReachVat(sqlite, taxCodeIds)) throw lockedError(lockedThrough);
 }
+
+/** For something that is known to reach the return. */
+export function assertVatDayOpen(sqlite: Database.Database, date: string) {
+  const lockedThrough = lockHolding(sqlite, date);
+  if (lockedThrough) throw lockedError(lockedThrough);
+}
+
+/** Whether one of these tax codes reaches the VAT return. */
+export function codesReachVat(sqlite: Database.Database, taxCodeIds: readonly string[]): boolean {
+  const ids = [...new Set(taxCodeIds)];
+  return ids.length > 0 && (sqlite.prepare(`SELECT vat_category FROM tax_codes WHERE id IN (${ids.map(() => "?").join(", ")})`).pluck().all(...ids) as (VatCategory | null)[]).some(categoryIsVatAffecting);
+}
+
+/** Whether a posted source stands in a VAT return, open or not. */
+export const reachesVat = (sqlite: Database.Database, sourceType: string, sourceId: string): boolean =>
+  vatSourceDate(sqlite, sourceType, sourceId, "").affectsVat;
 
 /** Whether a date is in a VAT period that is finalized. */
 export function isVatDateLocked(sqlite: Database.Database, date: string): boolean {

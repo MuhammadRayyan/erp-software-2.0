@@ -1,3 +1,5 @@
+import { isDateOnly } from "@/core/dates";
+import { earliestInvoiceVoid } from "@/modules/accounting/services/void-day-service";
 import { shortList } from "@/lib/and-list";
 import type { DocumentLink } from "@/lib/document-links";
 import { REFUND_OR_CANCEL, NO_LONGER_COUNTS } from "@/lib/undo-words";
@@ -92,6 +94,8 @@ export type CancelOutcome = {
   blocked: string | null;
   /** What was paid on it and is unused afterwards. */
   freedMinor?: number;
+  /** Of a cancellation: when it counts, and between which days that can be. */
+  day?: { day: string; earliest: string; latest: string };
   /** The documents the sentences name. */
   links?: DocumentLink[];
   reasonRequired: boolean;
@@ -181,7 +185,7 @@ function voidObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
     if (stock) return { because: "its goods are in stock", stop: stock.message };
     for (const note of invoice.notes) {
       const { taxDate } = sqlite.prepare("SELECT tax_date AS taxDate FROM debit_notes WHERE id = ?").get(note.id) as { taxDate: string };
-      const held = noteVoidLock(sqlite, PURCHASE_NOTES, { id: note.id, number: note.number, documentStatus: note.status, date: note.date, taxDate, invoiceId: invoice.id, currencyCode: invoice.currencyCode });
+      const held = noteVoidLock(sqlite, PURCHASE_NOTES, { id: note.id, number: note.number, documentStatus: note.status, date: note.date, taxDate, invoiceId: invoice.id, currencyCode: invoice.currencyCode }, true);
       if (held) return { because: held.because };
     }
   } else {
@@ -330,10 +334,12 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
     if (held) return { choice, way, lines: cantVoid ? [cantVoid] : [], blocked: held.message, links: held.links, reasonRequired: false };
     const blocked = (way === "note" ? noNote?.message : null) ?? (choice === "copy" ? copyObstacle(businessId, userId, sqlite, side, invoice) : null) ?? null;
     if (blocked) return { choice, way, lines: cantVoid ? [cantVoid] : [], blocked, ...noteLinks(side, invoice.notes), reasonRequired: false };
+    // The window has a field for the day of a cancellation.
+    const today = choice === "copy" ? " today" : "";
     const first = way === "void"
       ? invoice.notes.length ? `${number} and ${s.note}${several ? "s" : ""} ${noteNumbers} are cancelled. They stay in the list and no longer count.` : `${number} is cancelled. ${NO_LONGER_COUNTS}`
-      : invoice.notes.length ? `${side === "sales" ? "A credit note" : "A debit note"} for the rest, ${money(leftMinor)}, is issued today. ${s.note.charAt(0).toUpperCase()}${s.note.slice(1)}${several ? "s" : ""} ${noteNumbers} for ${money(invoice.notedMinor)} ${several ? "stay" : "stays"}.${cantVoid && ` ${cantVoid}`}`
-      : `${side === "sales" ? "A credit note" : "A debit note"} for the full ${money(invoice.totalMinor)} is issued today.${cantVoid && ` ${cantVoid}`}`;
+      : invoice.notes.length ? `${side === "sales" ? "A credit note" : "A debit note"} for the rest, ${money(leftMinor)}, is issued${today}. ${s.note.charAt(0).toUpperCase()}${s.note.slice(1)}${several ? "s" : ""} ${noteNumbers} for ${money(invoice.notedMinor)} ${several ? "stay" : "stays"}.${cantVoid && ` ${cantVoid}`}`
+      : `${side === "sales" ? "A credit note" : "A debit note"} for the full ${money(invoice.totalMinor)} is issued${today}.${cantVoid && ` ${cantVoid}`}`;
     const goods = choice === "copy" ? toCopy
       : way === "note" ? deliverySentence(side, deliveries, `stays on it. To invoice the goods again, make a corrected copy.`, `stay on it. To invoice the goods again, make a corrected copy.`)
       : invoice.replacesId ? deliverySentence(side, deliveries, "comes off it.", "come off it.")
@@ -343,6 +349,7 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
       lines: [first, ...closedLines(way), ...waiting, ...goods, ...(choice === "copy" ? [opens, ...goesToCopy(creditMinor[way])] : [])],
       blocked: null,
       freedMinor: Math.max(0, creditMinor[way]),
+      ...(choice === "cancel" ? { day: cancelDay(sqlite, side, invoice, way) } : {}),
       ...noteLinks(side, invoice.notes),
       reasonRequired: choice === "copy" || way === "note",
     };
@@ -351,6 +358,21 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
     question: asks ? { yes: wasEmailed(sqlite, invoice.id) } : null,
     outcomes: (["cancel", "copy"] as const).flatMap((choice) => ways.map((way) => outcome(choice, way))),
   };
+}
+
+/** A void counts on the invoice's own day, as if it had never been there; a note on the day it is made. */
+export function cancelDay(sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow, way: CancelWay) {
+  const latest = invoice.invoiceDate > getBusinessTodayIso() ? invoice.invoiceDate : getBusinessTodayIso();
+  const earliest = way === "void" ? earliestInvoiceVoid(sqlite, side, { id: invoice.id, date: invoice.invoiceDate }) : invoice.invoiceDate;
+  return { day: way === "void" ? earliest : latest, earliest, latest };
+}
+
+/** The day chosen for it, between those. */
+export function checkedCancelDay(sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow, day: string | undefined, way: CancelWay = "note") {
+  if (!day) return undefined;
+  const { earliest, latest } = cancelDay(sqlite, side, invoice, way);
+  if (!isDateOnly(day) || day < earliest || day > latest) throw new Error(earliest === latest ? `Choose ${formatDate(latest)}.` : `Choose a day from ${formatDate(earliest)} to ${formatDate(latest)}.`);
+  return day;
 }
 
 /** Receipts (payments) on the invoice that wait for approval: they can't be posted once it is cancelled. */
@@ -371,7 +393,7 @@ export function cancelOrCorrectInvoice(
   userId: string,
   side: InvoiceSide,
   invoiceId: string,
-  input: { choice: CancelChoice; way: CancelWay; reason?: string; /** The number of the supplier's credit note. */ reference?: string },
+  input: { choice: CancelChoice; way: CancelWay; reason?: string; /** The number of the supplier's credit note. */ reference?: string; /** Of a cancellation: when it counts. */ day?: string },
 ): { noteId: string | null; copyId: string | null; /** What came off a voided bill and is unused now. */ freed: FreedMoney[] } {
   const s = SIDES[side];
   if (input.choice === "copy") assertMutationPermission(businessId, userId, s.module, "create");
@@ -394,18 +416,19 @@ export function cancelOrCorrectInvoice(
       if (outcome.blocked) throw new Error(outcome.blocked);
       if (outcome.reasonRequired && !reason) throw new Error("Enter a reason.");
 
+      const day = input.choice === "cancel" ? checkedCancelDay(sqlite, side, invoice, input.day, input.way) : undefined;
       const onOriginalDates = input.choice === "copy" && keepsDates(sqlite, side, input.way, invoice);
       if (input.way === "void") {
-        const options = { reason, keepDeliveries: input.choice === "copy" };
+        const options = { reason, keepDeliveries: input.choice === "copy", day };
         if (side === "sales") voidInvoice(businessId, userId, invoiceId, options);
         else {
           // The notes first: what they settled is open again, and none is left that belongs to a void bill.
-          for (const note of invoice.notes) voidDebitNote(businessId, userId, note.id);
+          for (const note of invoice.notes) voidDebitNote(businessId, userId, note.id, { day: day && day > note.date ? day : undefined });
           freed = takePaymentsOff(businessId, userId, sqlite, invoiceId);
           voidPurchaseInvoice(businessId, userId, invoiceId, options);
         }
       } else if (input.way === "note") {
-        noteId = side === "sales" ? cancelInvoiceWithCreditNote(businessId, userId, invoiceId, { reason }) : cancelPurchaseInvoiceWithDebitNote(businessId, userId, invoiceId, { reason, reference: input.reference });
+        noteId = side === "sales" ? cancelInvoiceWithCreditNote(businessId, userId, invoiceId, { reason, day }) : cancelPurchaseInvoiceWithDebitNote(businessId, userId, invoiceId, { reason, reference: input.reference, day });
       }
       if (input.choice === "copy") {
         copyId = makeCopy(businessId, userId, sqlite, side, invoice, onOriginalDates);

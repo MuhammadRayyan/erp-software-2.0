@@ -35,12 +35,13 @@ import {
 } from "./purchase-invoice-service";
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
+import { editAnswersSchema, editQuestionOf, type EditAnswers, type EditQuestion } from "@/modules/documents/edit-question";
 import type { MadeMeanwhile } from "@/modules/documents/made-meanwhile";
 import { stoppedEdit } from "@/modules/documents/engine/job-documents";
 import { cleanPartChoice, type InvoicePartChoice, type InvoicePartOf, type InvoiceSourceIds } from "@/modules/documents/invoice-part";
 import { purchaseInvoiceMeanwhile, purchaseInvoicePart } from "./bill-start";
 
-export type PurchaseInvoiceActionResult = { error?: string; saved?: SavedAnswer; links?: DocumentLink[]; fieldErrors?: Record<string, string[]>; /** Stopped because its order or pro forma was used while the form was open. */ meanwhile?: MadeMeanwhile<unknown, InvoicePartOf> };
+export type PurchaseInvoiceActionResult = { error?: string; saved?: SavedAnswer; links?: DocumentLink[]; fieldErrors?: Record<string, string[]>; /** Stopped because its order or pro forma was used while the form was open. */ meanwhile?: MadeMeanwhile<unknown, InvoicePartOf>; /** Nothing is saved yet: this has to be answered first. */ question?: EditQuestion };
 
 const SECTION = "purchases/invoices";
 
@@ -61,11 +62,13 @@ export async function savePurchaseInvoiceAction(
   intent: PurchaseInvoiceIntent,
   /** "answer": the form stores its files with the new invoice before it opens the next page. */
   afterSave: "view" | "new" | "answer" = "view",
+  answers: EditAnswers = {},
 ): Promise<PurchaseInvoiceActionResult> {
   let userId: string;
   let id: string;
   let appliedPrepayment: boolean;
   let before: string | undefined;
+  let money = "";
   try {
     const { user } = await requireSavePermission(businessId, "purchases", invoiceId, intent);
     userId = user.id;
@@ -76,8 +79,10 @@ export async function savePurchaseInvoiceAction(
     appliedPrepayment = Boolean(parsed.data.applyAvailablePrepayment);
     before = recordStatus(businessId, user.id, "purchase_invoices", invoiceId);
     try {
-      id = savePurchaseInvoice(businessId, user.id, parsed.data, intent, invoiceId ?? undefined);
+      id = savePurchaseInvoice(businessId, user.id, parsed.data, intent, invoiceId ?? undefined, { ask: { answers: editAnswersSchema.parse(answers), said: (text) => { money = text; } } });
     } catch (error) {
+      const question = editQuestionOf(error);
+      if (question) return { question };
       const meanwhile = invoiceId ? stoppedEdit(error) : purchaseInvoiceMeanwhile(businessId, user.id, parsed.data, error);
       if (meanwhile) return meanwhile;
       throw error;
@@ -85,8 +90,8 @@ export async function savePurchaseInvoiceAction(
   } catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be saved."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) }; }
   const saved = getPurchaseInvoice(businessId, userId, id);
   const taken = before === "posted" ? null : putOnCopyText(getBusinessDb(businessId, userId).sqlite, "supplier", id);
-  const notice = documentNotice("Purchase invoice", before, saved?.invoice.documentStatus, taken ? `posted. ${taken}` : appliedPrepayment ? "posted, prepayment used" : "posted");
-  revalidateBusinessDocument(businessId, SECTION, [id], APPROVALS_AND_OVERVIEW);
+  const notice = documentNotice("Purchase invoice", before, saved?.invoice.documentStatus, taken ? `posted. ${taken}` : appliedPrepayment ? "posted, prepayment used" : "posted", money);
+  revalidateBusinessDocument(businessId, SECTION, [id], [...APPROVALS_AND_OVERVIEW, "purchases/payments", { layout: "suppliers" }]);
   const basePath = businessPath(businessId, SECTION);
   if (!invoiceId && afterSave === "new") {
     redirect(documentUrl(`${basePath}/new`, { notice, fresh: Date.now() }));
@@ -126,13 +131,16 @@ export async function postPurchaseInvoiceAction(
   businessId: string,
   invoiceId: string,
   intent: "post" | "submit_approval" = "post",
-): Promise<{ error?: string; documentStatus?: "draft" | "pending_approval" | "posted" | "void"; /** The money of a cancelled original that posting put on it. */ said?: string }> {
+  answers: EditAnswers = {},
+): Promise<{ error?: string; question?: EditQuestion; documentStatus?: "draft" | "pending_approval" | "posted" | "void"; /** The money of a cancelled original that posting put on it. */ said?: string }> {
   try {
     const { user } = await requirePostDraftPermission(businessId, "purchases", intent);
-    const documentStatus = postPurchaseInvoiceDoc(businessId, user.id, invoiceId, intent);
+    const documentStatus = postPurchaseInvoiceDoc(businessId, user.id, invoiceId, intent, { answers: editAnswersSchema.parse(answers) });
     revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
     return { documentStatus, said: documentStatus === "posted" ? putOnCopyText(getBusinessDb(businessId, user.id).sqlite, "supplier", invoiceId) ?? undefined : undefined };
   } catch (error) {
+    const question = editQuestionOf(error);
+    if (question) return { question };
     return { error: actionErrorMessage(error, "The purchase invoice could not be posted.") };
   }
 }

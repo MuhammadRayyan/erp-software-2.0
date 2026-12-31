@@ -109,7 +109,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
             </DetourLink>
           </p>
           <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-invoice" id={invoiceId} facts={facts} edits={record.edits}>
-            {`Invoice date: ${formatDate(invoice.invoiceDate)}`}
+            {`Invoice date: ${formatDate(invoice.supplierInvoiceDate ?? invoice.invoiceDate)}${invoice.supplierInvoiceDate ? ` · Booked on ${formatDate(invoice.invoiceDate)}` : ""}`}
             {`Due: ${formatDate(invoice.dueDate)}`}
           </DocumentFactLine>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">

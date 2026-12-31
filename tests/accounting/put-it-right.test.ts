@@ -177,7 +177,7 @@ test("a paid invoice of which a part was credited: the rest becomes credit, and 
   const id = invoice([{ description: "Work", unitPrice: "1000" }]);
   receipt(id, "1050.00");
   const first = credit(id, [{ description: "Work", unitPrice: "100" }]);
-  assert.deepEqual(outcome("sales", id).lines, [`A credit note for the rest, AED 945.00, is issued today. Credit note ${nr(first)} for AED 105.00 stays.`]);
+  assert.deepEqual(outcome("sales", id).lines, [`A credit note for the rest, AED 945.00, is issued. Credit note ${nr(first)} for AED 105.00 stays.`]);
   assert.equal(outcome("sales", id).freedMinor, 94_500);
   const { noteId } = run("sales", id, "note");
   const refund = createCustomerRefund(b, u, { customerId, date: today, bankAccountId: BANK, sourceKind: "note", sourceId: noteId!, amount: "600.00" } as never);
@@ -225,7 +225,7 @@ test("a bill whose debit note is used elsewhere, or whose VAT return is closed: 
   createSupplierPayment(b, u, { supplierId, date: today, bankAccountId: BANK, amount: "105.00", allocations: [{ invoiceId: id, amount: "105.00" }] } as never);
   const note = debit(id, [{ description: "Fans", unitPrice: "20" }]);
   applyPartyCredit(b, u, "supplier", { sourceKind: "note", sourceId: note, documentId: other, amount: "21.00" });
-  assert.deepEqual([outcome("purchases", id).way, outcome("purchases", id).lines[0]], ["note", `A debit note for the rest, AED 84.00, is issued today. Debit note ${nr(note)} for AED 21.00 stays. ${nr(id)} can't be cancelled, because the credit of ${nr(note)} is used.`]);
+  assert.deepEqual([outcome("purchases", id).way, outcome("purchases", id).lines[0]], ["note", `A debit note for the rest, AED 84.00, is issued. Debit note ${nr(note)} for AED 21.00 stays. ${nr(id)} can't be cancelled, because the credit of ${nr(note)} is used.`]);
   const { noteId } = run("purchases", id, "note");
   assert.deepEqual([totalOf(noteId!), vatLeft("purchases", id)], [8_400, []]);
 
@@ -302,10 +302,14 @@ test("the customer's money and an invoice's total: who paid what, with links, an
   const other = createCustomer(b, u, { name: "Somebody else", isActive: true });
   const paid = receipt(id, "3000.00");
   const edit = (unitPrice: string, extra: object = {}) => invoices.updateInvoice(b, u, id, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: priced([{ description: "Work", unitPrice }], { salesAccountId: INCOME, taxCodeId: VAT }), ...extra } as never, "post");
-  assert.deepEqual(refusal(() => edit("2500")), { text: `The customer already paid AED 3,000.00 (${nr(paid)}), so the total can't be lower. Use Refund or cancel.`, links: [nr(paid)] });
-  assert.deepEqual(refusal(() => edit("4000", { customerId: other })), { text: `${nr(paid)} is on this invoice. Take it off first, then change the customer.`, links: [nr(paid)] });
+  const unused = () => pluck("SELECT amount_minor FROM receipts WHERE id = ?", paid) as number - (pluck("SELECT COALESCE(SUM(amount_minor), 0) FROM receipt_allocations WHERE receipt_id = ?", paid) as number);
+  // Lower than what is paid: the rest is unused (editing-after-posting.test.ts).
+  edit("2500");
+  assert.equal(unused(), 37_500);
+  edit("4000");
   const note = credit(id, [{ description: "Work", unitPrice: "500" }]);
-  assert.equal(refusal(() => edit("3000")).text, `The customer already paid AED 3,000.00 (${nr(paid)}) and credit note ${nr(note)} takes AED 525.00 off this invoice, so the total can't be lower than AED 3,525.00. Use Refund or cancel.`);
+  assert.deepEqual(refusal(() => edit("4000", { customerId: other })), { text: `Credit note ${nr(note)} is issued against this invoice, so its customer stays. For another customer, use Refund or cancel.`, links: [nr(note)] });
+  assert.deepEqual(refusal(() => edit("400")), { text: `Credit note ${nr(note)} takes AED 525.00 off this invoice, so its total can't be lower than that.`, links: [nr(note)] });
   edit("3400");
   // In a closed month it speaks of the month, not of the receipt.
   setFinancialLockDate(b, u, today);
@@ -313,8 +317,8 @@ test("the customer's money and an invoice's total: who paid what, with links, an
   setFinancialLockDate(b, u, null);
   const owed = bill([{ description: "Fans", unitPrice: "100" }]);
   const payment = createSupplierPayment(b, u, { supplierId, date: today, bankAccountId: BANK, amount: "80.00", allocations: [{ invoiceId: owed, amount: "80.00" }] } as never).id;
-  assert.equal(refusal(() => bills.savePurchaseInvoice(b, u, { supplierId, supplierInvoiceNumber: `PR-${supplierNo}`, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: priced([{ description: "Fans", unitPrice: "50" }], { expenseAccountId: EXPENSE, taxCodeId: VAT_IN }) } as never, "post", owed)).text,
-    `You already paid AED 80.00 (${pluck("SELECT payment_number FROM supplier_payments WHERE id = ?", payment)}), so the total can't be lower. Use Refund or cancel.`);
+  bills.savePurchaseInvoice(b, u, { supplierId, supplierInvoiceNumber: `PR-${supplierNo}`, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: priced([{ description: "Fans", unitPrice: "50" }], { expenseAccountId: EXPENSE, taxCodeId: VAT_IN }) } as never, "post", owed);
+  assert.equal(pluck("SELECT SUM(amount_minor) FROM supplier_payment_allocations WHERE payment_id = ?", payment), 5_250);
 });
 
 test("an invoice moved to another project takes its credit note along, also when that is in a finalized return or was sent", () => {

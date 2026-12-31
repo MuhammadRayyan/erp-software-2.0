@@ -1,4 +1,5 @@
 import { documentTitle, isDraftNumber } from "@/lib/document-name";
+import { supplierDateSql } from "@/modules/purchase-invoices/late-bill";
 import { RECORD_NAMES } from "@/modules/documents/record-names";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMoney } from "@/core/format";
@@ -19,6 +20,8 @@ type Source = {
   /** Documents: whose it is, its date and total. */
   party?: "customers" | "suppliers" | "employees";
   date?: string;
+  /** SQL on `d` in the place of `date`: the day its list shows. */
+  dateSql?: string;
   total?: string;
   /** Another column shown beside the name (an item's SKU). */
   detail?: string;
@@ -40,7 +43,7 @@ const SOURCES: Source[] = [
   document("Receipt", "sales", "/sales/receipts", "receipts", "receipt_number", "customers", "date", { total: "amount_minor" }),
   document("Customer refund", "sales", "/sales/refunds", "customer_refunds", "refund_number", "customers", "date", { total: "amount_minor" }),
   document("Delivery note", "delivery-notes", "/sales/delivery-notes", "delivery_notes", "delivery_number", "customers", "date", { total: undefined }),
-  document("Purchase invoice", "purchases", "/purchases/invoices", "purchase_invoices", "internal_number", "suppliers", "invoice_date", { columns: ["internal_number", "supplier_invoice_number", "reference"] }),
+  document("Purchase invoice", "purchases", "/purchases/invoices", "purchase_invoices", "internal_number", "suppliers", "invoice_date", { columns: ["internal_number", "supplier_invoice_number", "reference"], dateSql: supplierDateSql("d") }),
   document("Purchase quote", "purchases", "/purchases/quotes", "purchase_quotes", "quote_number", "suppliers", "quote_date", { where: "d.is_latest_revision = 1" }),
   document("Purchase order", "purchases", "/purchases/orders", "purchase_orders", "order_number", "suppliers", "date", { where: "d.is_latest_revision = 1" }),
   document("Supplier pro forma", "purchases", "/purchases/proformas", "purchase_proformas", "proforma_number", "suppliers", "proforma_date"),
@@ -83,14 +86,14 @@ export function searchBusiness(businessId: string, userId: string, text: string)
   };
 
   const asked = SOURCES.map((source, order) => ({ ...source, order, named: RECORD_NAMES[source.table] })).filter((source) => may(source.scope));
-  const selectOf = ({ columns, table, party, date, total, detail, named, order, where: only }: (typeof asked)[number]) => {
+  const selectOf = ({ columns, table, party, date, dateSql = date && `d.${date}`, total, detail, named, order, where: only }: (typeof asked)[number]) => {
     // An entry of payroll opens only for who may see what each person earns.
     const where = table === "journal_entries" && !may("payroll") ? `NOT ${payrollSourceSql("d.source_type")}` : only;
     return `SELECT * FROM (
       SELECT ${order} AS source, d.id, d.${columns[0]} AS number,${named ? ` ${named.columns},` : ""}
         ${detail ? `d.${detail}` : "NULL"} AS detail,
         ${party ? "p.name" : "NULL"} AS party,
-        ${date ? `d.${date}` : "NULL"} AS date,
+        ${dateSql ?? "NULL"} AS date,
         ${total ? `d.${total}` : "NULL"} AS total,
         ${total ? "d.currency_code" : "NULL"} AS currency,
         ${total ? "(SELECT c.minor_unit FROM currencies c WHERE c.code = d.currency_code)" : "NULL"} AS minorUnit,
@@ -99,7 +102,7 @@ export function searchBusiness(businessId: string, userId: string, text: string)
       FROM ${table} d
       ${party ? `LEFT JOIN ${party} p ON p.id = d.${PARTY_COLUMN[party]}` : ""}
       WHERE (${columns.map((column) => `d.${column} LIKE @any ESCAPE '\\'`).join(" OR ")}) ${where ? `AND ${where}` : ""}
-      ORDER BY rank, ${date ? `d.${date} DESC,` : ""} d.${columns[0]}
+      ORDER BY rank, ${dateSql ? `${dateSql} DESC,` : ""} d.${columns[0]}
       LIMIT ${PER_KIND})`;
   };
   // Kinds called by their number or name have the same columns, so one question finds them all; the others are asked one by one.

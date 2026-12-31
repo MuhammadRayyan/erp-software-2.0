@@ -133,8 +133,23 @@ test("one that moved stock in the closed month stays as it is, and its form says
   assert.deepEqual([pluck("SELECT reference FROM goods_receipts WHERE id = ?", receipt), ledger()], ["R-7", before], "its wording is in no ledger");
   assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), date: today }, "post", receipt), /Books are closed/);
   assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), updatesStock: false }, "post", receipt), /Books are closed/, "nor is its stock taken back");
-  assert.throws(() => goods.voidGoodsReceipt(b, u, receipt), /Books are closed/);
+  assert.throws(() => goods.voidGoodsReceipt(b, u, receipt, { day: old }), /Books are closed/);
   assert.throws(() => deliveries.saveDeliveryNote(b, u, { customerId, date: old, locationId: location, updatesStock: true, lines: [{ itemId: item, description: "Valve", quantity: "1" }] } as never, "post"), /Books are closed/);
+
+  // Sold in the open month and taken back: stock and its cost on one day, the note's own, or the one that is chosen.
+  const sold = (date: string) => idOf(deliveries.saveDeliveryNote(b, u, { customerId, date, locationId: location, updatesStock: true, lines: [{ itemId: item, description: "Valve", quantity: "2" }] } as never, "post"));
+  const days = (id: string) => [rows("SELECT date, value_delta_minor AS value FROM inventory_movements WHERE source_type = 'delivery_note_void' AND source_id = ?", id), rows("SELECT source_type AS type, date FROM journal_entries WHERE source_id = ? ORDER BY source_type", id)];
+  const own = sold(today);
+  deliveries.voidDeliveryNote(b, u, own);
+  assert.deepEqual(days(own), [[{ date: today, value: 2_000 }], []]);
+  setFinancialLockDate(b, u, null);
+  const closed = sold(old);
+  setFinancialLockDate(b, u, lockedTo);
+  deliveries.voidDeliveryNote(b, u, closed);
+  assert.deepEqual(days(closed), [[{ date: today, value: 2_000 }], [{ type: "delivery_note", date: old }, { type: "delivery_note_void", date: today }]]);
+  // The goods themselves came in the closed month: they go out today.
+  goods.voidGoodsReceipt(b, u, receipt);
+  assert.deepEqual(rows("SELECT date, quantity_delta_micros AS quantity FROM inventory_movements WHERE source_type = 'goods_receipt_void' AND source_id = ?", receipt), [{ date: today, quantity: -100_000 }]);
 });
 
 for (const side of ["sales", "purchases"] as const) {

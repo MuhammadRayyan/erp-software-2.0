@@ -1,3 +1,5 @@
+import type { VoidOptions } from "@/modules/settlement/settlement-service";
+import { onDayText } from "@/modules/accounting/services/void-day-service";
 import { assertDeleteDraftPermission, assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { typedRateNote } from "@/modules/currency/rates";
 import { rememberTypedRate, storedRateSnapshot } from "@/modules/currency/validation";
@@ -312,6 +314,8 @@ export function voidSettlementDocument<Input, Line extends SettledLine>(
   userId: string,
   definition: SettlementDocumentDefinition<Input, Line>,
   paymentId: string,
+  /** `day`: when it leaves the books (void-day-service.ts). `cameBack`: the bank took the money back then. */
+  options: VoidOptions = {},
 ) {
   assertMutationPermission(businessId, userId, definition.module, "delete");
   const context = getBusinessDb(businessId, userId);
@@ -320,11 +324,12 @@ export function voidSettlementDocument<Input, Line extends SettledLine>(
     .prepare(`SELECT ${engine.numberColumn} AS number, ${engine.partyColumn} AS party_id FROM ${engine.table} WHERE id = ?`)
     .get(paymentId) as { number: string; party_id: string } | undefined;
 
-  context.sqlite.transaction(() => {
+  const day = context.sqlite.transaction(() => {
     const cheque = chequeOfPayment(context.sqlite, paymentId);
-    const { reapplied } = engine.void(context.sqlite, paymentId);
+    const { reapplied, day } = engine.void(context.sqlite, paymentId, options);
     if (cheque) followToCopy(businessId, userId, context.sqlite, cheque);
     logReappliedCredit(businessId, userId, context.sqlite, engine.side, reapplied);
+    return day;
   }).immediate();
 
   recordActivity(businessId, {
@@ -333,7 +338,7 @@ export function voidSettlementDocument<Input, Line extends SettledLine>(
     entityType: definition.entityType,
     entityId: paymentId,
     entityNumber: payment?.number ?? null,
-    summary: `Cancelled ${definition.recordNoun} ${payment?.number || paymentId}`,
+    summary: options.cameBack ? `${definition.recordNoun.charAt(0).toUpperCase()}${definition.recordNoun.slice(1)} ${payment?.number || paymentId} came back from the bank${onDayText(day)}` : `Cancelled ${definition.recordNoun} ${payment?.number || paymentId}${onDayText(day)}`,
     details: { [definition.partyKey]: payment?.party_id },
   });
 }

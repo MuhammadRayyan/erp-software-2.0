@@ -9,7 +9,9 @@ import { actionFieldErrors } from "@/lib/action-result";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
+import { editAnswersSchema, editQuestionOf, type EditAnswers, type EditQuestion } from "@/modules/documents/edit-question";
+import { correctWithCreditNote, withCreditNote } from "./correct-emailed";
 import { z } from "zod";
 import { requirePermission, requirePostDraftPermission, requireSavePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import {
@@ -47,6 +49,8 @@ export type InvoiceActionResult = {
   said?: string;
   /** Stopped because its order, quote or pro forma was used while the form was open. */
   meanwhile?: MadeMeanwhile<unknown, InvoicePartOf>;
+  /** Nothing is saved yet: this has to be answered first. */
+  question?: EditQuestion;
 };
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
@@ -117,9 +121,13 @@ export async function updateInvoiceAction(
   input: unknown,
   intent: InvoiceSaveIntent,
   customFieldValues?: unknown,
+  answers: EditAnswers = {},
 ): Promise<InvoiceActionResult> {
   let userId: string;
   let before: string | undefined;
+  let money: string | null = null;
+  let corrected: { copyId: string; noteNumber: string } | null = null;
+  const answered = editAnswersSchema.catch({}).parse(answers);
   try {
     const { user } = await requireSavePermission(businessId, "sales", invoiceId, intent);
     userId = user.id;
@@ -132,16 +140,25 @@ export async function updateInvoiceAction(
     const dates = laterDateRefusal(businessId, user.id, "sales_invoices", invoiceId, parsed.data);
     if (dates) return dates;
     before = recordStatus(businessId, user.id, "sales_invoices", invoiceId);
-    updateInvoice(businessId, user.id, invoiceId, parsed.data, intent, parsedCustomFields.data);
+    if (answered.emailed === "credit_note") corrected = correctWithCreditNote(businessId, user.id, invoiceId, parsed.data, parsedCustomFields.data);
+    else money = updateInvoice(businessId, user.id, invoiceId, parsed.data, intent, parsedCustomFields.data, { ask: { answers: answered } }).money;
   } catch (error) {
+    const question = editQuestionOf(error);
+    if (question) return { question: withCreditNote(businessId, userId!, invoiceId, question) };
     const stopped = stoppedEdit(error);
     if (stopped) return stopped;
     return { error: actionErrorMessage(error, "The invoice could not be updated. Your entries are still here."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) };
   }
+  if (corrected) {
+    revalidateBusinessDocument(businessId, SECTION, [invoiceId, corrected.copyId], ["sales/credit-notes", "sales/orders", { layout: "customers" }, ...APPROVALS_AND_OVERVIEW]);
+    redirect(documentUrl(`${businessPath(businessId, SECTION)}/${corrected.copyId}`, { notice: `${corrected.noteNumber} issued. Check the corrected invoice and post it` }), RedirectType.replace);
+  }
   const updated = getInvoice(businessId, userId, invoiceId);
   const taken = before === "posted" ? null : putOnCopyText(getBusinessDb(businessId, userId).sqlite, "customer", invoiceId);
-  const notice = documentNotice("Invoice", before, updated?.invoice.documentStatus, taken ? `posted. ${taken}` : "posted");
-  revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
+  const notice = documentNotice("Invoice", before, updated?.invoice.documentStatus, taken ? `posted. ${taken}` : "posted", money ?? "");
+  revalidateBusinessDocument(businessId, SECTION, [invoiceId], [...APPROVALS_AND_OVERVIEW, "sales/receipts", { layout: "customers" }]);
+  // The customer still has the earlier version: its email window opens, wherever the form was opened from.
+  if (answered.emailed === "change") redirect(documentUrl(`${businessPath(businessId, SECTION)}/${invoiceId}`, { notice, composeEmail: 1 }), RedirectType.replace);
   return openSaved(businessId, { path: `${businessPath(businessId, SECTION)}/${invoiceId}`, notice });
 }
 

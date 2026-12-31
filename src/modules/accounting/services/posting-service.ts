@@ -3,7 +3,7 @@ import type Database from "better-sqlite3";
 import { addMinor } from "../calculations/money";
 import { allocateNumber } from "./numbering-service";
 import { assertDateNotLocked } from "./financial-lock-service";
-import { closeEmptiedAccounts } from "./emptied-account-service";
+import { closeEmptiedAccounts, FIRST_POSITION } from "./emptied-account-service";
 import { assertVersionKept } from "@/modules/history/history-service";
 
 export type JournalLineInput = {
@@ -231,9 +231,10 @@ export function reverseTransaction(
     .prepare(`
       SELECT account_id, description, debit_minor, credit_minor, customer_id, supplier_id,
              project_id, reference, currency_amount_minor
-      FROM journal_lines WHERE journal_entry_id = ? ORDER BY position
+      FROM journal_lines WHERE journal_entry_id = ? AND position < ? ORDER BY position
     `)
-    .all(original.id) as {
+    // What closed an emptied account belongs to the day, not to the document: worked out anew for both days.
+    .all(original.id, FIRST_POSITION) as {
       account_id: string;
       description: string;
       debit_minor: number;

@@ -1,4 +1,4 @@
-import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { chosenVoidDay, takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { refuseChanged } from "@/modules/shared/record-version";
 import { createHash, randomUUID } from "node:crypto";
@@ -372,15 +372,17 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       return { id, paymentNumber: row.number, partyId: row.party_id };
     },
 
-    void(sqlite, id) {
+    void(sqlite, id, { day: chosen } = {}) {
       const row = readRefund(sqlite, side, id);
       if (row.document_status !== "posted") throw new Error("Only a posted refund can be cancelled.");
-      assertDateNotLocked(sqlite, row.date, "Refund cancelled");
-      releaseStatementMatchesForSource(sqlite, type, id);
+      const source = { type, id, date: row.date };
+      const day = chosenVoidDay(sqlite, source, chosen);
+      // On another day the bank keeps what it showed on its own.
+      if (!day.stays) releaseStatementMatchesForSource(sqlite, type, id);
       keepVersion(sqlite, { type: type, id: id, action: "voided" });
-      removePosting(sqlite, type, id);
+      takeOutOfBooks(sqlite, source, day);
       sqlite.prepare(`UPDATE ${t.refundTable} SET document_status = 'void', voided_at = ? WHERE id = ?`).run(new Date().toISOString(), id);
-      return { reapplied: reapply(sqlite, readLines(sqlite, side, id)) };
+      return { reapplied: reapply(sqlite, readLines(sqlite, side, id)), day };
     },
   };
 }
@@ -474,9 +476,9 @@ export function deleteDraftRefund(businessId: string, userId: string, side: Part
   deleteDraftSettlementDocument(businessId, userId, refundDocument[side], refundId);
 }
 
-export function voidRefund(businessId: string, userId: string, side: PartySide, refundId: string) {
+export function voidRefund(businessId: string, userId: string, side: PartySide, refundId: string, options: { day?: string } = {}) {
   assertMutationPermission(businessId, userId, sideSql[side].module, "delete");
-  voidSettlementDocument(businessId, userId, refundDocument[side], refundId);
+  voidSettlementDocument(businessId, userId, refundDocument[side], refundId, options);
   const { sqlite } = getBusinessDb(businessId, userId);
   const { number, currency_code: currencyCode } = readRefund(sqlite, side, refundId);
   logOnCredits(businessId, userId, side, { id: refundId, number, currencyCode }, readLines(sqlite, side, refundId), "voided",

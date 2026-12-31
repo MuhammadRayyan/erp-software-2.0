@@ -1,3 +1,4 @@
+import type { VoidOptions } from "@/modules/settlement/settlement-service";
 import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { countEdits } from "@/modules/history/history-service";
@@ -111,8 +112,8 @@ export function deleteDraftSupplierPayment(businessId: string, userId: string, p
   deleteDraftSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId);
 }
 
-export function voidSupplierPayment(businessId: string, userId: string, paymentId: string) {
-  voidSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId);
+export function voidSupplierPayment(businessId: string, userId: string, paymentId: string, options: VoidOptions = {}) {
+  voidSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId, options);
 }
 
 export function applySupplierPaymentCredit(

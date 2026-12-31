@@ -30,6 +30,8 @@ type Reconciliation = {
 const log = (businessId: string, userId: string, sqlite: Sqlite, action: string, account: { id: string; name: string }, summary: string, details: Record<string, unknown>) =>
   recordActivity(businessId, { userId, action, entityType: "bank_reconciliation", entityId: account.id, entityNumber: account.name, summary, details, sqlite });
 
+/** What a bank line matched with entry `e` calls it: money the bank took back later is a line of its own. */
+const MATCHED_AS = "CASE WHEN e.source_type IN ('receipt_void', 'supplier_payment_void') THEN e.source_type ELSE e.doc_type END";
 const NEWEST = "ORDER BY statement_date DESC, completed_at DESC, rowid DESC LIMIT 1";
 
 /** A completed reconciliation ends where the next one begins: nothing is reconciled before it. */
@@ -334,7 +336,7 @@ function readSnapshot(
   // Entries no line of the period is matched with; an entry and its void cancel each other and are left out.
   const onStatement = `EXISTS (
     SELECT 1 FROM bank_statement_match_items mi INNER JOIN bank_statement_lines line ON line.id = mi.statement_line_id
-    WHERE mi.bank_account_id = @account AND mi.source_type = e.doc_type AND mi.source_id = e.doc_id AND line.transaction_date <= @date ${completed ? `AND ${SETTLED}` : ""}
+    WHERE mi.bank_account_id = @account AND mi.source_type = ${MATCHED_AS} AND mi.source_id = e.doc_id AND line.transaction_date <= @date ${completed ? `AND ${SETTLED}` : ""}
   )`;
   const waiting = sqlite.prepare(`
     SELECT * FROM (
@@ -342,7 +344,7 @@ function readSnapshot(
         doc_type = 'opening_balance' OR date < COALESCE((
           SELECT MIN(line.transaction_date) FROM bank_statement_lines line WHERE line.bank_account_id = @account AND line.created_at <= @asOf
         ), '') AS is_before,
-        EXISTS (SELECT 1 FROM bank_statement_match_items mi WHERE mi.bank_account_id = @account AND mi.source_type = e.doc_type AND mi.source_id = e.doc_id) AS matched_later,
+        EXISTS (SELECT 1 FROM bank_statement_match_items mi WHERE mi.bank_account_id = @account AND mi.source_type = ${MATCHED_AS} AND mi.source_id = e.doc_id) AS matched_later,
         EXISTS (SELECT 1 FROM journal_entries undone WHERE undone.source_type = e.source_type || '_void' AND undone.source_id = e.source_id) AS voided_later
       FROM (${bankEntriesSql(`ba.id = @account AND je.date <= @date AND ${STOOD}`)}) e WHERE NOT ${onStatement} AND NOT ${TICKED}
       ORDER BY date, entry_number

@@ -1,3 +1,4 @@
+import { chosenVoidDay, takeOutBeside, takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { refuseChanged } from "@/modules/shared/record-version";
 import type Database from "better-sqlite3";
@@ -1104,10 +1105,16 @@ export function applySettlementCredit(
   return sqlite.transaction(execute)();
 }
 
+/** What History says of a receipt or payment the bank took back. */
+const CAME_BACK = "It came back from the bank";
+export type VoidOptions = { day?: string; cameBack?: boolean };
+
+/** `options.day`: when it leaves the books (void-day-service.ts). `cameBack`: the bank took the money back, so its cheque bounced. */
 export function voidSettlement(
   sqlite: any,
   config: SettlementConfig,
-  paymentId: string
+  paymentId: string,
+  options: VoidOptions = {},
 ) {
   const execute = () => {
     const now = new Date().toISOString();
@@ -1121,16 +1128,19 @@ export function voidSettlement(
     if (payment.document_status !== "posted") {
       throw new Error("Only a posted payment can be cancelled.");
     }
-    assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt cancelled" : "Payment cancelled");
+    const type = config.partyType === "customer" ? "receipt" : "supplier_payment";
+    const source = { type, id: paymentId, date: String(payment.date) };
+    const day = chosenVoidDay(sqlite, source, options.day, options.cameBack);
 
     const refunds = refundSql(config);
     const paidBack = paidBackOf(sqlite, config.partyType, paymentId);
     if (paidBack) throw new LinkedError(`${paidBackText(sqlite, { number: payment.payment_number, currencyCode: payment.currency_code }, paidBack)}. Delete the refund${paidBack.links.length === 1 ? "" : "s"} first.`, paidBack.links);
 
-    releaseStatementMatchesForSource(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", paymentId);
+    // On another day the bank keeps what it showed on its own.
+    if (!day.stays) releaseStatementMatchesForSource(sqlite, type, paymentId);
 
-    keepVersion(sqlite, { type: config.partyType === "customer" ? "receipt" : "supplier_payment", id: paymentId, action: "voided" });
-    removePosting(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", paymentId);
+    keepVersion(sqlite, { type, id: paymentId, action: "voided", ...(options.cameBack ? { reason: CAME_BACK } : {}) });
+    takeOutOfBooks(sqlite, source, day);
 
     // Reverse realized FX booked when this payment's credit was later applied.
     const creditFxEntries = sqlite.prepare(`
@@ -1139,7 +1149,7 @@ export function voidSettlement(
       WHERE je.source_type = ? AND a.${config.allocationPaymentIdColumn} = ?
     `).all(creditAllocationSourceType(config), paymentId) as { source_id: string }[];
     for (const entry of creditFxEntries) {
-      removePosting(sqlite, creditAllocationSourceType(config), entry.source_id, { kept: true });
+      takeOutBeside(sqlite, creditAllocationSourceType(config), entry.source_id, day);
     }
 
     // Undo the FX counter-entries posted when allocations were removed from it.
@@ -1149,7 +1159,7 @@ export function voidSettlement(
       WHERE r.side = ? AND r.source_kind = 'payment' AND r.source_id = ?
     `).all(refunds.removalSourceType, config.partyType, paymentId) as { id: string }[];
     for (const entry of removalEntries) {
-      removePosting(sqlite, refunds.removalSourceType, entry.id, { kept: true });
+      takeOutBeside(sqlite, refunds.removalSourceType, entry.id, day);
     }
 
     sqlite.prepare(`
@@ -1158,14 +1168,16 @@ export function voidSettlement(
       WHERE id = ?
     `).run(now, paymentId);
 
-    // A cheque cleared into this payment is no longer cleared: it goes back to
-    // deposited (to be cleared again or recorded as bounced).
+    // A cheque cleared into this payment is no longer cleared: it bounced, or it
+    // goes back to deposited (to be cleared again or recorded as bounced).
     const chequeColumn = config.partyType === "customer" ? "receipt_id" : "supplier_payment_id";
     sqlite.prepare(`
       UPDATE post_dated_cheques
-      SET status = CASE direction WHEN 'payable' THEN 'held' ELSE 'deposited' END, cleared_at = NULL, ${chequeColumn} = NULL, updated_at = ?
+      SET status = CASE WHEN ? THEN 'bounced' WHEN direction = 'payable' THEN 'held' ELSE 'deposited' END, cleared_at = NULL, ${chequeColumn} = NULL, updated_at = ?,
+        bounced_at = COALESCE(?, bounced_at), bounce_reason = COALESCE(?, bounce_reason)
       WHERE ${chequeColumn} = ? AND status = 'cleared'
-    `).run(now, paymentId);
+    `).run(options.cameBack ? 1 : 0, now, options.cameBack ? day.day : null, options.cameBack ? CAME_BACK : null, paymentId);
+    return day;
   };
 
   if (sqlite.inTransaction) {

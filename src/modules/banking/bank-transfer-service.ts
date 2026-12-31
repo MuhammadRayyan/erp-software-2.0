@@ -1,4 +1,4 @@
-import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { chosenVoidDay, onDayText, takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
@@ -267,7 +267,8 @@ export function getBankTransfer(businessId: string, userId: string, transferId: 
   return { transfer, journals, edits: countEdits(sqlite, "bank_transfer", transferId) };
 }
 
-export function voidBankTransfer(businessId: string, userId: string, transferId: string) {
+/** `day`: when it leaves the books (void-day-service.ts). */
+export function voidBankTransfer(businessId: string, userId: string, transferId: string, options: { day?: string } = {}) {
   assertMutationPermission(businessId, userId, "banking", "delete");
   const context = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
@@ -277,10 +278,12 @@ export function voidBankTransfer(businessId: string, userId: string, transferId:
     `).get(transferId) as { transfer_number: string; document_status: string; date: string } | undefined;
     if (!transfer) throw new Error("Transfer not found.");
     if (transfer.document_status !== "posted") throw new Error("Only a posted transfer can be cancelled.");
-    assertDateNotLocked(context.sqlite, transfer.date, "Bank transfer");
-    releaseStatementMatchesForSource(context.sqlite, "bank_transfer", transferId);
+    const source = { type: "bank_transfer", id: transferId, date: transfer.date };
+    const day = chosenVoidDay(context.sqlite, source, options.day);
+    // On another day the bank keeps what it showed on its own.
+    if (!day.stays) releaseStatementMatchesForSource(context.sqlite, "bank_transfer", transferId);
     keepVersion(context.sqlite, { type: "bank_transfer", id: transferId, action: "voided" });
-    removePosting(context.sqlite, "bank_transfer", transferId);
+    takeOutOfBooks(context.sqlite, source, day);
     context.sqlite.prepare("UPDATE bank_transfers SET document_status = 'void', voided_at = ? WHERE id = ?")
       .run(now, transferId);
     recordActivity(businessId, {
@@ -289,7 +292,7 @@ export function voidBankTransfer(businessId: string, userId: string, transferId:
       entityType: "bank_transfer",
       entityId: transferId,
       entityNumber: transfer.transfer_number,
-      summary: `Cancelled bank transfer ${transfer.transfer_number}`,
+      summary: `Cancelled bank transfer ${transfer.transfer_number}${onDayText(day)}`,
       sqlite: context.sqlite,
     });
   }).immediate();

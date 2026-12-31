@@ -191,6 +191,23 @@ export function listOpenCredits(sqlite: Database.Database, side: PartySide, part
     .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
 }
 
+/** What stands on a document of money and notes, the newest first. */
+export type DocumentShare = { kind: CreditSourceKind; allocationId: string; sourceId: string; number: string; amountMinor: number; /** A note issued against this very document. */ own: number; /** It closed the rest of another document, so all of it has to stay in use. */ held: number };
+export function listDocumentShares(sqlite: Database.Database, side: PartySide, documentId: string): DocumentShare[] {
+  const t = sideSql[side];
+  const payment = sourceSql(side, "payment");
+  return sqlite.prepare(`
+    SELECT * FROM (
+      SELECT 'payment' AS kind, a.id AS allocationId, p.id AS sourceId, p.${t.paymentNumberColumn} AS number, ${payment.allocationForeignExpr} AS amountMinor, 0 AS own,
+        p.closed_minor > 0 AND p.closed_document_id IS NOT @id AS held, p.date AS date, p.created_at AS made
+      FROM ${t.paymentAllocationTable} a INNER JOIN ${t.paymentTable} p ON p.id = a.${t.paymentAllocationColumn} AND p.document_status = 'posted' WHERE a.${t.allocationDocumentColumn} = @id
+      UNION ALL
+      SELECT 'note', a.id, n.id, n.${t.noteNumberColumn}, a.amount_minor, n.${t.noteSourceColumn} IS @id, 0, n.${t.noteDateColumn}, n.created_at
+      FROM ${t.noteAllocationTable} a INNER JOIN ${t.noteTable} n ON n.id = a.${t.noteAllocationColumn} AND n.document_status = 'posted' WHERE a.${t.allocationDocumentColumn} = @id
+    ) ORDER BY date DESC, made DESC, allocationId
+  `).all({ id: documentId }) as DocumentShare[];
+}
+
 /** What the posted notes issued against an invoice have left together. */
 export function ownNoteCreditMinor(sqlite: Database.Database, side: PartySide, documentId: string): number {
   const t = sideSql[side];

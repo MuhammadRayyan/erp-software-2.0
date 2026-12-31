@@ -25,6 +25,7 @@ const inputSchema = z.object({
   reference: z.string().trim().max(100, "Use at most 100 characters for the number."),
   noteMinor: minor,
   freedMinor: minor,
+  day: z.iso.date("Enter a valid date.").optional(),
   money: z.discriminatedUnion("to", [
     z.object({ to: z.literal("keep") }),
     z.object({ to: z.literal("use"), documentId: z.string().min(1, "Choose an invoice.") }),

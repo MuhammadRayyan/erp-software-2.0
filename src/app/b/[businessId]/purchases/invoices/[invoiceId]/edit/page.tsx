@@ -92,10 +92,10 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
           supplierId: record.invoice.supplierId,
           projectId: record.invoice.projectId ?? "",
           supplierInvoiceNumber: record.invoice.supplierInvoiceNumber,
-          invoiceDate: record.invoice.invoiceDate,
+          invoiceDate: record.invoice.supplierInvoiceDate ?? record.invoice.invoiceDate,
           // The VAT date follows the invoice date (as on sales invoices); a bill
           // saved earlier with its own VAT date keeps it.
-          taxDate: record.invoice.taxDate && record.invoice.taxDate !== record.invoice.invoiceDate ? record.invoice.taxDate : "",
+          taxDate: !record.invoice.supplierInvoiceDate && record.invoice.taxDate && record.invoice.taxDate !== record.invoice.invoiceDate ? record.invoice.taxDate : "",
           dueDate: record.invoice.dueDate,
           reference: record.invoice.reference ?? "",
           amountsIncludeTax: record.invoice.amountsIncludeTax,

@@ -1,7 +1,8 @@
 "use client";
 
+import { VoidDayText } from "@/modules/history/void-day-text";
 import type { DocumentLink } from "@/lib/document-links";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { BookOpenText } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -39,11 +40,13 @@ export function NoteDocumentViewActions({
   const { offered, stepOf, hintOf, run, page, listHref } = useDocumentSteps(businessId, kind);
   const canViewAccounting = useActionPermission("view", "accounting");
   const [emailOpen, setEmailOpen] = useState(false);
+  const day = useRef<string | undefined>(undefined);
   const has = (name: StepName) => offered(name, documentStatus);
   const ask = (name: "void" | "deleteDraft", after?: string) => ({
     label: stepOf(name).label,
     description: stepOf(name).asks!.description,
-    action: async () => run(name, noteId, { quiet: true, after }),
+    content: name === "void" && <VoidDayText businessId={businessId} id={noteId} text={stepOf(name).asks!.description} dayRef={day} {...stepOf(name).asks!.day!} />,
+    action: async () => run(name, noteId, { quiet: true, after, day: day.current }),
   });
 
   return (

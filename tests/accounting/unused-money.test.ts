@@ -187,7 +187,7 @@ test("a closed month keeps its money back, other currencies are left alone, and 
   // What the form and the Delete window say beforehand is what the save refuses.
   const closed = { id: inClosed, number: "REC", date: "2036-03-05", documentStatus: "posted", currencyCode: "EUR" };
   assert.deepEqual(moneyEditLock(sqlite, "receipt", closed)!.held, ["party", "date", "account", "amount", "lines"]);
-  assert.match(moneyDeleteLock(sqlite, "receipt", closed)!.text, /^Books are closed up to 31 Mar 2036\./);
+  assert.equal(moneyDeleteLock(sqlite, "receipt", closed), null, "it comes out on an open day (editing-after-posting.test.ts)");
   setFinancialLockDate(b, u, null);
   assert.equal(moneyEditLock(sqlite, "receipt", closed), null);
   assert.equal(moneyDeleteLock(sqlite, "receipt", closed), null);
@@ -255,11 +255,11 @@ test("a refund that pays nothing back still holds its receipt or payment: the wi
     assert.deepEqual(lockOf(first), { text: `EUR 20.00 of ${first.number} was paid back with ${real.number}. ${gone.number} (cancelled) still names ${first.number}. Delete the refunds first.`, links: [`${path}/${real.id}`, `${path}/${gone.id}`] });
     deletePostedDocument(b, u, refundType, real.id);
     assert.equal(refundLock(gone.id, gone.number), null, "a void refund without entries can be deleted");
-    // Out of the books already, it is held by no closed month; its receipt is.
+    // Out of the books already, it is held by no closed month; nor is its receipt, which comes out on an open day.
     setFinancialLockDate(b, u, "2036-05-31");
     assert.equal(refundLock(gone.id, gone.number), null);
     deletePostedDocument(b, u, refundType, gone.id);
-    assert.match(lockOf(first)?.text ?? "", /^Books are closed up to 31 May 2036/);
+    assert.equal(moneyDeleteLock(sqlite, type, { ...first, date: "2036-05-05", documentStatus: "posted", currencyCode: "EUR" }), null);
     setFinancialLockDate(b, u, null);
     assert.equal(lockOf(first), null);
     deletePostedDocument(b, u, type, first.id);
@@ -271,7 +271,7 @@ test("a refund that pays nothing back still holds its receipt or payment: the wi
       reverseTransaction(sqlite, { originalSourceType: refundType, originalSourceId: old.id, reversalSourceType: `${refundType}_void`, reversalSourceId: old.id, date: "2036-06-10", description: "Void" } as never);
       sqlite.prepare(`UPDATE ${refundTable} SET document_status = 'void', voided_at = '2036-06-10' WHERE id = ?`).run(old.id);
     })();
-    const stays = `${old.number} was cancelled when that was still an entry of its own. It stays, so that the months in between keep their figures`;
+    const stays = `${old.number} was taken out of the books on a later day than its own. It stays, so that the days in between keep their figures`;
     assert.deepEqual(lockOf(second), { text: `${stays}, and ${second.number} stays with it.`, links: [`${path}/${old.id}`] });
     assert.equal(refundLock(old.id, old.number)!.text, `${stays}.`);
     assert.throws(() => deletePostedDocument(b, u, refundType, old.id), { message: `${stays}.` });

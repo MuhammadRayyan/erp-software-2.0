@@ -1,3 +1,4 @@
+import { takeOutBeside, type VoidDay } from "@/modules/accounting/services/void-day-service";
 import { currentActor } from "@/core/db/actor";
 import { keepVersion } from "@/modules/history/history-service";
 import { randomUUID } from "node:crypto";
@@ -68,6 +69,15 @@ function supersedeNoteFx(sqlite: Database.Database, side: PartySide, allocationI
   else removePosting(sqlite, sourceType, allocationId);
 }
 
+/** The same when the note is voided: its differences leave the books on the day it does. */
+export function takeOutSourceNoteFx(sqlite: Database.Database, side: PartySide, noteId: string, day: VoidDay) {
+  const type = sideSql[side].noteFxSourceType;
+  for (const id of ownAllocationsOf(sqlite, side, noteId)) {
+    if (!day.stays) removeOldPairs(sqlite, type, id);
+    takeOutBeside(sqlite, type, id, day);
+  }
+}
+
 /** Differences that were taken back on an open day because their month was closed (`takeBackOnOpenDay`): gone with the note once both days are open. */
 function removeOldPairs(sqlite: Database.Database, sourceType: string, allocationId: string) {
   const entries = sqlite.prepare("SELECT source_type AS type, source_id AS id, date FROM journal_entries WHERE source_type IN (?, ?) AND source_id GLOB ?")
@@ -77,22 +87,23 @@ function removeOldPairs(sqlite: Database.Database, sourceType: string, allocatio
   }
 }
 
+const ownAllocationsOf = (sqlite: Database.Database, side: PartySide, noteId: string) => {
+  const t = sideSql[side];
+  return sqlite.prepare(`
+    SELECT a.id FROM ${t.noteAllocationTable} a INNER JOIN ${t.noteTable} n ON n.id = a.${t.noteAllocationColumn}
+    WHERE n.id = ? AND a.${t.allocationDocumentColumn} = n.${t.noteSourceColumn}
+  `).pluck().all(noteId) as string[];
+};
+
 /**
- * Before a posted note is edited or voided: takes back the exchange difference
+ * Before a posted note is edited: takes back the exchange difference
  * booked beside it for the document it was issued against (only credit that
  * went on there later has one, see `reapplySourceNotes`).
  */
-export function undoSourceNoteFx(sqlite: Database.Database, side: PartySide, noteId: string, noteNumber: string, reason: "edit" | "void") {
+export function undoSourceNoteFx(sqlite: Database.Database, side: PartySide, noteId: string, noteNumber: string) {
   const t = sideSql[side];
-  const allocations = sqlite.prepare(`
-    SELECT a.id FROM ${t.noteAllocationTable} a INNER JOIN ${t.noteTable} n ON n.id = a.${t.noteAllocationColumn}
-    WHERE n.id = ? AND a.${t.allocationDocumentColumn} = n.${t.noteSourceColumn}
-  `).all(noteId) as { id: string }[];
-  for (const { id } of allocations) {
-    if (reason === "void") removeOldPairs(sqlite, t.noteFxSourceType, id);
-    if (!entryDate(sqlite, t.noteFxSourceType, id)) continue;
-    if (reason === "edit") supersedeNoteFx(sqlite, side, id, noteNumber);
-    else removePosting(sqlite, t.noteFxSourceType, id);
+  for (const id of ownAllocationsOf(sqlite, side, noteId)) {
+    if (entryDate(sqlite, t.noteFxSourceType, id)) supersedeNoteFx(sqlite, side, id, noteNumber);
   }
 }
 
