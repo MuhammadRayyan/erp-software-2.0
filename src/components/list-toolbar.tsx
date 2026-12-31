@@ -89,26 +89,6 @@ export function ToolbarSelect({
   );
 }
 
-/** A typed date. The first digits of a year are dates too (year 2, 20, 202): those stay in the field, so the list loads once, with the whole year. */
-function TypedDate({ value, onChange, ariaLabel }: { value: string; onChange: (value: string) => void; ariaLabel: string }) {
-  const [unfinished, setUnfinished] = useState("");
-  return (
-    <Input
-      type="date"
-      className="h-8"
-      aria-label={ariaLabel}
-      value={unfinished || value}
-      onChange={(event) => {
-        const next = event.target.value;
-        const wait = next !== "" && next < "1000";
-        setUnfinished(wait ? next : "");
-        if (!wait) onChange(next);
-      }}
-      onBlur={() => setUnfinished("")}
-    />
-  );
-}
-
 /** "3 Dec", "3 Dec 2025": the year only when it is not this one. */
 function shortDate(value: string) {
   // Typed into the address: shown as it is.
@@ -210,7 +190,7 @@ export function DateRangeFilter({
           ).map(([label, value, onChange, ariaLabel]) => (
             <label key={label} className="grid grid-cols-[2.25rem_1fr] items-center gap-2 text-[13px] text-muted-foreground">
               {label}
-              <TypedDate value={value} onChange={onChange} ariaLabel={ariaLabel} />
+              <Input type="date" className="h-8" aria-label={ariaLabel} value={value} onChange={(event) => onChange(event.target.value)} />
             </label>
           ))}
         </div>

@@ -1,4 +1,5 @@
 "use client";
+import { wrongDateInTheWay } from "@/lib/wrong-date";
 import { FormError } from "@/components/form-error";
 import { useEffect, useRef, useState } from "react";
 import { SaveBar } from "@/components/ui/save-bar";
@@ -64,6 +65,7 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
   const errorOf = (field: keyof TaxSettingsInput) => fieldErrors[field]?.[0];
 
   async function save(answer?: boolean) {
+    if (wrongDateInTheWay()) return;
     // As it is stored: without spaces.
     const next = { ...values, trn: normalizeTrnInput(values.trn), ...(answer === undefined ? {} : { vatRegistered: answer }) };
     // A number without the tick would leave the business outside VAT without a word.

@@ -233,7 +233,7 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(second.getByRole("link", { name: first })).toBeVisible();
     await second.getByRole("button", { name: "Fill in what is left" }).click();
     await expect(second.getByLabel("Line 1 unit price")).toHaveValue("35000.00");
-    await expect(second.getByLabel("Invoice date")).toHaveValue("2026-01-15");
+    await expect(second.getByLabel("Invoice date")).toHaveValue("15 Jan 2026");
     await expect(told).toHaveCount(0);
     await saveDraft(second);
     await expect(second.locator("h1.page-title")).toHaveText(/^DRAFT-INV-\d+$/);
@@ -261,7 +261,7 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(page).toHaveURL(/orderId=/);
     await expect(page.getByLabel("Line 1 description")).not.toHaveValue("");
     await expect(page.getByRole("textbox", { name: "Section title" }).first()).toHaveValue("Site access");
-    await expect(page.getByLabel("Invoice date")).toHaveValue("2026-01-15");
+    await expect(page.getByLabel("Invoice date")).toHaveValue("15 Jan 2026");
     await expect(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Second phase");
   });
 });

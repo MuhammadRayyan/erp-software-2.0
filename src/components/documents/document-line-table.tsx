@@ -979,7 +979,7 @@ export function DocumentLineTable({
       cols.push({
         id: colId,
         header: cf.name,
-        width: cf.fieldType === "checkbox" ? 64 : 110,
+        width: cf.fieldType === "checkbox" ? 64 : cf.fieldType === "date" ? 128 : 110,
         resizable: cf.fieldType !== "checkbox",
         align: cf.fieldType === "checkbox" ? "center" : cf.fieldType === "number" ? "right" : "left",
         isVisible: true,

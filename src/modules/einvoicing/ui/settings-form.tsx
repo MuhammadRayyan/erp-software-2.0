@@ -1,5 +1,6 @@
 "use client";
 
+import { wrongDateInTheWay } from "@/lib/wrong-date";
 import { DetourLink } from "@/components/detour-link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
@@ -111,6 +112,7 @@ export function EInvoiceSettingsForm({
   const leavingTest = initial.aspEnvironment === "mock" && (values.aspEnvironment !== "mock" || !values.enabled);
 
   async function save() {
+    if (wrongDateInTheWay()) return;
     setPending(true); setError(""); setFieldErrors({});
     const result = await saveAnswer(saveEInvoiceSettingsAction(businessId, { ...values, aspEnvironment: values.enabled ? values.aspEnvironment : "disabled" }));
     setPending(false);
