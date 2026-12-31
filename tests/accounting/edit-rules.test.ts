@@ -53,6 +53,7 @@ const otherCustomer = createCustomer(b, u, { name: "Another Customer", isActive:
 const supplierId = idOf(createSupplier(b, u, { name: "Rules Supplier" } as never));
 const projectId = idOf(createProject(b, u, { name: "Villa works", code: "VILLA", customerId, status: "active" } as never));
 const item = idOf(saveInventoryItem(b, u, {
+  trackStock: true,
   sku: "RUL-1", name: "Valve", unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: INCOME, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));

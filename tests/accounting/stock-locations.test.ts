@@ -185,7 +185,7 @@ test("the same request twice posts opening stock once, and an existing item take
   const input = itemInput({ openingQuantity: "4", openingUnitCost: "2.50" });
   const id = items.saveInventoryItem(businessId, userId, input);
   assert.throws(() => items.saveInventoryItem(businessId, userId, input), /SKU already exists/);
-  assert.throws(() => items.saveInventoryItem(businessId, userId, input, id), /for a new item/);
+  assert.throws(() => items.saveInventoryItem(businessId, userId, input, id), /tracked already/);
   assert.deepEqual([items.getInventoryItem(businessId, userId, id)!.quantityMicros, one<{ n: number }>("SELECT COUNT(*) AS n FROM stock_adjustments WHERE item_id = ?", id).n], [40_000, 1]);
   assert.equal(items.saveInventoryItem(businessId, userId, { ...input, name: "Renamed", openingQuantity: "", openingUnitCost: "" }, id), id, "an ordinary edit still works");
 });

@@ -88,7 +88,7 @@ const idOf = (saved: unknown) => (typeof saved === "string" ? saved : (saved as 
 const customerId = idOf(createCustomer(b, u, { name: "Palm Trading", countryCode: "AE" } as never));
 const supplierId = idOf(createSupplier(b, u, { name: "Jebel Electric", countryCode: "AE" } as never));
 const bankAccountId = saveBankAccount(b, u, { name: "Main Bank", currencyCode: "AED", isActive: true } as never) as unknown as string;
-const itemId = idOf(Items.saveInventoryItem(b, u, { ...Items.newInventoryItemInput(b, u), name: "Pump", sku: "P-1", salesPrice: "90", purchasePrice: "27.50" }));
+const itemId = idOf(Items.saveInventoryItem(b, u, { ...Items.newInventoryItemInput(b, u), trackStock: true, name: "Pump", sku: "P-1", salesPrice: "90", purchasePrice: "27.50" }));
 const locationId = getDefaultInventoryLocation(b, u)!.id;
 const invoiceInput = (unitPrice: string) => ({ customerId, invoiceDate: DAY, dueDate: DAY, currencyCode: "AED", lines: [{ description: "Work", quantity: "1", unitPrice, discountType: "none", discountValue: "0", taxCodeId: "tax-uae-vat-5", salesAccountId: "acct-sales-4000", projectId: "" }] });
 const invoice = (user: string, unitPrice = "100", intent: "draft" | "post" = "draft") => idOf(Invoices.createInvoice(b, user, invoiceInput(unitPrice) as never, intent));
@@ -218,7 +218,7 @@ test("a storekeeper receives goods without seeing what they cost, and the stock 
 
 // Purchase prices nobody types elsewhere, so that a search of everything handed out finds them: 43.21, then 47.89.
 const LEAK = /43[.,]?21|47[.,]?89|129[.,]?63|143[.,]?67/;
-const costlyItem = idOf(Items.saveInventoryItem(b, u, { ...Items.newInventoryItemInput(b, u), name: "Valve", sku: "V-1", salesPrice: "90", purchasePrice: "" }));
+const costlyItem = idOf(Items.saveInventoryItem(b, u, { ...Items.newInventoryItemInput(b, u), trackStock: true, name: "Valve", sku: "V-1", salesPrice: "90", purchasePrice: "" }));
 const received = Receipts.saveGoodsReceipt(b, u, { supplierId, date: DAY, updatesStock: true, locationId, lines: [{ itemId: costlyItem, description: "Valve", quantity: "3", unitCost: "43.21" }] } as never, "post");
 
 test("the paper of a goods receipt has its prices only for who may see them, whatever is switched on", async () => {

@@ -7,11 +7,11 @@ import { getBusinessDb } from "@/core/db/business";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postedDeliveries, shareSourceLines } from "@/modules/documents/engine/delivery-shares";
-import { PURCHASE_FULFILMENT, SALES_FULFILMENT, type FulfilmentSide } from "@/modules/documents/engine/order-fulfilment";
+import { SALES_FULFILMENT, type FulfilmentSide } from "@/modules/documents/engine/order-fulfilment";
 import { debitNoteStockBlock, liveCopyOf } from "@/modules/documents/engine/invoice-notes";
 import { countedInvoiceWhere, notFullyCredited } from "@/modules/documents/engine/order-invoicing";
 import { goodsMicrosSql } from "@/modules/documents/line-part";
-import { goodsInvoiced, lineMatchKey, shareMinor, type EarlierGoods } from "@/modules/documents/engine/order-invoicing-math";
+import { lineMatchKey, shareMinor, type EarlierGoods } from "@/modules/documents/engine/order-invoicing-math";
 
 /**
  * An invoice's delivery notes (a bill's goods receipts) when the invoice is
@@ -224,14 +224,6 @@ export function suppliedOnInvoice(sqlite: Sqlite, side: FulfilmentSide, invoiceI
     pool.set(line.item_id, (pool.get(line.item_id) ?? 0) - taken);
   }
   return done;
-}
-
-/** The items of a bill's order that its other bills invoiced in advance: this bill's price is then not the whole price of those goods. */
-export function itemsBilledAhead(sqlite: Sqlite, orderId: string | null, billId: string): Set<string> {
-  if (!orderId) return new Set();
-  const lines = orderGoods(sqlite, PURCHASE_FULFILMENT, orderId);
-  const invoiced = goodsInvoiced(lines, earlierGoodsOnOrder(sqlite, PURCHASE_FULFILMENT, orderId, billId));
-  return new Set(lines.flatMap((line) => (line.itemId && (invoiced.get(line.key)?.aheadMinor ?? 0) > 0 ? [line.itemId] : [])));
 }
 
 /** The bill a receipt is on, unless the receipt was made from it. */

@@ -181,7 +181,7 @@ test("goods receipt from a foreign-currency order is costed in the base currency
     saveExchangeRate(businessId, userId, { currencyCode: code, rateDate: today, rateToBase: rate, source: "Manual", sourceReference: "prefill test" });
   }
   const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get() as string;
-  const itemId = saveInventoryItem(businessId, userId, { sku: "FX-STOCK", name: "FX stock", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
+  const itemId = saveInventoryItem(businessId, userId, { trackStock: true, sku: "FX-STOCK", name: "FX stock", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
   const location = getDefaultInventoryLocation(businessId, userId)!;
   const cases = [
     // BHD 4 × 1.255 = 5.020 × 9.741 = AED 48.90 over 4 units = 12.225 → 12.23 (was 12.55: 3 decimals read as 2, no rate).

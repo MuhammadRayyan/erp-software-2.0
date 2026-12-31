@@ -27,6 +27,12 @@ export function keptAccountIds(sqlite: Database.Database, lines: readonly { acco
   return [...kept.map((line) => line.accountId), ...vatAccounts.filter((id): id is string => id !== null)];
 }
 
+/** Whether an account is a cost: a line on it carries its project, one on the inventory account doesn't. */
+export function costAccountCheck(sqlite: Database.Database): (accountId: string) => boolean {
+  const costs = new Set(sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense'").pluck().all() as string[]);
+  return (accountId) => costs.has(accountId);
+}
+
 export function addAmount(group: Map<string, number>, accountId: string, amount: number) {
   group.set(accountId, addMinor([group.get(accountId) ?? 0, amount]));
 }

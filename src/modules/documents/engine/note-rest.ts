@@ -152,9 +152,10 @@ export function noteStart(sqlite: Sqlite, side: NoteSide, invoiceId: string): No
   const discount = rest?.discount ?? invoice.discount;
   const minorUnit = sqlite.prepare(`SELECT c.minor_unit FROM ${side.order.invoices} i INNER JOIN currencies c ON c.code = i.currency_code WHERE i.id = ?`).pluck().get(invoiceId) as number;
   const { purchases } = tablesOf(side);
-  // A debit note doesn't take stock back. The line of an item starts on the account of stock adjustments, where the adjustment that takes the goods out meets it.
+  // A debit note doesn't take stock back. The line of an item in stock starts on the account of stock adjustments, where the adjustment that takes the goods out meets it; one that was a cost goes back there.
   const stockAccountId = purchases ? sqlite.prepare("SELECT a.id FROM business_accounting_settings s INNER JOIN accounts a ON a.id = s.inventory_adjustment_account_id WHERE s.id = 'default' AND a.is_active = 1").pluck().get() as string | undefined : undefined;
   const lines = rest?.lines ?? invoice.lines;
+  const onInventory = new Set(purchases ? sqlite.prepare("SELECT id FROM accounts WHERE type <> 'expense'").pluck().all() as string[] : []);
   // A line that stands for several ("Rest of INV-0004") has none of its own.
   const words = new Map(invoice.lines.map((line) => [line.id, line.description]));
   const fields = lineFieldsOf(sqlite, purchases ? "purchase_invoice_line" : "sales_invoice_line", lines.flatMap((line) => (line.id && words.get(line.id) === line.description ? [line.id] : [])));
@@ -173,7 +174,7 @@ export function noteStart(sqlite: Sqlite, side: NoteSide, invoiceId: string): No
       unitPrice: minorToDecimalString(line.unitPriceMinor, undefined, minorUnit),
       discountType: (line.discountType || "none") as NoteLineStart["discountType"],
       discountValue: line.discountValue || "0",
-      accountId: purchases && line.itemId ? stockAccountId ?? "" : line.accountId,
+      accountId: purchases && line.itemId && onInventory.has(line.accountId) ? stockAccountId ?? "" : line.accountId,
       taxCodeId: line.taxCodeId,
       projectId: line.projectId ?? "",
       ...(fields.has(line.id ?? "") ? { customFields: fields.get(line.id!) } : {}),

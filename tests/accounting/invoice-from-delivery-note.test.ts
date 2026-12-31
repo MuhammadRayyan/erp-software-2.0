@@ -61,6 +61,7 @@ const projectId = newProject("Tower");
 /** An item with `stock` pieces at 8.00. */
 const newItem = (name: string, stock = "100") => {
   const itemId = idOf(saveInventoryItem(businessId, userId, {
+    trackStock: true,
     sku: `IFD-${randomUUID().slice(0, 6)}`, name, unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "8",
     salesAccountId: INCOME, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: COGS, isActive: true,
   } as never));

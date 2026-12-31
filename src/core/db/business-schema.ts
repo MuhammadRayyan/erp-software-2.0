@@ -577,6 +577,8 @@ export const inventoryItems = sqliteTable(
     hsCode: text("hs_code"),
     /** Service accounting code (BTAE-17, scheme SAC), required for services on e-invoices. */
     serviceAccountingCode: text("service_accounting_code"),
+    /** Bought into stock; off: buying it is a cost at once, and it is in no stock. Never on for a service. */
+    trackStock: integer("track_stock", { mode: "boolean" }).notNull().default(false),
   },
   (table) => [
     uniqueIndex("inventory_item_sku_idx").on(table.sku).where(sql`${table.sku} IS NOT NULL`),

@@ -115,7 +115,7 @@ test("the server refuses each step to whoever lacks the right it is offered with
 test("drafts of delivery notes, goods receipts and adjustments are posted as saved by somebody who may view and post only", async () => {
   const poster = await member({ sales: ["view", "post"], purchases: ["view", "post"], inventory: ["view", "post"] });
   const typist = await member({ sales: ["view", "create", "edit"], purchases: ["view", "create", "edit"], inventory: ["view", "create", "edit"] });
-  const itemId = saveInventoryItem(b, u, { sku: "STEPS", name: "Steps cable", unitId: pluck("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
+  const itemId = saveInventoryItem(b, u, { trackStock: true, sku: "STEPS", name: "Steps cable", unitId: pluck("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
   const locationId = pluck<string>("SELECT id FROM inventory_locations WHERE is_active = 1 LIMIT 1");
   const onHand = () => pluck<number>("SELECT COALESCE(SUM(quantity_delta_micros), 0) FROM inventory_movements WHERE item_id = ?", itemId) / 1_000;
   const stock = { date: today, locationId, updatesStock: true, projectId: "" };

@@ -63,10 +63,11 @@ export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId:
       .prepare(`SELECT id, ${source.number} AS number, ${source.date} AS date, ${party} AS partyId FROM ${source.table}
         WHERE (${source.status} IN (${source.linkable.map(() => "?").join(",")}) ${source.revised ? "AND is_latest_revision = 1" : ""}) OR id = ? ORDER BY ${source.date} DESC, created_at DESC, rowid DESC`)
       .all(...source.linkable, linkedId ?? "") as StockDocumentLinkOption[];
+  const movedStock = Boolean(documentId && hasMovedStock(sqlite, kind === "delivery-note" ? "delivery_note" : "goods_receipt", documentId));
   const parties = kind === "delivery-note" ? listCustomers(businessId, userId, true) : listAllSuppliers(businessId, userId);
   return {
     parties: parties.map(({ id, name, isActive }) => ({ id, name, isActive })),
-    items: listInventoryItemOptions(businessId, userId, used?.lines.map((line) => line.itemId || null)).map(({ id, sku, name, description, salesPriceMinor, purchasePriceMinor }) => ({ id, sku, name, description, salesPriceMinor, purchasePriceMinor })),
+    items: listInventoryItemOptions(businessId, userId, used?.lines.map((line) => line.itemId || null)).map(({ id, sku, name, description, salesPriceMinor, purchasePriceMinor, trackStock }) => ({ id, sku, name, description, salesPriceMinor, purchasePriceMinor, trackStock })),
     locations: listInventoryLocations(businessId, userId).filter((location) => location.is_active || location.id === used?.locationId).map(({ id, code, name }) => ({ id, code, name })),
     usesLocations: usesInventoryLocations(businessId, userId),
     projects: listProjectOptions(businessId, userId, used && [used.projectId || null, ...used.lines.map((line) => line.projectId || null)]),
@@ -74,8 +75,9 @@ export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId:
     orders: links(order, linked.orderId),
     invoices: links(invoice, linked.invoiceId),
     termsOptions: getTermsSectionOptions(businessId, userId),
-    /** Off: nothing on the form speaks of stock, and the document is proof only. One that moved stock always says so. */
-    stockKept: keepsStock(businessId, userId) || Boolean(documentId && hasMovedStock(sqlite, kind === "delivery-note" ? "delivery_note" : "goods_receipt", documentId)),
+    /** Off: nothing on the form speaks of stock, and the document is proof only. */
+    stockKept: movedStock || keepsStock(businessId, userId),
+    movedStock,
     /** Without the right to post in Inventory the document is recorded without moving stock. */
     stockAvailable: hasActionPermission(businessId, userId, "inventory", "post"),
     currencies: sqlite.prepare("SELECT code, minor_unit AS minorUnit FROM currencies").all() as { code: string; minorUnit: number }[],

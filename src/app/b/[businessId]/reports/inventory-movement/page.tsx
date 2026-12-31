@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { listProjects } from "@/modules/projects/project-service";
-import { listInventoryItems } from "@/modules/inventory/inventory-item-service";
+import { listStockItems } from "@/modules/inventory/inventory-item-service";
 import { listInventoryLocations } from "@/modules/inventory/inventory-location-service";
 import { getInventoryMovementReport } from "@/modules/inventory/inventory-report-service";
 import { formatQuantityMicros, MOVEMENT_TYPE_LABELS, movementTypeLabel } from "@/modules/inventory/inventory-format";
@@ -23,7 +23,7 @@ export default async function InventoryMovementPage({ params, searchParams }: { 
   const { businessId } = await params; const filters = await searchParams;
   const { user, access } = await requireModule(businessId, "inventory");
   if (!access.modules.includes("inventory")) redirect(`/b/${businessId}/forbidden?module=inventory`);
-  const items = listInventoryItems(businessId, user.id, { withOutstanding: false }); const locations = listInventoryLocations(businessId, user.id); const usesLocations = locations.length > 1; const projects = listProjects(businessId, user.id);
+  const items = listStockItems(businessId, user.id, filters.itemId); const locations = listInventoryLocations(businessId, user.id); const usesLocations = locations.length > 1; const projects = listProjects(businessId, user.id);
   const costs = maySeeCosts(businessId, user.id);
   const rows = getInventoryMovementReport(businessId, user.id, filters);
   return <div className="page-container"><BackLink href={`/b/${businessId}/reports`}>Reports</BackLink><PageHeader title="Inventory movement"><ReportExportButtons businessId={businessId} report="inventory-movement" /></PageHeader>

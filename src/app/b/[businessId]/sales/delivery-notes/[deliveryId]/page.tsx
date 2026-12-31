@@ -52,7 +52,7 @@ export default async function DeliveryNotePage({ params }: {
       number={number}
       status={status}
       date={String(document.date)}
-      location={document.updates_stock && document.location_code ? `${document.location_code} ${document.location_name}` : null}
+      location={(status === "posted" ? record.movedStock : document.updates_stock) && document.location_code ? `${document.location_code} ${document.location_name}` : null}
       party={{ name: String(document.customer_name), href: `/b/${businessId}/customers/${document.customer_id}` }}
       linked={[
         { key: "quote", label: "Sales quote", id: document.sales_quote_id, number: document.quote_number, path: "sales/quotes" },

@@ -52,6 +52,7 @@ const supplierId = newSupplier("Receipt Supplier LLC");
 const customerId = idOf(createCustomer(businessId, userId, { name: "Receipt Customer", isActive: true } as never));
 const projectId = idOf(createProject(businessId, userId, { name: "Tower", code: "TWR", customerId, status: "active" } as never));
 const newItem = (name: string, purchasePrice = "10") => idOf(saveInventoryItem(businessId, userId, {
+  trackStock: true,
   sku: `BFR-${randomUUID().slice(0, 6)}`, name, unitId, salesPrice: "20", purchasePrice,
   salesAccountId: "acct-sales-4000", inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));
@@ -172,7 +173,7 @@ test("an advance bill, then all goods: only the rest is offered, and stock keeps
   assert.deepEqual(linesOf(machineIn), [["1", "1000.00"]]);
   const billId = billReceipt(machineIn);
   assert.deepEqual([stockValue(machine), gap()], [100_000, start], "not halved");
-  assert.match(lastActivity(billId), new RegExp(`stock value of goods receipt ${numberOf(machineIn)} not changed \\(difference AED -500\\.00\\): part of its order was billed in advance$`));
+  assert.doesNotMatch(lastActivity(billId), /not changed/, "the purchase invoice says what was invoiced before, so there is no difference");
   // Saving the receipt again doesn't halve it either.
   receipts.saveGoodsReceipt(businessId, userId, receipts.goodsReceiptToInput(receipts.getGoodsReceipt(businessId, userId, machineIn)!), "post", machineIn);
   assert.equal(stockValue(machine), 100_000);

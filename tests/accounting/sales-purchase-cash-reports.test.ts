@@ -57,6 +57,7 @@ const [alpha, beta, gamma] = [customer("Alpha"), customer("Beta"), customer("Gam
 const [steel, paint] = [supplier("Steel Co"), supplier("Paint Co")];
 const project = createProject(b, u, { code: "", name: "Tower", customerId: alpha, status: "active" } as never);
 const pump = idOf(saveInventoryItem(b, u, {
+  trackStock: true,
   sku: "PUMP", name: "Pump", unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: SALES, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));
