@@ -1,5 +1,6 @@
 "use client";
 
+import { askedNumber, shownNumber } from "@/lib/document-name";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useCallback, useMemo, useState } from "react";
 import Link from "@/components/ui/link";
@@ -94,7 +95,7 @@ export function ApprovalsClient({
       const res = await approveDocumentRequestAction(businessId, req.id);
       if (res.error) return toast.error(res.error);
       broadcastLiveRefresh();
-      toast.success(`Approved ${req.entityLabel.toLowerCase()} ${req.entityNumber}. Submitter notified`);
+      toast.success(`Approved ${req.entityLabel.toLowerCase()}${askedNumber(req.entityNumber)}. Submitter notified`);
       router.refresh();
     } catch {
       toast.error("Could not approve the request. Try again.");
@@ -119,7 +120,7 @@ export function ApprovalsClient({
         return;
       }
       broadcastLiveRefresh();
-      toast.success(`Returned ${rejectTarget.entityNumber} to draft. Submitter notified`);
+      toast.success(`Returned ${rejectTarget.entityLabel.toLowerCase()}${askedNumber(rejectTarget.entityNumber)} to draft. Submitter notified`);
       setRejectTarget(null);
       setRejectNote("");
       router.refresh();
@@ -136,7 +137,7 @@ export function ApprovalsClient({
       const res = await withdrawApprovalRequestAction(businessId, req.id, req.entityUrl);
       if (res.error) return toast.error(res.error);
       broadcastLiveRefresh();
-      toast.success(`Withdrew ${req.entityNumber} back to draft`);
+      toast.success(`Withdrew ${req.entityLabel.toLowerCase()}${askedNumber(req.entityNumber)} back to draft`);
       router.refresh();
     } catch {
       toast.error("Could not withdraw the request. Try again.");
@@ -153,7 +154,7 @@ export function ApprovalsClient({
         enableHiding: false,
         cell: ({ row }: { row: { original: ApprovalRequestRecord } }) => (
           <Link href={row.original.entityUrl} className="tabular font-medium text-primary hover:underline">
-            {row.original.entityNumber}
+            {shownNumber(row.original.entityNumber)}
           </Link>
         ),
       },
@@ -342,7 +343,7 @@ export function ApprovalsClient({
                 filename="approval-requests"
                 data={visible}
                 columns={[
-                  { header: "Document #", accessorKey: "entityNumber" },
+                  { header: "Document #", accessorFn: (row) => shownNumber(row.entityNumber) },
                   { header: "Type", accessorKey: "entityLabel" },
                   { header: "Submitted By", accessorKey: "requestedByName" },
                   { header: "Submitted At", accessorKey: "requestedAt" },
@@ -407,7 +408,7 @@ export function ApprovalsClient({
         <DialogContent className="max-w-md">
           <DialogTitle>Reject and return to draft</DialogTitle>
           <DialogDescription>
-            {rejectTarget?.entityLabel} {rejectTarget?.entityNumber} goes back to draft, and {rejectTarget?.requestedByName} sees your reason.
+            {rejectTarget && `${rejectTarget.entityLabel}${askedNumber(rejectTarget.entityNumber)}`} goes back to draft, and {rejectTarget?.requestedByName} sees your reason.
           </DialogDescription>
           <form onSubmit={handleRejectSubmit} className="mt-4 space-y-4" noValidate>
             <div className="space-y-1.5">

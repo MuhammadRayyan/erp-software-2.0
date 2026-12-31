@@ -1,6 +1,7 @@
 import { moduleForBusinessPath } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { journalSourceHref } from "../journal-source";
+import { PAYROLL_DAY } from "./payroll-privacy";
 
 /**
  * Links of ledger rows for one person: null where they lead to a page this
@@ -11,7 +12,9 @@ import { journalSourceHref } from "../journal-source";
 export function openableLinks(businessId: string, userId: string) {
   const asked = new Map<string, boolean>();
   const open = <Href extends string | null>(href: Href): Href | null => {
-    const scope = href && moduleForBusinessPath(href.split("?")[0])?.module;
+    const found = href && moduleForBusinessPath(href.split("?")[0])?.module;
+    // Who buys opens only the expenses entered by oneself, which a list of entries doesn't tell apart.
+    const scope = found === "expenses" ? "banking" : found;
     if (!scope) return href;
     if (!asked.has(scope)) asked.set(scope, hasActionPermission(businessId, userId, scope, "view"));
     return asked.get(scope) ? href : null;
@@ -21,7 +24,7 @@ export function openableLinks(businessId: string, userId: string) {
     /** The document an entry was posted by. */
     source: (sourceType: string, sourceId: string) => open(journalSourceHref(businessId, sourceType, sourceId)),
     /** The entry's own page. */
-    entry: (entryId: string) => open(`/b/${businessId}/accounting/journal/${entryId}`),
+    entry: (entryId: string) => (entryId.startsWith(`${PAYROLL_DAY}-`) ? null : open(`/b/${businessId}/accounting/journal/${entryId}`)),
     /** A page of the business by its address, such as `customers/<id>`. */
     page: (path: string) => open(`/b/${businessId}/${path}`),
   };

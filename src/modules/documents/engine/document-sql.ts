@@ -1,3 +1,4 @@
+import { isDraftNumber } from "@/lib/document-name";
 import type Database from "better-sqlite3";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
 
@@ -187,7 +188,7 @@ export function firstReference(sqlite: Database.Database, documentId: string, re
 function isDraftReference(sqlite: Sqlite, reference: string): boolean {
   const settings = sqlite.prepare("SELECT * FROM business_accounting_settings LIMIT 1").get() as Record<string, unknown> | undefined;
   const text = reference.trim().toUpperCase();
-  return Object.entries(settings ?? {}).some(
+  return isDraftNumber(text) || Object.entries(settings ?? {}).some(
     ([column, prefix]) => column.endsWith("_draft_prefix") && typeof prefix === "string" && prefix.trim() !== "" && text.startsWith(prefix.trim().toUpperCase()),
   );
 }

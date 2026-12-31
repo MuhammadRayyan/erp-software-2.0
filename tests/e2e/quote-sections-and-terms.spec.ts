@@ -36,10 +36,10 @@ test.describe("Custom sections and terms & conditions", () => {
     await dialog.getByLabel("Name").fill("Retention");
     await dialog.getByRole("textbox", { name: "Default text" }).click();
     await page.keyboard.type("10% retention released after handover");
-    for (const kind of ["Quotes and pro forma invoices", "Orders", "Invoices"]) await dialog.getByText(kind, { exact: true }).click();
+    await dialog.getByText("Include on new sales documents", { exact: true }).click();
     await shot(page, "01-settings-dialog");
     await dialog.getByRole("button", { name: "Add section" }).click();
-    await expect(page.locator("[data-settings-row='Retention']")).toContainText("Orders");
+    await expect(page.locator("[data-settings-row='Retention']")).toContainText("Default");
     await shot(page, "02-settings-list");
 
     await page.goto(`/b/${businessId}/sales/orders/new`);
@@ -126,7 +126,7 @@ test.describe("Custom sections and terms & conditions", () => {
     await shot(page, "04-quote-filled");
 
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SO-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
     const orderUrl = page.url();
 
     // The document view shows the sections and terms (the paper view is the PDF's own HTML in a frame).

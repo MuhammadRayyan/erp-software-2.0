@@ -160,7 +160,7 @@ test("Phase 5 banking invariants", async (suite) => {
   await suite.test("Banking permissions and business isolation remain enforced", () => {
     assert.equal(canAccessModule(businessId, standardId, "banking"), false);
     const other = createBusiness({ name: "Phase 5 Isolated Business", country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, adminId);
-    assert.deepEqual(getBusinessDb(other.id, adminId).sqlite.prepare("SELECT name FROM bank_accounts ORDER BY name").pluck().all(), ["Bank", "Cash"], "only what every business starts with");
+    assert.deepEqual(getBusinessDb(other.id, adminId).sqlite.prepare("SELECT name FROM bank_accounts WHERE is_owner = 0 ORDER BY name").pluck().all(), ["Bank", "Cash"], "only what every business starts with");
   });
 
   await suite.test("business backup preserves Banking and completed reconciliation state", async () => {

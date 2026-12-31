@@ -7,6 +7,8 @@ import { formatCsv } from "@/lib/csv-utils";
 import { validateUaeTrn, type TrnValidationResult } from "./trn-validation";
 import { emirateLabels, type Emirate } from "./uae-vat-config";
 import { getBusinessTodayIso } from "@/core/format";
+import { addMinor } from "@/modules/accounting/calculations/money";
+import { maySeePay, onePayrollRow, PAYROLL_DAY, PAYROLL_DAY_WORDS } from "@/modules/accounting/services/payroll-privacy";
 
 export interface FafAuditOptions {
   periodId?: string;
@@ -99,7 +101,7 @@ export function generateFtaAuditFile(
   userId: string,
   options: FafAuditOptions = {},
 ): FafAuditReport {
-  assertMutationPermission(businessId, userId, "reports", "export");
+  assertMutationPermission(businessId, userId, "financials", "export");
   const { sqlite } = getBusinessDb(businessId, userId);
   const sysAccess = getBusinessForUser(businessId, userId);
   const profile = getBusinessProfile(businessId, userId);
@@ -171,7 +173,7 @@ export function generateFtaAuditFile(
         te.id, te.tax_date, te.source_type, te.source_id, te.source_number, te.party_name, te.tax_code_name, te.direction,
         te.document_currency, te.foreign_net_minor, te.foreign_vat_minor, te.base_net_minor, te.base_vat_minor, te.supply_emirate,
         CASE WHEN te.direction = 'purchases' THEN NULLIF(TRIM(COALESCE(pi.supplier_invoice_number, dn.reference, bt.reference, '')), '') END AS supplier_number,
-        COALESCE(si.customer_trn, scn.customer_trn, cust.trn, sup.trn, '') AS party_trn,
+        COALESCE(si.customer_trn, scn.customer_trn, cust.trn, sup.trn, bt.contact_trn, '') AS party_trn,
         CASE WHEN cust.id IS NULL AND sup.id IS NULL THEN '' ELSE COALESCE(NULLIF(cust.country_code, ''), NULLIF(sup.country_code, ''), 'AE') END AS party_country,
         COALESCE(NULLIF(TRIM(COALESCE(sil.description, pil.description, scnl.description, dnl.description, btl.description)), ''), NULLIF(TRIM(bt.description), ''), te.tax_code_name) AS line_description,
         COALESCE(sil.position, pil.position, scnl.position, dnl.position, btl.position, te.rowid) AS line_position
@@ -211,7 +213,7 @@ export function generateFtaAuditFile(
   }
 
   // GL Data within period
-  const glRows = sqlite
+  const glEntries = sqlite
     .prepare(`
       SELECT
         je.date AS transaction_date,
@@ -245,6 +247,13 @@ export function generateFtaAuditFile(
     debit_minor: number;
     credit_minor: number;
   }[];
+
+  // Whoever may not see what each person earns gives the auditor one line of payroll for each day and account.
+  const glRows = maySeePay(businessId, userId) ? glEntries
+    : onePayrollRow(glEntries, (row) => ({ sourceType: row.source_type, key: `${row.transaction_date}:${row.account_code}` }), (rows) => ({
+        ...rows[0], description: PAYROLL_DAY_WORDS, party_name: "", transaction_id: `${PAYROLL_DAY}-${rows[0].transaction_date}`, source_document_id: "", source_type: PAYROLL_DAY,
+        debit_minor: addMinor(rows.map((row) => row.debit_minor)), credit_minor: addMinor(rows.map((row) => row.credit_minor)),
+      }));
 
   let glDebitMinor = 0;
   let glCreditMinor = 0;

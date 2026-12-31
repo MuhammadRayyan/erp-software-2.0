@@ -183,7 +183,7 @@ test("billed as a service and goods by the time it comes: a cost already, so it 
   assert.equal(bills.getPurchaseInvoice(b, u, invoice)!.goodsReceived, null);
   const receipt = receive({ invoiceId: invoice });
   assert.deepEqual([movementsOf("goods_receipt", receipt), inStock(item), gap()], [[], 0, before]);
-  assert.match(notStockedNotice(sqlite, receipt)!, /^Site visit didn't go into stock, because purchase invoice \S+ has it as a cost\. To stock it, void this goods receipt, use Cancel or correct/);
+  assert.match(notStockedNotice(sqlite, receipt)!, /^Site visit didn't go into stock, because purchase invoice \S+ has it as a cost\. To stock it, void this goods receipt, use Refund or cancel/);
   // Saved again, or with another price on the bill, it stays that way.
   receipts.saveGoodsReceipt(b, u, { ...receipts.goodsReceiptToInput(receipts.getGoodsReceipt(b, u, receipt)!), reference: "GRN" }, "post", receipt);
   bills.savePurchaseInvoice(b, u, billInput([buy(item, "10", { unitPrice: "90.00" })]), "post", invoice);
@@ -244,7 +244,7 @@ test("goods billed and not received stay goods until they are, or the bill is co
   const before = gap();
   const item = newItem("Pump");
   const invoice = bill([buy(item, "10")]);
-  assert.throws(() => setType(item, "S"), /10 pcs of Pump on purchase invoice \S+ are still to receive\. Receive them first\. If they were never goods, use Cancel or correct on that invoice, change the item, then post the copy\./);
+  assert.throws(() => setType(item, "S"), /10 pcs of Pump on purchase invoice \S+ are still to receive\. Receive them first\. If they were never goods, use Refund or cancel on that invoice, change the item, then post the copy\./);
   receive({ invoiceId: invoice }, (input) => ({ lines: [{ ...input.lines[0], quantity: "3" }] }));
   assert.throws(() => setType(item, "S"), /there are 3 pcs of Pump/);
   const wrong = newItem("Pump repair");

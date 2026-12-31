@@ -1,6 +1,7 @@
 import "server-only";
 
-import { MONEY_FORM_KINDS, type MoneyFormKind, type MoneyListName } from "@/components/documents/settlement-document-config";
+import { MONEY_FORM_KINDS, moneyKindLabel, type MoneyFormKind, type MoneyListName } from "@/components/documents/settlement-document-config";
+import type { PermissionScope } from "@/core/permissions/module-access";
 import { hasActionPermission, type BusinessAccess } from "@/core/permissions/permissions";
 import { approvalLimit } from "@/modules/approvals/approval-policy";
 
@@ -18,7 +19,9 @@ const OFFERED: Record<MoneyListName, MoneyFormKind[]> = {
  */
 export function moneyKinds(businessId: string, userId: string, access: BusinessAccess, list: MoneyListName) {
   const offered = OFFERED[list].map((value) => {
-    const kind = MONEY_FORM_KINDS.find((entry) => entry.value === value)!;
+    const found = MONEY_FORM_KINDS.find((entry) => entry.value === value)!;
+    // Who buys may enter an expense.
+    const kind = { ...found, module: (value === "other" && list === "payments" ? "expenses" : found.module) as PermissionScope };
     const may = (action: "create" | "post") => hasActionPermission(businessId, userId, kind.module, action);
     let missing: "create" | "post" | null = null;
     if (value === "employee" && list === "receipts") {
@@ -26,9 +29,9 @@ export function moneyKinds(businessId: string, userId: string, access: BusinessA
       if (!may("post") || approvalLimit(businessId, userId, "receipt") === 0) missing = "post";
     } else if (!may("create")) missing = "create";
     else if ((value === "customer" || value === "supplier") && !access.requiresApproval && !may("post")) missing = "post";
-    // Of a module the person works in, the kind is shown greyed: hidden, a customer's money would end up under Other.
+    // Of a module the person works in, the kind is shown greyed: hidden, a customer's money would end up as other income.
     const greyed = missing === "post" && value !== "employee" && hasActionPermission(businessId, userId, kind.module, "view");
-    return { ...kind, missing, greyed };
+    return { ...kind, label: moneyKindLabel(list, kind), missing, greyed };
   });
   return { offered, allowed: offered.filter((kind) => !kind.missing) };
 }

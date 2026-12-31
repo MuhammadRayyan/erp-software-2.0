@@ -1,5 +1,6 @@
 "use client";
 
+import { shownNumber } from "@/lib/document-name";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { PartyLink } from "@/components/documents/party-link";
 import { useMemo } from "react";
@@ -100,7 +101,7 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
         enableHiding: false,
         cell: ({ row }: any) => (
           <Link href={`${listHref}/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
-            {row.original.number}
+            {shownNumber(row.original.number)}
           </Link>
         ),
       },
@@ -176,7 +177,7 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
 
   const csvColumns = useMemo(
     () => [
-      { header: config.documentType, accessorKey: "number" },
+      { header: config.documentType, accessorFn: (row) => shownNumber(row.number) },
       { header: config.party.label, accessorKey: "partyName" },
       ...(config.invoice ? [{ header: config.invoice.label, accessorKey: "invoiceNumber" }] : []),
       { header: "Date", accessorKey: "date" },

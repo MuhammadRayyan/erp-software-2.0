@@ -1,3 +1,4 @@
+import { shownNumber } from "@/lib/document-name";
 import { CancelledWithNotes } from "@/components/documents/cancelled-with-notes";
 import { Callout } from "@/components/ui/callout";
 import type { DocumentLink } from "@/lib/document-links";
@@ -23,7 +24,7 @@ export function InvoiceCorrectionNotice({ cancelledBy, money, noteLabel, notesPa
     <Callout className="mb-5">
       {cancelledBy.length > 0 && <CancelledWithNotes notes={cancelledBy} noteLabel={noteLabel} basePath={notesPath} money={money} />}
       {line && (
-        <p>{line.label} <Link href={`${invoicesPath}/${line.id}`} className="font-medium text-primary hover:underline">{line.number}</Link>{line.reason ? ` · ${line.reason}` : ""}</p>
+        <p>{line.label} <Link href={`${invoicesPath}/${line.id}`} className="font-medium text-primary hover:underline">{shownNumber(line.number)}</Link>{line.reason ? ` · ${line.reason}` : ""}</p>
       )}
     </Callout>
   );

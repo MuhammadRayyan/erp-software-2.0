@@ -22,14 +22,17 @@ import { amountSearch, buildLikePattern, resolvePage, versionSearch, resolveSort
 type Sqlite = Database.Database;
 type FilterKey = (typeof DOCUMENT_LIST_FILTERS)[number];
 
+/** Whether the person may view (for the CSV: export) what belongs to a module. */
+type May = (module: ModuleKey) => boolean;
+
 export type DocumentListSource<Row extends { id: string }> = {
   /** Whose view right opens the list (and export right its CSV). */
   scope: PermissionScope;
   /** The rows, as `d`: a table or a subquery. A function where the person sees only what their own modules (`may`) allow. */
-  table: string | ((may: (module: ModuleKey) => boolean) => string);
+  table: string | ((may: May, userId: string) => string);
   joins?: string;
   /** Figures worked out in code, joined as tables of a WITH clause. */
-  lookup?: (sqlite: Sqlite) => { sql: string; params: unknown[] };
+  lookup?: (sqlite: Sqlite, may: May) => { sql: string; params: unknown[] };
   /** Row field → SQL. */
   columns: Record<string, string>;
   /** Turns a database row into the table's row. */
@@ -110,8 +113,9 @@ export function queryDocumentList<Row extends { id: string }>(
   const action = options.all ? "export" : "view";
   assertMutationPermission(businessId, userId, source.scope, action);
   const { sqlite } = getBusinessDb(businessId, userId);
-  const lookup = source.lookup?.(sqlite) ?? { sql: "", params: [] };
-  const table = typeof source.table === "string" ? source.table : source.table((module) => hasActionPermission(businessId, userId, module, action));
+  const may: May = (module) => hasActionPermission(businessId, userId, module, action);
+  const lookup = source.lookup?.(sqlite, may) ?? { sql: "", params: [] };
+  const table = typeof source.table === "string" ? source.table : source.table(may, userId);
   const from = `FROM ${table} d ${source.joins ?? ""}`;
   const { where, params } = whereOf(source as DocumentListSource<never>, query);
 

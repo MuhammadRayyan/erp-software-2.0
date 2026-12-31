@@ -144,7 +144,7 @@ test("purchase quote → order → bill and sales quote → order → invoice ke
     } as never, "issue"));
     assert.equal(header("purchase_orders", po).total_minor, header("purchase_quotes", pq).total_minor, `PO = PQ (inclusive ${amountsIncludeTax})`);
     const order = purchaseOrders.getPurchaseOrder(businessId, userId, po)!;
-    const billLines = prefill.invoiceLinesFromOrder(order.lines, "AED", 2, { field: "expenseAccountId", id: EXPENSE }, PVAT5);
+    const billLines = prefill.orderLinesFromQuote(order.lines, "AED", 2, PVAT5).map((line) => ({ ...line, expenseAccountId: EXPENSE }));
     assert.deepEqual(discounts(billLines), ["percentage:10", "fixed:12.34", "none:0"]);
     assert.equal(billLines[0].projectId, projectId);
     const bill = id(bills.savePurchaseInvoice(businessId, userId, {
@@ -166,7 +166,7 @@ test("purchase quote → order → bill and sales quote → order → invoice ke
     const invoiceId = invoices.createInvoice(businessId, userId, {
       customerId, invoiceDate: today, dueDate: today, salesOrderId: so, amountsIncludeTax: Boolean(sorder.order.amountsIncludeTax),
       ...documentDiscountInputOf(sorder.order), ...documentSectionsInputOf(sorder.order),
-      lines: prefill.invoiceLinesFromOrder(sorder.lines, "AED", 2, { field: "salesAccountId", id: SALES }, VAT5),
+      lines: prefill.orderLinesFromQuote(sorder.lines, "AED", 2, VAT5).map((line) => ({ ...line, salesAccountId: SALES })),
     } as never, "draft");
     assert.equal(header("sales_invoices", invoiceId).total_minor, header("sales_orders", so).total_minor, "invoice = SO");
     assert.equal(invoices.getInvoice(businessId, userId, invoiceId)!.invoice.subject, "Fit-out, Block B");

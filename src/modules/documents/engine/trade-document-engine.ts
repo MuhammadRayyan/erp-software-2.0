@@ -14,7 +14,7 @@ import type Database from "better-sqlite3";
 import type { z } from "zod";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { getBusinessTodayIso, moneyText } from "@/core/format";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import { createDocumentRevision, deleteDraftRevision, type RevisionEngineConfig } from "@/core/versioning/revision-engine";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting, hasDraftReference } from "@/modules/accounting/services/numbering-service";
@@ -35,6 +35,7 @@ import { keptRecords, type KeptFrom } from "./kept-records";
 import { addCustomerToProjects } from "@/modules/projects/project-clients";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
 import { ordersOfQuotes, type MadeDocument } from "./made-from-quote";
+import { giveBackQuoteDocuments, takeQuoteDocuments, takenFromQuote } from "./order-takes-quote";
 import { assertQuoteLinkable, type DocumentReference, findDocumentByReference, inForceSql, UNLINKABLE_QUOTE_STATUSES, insertLineRows, insertRow, updateRow, type ColumnValues } from "./document-sql";
 
 /**
@@ -391,8 +392,8 @@ function retakeSource(sqlite: Sqlite, config: TradeDocumentConfig, target: Row, 
 }
 
 /**
- * Replaces a draft reference with the document's number when it is issued
- * (no-op once numbered). A new quote family takes the number as its base.
+ * The document's number when it is issued. An older draft gets it only now,
+ * in place of its draft reference; a new quote family takes it as its base.
  */
 function assignIssuedNumber(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string) {
   const number = assignFiscalNumberAtPosting(sqlite, config.numbering, documentId);
@@ -653,7 +654,7 @@ export function saveTradeDocument(
       sqlite.prepare(`DELETE FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).run(documentId);
     } else {
       finalStatus = nextStatus(config, null, effectiveIntent);
-      // A draft gets a draft reference; the number is assigned when it is issued.
+      // The number is final from the first save; `draft_number` repeats it until the document is issued.
       const issuedNow = finalStatus === config.statuses.open;
       assertDocumentCapacity(businessId, sqlite, config.table);
       number = allocateDocumentNumber(sqlite, config.numbering, issuedNow);
@@ -709,6 +710,7 @@ export function saveTradeDocument(
     }
     if (releaseAfterUpdate) releaseSourceIfUnused(sqlite, config, id, releaseAfterUpdate);
     if (documentId && finalStatus === config.statuses.open) acceptIfMadeInto(sqlite, config, id);
+    if (source) takeQuoteDocuments(sqlite, config.module, id, { businessId, userId });
     config.afterSave?.(sqlite, id);
   });
 
@@ -827,8 +829,14 @@ export function issueTradeDocument(
       verb: config.activity.issueVerb,
     });
     acceptIfMadeInto(sqlite, config, documentId);
+    comeInForce(config, businessId, userId, sqlite, documentId);
   });
   return config.statuses.open;
+}
+
+/** An order that is in force now takes along what was made from its quote before it, and those invoices may cover it already. Inside the transaction that issues it. */
+export function comeInForce(config: TradeDocumentConfig, businessId: string, userId: string, sqlite: Sqlite, documentId: string) {
+  if (config.source && takeQuoteDocuments(sqlite, config.module, documentId, { businessId, userId }).length) config.afterSave?.(sqlite, documentId);
 }
 
 /** open → closed (accepted / completed / closed). Requires edit. */
@@ -905,9 +913,11 @@ export function reopenTradeDocument(config: TradeDocumentConfig, businessId: str
     applyStatusChange(config, businessId, sqlite, userId, header, { status: reopened, action: "updated", verb: "Reopened" });
     if (config.timestamps) updateRow(sqlite, config.table, documentId, { [config.timestamps.closed]: null, [config.timestamps.cancelled]: null });
     if (reopened !== config.statuses.open) return;
+    // What went back to its quote when it was cancelled comes along again; it may cover the order.
+    if (cancelled && config.source) takeQuoteDocuments(sqlite, config.module, documentId, { businessId, userId });
     // Its invoices may already cover it: then it stays closed (now marked as closed by its invoices).
     config.afterSave?.(sqlite, documentId);
-    if (requireHeader(sqlite, config, documentId)[config.statusColumn] !== config.statuses.open) {
+    if (!cancelled && requireHeader(sqlite, config, documentId)[config.statusColumn] !== config.statuses.open) {
       throw new Error(`${number} is ${config.module === "purchases" ? "billed" : "invoiced"} in full, so it stays ${config.activity.closeVerb.toLowerCase()}.`);
     }
   });
@@ -929,6 +939,8 @@ export type TradeDocumentState = {
   heldByDeliveries: boolean;
   /** An order that is completed instead of cancelled, or has a draft in the way. */
   cancelBlock: CancelBlock | null;
+  /** What goes back to an order's quote when it is cancelled, by number. */
+  returnsToQuote: string[];
 };
 
 export function tradeDocumentState(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string): TradeDocumentState {
@@ -951,6 +963,7 @@ export function tradeDocumentState(config: TradeDocumentConfig, businessId: stri
     delivered,
     heldByDeliveries: current && !linked && delivered.length > 0 && status === config.statuses.closed,
     cancelBlock: status === "cancelled" ? null : config.cancelBlock?.(sqlite, documentId) ?? null,
+    returnsToQuote: config.source ? takenFromQuote(sqlite, config.module, documentId).map((document) => document.number) : [],
   };
 }
 
@@ -958,19 +971,21 @@ export function tradeDocumentState(config: TradeDocumentConfig, businessId: stri
 export function cancelTradeDocument(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string) {
   assertMutationPermission(businessId, userId, config.module, "delete");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const header = requireHeader(sqlite, config, documentId);
-  const status = header[config.statusColumn];
-  if (status === "cancelled") throw new Error(`${label(config)} has already been cancelled.`);
-  assertCurrentRevision(config, header);
-  if (Number(header.revision_number) && isDraft(config, header)) throw new Error(`${header[config.numberColumn]} is a draft revision: delete it instead. The ${config.label} it was made from stays in force.`);
-  const block = config.cancelBlock?.(sqlite, documentId);
-  if (block) throw new LinkedError(block.text, block.links);
-  const linked = config.liveDownstream?.(sqlite, documentId);
-  // An order its invoices completed says so; a quote names what was made from it.
-  const closed = status === config.statuses.closed && !(config.editClosed && closedByHand(config, header));
-  if (closed && (config.editClosed || !(linked || config.deliveredOn?.(sqlite, documentId).length))) throw new Error(config.messages.cancelClosed);
-  if (linked) throw new Error(`${label(config)} ${header[config.numberColumn]} is linked to ${linked}. Cancel or delete that first.`);
+  const before = requireHeader(sqlite, config, documentId);
+  if (before[config.statusColumn] === "cancelled") throw new Error(`${label(config)} has already been cancelled.`);
+  assertCurrentRevision(config, before);
+  if (Number(before.revision_number) && isDraft(config, before)) throw new Error(`${before[config.numberColumn]} is a draft revision: delete it instead. The ${config.label} it was made from stays in force.`);
   runImmediateTransaction(sqlite, () => {
+    // What the order took over from its quote belongs to the quote again; the rest was made from the order and may hold it.
+    if (config.source) giveBackQuoteDocuments(sqlite, config.module, documentId, { businessId, userId });
+    const block = config.cancelBlock?.(sqlite, documentId);
+    if (block) throw new LinkedError(block.text, block.links);
+    const header = requireHeader(sqlite, config, documentId);
+    const linked = config.liveDownstream?.(sqlite, documentId);
+    // An order its invoices completed says so; a quote names what was made from it.
+    const closed = header[config.statusColumn] === config.statuses.closed && !(config.editClosed && closedByHand(config, header));
+    if (closed && (config.editClosed || !(linked || config.deliveredOn?.(sqlite, documentId).length))) throw new Error(config.messages.cancelClosed);
+    if (linked) throw new Error(`${label(config)} ${header[config.numberColumn]} is linked to ${linked}. Cancel or delete that first.`);
     applyStatusChange(config, businessId, sqlite, userId, header, {
       status: "cancelled",
       timestampColumn: config.timestamps?.cancelled,
@@ -990,7 +1005,7 @@ export function cancelTradeDocument(config: TradeDocumentConfig, businessId: str
  * is in force after a draft revision went. Requires delete.
  */
 export function deleteTradeDocument(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string): string | undefined {
-  assertMutationPermission(businessId, userId, config.module, "delete");
+  assertDeleteDraftPermission(businessId, userId, config.module, documentId);
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   const source = config.source;
   let number = "";

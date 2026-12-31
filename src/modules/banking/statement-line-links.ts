@@ -20,3 +20,9 @@ export function recordStatementLineHref(
   });
   return `/b/${businessId}/${line.amountMinor > 0 ? "sales/receipts" : "purchases/payments"}/new?${query}`;
 }
+
+/** An expense or other income: the form of Payments and of Receipts, with that kind chosen. `query`: what is filled in already. */
+export function otherMoneyHref(businessId: string, type: "money_in" | "money_out", query: Record<string, string | undefined> = {}) {
+  const filled = new URLSearchParams([type === "money_in" ? ["from", "other"] : ["to", "other"], ...Object.entries(query).flatMap(([key, value]) => (value ? [[key, value]] : []))]);
+  return `/b/${businessId}/${type === "money_in" ? "sales/receipts" : "purchases/payments"}/new?${filled}`;
+}

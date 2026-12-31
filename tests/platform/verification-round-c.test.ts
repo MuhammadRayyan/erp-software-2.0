@@ -23,10 +23,8 @@ const invoices = await import("../../src/modules/sales-invoices/invoice-service"
 const creditNotes = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const debitNotes = await import("../../src/modules/debit-notes/debit-note-service");
-const salesQuotes = await import("../../src/modules/sales-quotes/quote-service");
-const SalesQuoteActions = await import("../../src/modules/sales-quotes/actions");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
-const { getPartyCreditOverview } = await import("../../src/modules/settlement/party-credit-service");
+const { getUnusedMoneyOptions } = await import("../../src/modules/settlement/party-credit-service");
 const { saveInventoryItem } = await import("../../src/modules/inventory/inventory-item-service");
 const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const { actionFieldErrors } = await import("../../src/lib/action-result");
@@ -283,25 +281,6 @@ test("a debit note on a bill rounds VAT as the bill did", () => {
   assert.deepEqual(sqlite.prepare("SELECT total_minor, calculation_version FROM debit_notes WHERE id = ?").get(noteId), { total_minor: 24, calculation_version: 1 });
 });
 
-// ---------------------------------------------------------------- sales quote → order
-
-test("sales quote → order keeps sections and notes from before sections, as purchase quote → order does", async () => {
-  const customerId = createCustomer(businessId, userId, { name: "Quote Notes Customer LLC", isActive: true } as never) as unknown as string;
-  const termsSections = [{ id: "t1", title: "Payment", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "50% upfront" }] }] } }];
-  const quoteId = id(salesQuotes.saveSalesQuote(businessId, userId, {
-    customerId, date: today, currencyCode: "AED", subject: "Office fit-out", termsSections,
-    lines: [{ description: "Fit-out", quantity: "1", unitPrice: "100.00", taxCodeId: VAT5 }],
-  } as never, "issue"));
-  // A quote saved before sections (v60) still has its notes.
-  sqlite.prepare("UPDATE sales_quotes SET notes = 'Deliver after 5pm' WHERE id = ?").run(quoteId);
-  const result = await asAdmin(() => SalesQuoteActions.convertSalesQuoteToOrderAction(businessId, quoteId));
-  assert.equal(result.error, undefined);
-  const order = sqlite.prepare("SELECT notes, subject, terms_sections FROM sales_orders WHERE id = ?").get(result.orderId) as { notes: string; subject: string; terms_sections: string };
-  assert.equal(order.notes, "Deliver after 5pm");
-  assert.equal(order.subject, "Office fit-out");
-  assert.match(order.terms_sections, /50% upfront/);
-});
-
 // ---------------------------------------------------------------- refund banks
 
 test("the refund bank list names bank accounts as Banking does", () => {
@@ -309,10 +288,10 @@ test("the refund bank list names bank accounts as Banking does", () => {
   const bank = sqlite.prepare("SELECT ba.name, ba.ledger_account_id, a.name AS ledger_name FROM bank_accounts ba JOIN accounts a ON a.id = ba.ledger_account_id WHERE ba.is_active = 1 AND ba.currency_code = 'AED' LIMIT 1").get() as { name: string; ledger_account_id: string; ledger_name: string };
   sqlite.prepare("UPDATE bank_accounts SET name = 'Main Operating Account' WHERE ledger_account_id = ?").run(bank.ledger_account_id);
   createReceipt(businessId, userId, { customerId, date: today, bankAccountId: bank.ledger_account_id, amount: "50.00", currencyCode: "AED", allocations: [] } as never);
-  const overview = getPartyCreditOverview(businessId, userId, "customer", customerId);
-  const names = overview.sources[0].bankAccounts.map((account) => account.name);
+  const { bankAccounts } = getUnusedMoneyOptions(businessId, userId, "customer", { partyId: customerId, currencyCode: "AED" });
+  const names = bankAccounts.map((account) => account.name);
   assert.ok(names.includes("Main Operating Account"), names.join(", "));
-  assert.equal(new Set(overview.sources[0].bankAccounts.map((account) => account.id)).size, names.length, "each account once");
+  assert.equal(new Set(bankAccounts.map((account) => account.id)).size, names.length, "each account once");
 });
 
 // ---------------------------------------------------------------- e-invoice XML route

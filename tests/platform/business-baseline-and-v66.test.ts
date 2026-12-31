@@ -30,6 +30,6 @@ test("v66 restores the currency guards a v65 database lost, and they block chang
   assert.equal((db.prepare("SELECT MAX(version) AS v FROM schema_migrations").get() as { v: number }).v, BUSINESS_BASELINE_VERSION);
 
   const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE name = 'posted_receipt_currency_immutable'").get() as { sql: string }).sql;
-  assert.match(sql, /ON receipts WHEN OLD\.document_status = 'posted'/);
+  assert.match(sql, /ON receipts\s+WHEN OLD\.document_status = 'posted'/);
   db.close();
 });

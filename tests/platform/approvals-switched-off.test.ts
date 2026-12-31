@@ -194,7 +194,7 @@ for (const type of TYPES) {
   });
 }
 
-test("notes, other money and Cancel or correct ask for nobody else either", async () => {
+test("notes, other money and Refund or cancel ask for nobody else either", async () => {
   const { postDraftCreditNote, saveCreditNote } = credits;
   const { postDraftDebitNote, saveDebitNote } = debits;
   for (const user of [flagged, clerk]) {

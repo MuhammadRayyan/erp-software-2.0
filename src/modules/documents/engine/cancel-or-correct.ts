@@ -1,6 +1,6 @@
 import { shortList } from "@/lib/and-list";
 import type { DocumentLink } from "@/lib/document-links";
-import { CANCEL_OR_CORRECT, NO_LONGER_COUNTS } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL, NO_LONGER_COUNTS } from "@/lib/undo-words";
 import { noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { noteStart, restUnclear } from "@/modules/documents/engine/note-rest";
 import "server-only";
@@ -28,12 +28,15 @@ import { eInvoicingAllowedForAccount } from "@/modules/einvoicing/account-module
 import { billDatesOpen, duplicatePurchaseInvoice, paidForPurchaseInvoice, voidPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { allocatedForInvoice, duplicateInvoice, voidInvoice, wasEmailed } from "@/modules/sales-invoices/invoice-service";
+import { closedRestsOn, restElsewhere, restInClosedMonth, takeBackClosedRests } from "@/modules/settlement/closed-rest-service";
 import { getCreditState, noteCreditUses } from "@/modules/settlement/credit-sources";
 import { removeCreditAllocation } from "@/modules/settlement/party-credit-service";
+import { supplierPaymentConfig } from "@/modules/supplier-payments/supplier-payment-service";
 import { assertVatDateUnlocked, assertVatSourceUnlocked, overdueVatReturn } from "@/modules/tax/tax-lock-service";
 
 /**
- * "Cancel or correct" on a posted sales or purchase invoice: one action, the
+ * Cancelling a posted sales or purchase invoice, with or without a corrected
+ * copy: two of the four answers of "Refund or cancel" (refund-or-cancel.ts), the
  * way worked out here.
  *
  *  - It is voided, or cancelled by a credit (debit) note for its full amount.
@@ -62,7 +65,7 @@ import { assertVatDateUnlocked, assertVatSourceUnlocked, overdueVatReturn } from
 
 type Sqlite = Database.Database;
 
-const SIDES = {
+export const SIDES = {
   sales: {
     fulfilment: SALES_FULFILMENT, notes: SALES_NOTES, module: "sales", source: "sales_invoice", template: "sales-invoice",
     invoice: "sales invoice", party: "customer", note: "credit note", another: "another invoice",
@@ -87,6 +90,8 @@ export type CancelOutcome = {
   lines: string[];
   /** Why it can't be confirmed and what to do first, or null. */
   blocked: string | null;
+  /** What was paid on it and is unused afterwards. */
+  freedMinor?: number;
   /** The documents the sentences name. */
   links?: DocumentLink[];
   reasonRequired: boolean;
@@ -98,7 +103,7 @@ export type CancelPlan = {
   outcomes: CancelOutcome[];
 };
 
-type InvoiceRow = {
+export type InvoiceRow = {
   /** What notes took off it already. */
   notes: InvoiceNote[]; notedMinor: number;
   id: string; number: string; status: string; currencyCode: string; totalMinor: number; baseTotalMinor: number;
@@ -106,7 +111,7 @@ type InvoiceRow = {
   replacesId: string | null; exchangeRateDate: string; exchangeRateSource: string;
 };
 
-function loadInvoice(sqlite: Sqlite, side: InvoiceSide, invoiceId: string): InvoiceRow {
+export function loadInvoice(sqlite: Sqlite, side: InvoiceSide, invoiceId: string): InvoiceRow {
   const { fulfilment, notes, invoice } = SIDES[side];
   const o = fulfilment.order;
   const row = sqlite.prepare(`SELECT si.id, si.${o.invoiceNumber} AS number, si.document_status AS status, si.currency_code AS currencyCode, si.total_minor AS totalMinor,
@@ -134,7 +139,7 @@ export function getCorrectionLinks(businessId: string, userId: string, side: Inv
   return { reason: own?.reason ?? null, replaces: replaces ?? null, replacedBy: copy ?? null };
 }
 
-/** Where the money of an invoice that notes cancelled went: "AED 3,000.00 paid back on 29 Dec 2026 (CRF-0001)", "AED 352.50 unused". */
+/** Where the money of an invoice that notes cancelled went: "AED 3,000.00 paid back on 29 Dec 2026 (PAY-0001)", "AED 352.50 unused". */
 export function moneyAfterCancelling(businessId: string, userId: string, side: InvoiceSide, invoiceId: string, notes: readonly { id: string }[]): { text: string; links: DocumentLink[] }[] {
   const { sqlite } = getBusinessDb(businessId, userId);
   const party = SIDES[side].party;
@@ -197,13 +202,17 @@ function voidObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
   return null;
 }
 
-/** Why a note for what is left can't cancel the invoice, or null. `person`: it is this person who may not. */
-function noteObstacle(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow): { message: string; person?: boolean } | null {
+/**
+ * Why a note for what is left can't cancel the invoice, or null. `person`: it
+ * is this person who may not. `part`: of a note for a part of it, which may
+ * have stock items on it and is weighed for approval when it is saved.
+ */
+export function noteObstacle(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow, part = false): { message: string; person?: boolean } | null {
   const { source, module, note, invoice: label, fulfilment } = SIDES[side];
   const later = (date: string) => (date > getBusinessTodayIso() ? date : getBusinessTodayIso());
   const o = fulfilment.order;
   if (invoice.totalMinor <= 0) return { message: `Its total is zero, so there is nothing for a ${note} to take off.` };
-  const stock = side === "purchases" && debitNoteStockBlock(sqlite, invoice.id);
+  const stock = !part && side === "purchases" && debitNoteStockBlock(sqlite, invoice.id);
   if (stock) return { message: stock };
   const closed = failure(() => assertDateNotLocked(sqlite, later(invoice.invoiceDate), side === "sales" ? "Credit notes" : "Debit notes"));
   if (closed) return { message: closed };
@@ -213,7 +222,7 @@ function noteObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
   if (!hasActionPermission(businessId, userId, module, "post") || !hasActionPermission(businessId, userId, module, "create")) return { message: noRight(`post ${note}s`), person: true };
   // Whoever could not have posted the invoice alone can't cancel it alone either.
   if (!noteStart(sqlite, SIDES[side].notes, invoice.id).complete) return { message: restUnclear(note) };
-  if (evaluateApprovalRequirement(businessId, userId, source, invoice.baseTotalMinor, sqlite).requiresApproval) return { message: `Ask an approver to cancel this ${label === "sales invoice" ? "invoice" : label}.`, person: true };
+  if (!part && evaluateApprovalRequirement(businessId, userId, source, invoice.baseTotalMinor, sqlite).requiresApproval) return { message: `Ask an approver to cancel this ${label === "sales invoice" ? "invoice" : label}.`, person: true };
   return null;
 }
 
@@ -269,16 +278,18 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
     ...namedSentence("Cheque", cheques, "goes to the copy.", "go to the copy."),
   ];
   const opens = "A draft copy with a new number opens for you to correct and post.";
+  /** Posting the copy does it (settlement/copy-credit.ts). */
+  const goesToCopy = (minor: number) => (minor > 0 ? [`The ${money(minor)} already paid moves to it when you post it.`] : []);
 
   // Cancelled in full already: a copy is all that is left to make.
   const cancelledBy = notesCancelling(listInvoiceNotes(sqlite, s.notes, invoice.id), invoice.totalMinor);
   if (cancelledBy.length) {
     const names = cancelledBy.map((note) => note.number).join(", ");
     const inStock = side === "purchases" && debitNoteStockBlock(sqlite, invoice.id)
-      ? `The cost of the inventory items on ${number} is still on the inventory account, so a copy would count it twice. Void debit note${cancelledBy.length > 1 ? "s" : ""} ${names} first, then use ${CANCEL_OR_CORRECT} on ${number}.`
+      ? `The cost of the inventory items on ${number} is still on the inventory account, so a copy would count it twice. Void debit note${cancelledBy.length > 1 ? "s" : ""} ${names} first, then use ${REFUND_OR_CANCEL} on ${number}.`
       : null;
     const blocked = copyObstacle(businessId, userId, sqlite, side, invoice) ?? inStock;
-    return { question: null, outcomes: [{ choice: "copy", way: "none", lines: blocked ? [] : [`${number} stays cancelled with ${s.note}${cancelledBy.length > 1 ? "s" : ""} ${names}. ${opens}`, ...toCopy], blocked, ...noteLinks(side, cancelledBy), reasonRequired: true }] };
+    return { question: null, outcomes: [{ choice: "copy", way: "none", lines: blocked ? [] : [`${number} stays cancelled with ${s.note}${cancelledBy.length > 1 ? "s" : ""} ${names}. ${opens}`, ...goesToCopy(cancelledBy.reduce((sum, note) => sum + (getCreditState(sqlite, s.party, "note", note.id)?.unallocatedMinor ?? 0), 0)), ...toCopy], blocked, ...noteLinks(side, cancelledBy), reasonRequired: true }] };
   }
   const draft = draftNoteOn(sqlite, s.notes, invoice.id);
   if (draft) return refused(draft.message, [draft.link]);
@@ -298,9 +309,16 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
 
   const leftMinor = invoice.totalMinor - invoice.notedMinor;
   // Its own notes are voided with a bill; a note for the rest first takes what is still open.
-  const creditMinor = { void: settledMinor - notesOnInvoice(invoice.notes).totalMinor, note: leftMinor - Math.max(0, invoice.totalMinor - settledMinor), none: 0 };
-  const settled = (choice: CancelChoice, way: CancelWay) => creditMinor[way] <= 0 ? [] : [
-    `${money(creditMinor[way])} already applied to it ${way === "void" ? "stays as" : "becomes"} ${s.party} credit. You can ${side === "sales" ? "refund it or use it" : "use it"} on ${choice === "copy" ? "the corrected copy" : s.another}${side === "sales" ? "" : ", or record a refund"}.`,
+  const beyondMinor = { void: settledMinor - notesOnInvoice(invoice.notes).totalMinor, note: leftMinor - Math.max(0, invoice.totalMinor - settledMinor), none: 0 };
+  // What was closed without money is no credit; a bank charge is, as the customer paid it (closed-rest-service.ts).
+  const rests = closedRestsOn(sqlite, s.party, invoice.id);
+  const neverPaid = { void: rests, note: beyondMinor.note > 0 ? rests.filter((rest) => rest.as === "write_off") : [], none: [] };
+  const takenBackMinor = (way: CancelWay) => Math.min(Math.max(0, beyondMinor[way]), neverPaid[way].reduce((sum, rest) => sum + rest.minor, 0));
+  const creditMinor = { void: beyondMinor.void - takenBackMinor("void"), note: beyondMinor.note - takenBackMinor("note"), none: 0 };
+  const chargedMinor = rests.reduce((sum, rest) => sum + (rest.as === "bank_charge" ? rest.minor : 0), 0);
+  const closedLines = (way: CancelWay) => [
+    ...(takenBackMinor(way) > 0 ? [`${money(takenBackMinor(way))} closed as a small difference was never paid and is taken back.`] : []),
+    ...(way === "note" && chargedMinor > 0 && creditMinor.note > 0 ? [`The bank charge of ${money(chargedMinor)} is part of that credit and stays a cost.`] : []),
   ];
   const waiting = waitingFor(sqlite, side, invoice);
   // That an earlier credit note stands in the way of a void is no news beside a note for the rest.
@@ -308,6 +326,8 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
   const noteNumbers = shortList(invoice.notes.map((note) => note.number));
   const several = invoice.notes.length > 1;
   const outcome = (choice: CancelChoice, way: CancelWay): CancelOutcome => {
+    const held = restInClosedMonth(sqlite, s.party, neverPaid[way], invoice.currencyCode) ?? (way === "void" ? restElsewhere(sqlite, s.party, invoice.id, invoice.currencyCode) : null);
+    if (held) return { choice, way, lines: cantVoid ? [cantVoid] : [], blocked: held.message, links: held.links, reasonRequired: false };
     const blocked = (way === "note" ? noNote?.message : null) ?? (choice === "copy" ? copyObstacle(businessId, userId, sqlite, side, invoice) : null) ?? null;
     if (blocked) return { choice, way, lines: cantVoid ? [cantVoid] : [], blocked, ...noteLinks(side, invoice.notes), reasonRequired: false };
     const first = way === "void"
@@ -320,8 +340,9 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
       : deliverySentence(side, deliveries, `comes off it and can be invoiced again.`, `come off it and can be invoiced again.`);
     return {
       choice, way,
-      lines: [first, ...settled(choice, way), ...waiting, ...goods, ...(choice === "copy" ? [opens] : [])],
+      lines: [first, ...closedLines(way), ...waiting, ...goods, ...(choice === "copy" ? [opens, ...goesToCopy(creditMinor[way])] : [])],
       blocked: null,
+      freedMinor: Math.max(0, creditMinor[way]),
       ...noteLinks(side, invoice.notes),
       reasonRequired: choice === "copy" || way === "note",
     };
@@ -350,8 +371,8 @@ export function cancelOrCorrectInvoice(
   userId: string,
   side: InvoiceSide,
   invoiceId: string,
-  input: { choice: CancelChoice; way: CancelWay; reason?: string },
-): { noteId: string | null; copyId: string | null } {
+  input: { choice: CancelChoice; way: CancelWay; reason?: string; /** The number of the supplier's credit note. */ reference?: string },
+): { noteId: string | null; copyId: string | null; /** What came off a voided bill and is unused now. */ freed: FreedMoney[] } {
   const s = SIDES[side];
   if (input.choice === "copy") assertMutationPermission(businessId, userId, s.module, "create");
   if (input.way === "void") assertMutationPermission(businessId, userId, s.module, "delete");
@@ -362,6 +383,7 @@ export function cancelOrCorrectInvoice(
   let noteId: string | null = null;
   let copyId: string | null = null;
   let moved: Delivery[] = [];
+  let freed: FreedMoney[] = [];
   let invoice!: InvoiceRow;
   try {
     sqlite.transaction(() => {
@@ -379,11 +401,11 @@ export function cancelOrCorrectInvoice(
         else {
           // The notes first: what they settled is open again, and none is left that belongs to a void bill.
           for (const note of invoice.notes) voidDebitNote(businessId, userId, note.id);
-          takePaymentsOff(businessId, userId, sqlite, invoiceId);
+          freed = takePaymentsOff(businessId, userId, sqlite, invoiceId);
           voidPurchaseInvoice(businessId, userId, invoiceId, options);
         }
       } else if (input.way === "note") {
-        noteId = (side === "sales" ? cancelInvoiceWithCreditNote : cancelPurchaseInvoiceWithDebitNote)(businessId, userId, invoiceId, { reason });
+        noteId = side === "sales" ? cancelInvoiceWithCreditNote(businessId, userId, invoiceId, { reason }) : cancelPurchaseInvoiceWithDebitNote(businessId, userId, invoiceId, { reason, reference: input.reference });
       }
       if (input.choice === "copy") {
         copyId = makeCopy(businessId, userId, sqlite, side, invoice, onOriginalDates);
@@ -413,14 +435,19 @@ export function cancelOrCorrectInvoice(
     });
     logDeliveries(businessId, userId, s.fulfilment, moved, (name) => `Moved ${name} from ${s.invoice} ${invoice.number} to its corrected copy ${copyNumber}`, { invoiceId: copyId });
   }
-  return { noteId, copyId };
+  return { noteId, copyId, freed };
 }
 
+export type FreedMoney = { kind: "payment" | "note"; sourceId: string; amountMinor: number };
+
 /** What was paid on a bill comes off it and stays as credit on the payment (or on another bill's debit note). */
-function takePaymentsOff(businessId: string, userId: string, sqlite: Sqlite, billId: string) {
-  const allocations = sqlite.prepare(`SELECT 'payment' AS kind, a.id FROM supplier_payment_allocations a INNER JOIN supplier_payments p ON p.id = a.payment_id AND p.document_status = 'posted' WHERE a.purchase_invoice_id = @bill
-    UNION ALL SELECT 'note', a.id FROM debit_note_allocations a INNER JOIN debit_notes n ON n.id = a.debit_note_id AND n.document_status = 'posted' WHERE a.purchase_invoice_id = @bill`).all({ bill: billId }) as { kind: "payment" | "note"; id: string }[];
+function takePaymentsOff(businessId: string, userId: string, sqlite: Sqlite, billId: string): FreedMoney[] {
+  takeBackClosedRests(businessId, userId, sqlite, supplierPaymentConfig, billId, { all: true });
+  const allocations = sqlite.prepare(`SELECT 'payment' AS kind, a.id, a.payment_id AS sourceId, COALESCE(a.foreign_amount_allocated, a.amount_minor) AS amountMinor FROM supplier_payment_allocations a INNER JOIN supplier_payments p ON p.id = a.payment_id AND p.document_status = 'posted' WHERE a.purchase_invoice_id = @bill
+    UNION ALL SELECT 'note', a.id, a.debit_note_id, a.amount_minor FROM debit_note_allocations a INNER JOIN debit_notes n ON n.id = a.debit_note_id AND n.document_status = 'posted' WHERE a.purchase_invoice_id = @bill`).all({ bill: billId }) as (FreedMoney & { id: string })[];
   for (const { kind, id } of allocations) removeCreditAllocation(businessId, userId, "supplier", kind, id);
+  // A debit note that was on this bill first covers the bill it was issued against again.
+  return allocations.map(({ kind, sourceId, amountMinor }) => ({ kind, sourceId, amountMinor: Math.min(amountMinor, getCreditState(sqlite, "supplier", kind, sourceId)?.unallocatedMinor ?? 0) }));
 }
 
 /**

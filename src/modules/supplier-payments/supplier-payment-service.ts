@@ -1,3 +1,4 @@
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { countEdits } from "@/modules/history/history-service";
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
@@ -139,6 +140,10 @@ type SupplierPaymentDetailRecord = {
   base_amount_minor: number;
   released_carrying_amount_minor: number;
   realized_fx_amount_minor: number;
+  closed_minor: number;
+  base_closed_minor: number;
+  closed_as: "write_off" | null;
+  closed_document_id: string | null;
   reference: string | null;
   description: string | null;
   document_status: "draft" | "pending_approval" | "posted" | "void";
@@ -275,7 +280,7 @@ export function listSupplierPayments(
     SELECT sp.id, sp.payment_number, sp.date, sp.amount_minor, sp.currency_code,
       cur.minor_unit AS currency_minor_unit, sp.reference,
       COALESCE((
-        SELECT group_concat(pi.internal_number, ', ')
+        SELECT group_concat(${purchaseDocumentNameSql("pi")}, ', ')
         FROM supplier_payment_allocations spa
         INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
         WHERE spa.payment_id = sp.id

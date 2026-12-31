@@ -1,3 +1,6 @@
+import { supplierPaperTab } from "@/modules/attachments/supplier-paper-tab";
+import { documentTitle, isDraftNumber } from "@/lib/document-name";
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
@@ -10,7 +13,6 @@ import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
 import { listPurchaseProformasFor } from "@/modules/purchase-proformas/proforma-service";
-import { getBillScanForPurchaseInvoice } from "@/modules/bill-scans/bill-scan-service";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
@@ -51,7 +53,6 @@ export default async function PurchaseInvoiceViewPage({ params }: {
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getPurchaseInvoice(businessId, user.id, invoiceId);
   const proformas = listPurchaseProformasFor(businessId, user.id, "invoice", invoiceId);
-  const sourceBill = record ? getBillScanForPurchaseInvoice(businessId, user.id, invoiceId) : null;
   if (!record) notFound();
   const { invoice, supplier } = record;
   const deliveryRights = deliveryLinkRights(businessId, user.id, "goods-receipt", { documentStatus: invoice.documentStatus, cancelled: record.cancelledBy.length > 0 });
@@ -75,12 +76,15 @@ export default async function PurchaseInvoiceViewPage({ params }: {
     : [];
 
   const facts = documentFacts(businessId, user.id, "purchase-invoice", invoiceId);
+  const name = purchaseDocumentName(invoice);
+  const unnamed = !invoice.supplierInvoiceNumber.trim() && isDraftNumber(invoice.internalNumber);
+  const title = unnamed ? documentTitle(invoice.internalNumber, "purchase invoice") : name;
   const flowSteps: (FlowStep | null)[] = [
     madeFromStep("quote", "Purchase quote", record.linkedQuote && { number: record.linkedQuote.quote_number, status: record.linkedQuote.document_status, href: `/b/${businessId}/purchases/quotes/${record.linkedQuote.id}` }),
     madeFromStep("order", "Purchase order", record.order && { number: record.order.orderNumber, status: record.order.status, href: `/b/${businessId}/purchases/orders/${record.order.id}` }),
     proformaFlowStep(proformas, "purchases", businessId, formatMoney),
     goodsFlowStep(record.goodsReceipts.map((note) => ({ ...note, href: `/b/${businessId}/purchases/goods-receipts/${note.id}` })), { kind: "receipt", complete: record.goodsReceived !== false }),
-    { key: "invoice", label: "Purchase invoice", documentNumber: invoice.internalNumber, state: "current" },
+    { key: "invoice", label: "Purchase invoice", documentNumber: name, state: "current" },
     paymentFlowStep(record.payments.map((payment) => ({ id: payment.id, number: payment.paymentNumber, href: `/b/${businessId}/purchases/payments/${payment.id}` })), { label: "Payment", many: "payments", paymentStatus: record.paymentStatus }),
   ];
 
@@ -90,14 +94,14 @@ export default async function PurchaseInvoiceViewPage({ params }: {
         businessId={businessId}
         items={[
           { label: "Purchase invoices", href: `/b/${businessId}/purchases/invoices` },
-          { label: invoice.internalNumber },
+          { label: title },
         ]}
       />
       <PageHeader
         stacked
-        title={invoice.internalNumber}
+        title={title}
         titleClassName="tabular"
-        badges={<StatusBadge status={record.paymentStatus ?? invoice.documentStatus} />}
+        badges={unnamed && invoice.documentStatus === "draft" ? undefined : <StatusBadge status={record.paymentStatus ?? invoice.documentStatus} />}
         meta={<>
           <p className="mt-2 text-base font-medium">
             <DetourLink href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
@@ -105,10 +109,8 @@ export default async function PurchaseInvoiceViewPage({ params }: {
             </DetourLink>
           </p>
           <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-invoice" id={invoiceId} facts={facts} edits={record.edits}>
-            {invoice.supplierInvoiceNumber && `Supplier invoice no.: ${invoice.supplierInvoiceNumber}`}
             {`Invoice date: ${formatDate(invoice.invoiceDate)}`}
             {`Due: ${formatDate(invoice.dueDate)}`}
-            {sourceBill && <Link href={`/b/${businessId}/purchases/invoices/${invoiceId}?tab=attachments`} className="text-primary hover:underline">Uploaded bill</Link>}
           </DocumentFactLine>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             {invoice.documentStatus === "void" ? (
@@ -130,6 +132,11 @@ export default async function PurchaseInvoiceViewPage({ params }: {
             )}
           </div>
           <HeldCheques cheques={listHeldCheques(businessId, user.id, "purchase_invoice_id", invoiceId).get(invoiceId)} direction="payable" className="money mt-2 text-sm text-muted-foreground" />
+          {record.sameAs && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              Same supplier, date and amount as <Link href={`/b/${businessId}/purchases/invoices/${record.sameAs.id}`} className="tabular text-primary hover:underline">{record.sameAs.name === "Draft" ? "a draft" : record.sameAs.name}</Link>.
+            </p>
+          )}
           {record.stockDifferences.map(({ amountMinor, why }, index) => (
             <p key={index} className="money mt-2 text-sm text-muted-foreground">{formatMoney(Math.abs(amountMinor))} of the price {amountMinor > 0 ? "is a cost of sales" : "came off the cost of sales"}: {why}.</p>
           ))}
@@ -138,7 +145,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
         <PurchaseInvoiceViewActions
           businessId={businessId}
           invoiceId={invoice.id}
-          internalNumber={invoice.internalNumber}
+          name={name}
           documentStatus={invoice.documentStatus}
           balanceMinor={record.balanceMinor}
           journalEntryId={record.journal?.id ?? null}
@@ -173,7 +180,7 @@ export default async function PurchaseInvoiceViewPage({ params }: {
       )}
       {cashWarning && <Callout tone="warning" className="mb-5">{cashWarning}</Callout>}
       {availableCredits.length > 0 && (
-        <PartyCreditBanner businessId={businessId} side="supplier" documentId={invoiceId} documentNumber={invoice.internalNumber} partyName={supplier.name} currencyCode={currency} unusedMinor={availableCredits.reduce((sum, credit) => sum + credit.unallocatedMinor, 0)} />
+        <PartyCreditBanner businessId={businessId} side="supplier" documentId={invoiceId} partyName={supplier.name} currencyCode={currency} unusedMinor={availableCredits.reduce((sum, credit) => sum + credit.unallocatedMinor, 0)} />
       )}
       <DocumentViewLayout
         data={viewBundle.data}
@@ -181,11 +188,12 @@ export default async function PurchaseInvoiceViewPage({ params }: {
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
-        documentNumber={invoice.internalNumber}
+        documentNumber={name}
+        leadTab={supplierPaperTab(businessId, user.id, "purchase_invoice", invoiceId)}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_invoice", invoiceId)}
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
-          <PaidWith businessId={businessId} side="supplier" documentNumber={invoice.internalNumber} currency={currency} payments={record.payments.map((payment) => ({ ...payment, number: payment.paymentNumber }))} notes={record.debitNotes} />
+          <PaidWith businessId={businessId} side="supplier" documentNumber={name} currency={currency} payments={record.payments.map((payment) => ({ ...payment, number: payment.paymentNumber }))} notes={record.debitNotes} />
           <RelatedDocuments
             title="Debit notes"
             numberLabel="Debit note"

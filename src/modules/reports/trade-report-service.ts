@@ -1,3 +1,5 @@
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
+import { hasActionPermission } from "@/core/permissions/permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { addDaysIso, validIsoDate } from "@/core/dates";
 import { getBusinessTodayIso } from "@/core/format";
@@ -6,7 +8,9 @@ import { addMinor, roundMinorRatio } from "@/modules/accounting/calculations/mon
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import type { RateSnapshot } from "@/modules/currency/validation";
 import { lineMatchKey } from "@/modules/documents/engine/order-invoicing-math";
-import { countedInvoiceWhere, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
+import { agreedLines, agreementsOf, invoicesOfAgreements } from "@/modules/documents/engine/invoice-agreement";
+import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { countedInvoiceWhere, notFullyCredited, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { lineTitle } from "@/modules/documents/line-description";
 import { endsToday } from "./later-entries";
 import { reportEnd } from "./report-periods";
@@ -35,13 +39,13 @@ export type TradeFilters = {
 const SIDES = {
   sales: {
     parties: "customers", partyColumn: "customer_id", account: "sales_account_id", profitType: "income",
-    invoice: { source: "sales_invoice", table: "sales_invoices", lines: "sales_invoice_lines", parent: "invoice_id", number: "invoice_number" },
-    note: { source: "sales_credit_note", table: "sales_credit_notes", lines: "sales_credit_note_lines", parent: "credit_note_id", number: "credit_note_number" },
+    invoice: { source: "sales_invoice", table: "sales_invoices", lines: "sales_invoice_lines", parent: "invoice_id", number: "d.invoice_number" },
+    note: { source: "sales_credit_note", table: "sales_credit_notes", lines: "sales_credit_note_lines", parent: "credit_note_id", number: "d.credit_note_number" },
   },
   purchases: {
     parties: "suppliers", partyColumn: "supplier_id", account: "expense_account_id", profitType: "expense",
-    invoice: { source: "purchase_invoice", table: "purchase_invoices", lines: "purchase_invoice_lines", parent: "purchase_invoice_id", number: "internal_number" },
-    note: { source: "debit_note", table: "debit_notes", lines: "debit_note_lines", parent: "debit_note_id", number: "debit_note_number" },
+    invoice: { source: "purchase_invoice", table: "purchase_invoices", lines: "purchase_invoice_lines", parent: "purchase_invoice_id", number: purchaseDocumentNameSql("d") },
+    note: { source: "debit_note", table: "debit_notes", lines: "debit_note_lines", parent: "debit_note_id", number: "d.debit_note_number" },
   },
 } as const;
 
@@ -79,7 +83,7 @@ export function listTradeLines(businessId: string, userId: string, side: TradeSi
   const lines = (["invoice", "note"] as const).flatMap((kind) => {
     const doc = config[kind];
     const rows = sqlite.prepare(`
-      SELECT je.id AS entryId, je.entry_number AS entryNumber, je.date, je.source_type AS sourceType, d.id AS documentId, d.${doc.number} AS number, l.id AS lineId,
+      SELECT je.id AS entryId, je.entry_number AS entryNumber, je.date, je.source_type AS sourceType, d.id AS documentId, ${doc.number} AS number, l.id AS lineId,
         ${doc.source === "sales_invoice" ? "d.sales_order_id" : "NULL"} AS orderId,
         p.id AS partyId, p.name AS partyName, i.id AS itemId, i.name AS itemName, i.sku,
         (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unitName,
@@ -143,10 +147,11 @@ type SortQuery = { sort?: string; dir?: string };
 
 /**
  * From the report's total to the profit and loss of the same period (accrual).
- * Null when a filter is on: the profit and loss has none to compare with.
+ * Null when a filter is on: the profit and loss has none to compare with. Null
+ * too for whoever may not open the profit and loss.
  */
 function profitLossCheck(businessId: string, userId: string, side: TradeSide, lines: readonly TradeLine[], filters: TradeFilters) {
-  if (filters.projectId || filters.partyId) return null;
+  if (filters.projectId || filters.partyId || !hasActionPermission(businessId, userId, "financials", "view")) return null;
   const { profitType } = SIDES[side];
   const inProfit = lines.filter((line) => line.accountType === profitType);
   const reportMinor = total(lines, (line) => line.netMinor);
@@ -189,22 +194,55 @@ export function getTradeByParty(businessId: string, userId: string, side: TradeS
 
 const goodsKey = (row: { orderId: string; itemId: string | null; description: string }) => `${row.orderId}|${lineMatchKey(row.itemId, row.description)}`;
 
-/** The quantity each invoice line of these orders sold, from all invoices of the order (`soldQuantities`): a filter or period changes nothing about it. */
-function soldOnOrders(businessId: string, userId: string, lines: readonly TradeLine[]): ReadonlyMap<string, number> {
-  const orderIds = JSON.stringify([...new Set(lines.flatMap((line) => (line.kind === "invoice" && line.orderId) || []))]);
-  if (orderIds === "[]") return new Map();
-  type Goods = OrderedGoods & { orderId: string; itemId: string | null; description: string };
+/** The quantity each invoice line of these orders, quotes and pro formas sold, from all invoices of it (`soldQuantities`): a filter or period changes nothing about it. */
+function soldOnAgreements(businessId: string, userId: string, lines: readonly TradeLine[]): ReadonlyMap<string, number> {
+  return new Map([...soldOnOrders(businessId, userId, lines), ...soldWithoutOrder(businessId, userId, lines)]);
+}
+
+type AgreedGoods = OrderedGoods & { orderId: string; itemId: string | null; description: string };
+const soldOf = (agreed: readonly AgreedGoods[], invoiced: readonly (AgreedGoods & InvoicedGoods)[]) => {
+  const agreedByKey = Map.groupBy(agreed, goodsKey);
+  return [...Map.groupBy(invoiced, goodsKey)].flatMap(([key, own]) => [...soldQuantities(agreedByKey.get(key) ?? [], own)]);
+};
+const SOLD_COLUMNS = `l.item_id AS itemId, l.description, l.quantity_micros AS quantityMicros, l.unit_price_minor AS unitPriceMinor, l.net_amount_minor AS netMinor`;
+const INVOICED_COLUMNS = `l.id, si.id AS invoiceId, ${SOLD_COLUMNS}, l.part_unit_price_minor AS agreedPriceMinor, l.part_unit_price_minor IS NOT NULL OR l.already_invoiced_minor > 0 AS saysPart`;
+
+/**
+ * Of a quote or pro forma without an order, as far as its lines say that they
+ * are parts. Those from before say nothing, and count as they stand.
+ */
+function soldWithoutOrder(businessId: string, userId: string, lines: readonly TradeLine[]): (readonly [string, number])[] {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const columns = "l.item_id AS itemId, l.description, l.quantity_micros AS quantityMicros, l.unit_price_minor AS unitPriceMinor, l.net_amount_minor AS netMinor";
-  const ordered = sqlite.prepare(`SELECT l.order_id AS orderId, ${columns} FROM sales_order_lines l
-    WHERE l.order_id IN (SELECT value FROM json_each(?)) ORDER BY l.order_id, l.position`).all(orderIds) as Goods[];
+  const ids = [...new Set(lines.flatMap((line) => (line.kind === "invoice" && !line.orderId ? [line.documentId] : [])))];
+  const inParts = sqlite.prepare(`SELECT DISTINCT invoice_id FROM sales_invoice_lines WHERE invoice_id IN (SELECT value FROM json_each(?)) AND (part_unit_price_minor IS NOT NULL OR already_invoiced_minor > 0)`).pluck().all(JSON.stringify(ids)) as string[];
+  if (!inParts.length) return [];
+  const named = [...new Set(agreementsOf(sqlite, SALES_FULFILMENT, inParts).values())];
+  if (!named.length) return [];
+  // The other invoices of them too, whatever the period.
+  const all = invoicesOfAgreements(sqlite, SALES_FULFILMENT, named);
+  const agreed = agreedLines(sqlite, SALES_FULFILMENT, named).map((line) => ({ ...line, orderId: line.agreement }));
+  const currencies = new Map(agreed.map((line) => [line.orderId, line.currencyCode]));
+  const invoiced = (sqlite.prepare(`SELECT ${INVOICED_COLUMNS}, si.currency_code AS currencyCode, si.document_status <> 'void' AND ${notFullyCredited(SALES_ORDER_SIDE)}
+        AND NOT EXISTS (SELECT 1 FROM sales_invoices r WHERE r.replaces_invoice_id = si.id AND r.document_status <> 'void') AS counts
+      FROM sales_invoices si INNER JOIN sales_invoice_lines l ON l.invoice_id = si.id
+      WHERE si.id IN (SELECT value FROM json_each(?)) AND si.document_status IN ('posted', 'void') ORDER BY si.created_at, si.rowid, l.position`)
+    .all(JSON.stringify([...all.keys()])) as (Omit<AgreedGoods, "orderId"> & InvoicedGoods & { currencyCode: string })[])
+    .map((line) => ({ ...line, orderId: all.get(line.invoiceId)! })).filter((line) => currencies.get(line.orderId) === line.currencyCode);
+  return soldOf(agreed, invoiced);
+}
+
+function soldOnOrders(businessId: string, userId: string, lines: readonly TradeLine[]): (readonly [string, number])[] {
+  const orderIds = JSON.stringify([...new Set(lines.flatMap((line) => (line.kind === "invoice" && line.orderId) || []))]);
+  if (orderIds === "[]") return [];
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const ordered = sqlite.prepare(`SELECT l.order_id AS orderId, ${SOLD_COLUMNS} FROM sales_order_lines l
+    WHERE l.order_id IN (SELECT value FROM json_each(?)) ORDER BY l.order_id, l.position`).all(orderIds) as AgreedGoods[];
   // Another currency than the order's can't be compared with it, so those lines count as they stand.
-  const invoiced = sqlite.prepare(`SELECT l.id, si.id AS invoiceId, si.sales_order_id AS orderId, ${countedInvoiceWhere(SALES_ORDER_SIDE, "IS NOT NULL")} AS counts, ${columns}
+  const invoiced = sqlite.prepare(`SELECT ${INVOICED_COLUMNS}, si.sales_order_id AS orderId, ${countedInvoiceWhere(SALES_ORDER_SIDE, "IS NOT NULL")} AS counts
     FROM sales_invoices si INNER JOIN sales_orders o ON o.id = si.sales_order_id INNER JOIN sales_invoice_lines l ON l.invoice_id = si.id
     WHERE si.sales_order_id IN (SELECT value FROM json_each(?)) AND si.document_status IN ('posted', 'void') AND si.currency_code = o.currency_code
-    ORDER BY si.created_at, si.rowid, l.position`).all(orderIds) as (Goods & InvoicedGoods)[];
-  const orderedByKey = Map.groupBy(ordered, goodsKey);
-  return new Map([...Map.groupBy(invoiced, goodsKey)].flatMap(([key, own]) => [...soldQuantities(orderedByKey.get(key) ?? [], own)]));
+    ORDER BY si.created_at, si.rowid, l.position`).all(orderIds) as (AgreedGoods & InvoicedGoods)[];
+  return soldOf(ordered, invoiced);
 }
 
 export type ItemTradeRow = {
@@ -219,7 +257,7 @@ export type ItemTradeRow = {
 /** Sales by item, with the lines that have no item by their description. */
 export function getSalesByItem(businessId: string, userId: string, filters: TradeFilters & SortQuery) {
   const lines = listTradeLines(businessId, userId, "sales", filters);
-  const sold = soldOnOrders(businessId, userId, lines);
+  const sold = soldOnAgreements(businessId, userId, lines);
   const row = (id: string, own: readonly TradeLine[]): ItemTradeRow => {
     const amounts = amountsOf(own);
     const quantityMicros = addMinor(own.map((line) => (line.kind === "invoice" ? line.sign * (sold.get(line.lineId) ?? line.quantityMicros) : 0)));

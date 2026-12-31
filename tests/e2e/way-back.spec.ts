@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import Database from "better-sqlite3";
 import { login } from "./helpers/session";
+import { convertTo } from "./helpers/convert";
 
 // Going away and coming back (docs/ARCHITECTURE.md, "The way back"), in a business of its own.
 let own: { base: string; file: string; customerId: string; customerName: string; invoiceId: string; invoiceNumber: string; quoteId: string; quoteNumber: string };
@@ -69,13 +70,11 @@ test("completing the customer of an invoice comes back to the invoice, on Save a
 
 test("a new document from a quote opens itself after Save; Cancel goes back to the quote", async ({ page }) => {
   await page.goto(`${own.base}/sales/quotes/${own.quoteId}`);
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "New delivery note" }).click();
+  await convertTo(page, "delivery note");
   await at(page, "/sales/delivery-notes/new");
   await cancel(page);
   await at(page, `/sales/quotes/${own.quoteId}`);
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "New delivery note" }).click();
+  await convertTo(page, "delivery note");
   await page.getByRole("button", { name: "Save draft" }).click();
   await at(page, /\/sales\/delivery-notes\/[0-9a-f-]{36}$/);
 });
@@ -96,7 +95,9 @@ test("Edit from a list goes back to the list with its filters, and an address ou
 test("Back loses nothing: the text of a form made from an invoice is offered again", async ({ page }) => {
   await page.goto(`${own.base}/sales/invoices/${own.invoiceId}`);
   await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "New credit note" }).click();
+  await page.getByRole("menuitem", { name: "Refund or cancel" }).click();
+  await page.getByRole("dialog").getByRole("radio", { name: "Goods came back" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Open full form" }).click();
   await page.getByLabel("Line 1 description").fill("Typed before Back");
   await page.goBack();
   await at(page, `/sales/invoices/${own.invoiceId}`);

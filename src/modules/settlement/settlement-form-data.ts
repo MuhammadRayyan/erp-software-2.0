@@ -16,6 +16,8 @@ export function getSettlementFormOptions(
   userId: string,
   baseCurrency: string,
   current?: { bank_account_id: string; bank_account_name: string; currency_code: string } | null,
+  /** Receipts and payments also take the owner's own money. */
+  owner = false,
 ) {
   const settings = getCurrencySettings(businessId, userId);
   const minorUnits = new Map(settings.currencies.map((currency) => [currency.code, currency.minor_unit]));
@@ -28,7 +30,7 @@ export function getSettlementFormOptions(
       .map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit })),
     rates: settings.rates.map((rate) => ({ id: rate.id, currencyCode: rate.currency_code, rateDate: rate.rate_date, rateToBase: rate.rate_to_base, source: rate.source, sourceReference: rate.source_reference })),
     // Books from before may have used a ledger account that is no account of its own.
-    bankAccounts: keeping(settlementAccounts(getBusinessDb(businessId, userId).sqlite, current?.bank_account_id), current && { id: current.bank_account_id, name: current.bank_account_name, currencyCode: null }),
+    bankAccounts: keeping(settlementAccounts(getBusinessDb(businessId, userId).sqlite, current?.bank_account_id, owner), current && { id: current.bank_account_id, name: current.bank_account_name, currencyCode: null }),
   };
 }
 

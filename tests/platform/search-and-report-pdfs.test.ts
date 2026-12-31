@@ -76,8 +76,9 @@ test("search finds records by name, number and reference: exact first, then what
   assert.ok(searchBusiness(b, owner, "DEMO-PAID").some((row) => row.kind === "Sales invoice"), "by reference");
   for (const kind of ["Purchase invoice", "Payment", "Receipt", "Item", "Journal entry"]) {
     const table = { "Purchase invoice": ["purchase_invoices", "internal_number"], Payment: ["supplier_payments", "payment_number"], Receipt: ["receipts", "receipt_number"], Item: ["inventory_items", "name"], "Journal entry": ["journal_entries", "entry_number"] }[kind]!;
-    const name = (sqlite.prepare(`SELECT ${table[1]} AS name FROM ${table[0]} WHERE ${table[1]} IS NOT NULL LIMIT 1`).get() as { name: string }).name;
-    assert.ok(searchBusiness(b, owner, name).some((row) => row.kind === kind && row.label === name), `${kind} ${name}`);
+    // Found by its number, whatever it is called.
+    const record = sqlite.prepare(`SELECT id, ${table[1]} AS name FROM ${table[0]} WHERE ${table[1]} IS NOT NULL LIMIT 1`).get() as { id: string; name: string };
+    assert.ok(searchBusiness(b, owner, record.name).some((row) => row.kind === kind && row.path.endsWith(`/${record.id}`)), `${kind} ${record.name}`);
   }
 });
 

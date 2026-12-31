@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { daysBetweenIso, isDateOnly } from "@/core/dates";
 import { formatDate } from "@/core/format";
 import { cn } from "@/lib/cn";
-import { BANK_RATE_REFERENCE, farFromLastRate, fixedRateOf, hasRate } from "./rates";
+import { BANK_RATE_REFERENCE, farFromLastRate, fixedRateOf, hasRate, rateText } from "./rates";
 
 export type DocumentCurrencyOption = {
   code: string;
@@ -56,6 +56,9 @@ export function pickAutoExchangeRate(
 /** A rate from the list that is older than this for the document shows its date in the warning colour. */
 const OLD_RATE_DAYS = 7;
 
+/** What a bank keeps of the rate it changes money at; more is a slip in the amount. */
+const BANK_MARGIN = "0.05";
+
 /** What a form asks this field before it saves. */
 export type DocumentCurrencyFieldsHandle = {
   /** False when the typed rate is far from the last known one and the person goes back to it. Asked once per number. */
@@ -79,6 +82,8 @@ export function DocumentCurrencyFields({
   bankRate = false,
   compact = false,
   rateOnly = false,
+  keepRate = false,
+  hide,
   onChange,
 }: {
   ref?: Ref<DocumentCurrencyFieldsHandle>;
@@ -102,6 +107,10 @@ export function DocumentCurrencyFields({
   compact?: boolean;
   /** Just the rate: the currency is that of the bank account chosen. */
   rateOnly?: boolean;
+  /** A posted receipt or payment: its rate stays while its day does. */
+  keepRate?: boolean;
+  /** Not shown, because `BankAmountField` (its id) stands for the rate; "all": nor the currency, which is known. The rate is still picked and asked about here. */
+  hide?: { field: string; what: "rate" | "all" };
   /** `byHand`: the person chose or typed it, so the form has changed; else the app filled it in. */
   onChange: (field: "currencyCode" | "exchangeRateToBase" | "exchangeRateDate" | "exchangeRateSource", value: string, byHand: boolean) => void;
 }) {
@@ -109,7 +118,7 @@ export function DocumentCurrencyFields({
   const foreign = currencyCode !== baseCurrencyCode;
   const pickedFor = useRef({ relevantDate, bankRate });
   const typed = exchangeRateSource === "Typed";
-  const [opened] = useState({ relevantDate, exchangeRateToBase, exchangeRateDate, exchangeRateSource });
+  const [opened] = useState({ currencyCode, relevantDate, exchangeRateToBase, exchangeRateDate, exchangeRateSource });
   const agreed = useRef(saved && typed ? `${currencyCode} ${exchangeRateToBase}` : "");
   const [question, setQuestion] = useState<{ rate: string; last: PickedRate; answer: (use: boolean) => void } | null>(null);
 
@@ -131,8 +140,8 @@ export function DocumentCurrencyFields({
     // Another date, or VAT put on money moved (its rate is no longer the bank's).
     const changed = pickedFor.current.relevantDate !== relevantDate || pickedFor.current.bankRate !== bankRate;
     pickedFor.current = { relevantDate, bankRate };
-    if (!foreign || (disabled && !(followsDate && changed))) return;
-    if (disabled && relevantDate === opened.relevantDate) {
+    if (!foreign || (disabled && !(followsDate && changed)) || (keepRate && !changed && hasRate(exchangeRateToBase))) return;
+    if ((disabled || (keepRate && !typed && currencyCode === opened.currencyCode)) && relevantDate === opened.relevantDate) {
       for (const field of ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] as const) onChange(field, opened[field], false);
       return;
     }
@@ -149,7 +158,7 @@ export function DocumentCurrencyFields({
     if (!known && !matchedRate) return;
     if (exchangeRateToBase === matchedRate?.rateToBase && exchangeRateDate === matchedRate.rateDate && exchangeRateSource === matchedRate.source) return;
     setRate(matchedRate);
-  }, [disabled, followsDate, opened, foreign, typed, relevantDate, bankRate, matchedRate, exchangeRateToBase, exchangeRateDate, exchangeRateSource, onChange, setRate]);
+  }, [disabled, followsDate, keepRate, currencyCode, opened, foreign, typed, relevantDate, bankRate, matchedRate, exchangeRateToBase, exchangeRateDate, exchangeRateSource, onChange, setRate]);
 
   function typeRate(value: string) {
     onChange("exchangeRateToBase", value, true);
@@ -190,19 +199,19 @@ export function DocumentCurrencyFields({
       const key = `${currencyCode} ${exchangeRateToBase}`;
       // Before the first rate in the list, the newest of all is the last one known; without any other, a receipt's.
       const last = matchedRate ?? [bankRate, true].map((bank) => pickAutoExchangeRate(rates, currencyCode, "9999-12-31", { baseCurrencyCode, bankRate: bank })).find(Boolean);
-      if (locked || !foreign || !typed || !last || agreed.current === key || !farFromLastRate(exchangeRateToBase, last.rateToBase)) return Promise.resolve(true);
+      if (locked || !foreign || !typed || !last || agreed.current === key || !farFromLastRate(exchangeRateToBase, last.rateToBase, hide ? BANK_MARGIN : undefined)) return Promise.resolve(true);
       return new Promise((resolve) => setQuestion({
         rate: exchangeRateToBase,
         last,
         answer: (use) => {
           setQuestion(null);
           if (use) agreed.current = key;
-          else setTimeout(() => document.getElementById("exchangeRateToBase")?.focus());
+          else setTimeout(() => document.getElementById(hide?.field ?? "exchangeRateToBase")?.focus());
           resolve(use);
         },
       }));
     },
-  }), [currencyCode, exchangeRateToBase, matchedRate, rates, baseCurrencyCode, bankRate, locked, foreign, typed]);
+  }), [currencyCode, exchangeRateToBase, matchedRate, rates, baseCurrencyCode, bankRate, locked, foreign, typed, hide]);
 
   const picker = (
     <Combobox
@@ -220,7 +229,7 @@ export function DocumentCurrencyFields({
 
   return (
     <div className={compact ? "space-y-1" : "space-y-1.5"}>
-      {rateOnly ? <Label htmlFor="exchangeRateToBase">Rate</Label> : compact ? (
+      {hide?.what === "all" ? null : rateOnly ? <Label htmlFor="exchangeRateToBase">Rate</Label> : compact ? (
         <div className="flex items-center gap-3 text-xs font-medium text-foreground">
           <Label htmlFor="currencyCode" className="w-20 shrink-0 text-xs">Currency</Label>
           <div className="w-44">{picker}</div>
@@ -231,7 +240,7 @@ export function DocumentCurrencyFields({
           {picker}
         </>
       )}
-      {foreign && (
+      {foreign && !hide && (
         <div className="flex items-center gap-3 text-xs">
           {compact ? <Label htmlFor="exchangeRateToBase" className="w-20 shrink-0 text-xs">Rate</Label> : null}
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
@@ -254,7 +263,7 @@ export function DocumentCurrencyFields({
           </div>
         </div>
       )}
-      {missing && !locked && (
+      {missing && !locked && !hide && (
         <p className="text-xs text-danger">
           No rate for {currencyCode} on this date yet. Type it here, or add it in <DetourLink back="resume" href={`/b/${businessId}/settings/currencies?tab=rates`} className="font-medium underline underline-offset-2">Currencies</DetourLink>.
         </p>
@@ -263,9 +272,9 @@ export function DocumentCurrencyFields({
         <ConfirmDialog
           open
           tone="warning"
-          title={`Use ${question.rate}?`}
-          description={`The last rate was ${question.last.rateToBase} (${[question.last.source === "CBUAE" ? "Central Bank" : "", question.last.id ? formatDate(question.last.rateDate) : ""].filter(Boolean).join(", ")}).`}
-          confirmLabel={`Use ${question.rate}`}
+          title={hide ? `1 ${currencyCode} = ${rateText(question.rate)} ${baseCurrencyCode}?` : `Use ${rateText(question.rate)}?`}
+          description={`The last rate was ${rateText(question.last.rateToBase)} (${[question.last.source === "CBUAE" ? "Central Bank" : "", question.last.id ? formatDate(question.last.rateDate) : ""].filter(Boolean).join(", ")}).`}
+          confirmLabel={hide ? "Yes" : `Use ${rateText(question.rate)}`}
           cancelLabel="Change it"
           onOpenChange={(open) => { if (!open) question.answer(false); }}
           onConfirm={() => question.answer(true)}

@@ -1,3 +1,4 @@
+import { shownNumber } from "@/lib/document-name";
 import { eInvoiceHintsActive } from "@/modules/einvoicing/einvoice-service";
 import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
@@ -56,7 +57,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
       businessId={businessId}
       items={[
         { label: "Sales credit notes", href: `/b/${businessId}/sales/credit-notes` },
-        { label: record.note.creditNoteNumber, href: `/b/${businessId}/sales/credit-notes/${creditNoteId}` },
+        { label: shownNumber(record.note.creditNoteNumber), href: `/b/${businessId}/sales/credit-notes/${creditNoteId}` },
         { label: "Edit" },
       ]}
     />

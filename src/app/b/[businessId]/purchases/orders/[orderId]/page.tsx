@@ -1,3 +1,4 @@
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
 import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
@@ -20,7 +21,7 @@ import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DetailsSection, DetailsTable, DocumentDetails } from "@/components/documents/document-details";
 import { deliveredLines, fulfillmentFlowStep, linkedDocumentsFlowStep, madeFromStep, proformaFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
+import { QuoteDocumentsNotice } from "@/components/documents/already-made";
 import { RevisionBanner } from "@/components/documents/revision-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
@@ -63,7 +64,7 @@ export default async function PurchaseOrderViewPage({ params }: {
   const facts = documentFacts(businessId, user.id, "purchase-order", orderId);
   const partlyInvoiced = invoicing.status === "partly_invoiced";
   const invoiceStep = linkedDocumentsFlowStep(
-    record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, href: `/b/${businessId}/purchases/invoices/${invoice.id}`, status: invoice.payment_status ?? invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+    record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: purchaseDocumentName({ supplierInvoiceNumber: invoice.supplier_invoice_number, internalNumber: invoice.internal_number }), href: `/b/${businessId}/purchases/invoices/${invoice.id}`, status: invoice.payment_status ?? invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
     { key: "invoice", label: "Purchase invoice", many: "invoices" },
   );
   const flowSteps: (FlowStep | null)[] = [
@@ -134,7 +135,7 @@ export default async function PurchaseOrderViewPage({ params }: {
           status={order.status}
           state={record.state}
           emailDefaults={emailDefaults}
-          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "debited") }}
+          leftToInvoice={invoicing.amounts.remaining.net > 0}
         />
       </PageHeader>
       {!["cancelled", "superseded"].includes(order.status) && <VatChargedNotice businessId={businessId} userId={user.id} document="purchase order" date={order.date} lines={lines} purchases />}
@@ -147,7 +148,7 @@ export default async function PurchaseOrderViewPage({ params }: {
         />
       </div>
 
-      <AlreadyMade documents={record.notOnOrder.map(({ number, path }) => ({ number, href: `/b/${businessId}${path}` }))} rest={ALREADY_MADE.notOnOrder} className="mb-5 text-sm text-warning" />
+      <QuoteDocumentsNotice businessId={businessId} documents={record.quoteDocuments} className="mb-5" />
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}

@@ -2,7 +2,8 @@ import { removePosting } from "@/modules/accounting/services/posting-amendment-s
 import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { otherMoneyScope, scopeOfOtherMoney } from "./other-money-rights";
+import { assertSavePermission, assertMutationPermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { minorToDecimalString } from "@/core/format";
@@ -171,9 +172,10 @@ export function saveBankTransaction(
   transactionId?: string,
   options?: { /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean },
 ) {
-  if (options?.asSaved && transactionId) assertMutationPermission(businessId, userId, "banking", "post");
-  else assertSavePermission(businessId, userId, "banking", transactionId, intent);
   const data = bankTransactionInputSchema.parse(input);
+  const scope = otherMoneyScope(businessId, userId, data.type, transactionId);
+  if (options?.asSaved && transactionId) assertMutationPermission(businessId, userId, scope, "post");
+  else assertSavePermission(businessId, userId, scope, transactionId, intent);
   const { sqlite } = getBusinessDb(businessId, userId);
   const id = transactionId ?? randomUUID();
   const now = new Date().toISOString();
@@ -186,7 +188,7 @@ export function saveBankTransaction(
     if (current) assertUnchanged(sqlite, "bank_transactions", id, data.version, noun);
     if (current?.document_status === "void") throw new Error(`A void ${noun} can’t be edited. Duplicate it instead.`);
     const posted = current?.document_status === "posted";
-    if (posted) assertMutationPermission(businessId, userId, "banking", "post");
+    if (posted) assertMutationPermission(businessId, userId, scope, "post");
     const post = posted || intent === "post";
 
     const bank = sqlite.prepare(`
@@ -232,12 +234,12 @@ export function saveBankTransaction(
     const statementLineId = posted ? current.statement_line_id : data.statementLineId || null;
 
     const store = (number: string, supplyEmirate: string | null = emirate) => {
-      const values = [number, data.bankAccountId, data.date, taxDate, supplyEmirate, data.type, data.contactName || null, data.reference || null, data.description,
+      const values = [number, data.bankAccountId, data.date, taxDate, supplyEmirate, data.type, data.contactName || null, (data.type === "money_out" && vatNow && data.contactTrn) || null, data.reference || null, data.description,
         totalMinor, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, baseTotalMinor, statementLineId, post ? "posted" : "draft", now, post ? now : null];
       if (current) {
         sqlite.prepare("DELETE FROM bank_transaction_lines WHERE bank_transaction_id = ?").run(id);
         sqlite.prepare(`
-          UPDATE bank_transactions SET transaction_number = ?, bank_account_id = ?, date = ?, tax_date = ?, supply_emirate = ?, type = ?, contact_name = ?, reference = ?,
+          UPDATE bank_transactions SET transaction_number = ?, bank_account_id = ?, date = ?, tax_date = ?, supply_emirate = ?, type = ?, contact_name = ?, contact_trn = ?, reference = ?,
             description = ?, total_minor = ?, exchange_rate_to_base = ?, exchange_rate_date = ?, exchange_rate_source = ?,
             base_total_minor = ?, statement_line_id = ?, document_status = ?, updated_at = ?, posted_at = COALESCE(posted_at, ?) WHERE id = ?
         `).run(...values, id);
@@ -245,10 +247,10 @@ export function saveBankTransaction(
         assertDocumentCapacity(businessId, sqlite, "bank_transactions");
         sqlite.prepare(`
           INSERT INTO bank_transactions (
-            transaction_number, bank_account_id, date, tax_date, supply_emirate, type, contact_name, reference, description,
+            transaction_number, bank_account_id, date, tax_date, supply_emirate, type, contact_name, contact_trn, reference, description,
             total_minor, exchange_rate_to_base, exchange_rate_date, exchange_rate_source, base_total_minor,
             statement_line_id, document_status, updated_at, posted_at, id, created_by, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(...values, id, userId, now);
       }
       insertLines(sqlite, id, lines);
@@ -353,7 +355,7 @@ const emirateOf = (sqlite: Sqlite, transaction: { id: string; type: string; supp
 export function getBankTransaction(businessId: string, userId: string, transactionId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const transaction = sqlite.prepare(`
-    SELECT bt.*, ba.name AS bank_account_name, ba.currency_code, ba.ledger_account_id, a.name AS ledger_name, bsl.match_status AS statement_status
+    SELECT bt.*, ba.is_owner, ba.name AS bank_account_name, ba.currency_code, ba.ledger_account_id, a.name AS ledger_name, bsl.match_status AS statement_status
     FROM bank_transactions bt
     INNER JOIN bank_accounts ba ON ba.id = bt.bank_account_id
     INNER JOIN accounts a ON a.id = ba.ledger_account_id
@@ -390,6 +392,7 @@ export function bankTransactionToInput(record: NonNullable<ReturnType<typeof get
     supplyEmirate: String(transaction.supply_emirate ?? "") as BankTransactionInput["supplyEmirate"],
     type: transaction.type as "money_in" | "money_out",
     contactName: String(transaction.contact_name ?? ""),
+    contactTrn: String(transaction.contact_trn ?? ""),
     reference: String(transaction.reference ?? ""),
     description: String(transaction.description),
     statementLineId: String(transaction.statement_line_id ?? ""),
@@ -406,7 +409,7 @@ export function bankTransactionToInput(record: NonNullable<ReturnType<typeof get
 
 /** Posts a draft as it was saved (from its page). */
 export function postDraftBankTransaction(businessId: string, userId: string, transactionId: string) {
-  assertMutationPermission(businessId, userId, "banking", "post");
+  assertMutationPermission(businessId, userId, scopeOfOtherMoney(businessId, userId, transactionId), "post");
   const record = getBankTransaction(businessId, userId, transactionId);
   if (!record) throw new Error("Bank transaction not found.");
   if (record.transaction.document_status !== "draft") throw new Error("Only a draft bank transaction can be posted.");
@@ -414,7 +417,7 @@ export function postDraftBankTransaction(businessId: string, userId: string, tra
 }
 
 export function voidBankTransaction(businessId: string, userId: string, transactionId: string) {
-  assertMutationPermission(businessId, userId, "banking", "delete");
+  assertMutationPermission(businessId, userId, scopeOfOtherMoney(businessId, userId, transactionId), "delete");
   const context = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
   context.sqlite.transaction(() => {
@@ -446,7 +449,7 @@ export function voidBankTransaction(businessId: string, userId: string, transact
 
 /** Deletes a draft and its attachments. A statement line it was made from can be used again. */
 export function deleteDraftBankTransaction(businessId: string, userId: string, transactionId: string) {
-  assertMutationPermission(businessId, userId, "banking", "delete");
+  assertDeleteDraftPermission(businessId, userId, scopeOfOtherMoney(businessId, userId, transactionId), transactionId);
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   let files: string[] = [];
   sqlite.transaction(() => {

@@ -41,7 +41,7 @@ async function ensureSalesOrder(page: Page, businessId: string) {
   await page.getByLabel("Line 1 description").fill("Column chooser check");
   await page.getByLabel("Line 1 unit price").fill("100");
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SO-\d+$/);
+  await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
   await page.goto(`/b/${businessId}/sales/orders`);
 }
 

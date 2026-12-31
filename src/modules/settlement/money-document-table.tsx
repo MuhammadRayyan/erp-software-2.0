@@ -1,11 +1,13 @@
 "use client";
 
+import { otherMoneyName } from "@/modules/documents/record-names";
+import { shownNumber } from "@/lib/document-name";
 import { useMemo, useState, type ReactNode } from "react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { BatchDocumentActions } from "@/components/batch/batch-document-actions";
 import { selectionColumn } from "@/components/batch/selection-column";
 import { useColumns } from "@/components/columns-dropdown";
-import { MONEY_KINDS, MONEY_LISTS, type MoneyListName } from "@/components/documents/settlement-document-config";
+import { MONEY_KINDS, MONEY_LISTS, moneyKindLabel, type MoneyListName } from "@/components/documents/settlement-document-config";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -30,7 +32,11 @@ import { totalIn } from "@/modules/documents/document-words";
 
 type Cell = { row: { original: MoneyDocumentRow } };
 const STATUSES = ["posted", "pending_approval", "draft", "void"].map((value) => ({ value, label: statusLabel(value) }));
-const kindOf = (row: MoneyDocumentRow) => MONEY_KINDS.find((kind) => kind.value === row.kind)!.label;
+const kindLabel = (list: MoneyListName) => (row: MoneyDocumentRow) => moneyKindLabel(list, MONEY_KINDS.find((kind) => kind.value === row.kind)!);
+const pluralOf = (list: MoneyListName, kind: (typeof MONEY_KINDS)[number]) => (kind.value === "other" ? (list === "payments" ? "Expenses" : MONEY_LISTS[list].other) : kind.plural);
+
+/** Whose money it is, or what it was for. */
+const leadOf = (row: MoneyDocumentRow) => (row.kind === "other" ? otherMoneyName({ type: "", description: row.description, contactName: row.partyName }) : row.partyName ?? "");
 
 /** What each kind of row is, for its menu (`document-steps.ts`). */
 const ROW_KINDS = {
@@ -57,9 +63,10 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
   serverSnapshot?: ColumnVisibility;
 }) {
   const config = MONEY_LISTS[list];
+  const kindOf = useMemo(() => kindLabel(list), [list]);
   const { density } = useTableDensity();
   const statusOptions = useStatusOptions(STATUSES);
-  const canView = { sales: useActionPermission("view", "sales"), purchases: useActionPermission("view", "purchases"), banking: useActionPermission("view", "banking") };
+  const canView = { sales: useActionPermission("view", "sales"), purchases: useActionPermission("view", "purchases"), banking: useActionPermission("view", list === "payments" ? "expenses" : "banking") };
   const kinds = MONEY_KINDS.filter((kind) => canView[kind.module]);
   const { state, query, status, type, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = useUrlListState({ server: true });
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -70,26 +77,32 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
   const columns: any[] = useMemo(() => {
     const href = (row: MoneyDocumentRow) => `/b/${businessId}${config.pages[row.kind]}/${row.id}`;
     return [
-      selectionColumn<MoneyDocumentRow>((row) => row.number),
-      {
-        id: config.ids.number,
-        accessorKey: "number",
-        header: config.numberHeader,
-        enableHiding: false,
-        cell: ({ row: { original: row } }: Cell) => <Link href={href(row)} className="tabular font-medium text-primary hover:underline">{row.number}</Link>,
-      },
+      selectionColumn<MoneyDocumentRow>((row) => `${leadOf(row)} ${shownNumber(row.number)}`),
       {
         id: config.ids.party,
         accessorKey: "partyName",
         header: config.partyHeader,
+        enableHiding: false,
         meta: { name: true },
-        // Other money may have no name: what it was for tells it apart.
-        cell: ({ row: { original: row } }: Cell) => row.partyName || <span className="text-muted-foreground">{row.description || "—"}</span>,
+        // Other money is called by what it was for, with the name behind it.
+        cell: ({ row: { original: row } }: Cell) => (
+          <>
+            <Link href={href(row)} className="font-medium text-primary hover:underline">{leadOf(row)}</Link>
+            {row.kind === "other" && row.partyName && row.partyName !== leadOf(row) && <span className="text-muted-foreground"> · {row.partyName}</span>}
+          </>
+        ),
       },
       { id: "kind", accessorFn: kindOf, header: "Type", meta: { defaultHidden: true } },
       { accessorKey: "date", header: "Date", cell: ({ row: { original: row } }: Cell) => formatDate(row.date) },
       { id: "bank_account_name", accessorKey: "bankAccountName", header: config.accountHeader },
       { accessorKey: "reference", header: "Reference", cell: ({ row: { original: row } }: Cell) => <span className="text-muted-foreground">{row.reference || "—"}</span> },
+      {
+        id: config.ids.number,
+        accessorKey: "number",
+        header: "No.",
+        meta: { label: `${config.numberHeader} no.`, className: "tabular text-muted-foreground" },
+        cell: ({ row: { original: row } }: Cell) => shownNumber(row.number),
+      },
       {
         id: "amount_minor",
         accessorKey: "amountMinor",
@@ -115,10 +128,10 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         cell: ({ row: { original: row } }: Cell) => <DocumentRowMenu row={row} />,
       },
     ];
-  }, [baseCurrency, businessId, config, foreign, page.customFields]);
+  }, [baseCurrency, businessId, config, foreign, kindOf, page.customFields]);
 
   const csvColumns = useMemo(() => [
-    { header: `${config.numberHeader} #`, accessorKey: "number" },
+    { header: `${config.numberHeader} #`, accessorFn: (row: MoneyDocumentRow) => shownNumber(row.number) },
     { header: config.partyHeader, accessorFn: (row: MoneyDocumentRow) => row.partyName ?? "" },
     { header: "Type", accessorFn: kindOf },
     { header: "Description", accessorFn: (row: MoneyDocumentRow) => row.description ?? "" },
@@ -129,7 +142,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
     { header: "Currency", accessorKey: "currencyCode" },
     { header: `In ${baseCurrency}`, accessorFn: (row: MoneyDocumentRow) => minorToDecimalString(row.baseMinor, baseCurrency) },
     { header: "Status", accessorFn: (row: MoneyDocumentRow) => statusLabel(row.status) },
-  ], [baseCurrency, config]);
+  ], [baseCurrency, config, kindOf]);
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
   const table = useTable({
@@ -159,7 +172,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
             value={type}
             onChange={(value) => setFilter("type", value)}
             ariaLabel="Filter by type"
-            options={[{ value: "", label: "All types" }, ...kinds.map((kind) => ({ value: kind.value, label: kind.plural }))]}
+            options={[{ value: "", label: "All types" }, ...kinds.map((kind) => ({ value: kind.value, label: pluralOf(list, kind) }))]}
           />
         )}
         <DateRangeFilter
@@ -190,7 +203,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
       </ListToolbar>
       {hasActiveFilter && (
         <ActiveFiltersRow onClearAll={resetFilters}>
-          {type && <FilterChip onRemove={() => setFilter("type", "")}>Type: {MONEY_KINDS.find((kind) => kind.value === type)?.plural ?? type}</FilterChip>}
+          {type && <FilterChip onRemove={() => setFilter("type", "")}>Type: {MONEY_KINDS.filter((kind) => kind.value === type).map((kind) => pluralOf(list, kind))[0] ?? type}</FilterChip>}
           {fromDate && <FilterChip onRemove={() => setFilter("from", "")}>From: {formatDate(fromDate)}</FilterChip>}
           {toDate && <FilterChip onRemove={() => setFilter("to", "")}>To: {formatDate(toDate)}</FilterChip>}
           {status && <FilterChip onRemove={() => setFilter("status", "")}>Status: {statusLabel(status)}</FilterChip>}

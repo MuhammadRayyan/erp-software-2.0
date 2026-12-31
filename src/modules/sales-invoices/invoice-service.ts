@@ -1,6 +1,7 @@
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { countEdits, keepVersion } from "@/modules/history/history-service";
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
+import { payCopyFromOriginal } from "@/modules/settlement/copy-credit";
 import { openInvoicesToday } from "@/modules/reports/aging-service";
 import { reportEnd } from "@/modules/reports/report-periods";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
@@ -9,19 +10,20 @@ import { assertUnchanged } from "@/modules/shared/record-version";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertQuoteLinkable } from "@/modules/documents/engine/document-sql";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { SALES_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
+import { linkProformaToInvoice, SALES_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { returnChequesOfCopy } from "@/modules/banking/invoice-cheques";
 import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
 import { cancelledWithNotes, notFullyCredited, releaseSalesQuoteIfUnused, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
-import { assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
+import { assertCanBeInvoiced, assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { keptRecords, type KeptFrom } from "@/modules/documents/engine/kept-records";
 import { buyerOnSave, logBuyerDetails } from "@/modules/documents/engine/buyer-details";
 import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { invoiceLineProjects, moveNotesWithInvoice } from "@/modules/documents/engine/note-project";
+import { assertEditBillsOnce, assertKnowsJob, invoiceJob, salesInvoiceLinks } from "@/modules/documents/engine/job-documents";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertNoteNotNeeded, assertSettledStillFits, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
@@ -68,6 +70,7 @@ import { typedRateNote } from "@/modules/currency/rates";
 import { correctedCopyRate, moveToRate, rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
+import { takeBackClosedRests } from "@/modules/settlement/closed-rest-service";
 import { coverWithSourceNotes } from "@/modules/settlement/note-credit";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { paymentStatusOf, type PaymentStatus } from "@/modules/shared/payment-status";
@@ -84,19 +87,24 @@ export type DocumentStatus = "draft" | "pending_approval" | "posted" | "void";
 export type { PaymentStatus };
 export type InvoiceSaveIntent = "draft" | "submit_approval" | "post";
 
-export function allocatedForInvoice(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string) {
-  const row = sqlite
+/** What settles an invoice: the money that came in for it, and the credit used on it. */
+export function settledForInvoice(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string) {
+  return sqlite
     .prepare(`
       SELECT
         COALESCE((SELECT SUM(ra.amount_minor) FROM receipt_allocations ra
           INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
-          WHERE ra.sales_invoice_id = ?), 0)
-        + COALESCE((SELECT SUM(scna.amount_minor) FROM sales_credit_note_allocations scna
+          WHERE ra.sales_invoice_id = ?), 0) AS receivedMinor,
+        COALESCE((SELECT SUM(scna.amount_minor) FROM sales_credit_note_allocations scna
           INNER JOIN sales_credit_notes scn ON scn.id = scna.credit_note_id AND scn.document_status = 'posted'
-          WHERE scna.sales_invoice_id = ?), 0) AS allocated_minor
+          WHERE scna.sales_invoice_id = ?), 0) AS creditedMinor
     `)
-    .get(invoiceId, invoiceId) as { allocated_minor: number };
-  return row.allocated_minor;
+    .get(invoiceId, invoiceId) as { receivedMinor: number; creditedMinor: number };
+}
+
+export function allocatedForInvoice(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string) {
+  const { receivedMinor, creditedMinor } = settledForInvoice(sqlite, invoiceId);
+  return receivedMinor + creditedMinor;
 }
 
 
@@ -141,6 +149,7 @@ function insertLines(
     taxAmountMinor: line.taxAmountMinor,
     grossAmountMinor: line.grossAmountMinor,
     ...documentDiscountLineFields(line),
+    ...line.linePart,
     position: line.lineIndex,
   }));
   db.insert(salesInvoiceLines).values(linesArray).run();
@@ -732,8 +741,8 @@ function postedVersionOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], inv
 }
 
 /** What the saved invoice, and the documents it is made from, use already. */
-const keptOf = (sqlite: ReturnType<typeof getBusinessDb>["sqlite"], data: { salesOrderId?: string; quoteId?: string; deliveryNoteId?: string }, invoiceId?: string) =>
-  keptRecords(sqlite, [["sales_invoices", invoiceId], ["sales_orders", data.salesOrderId], ["sales_quotes", data.quoteId], ["delivery_notes", data.deliveryNoteId]]);
+const keptOf = (sqlite: ReturnType<typeof getBusinessDb>["sqlite"], data: { salesOrderId?: string; quoteId?: string; deliveryNoteId?: string; salesProformaId?: string }, invoiceId?: string) =>
+  keptRecords(sqlite, [["sales_invoices", invoiceId], ["sales_orders", data.salesOrderId], ["sales_quotes", data.quoteId], ["delivery_notes", data.deliveryNoteId], ["sales_proformas", data.salesProformaId]]);
 
 /**
  * Checks a new link from an invoice to a sales order: the customer's own,
@@ -810,6 +819,7 @@ export function createInvoice(
   const now = new Date().toISOString();
   let recordedInvoiceNumber = "";
   let invoicedDeliveries: Delivery[] = [];
+  let copiedProforma: { id: string; number: string } | null = null;
   const effectiveSalesOrderId = data.salesOrderId || null;
   const effectiveQuoteId = data.quoteId || quoteOfOrder(context.sqlite, effectiveSalesOrderId) || null;
   if (data.quoteId && data.quoteId !== quoteOfOrder(context.sqlite, effectiveSalesOrderId)) {
@@ -822,6 +832,8 @@ export function createInvoice(
   const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
 
   context.sqlite.transaction(() => {
+    if (data.deliveryNoteId) assertCanBeInvoiced(context.sqlite, SALES_FULFILMENT, data.deliveryNoteId);
+    if (data.known) assertKnowsJob(invoiceJob(context.sqlite, SALES_FULFILMENT, salesInvoiceLinks(data)), data.known, salesInvoiceLinks(data));
     if (effectiveIntent === "post") {
       rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
       assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
@@ -898,6 +910,13 @@ export function createInvoice(
       assertOrderLinkable(context.sqlite, effectiveSalesOrderId, { customerId: data.customerId, currencyCode: rate.currencyCode, keepsLinkOf: [options.replacesInvoiceId] });
     }
     if (data.deliveryNoteId) invoicedDeliveries = [putOnInvoice(context.sqlite, SALES_FULFILMENT, data.deliveryNoteId, { id, partyId: data.customerId })];
+    if (data.salesProformaId) {
+      const proforma = context.sqlite.prepare("SELECT customer_id, document_status, proforma_number FROM sales_proformas WHERE id = ?").get(data.salesProformaId) as { customer_id: string; document_status: string; proforma_number: string } | undefined;
+      if (proforma && proforma.customer_id === data.customerId && proforma.document_status === "sent") {
+        linkProformaToInvoice(context.sqlite, SALES_PROFORMA_SIDE, data.salesProformaId, id);
+        copiedProforma = { id: data.salesProformaId, number: proforma.proforma_number };
+      }
+    }
     if (effectiveQuoteId) {
       context.sqlite.prepare(
         "UPDATE sales_quotes SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'"
@@ -1010,6 +1029,9 @@ export function createInvoice(
     details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: effectiveIntent === "post" ? "posted" : effectiveIntent === "submit_approval" ? "pending_approval" : "draft" },
   });
   logDeliveries(businessId, userId, SALES_FULFILMENT, invoicedDeliveries, (note) => `Added ${note} to sales invoice ${recordedInvoiceNumber}`, { salesInvoiceId: id });
+  // Assigned inside the transaction callback; TypeScript cannot see that.
+  const copied = copiedProforma as { id: string; number: string } | null;
+  if (copied) recordActivity(businessId, { userId, action: "updated", entityType: "sales_proforma", entityId: copied.id, entityNumber: copied.number, summary: `Copied pro forma invoice ${copied.number} to an invoice`, details: { invoiceId: id }, sqlite: context.sqlite });
 
   return id;
 }
@@ -1069,7 +1091,7 @@ export function updateInvoice(
     || current.exchangeRateToBase !== rate.exchangeRateToBase
     || current.exchangeRateDate !== rate.exchangeRateDate
     || current.exchangeRateSource !== rate.exchangeRateSource
-  )) throw new Error(`The currency and exchange rate of a posted invoice stay. Use ${CANCEL_OR_CORRECT} for another one.`);
+  )) throw new Error(`The currency and exchange rate of a posted invoice stay. Use ${REFUND_OR_CANCEL} for another one.`);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data, invoiceId).projectIds] });
   // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.
   const calculationVersion = calculationVersionFor(current);
@@ -1347,13 +1369,17 @@ export function updateInvoice(
         assertNoteNotNeeded(context.sqlite, SALES_NOTES, invoiceId);
         // A higher total is covered by what its own credit notes have left.
         coverWithSourceNotes(businessId, userId, context.sqlite, receiptConfig, [invoiceId]);
+        // A lower one no longer needs all of what was closed without money.
+        takeBackClosedRests(businessId, userId, context.sqlite, receiptConfig, invoiceId);
       }
+      if (!isPostedAmendment) payCopyFromOriginal(businessId, userId, context.sqlite, "customer", invoiceId);
     }
     if (buyer.changed) logBuyerDetails(context.sqlite, businessId, { userId }, "sales_invoice", invoiceId, documentNumber);
     if (projectsBefore) moveNotesWithInvoice(context.sqlite, { businessId, userId }, SALES_NOTES, invoiceId, projectsBefore);
     // Both the order it is on now and the one it left follow the change (once posted, the invoice counts).
     syncSalesOrderInvoicing(context.sqlite, effectiveSalesOrderId);
     if (current.salesOrderId && current.salesOrderId !== effectiveSalesOrderId) syncSalesOrderInvoicing(context.sqlite, current.salesOrderId);
+    assertEditBillsOnce(context.sqlite, SALES_FULFILMENT, invoiceId, data.known, { net: current.subtotalMinor, orderId: current.salesOrderId });
   });
 
   const formattedTotal = minorToCurrencyInput(totals.totalMinor, rate.currencyMinorUnit);
@@ -1421,7 +1447,7 @@ export function updateInvoice(
 }
 
 export function deleteInvoice(businessId: string, userId: string, invoiceId: string) {
-  assertMutationPermission(businessId, userId, "sales", "delete");
+  assertDeleteDraftPermission(businessId, userId, "sales", invoiceId);
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
   if (!invoice) throw new Error("Invoice not found.");
@@ -1507,6 +1533,7 @@ export function duplicateInvoice(
         itemId: line.itemId ?? "",
         description: line.description,
         ...formattedDescription(line),
+        ...linePartInput(line, minorUnit),
         quantity: quantityMicrosToInput(line.quantityMicros),
         unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
         discountType: ((line as any).discountType as any) || "none",
@@ -1537,7 +1564,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   const noteBlock = noteVoidBlock(context.sqlite, SALES_NOTES, invoice);
   if (noteBlock) throw new Error(noteBlock);
   if (allocatedForInvoice(context.sqlite, invoiceId) > 0) {
-    throw new Error(`Receipts or credit are applied to it. Use ${CANCEL_OR_CORRECT} on ${invoice.invoiceNumber}.`);
+    throw new Error(`Receipts or credit are applied to it. Use ${REFUND_OR_CANCEL} on ${invoice.invoiceNumber}.`);
   }
   const deliveryBlock = deliveryVoidBlock(context.sqlite, SALES_FULFILMENT, invoiceId);
   if (deliveryBlock) throw new Error(deliveryBlock.message);
@@ -1548,7 +1575,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void");
     assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate);
     const due = overdueVatReturn(context.sqlite, invoice.taxDate, getBusinessTodayIso());
-    if (due) throw new Error(`The VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed. Use ${CANCEL_OR_CORRECT} on ${invoice.invoiceNumber} for a credit note.`);
+    if (due) throw new Error(`The VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed. Use ${REFUND_OR_CANCEL} on ${invoice.invoiceNumber} for a credit note.`);
     keepVersion(context.sqlite, { type: "sales_invoice", id: invoiceId, action: "voided", reason: options.reason });
     removePosting(context.sqlite, "sales_invoice", invoiceId);
     context.sqlite
@@ -1605,6 +1632,7 @@ function buildInvoiceInputFromRecord(
       itemId: line.itemId ?? "",
       description: line.description,
       ...formattedDescription(line),
+      ...linePartInput(line, minorUnit),
       quantity: quantityMicrosToInput(line.quantityMicros),
       unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
       discountType: (line.discountType ?? "none") as any,
@@ -1677,6 +1705,7 @@ import type { BatchActionResult } from "@/modules/shared/batch";
 import { getBusinessTodayIso, minorToDecimalString, formatDate } from "@/core/format";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { linePartInput } from "@/modules/documents/line-part";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 
 export function batchPostInvoices(
@@ -1757,8 +1786,8 @@ export function batchVoidInvoices(businessId: string, userId: string, invoiceIds
         result.errors.push({ id, number: record.invoice.invoiceNumber, error: "Only posted invoices can be voided. Delete drafts instead." });
         continue;
       }
-      // Here nobody is asked whether the customer has the invoice, as Cancel or correct does.
-      if (wasEmailed(getBusinessDb(businessId, userId).sqlite, id)) throw new Error(`It was emailed to the customer. Use ${CANCEL_OR_CORRECT} on ${record.invoice.invoiceNumber}.`);
+      // Here nobody is asked whether the customer has the invoice, as Refund or cancel does.
+      if (wasEmailed(getBusinessDb(businessId, userId).sqlite, id)) throw new Error(`It was emailed to the customer. Use ${REFUND_OR_CANCEL} on ${record.invoice.invoiceNumber}.`);
       voidInvoice(businessId, userId, id);
       result.successCount++;
     } catch (err) {

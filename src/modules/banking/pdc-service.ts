@@ -1,3 +1,5 @@
+import { shownNumberSql } from "@/lib/document-name";
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { randomUUID } from "node:crypto";
@@ -138,7 +140,7 @@ const PDC_SELECT = `
         c.name AS customer_name,
         s.name AS supplier_name,
         ba.name AS bank_account_name,
-        COALESCE(si.invoice_number, pi.internal_number) AS invoice_number,
+        COALESCE(${shownNumberSql("si.invoice_number")}, ${purchaseDocumentNameSql("pi")}) AS invoice_number,
         COALESCE(r.receipt_number, sp.payment_number) AS settlement_number,
         (${LEGACY_SQL("p.id")}) AS is_legacy
       FROM post_dated_cheques p
@@ -312,7 +314,7 @@ export function getPdcMaturitySummary(
  */
 function resolveChequeInput(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], input: ReturnType<typeof pdcInputSchema.parse>, linkedNow: string | null = null, accountNow: string | null = null) {
   const bankAccount = sqlite
-    .prepare("SELECT id, name, ledger_account_id, currency_code, is_active FROM bank_accounts WHERE id = ?")
+    .prepare("SELECT id, name, ledger_account_id, currency_code, is_active FROM bank_accounts WHERE id = ? AND is_owner = 0")
     .get(input.bankAccountId) as
     | { id: string; name: string; ledger_account_id: string; currency_code: string; is_active: number }
     | undefined;

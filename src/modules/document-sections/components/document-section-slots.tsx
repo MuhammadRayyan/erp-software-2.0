@@ -1,5 +1,8 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useOptionalFieldsAsTickBoxes } from "@/components/optional-fields-provider";
 import * as React from "react";
 import { useWatch, type Control, type FieldValues, type UseFormGetValues, type UseFormSetValue } from "react-hook-form";
 import { toast } from "@/lib/toast";
@@ -67,6 +70,13 @@ function PlacedSections({ control, placement, focusId, read, onChange, onAdd, im
   );
 }
 
+/** What stands behind "More": shown once it is open, or when the document has any of it. */
+function Written({ control, open, otherwise = null, children }: { control: Control<FieldValues>; open: boolean; otherwise?: React.ReactNode; children: React.ReactNode }) {
+  const sections = useWatch({ control, name: "contentSections", disabled: open }) as ContentSection[] | undefined;
+  const terms = useWatch({ control, name: "termsSections", disabled: open }) as DocumentTermsSection[] | undefined;
+  return open || sections?.length || terms?.length ? children : otherwise;
+}
+
 function PlacedTerms({ control, options, onChange }: { control: Control<FieldValues>; options: TermsSectionOption[]; onChange: (next: DocumentTermsSection[]) => void }) {
   const value = (useWatch({ control, name: "termsSections" }) ?? []) as DocumentTermsSection[];
   return <TermsSectionsEditor options={options} value={value} onChange={onChange} />;
@@ -83,9 +93,14 @@ export function useDocumentSectionSlots<TFieldValues extends FieldValues>(form: 
   setValue: UseFormSetValue<TFieldValues>;
   getValues: UseFormGetValues<TFieldValues>;
   termsOptions: TermsSectionOption[];
+  /** On papers we only record: sections, pictures and terms show after "More", or when there are any. */
+  behindMore?: boolean;
 }) {
   // The two lists are the same in every document's form.
   const { control, setValue, getValues } = form as unknown as { control: Control<FieldValues>; setValue: UseFormSetValue<FieldValues>; getValues: UseFormGetValues<FieldValues> };
+  const asTickBoxes = useOptionalFieldsAsTickBoxes();
+  const [more, setMore] = React.useState(false);
+  const open = more || !form.behindMore || !asTickBoxes;
   const [focusId, setFocusId] = React.useState<string | null>(null);
   /** The sections with every change so far, also one that is not drawn yet (a picture just added, a letter typed). */
   const read = () => tablesAsFormattedText((getValues("contentSections") ?? []) as ContentSection[]);
@@ -113,8 +128,8 @@ export function useDocumentSectionSlots<TFieldValues extends FieldValues>(form: 
   return {
     /** Why the document can't be saved just now, or null: pictures still on their way in would be left out. */
     busy: uploading ? "Images are still being added. Save again when they are in." : null,
-    beforeLines: <PlacedSections {...placed} placement="above" />,
-    afterLines: <PlacedSections {...placed} placement="below" />,
-    termsEditor: <PlacedTerms control={control} options={form.termsOptions} onChange={(next) => setValue("termsSections", next, { shouldDirty: true })} />,
+    beforeLines: <Written control={control} open={open} otherwise={<Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => setMore(true)}><ChevronDown className="size-4" /> More</Button>}><PlacedSections {...placed} placement="above" /></Written>,
+    afterLines: <Written control={control} open={open}><PlacedSections {...placed} placement="below" /></Written>,
+    termsEditor: <Written control={control} open={open}><PlacedTerms control={control} options={form.termsOptions} onChange={(next) => setValue("termsSections", next, { shouldDirty: true })} /></Written>,
   };
 }

@@ -1,5 +1,7 @@
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { EditLockNotice } from "@/components/documents/held-fields";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
+import { TOLD_NOTHING } from "@/modules/documents/engine/job-documents";
 import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
@@ -23,6 +25,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { linePartInput } from "@/modules/documents/line-part";
 import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 
 export default async function EditPurchaseInvoicePage({ params }: { params: Promise<{ businessId: string; invoiceId: string }> }) {
@@ -56,7 +59,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
         businessId={businessId}
         items={[
           { label: "Purchase invoices", href: `/b/${businessId}/purchases/invoices` },
-          { label: record.invoice.internalNumber, href: `/b/${businessId}/purchases/invoices/${invoiceId}` },
+          { label: purchaseDocumentName(record.invoice), href: `/b/${businessId}/purchases/invoices/${invoiceId}` },
           { label: "Edit" },
         ]}
       />
@@ -79,7 +82,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
         currencies={currencySettings.currencies.filter((currency) => currency.is_active || currency.code === record.invoice.currencyCode).map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit }))}
         rates={currencySettings.rates.map((rate) => ({ id: rate.id, currencyCode: rate.currency_code, rateDate: rate.rate_date, rateToBase: rate.rate_to_base, source: rate.source, sourceReference: rate.source_reference }))}
         initial={{
-          version: recordVersion(businessId, user.id, "purchase_invoices", invoiceId),
+          version: recordVersion(businessId, user.id, "purchase_invoices", invoiceId), known: TOLD_NOTHING,
           // Preview totals with the VAT method the posted document was calculated with (D3).
           ...({ calculationVersion: record.invoice.documentStatus === "posted" ? record.invoice.calculationVersion : 2 } as object),
           currencyCode: record.invoice.currencyCode,
@@ -103,7 +106,8 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
             itemId: line.itemId ?? "",
             description: line.description,
             ...formattedDescription(line),
-            quantity: quantityMicrosToInput(line.quantityMicros),
+            ...linePartInput(line, minorUnit),
+          quantity: quantityMicrosToInput(line.quantityMicros),
             unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
             discountType: line.discountType ?? "none",
             discountValue: line.discountValue ?? "0",

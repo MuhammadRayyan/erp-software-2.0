@@ -303,9 +303,6 @@ export function ReconciliationWorkspace({
                         <DetourLink href={recordHref}><Plus className="size-3.5" /> Payment</DetourLink>
                       </Button>
                     )}
-                    <Button press permission="create" asChild size="sm" variant="secondary">
-                      <DetourLink href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}&statementLineId=${selectedLine.id}`}><Plus className="size-3.5" /> Bank transaction</DetourLink>
-                    </Button>
                     <Button press permission="edit" size="sm" variant="ghost" disabled={pending}
                       onClick={() => run(() => ignoreStatementLineAction(businessId, accountId, selectedLine.id), "Line ignored", true, { lineId: selectedLine.id, done: "Line taken back" })}>
                       <X className="size-3.5" /> Ignore

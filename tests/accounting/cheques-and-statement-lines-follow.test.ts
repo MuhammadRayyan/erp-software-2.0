@@ -82,6 +82,7 @@ const cheque = (side: Side, invoiceId: string, amount: string) => cheques.create
 /** A received cheque goes to the bank; one of ours just waits until it is paid. */
 const deposit = (side: Side, id: string) => { if (side === "sales") cheques.depositPdc(b, user, id, ago(10)); };
 const chequeNow = (id: string) => cheques.getPdc(b, user, id)!;
+const invoiceOf = (id: string) => sqlite.prepare("SELECT COALESCE(sales_invoice_id, purchase_invoice_id) FROM post_dated_cheques WHERE id = ?").pluck().get(id);
 const correct = (side: Side, id: string) => cancelOrCorrectInvoice(b, user, side, id, { choice: "copy", way: "void", reason: "Wrong text" }).copyId!;
 
 for (const side of ["sales", "purchases"] as const) {
@@ -98,7 +99,7 @@ for (const side of ["sales", "purchases"] as const) {
     assert.ok(!plan.outcomes.filter((entry) => entry.choice === "cancel").some((entry) => entry.lines.join(" ").includes("Cheque")));
 
     const copy = correct(side, id);
-    assert.deepEqual([held, deposited, cancelled].map((entry) => chequeNow(entry).invoiceNumber), [number(copy), number(copy), number(copy)]);
+    assert.deepEqual([held, deposited, cancelled].map((entry) => invoiceOf(entry)), [copy, copy, copy]);
     assert.match(sqlite.prepare("SELECT summary FROM activity_logs WHERE entity_id = ? ORDER BY rowid DESC LIMIT 1").pluck().get(held) as string, new RegExp(`from ${number(id)} to its corrected copy ${number(copy)}`));
     // The held one can still be corrected while the copy is a draft.
     cheques.updatePdc(b, user, held, { ...chequeInput(side, copy, "110") } as never);
@@ -140,12 +141,12 @@ for (const side of ["sales", "purchases"] as const) {
     assert.equal(chequeNow(clears).status, "cleared");
     assert.equal(getCreditState(sqlite, party, "payment", chequeNow(clears).settlementId!)!.unallocatedMinor, 31_500, "the money waits as credit");
     remove(copy);
-    assert.deepEqual([clears, waits].map((entry) => chequeNow(entry).invoiceNumber), [number(id), number(id)]);
+    assert.deepEqual([clears, waits].map((entry) => invoiceOf(entry)), [id, id]);
   });
 }
 
 for (const side of ["sales", "purchases"] as const) {
-  const { make, post, remove, number, config } = sides[side];
+  const { make, post, remove, config } = sides[side];
   const again = (id: string) => { if (side === "sales") cheques.depositPdc(b, user, id, ago(4)); else cheques.reopenPdc(b, user, id); };
   const open = (id: string) => getOpenState(sqlite, config, id)!.foreign_open_minor;
 
@@ -157,7 +158,7 @@ for (const side of ["sales", "purchases"] as const) {
     const lines = getCancelPlan(b, user, side, id).outcomes.find((entry) => entry.choice === "copy" && entry.way === "void")!.lines;
     assert.ok(lines.includes(`Cheque ${chequeNow(failed).pdcNumber} goes to the copy.`), lines.join(" "));
     const copy = correct(side, id);
-    assert.deepEqual([chequeNow(failed).invoiceNumber, chequeNow(failed).status], [number(copy), "bounced"]);
+    assert.deepEqual([invoiceOf(failed), chequeNow(failed).status], [copy, "bounced"]);
     post(copy);
     again(failed);
     cheques.clearPdc(b, user, failed, ago(3));
@@ -168,7 +169,7 @@ for (const side of ["sales", "purchases"] as const) {
     deposit(side, back);
     cheques.bouncePdc(b, user, back, "No funds", ago(9));
     remove(correct(side, second));
-    assert.equal(chequeNow(back).invoiceNumber, number(second), "a deleted copy gives it back");
+    assert.equal(invoiceOf(back), second, "a deleted copy gives it back");
   });
 
   test(`${side}: a cheque paid before the invoice was corrected follows once its money is taken back`, () => {
@@ -179,15 +180,16 @@ for (const side of ["sales", "purchases"] as const) {
     for (const entry of [paid, other]) cheques.clearPdc(b, user, entry, ago(8));
     // Something is received on it, so a credit note cancels the sales invoice.
     const first = cancelOrCorrectInvoice(b, user, side, id, { choice: "copy", way: side === "sales" ? "note" : "void", reason: "Wrong text" }).copyId!;
-    assert.equal(chequeNow(paid).invoiceNumber, number(id), "paid, it stays with what it paid");
+    assert.equal(invoiceOf(paid), id, "paid, it stays with what it paid");
     post(first);
-    const copy = correct(side, first);
+    // The money is on that copy now, so a credit note cancels it as well.
+    const copy = side === "sales" ? cancelOrCorrectInvoice(b, user, side, first, { choice: "copy", way: "note", reason: "Wrong text" }).copyId! : correct(side, first);
     const voidPaid = (entry: string) => (side === "sales" ? voidReceipt : voidSupplierPayment)(b, user, chequeNow(entry).settlementId!);
     voidPaid(paid);
-    assert.equal(chequeNow(paid).invoiceNumber, number(copy), "the copy of the copy");
-    const otherInvoice = chequeNow(other).invoiceNumber;
+    assert.equal(invoiceOf(paid), copy, "the copy of the copy");
+    const otherInvoice = invoiceOf(other);
     voidPaid(other);
-    assert.equal(chequeNow(other).invoiceNumber, otherInvoice, "nothing to follow");
+    assert.equal(invoiceOf(other), otherInvoice, "nothing to follow");
     post(copy);
     cheques.clearPdc(b, user, paid, ago(3));
     assert.equal(open(copy), 0);

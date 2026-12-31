@@ -160,7 +160,7 @@ export function purchaseProformaBillInput(businessId: string, userId: string, pr
   return { record, orderId: order ? order.order.id : null, part, notice, amountsIncludeTax: Boolean((order?.order ?? record.proforma).amountsIncludeTax) };
 }
 
-/** Where the bill dialog stands (see `salesProformaInvoicingBasis`). */
+/** Where its bill stands (see `salesProformaInvoicingBasis`). */
 export function purchaseProformaInvoicingBasis(businessId: string, userId: string, record: NonNullable<ReturnType<typeof getPurchaseProforma>>) {
   const { order, notice } = liveOrder(businessId, userId, record.proforma);
   const { proforma } = record;
@@ -168,14 +168,10 @@ export function purchaseProformaInvoicingBasis(businessId: string, userId: strin
   const start = (copied: boolean, remainingMinor: number) => proformaStartChoice(asked, proforma.requestSubtotalMinor, { copied, remainingMinor });
   if (order) {
     const copied = order.relatedInvoices.some((invoice) => invoice.id === proforma.purchaseInvoiceId && invoice.payment_status !== "debited");
-    return { noun: "order", amounts: order.invoicing.amounts, amountsIncludeTax: order.order.amountsIncludeTax, notice, invoices: [], copied, start: start(copied, order.invoicing.remainingMinor) };
+    return { noun: "order", order: order.order, amounts: order.invoicing.amounts, amountsIncludeTax: order.order.amountsIncludeTax, notice, invoices: [], copied, start: start(copied, order.invoicing.remainingMinor) };
   }
   const { invoicing, invoices, copied } = getProformaInvoicing(getBusinessDb(businessId, userId).sqlite, PURCHASE_ORDER_SIDE, proforma.id);
-  return { noun: "pro forma", amounts: invoicing.amounts, amountsIncludeTax: proforma.amountsIncludeTax, notice, invoices, copied, start: start(copied, invoicing.remainingMinor) };
-}
-
-export function previewBillFromPurchaseProforma(businessId: string, userId: string, proformaId: string, choice: OrderInvoiceChoice) {
-  return purchaseProformaBillInput(businessId, userId, proformaId, choice).part.preview;
+  return { noun: "pro forma", order: null, amounts: invoicing.amounts, amountsIncludeTax: proforma.amountsIncludeTax, notice, invoices, copied, start: start(copied, invoicing.remainingMinor) };
 }
 
 /** Supplier pro formas made for a purchase order or quote, or copied to a purchase invoice (shown there). */

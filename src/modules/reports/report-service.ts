@@ -1,8 +1,9 @@
 import { DOCUMENT_NUMBER_SQL } from "@/modules/accounting/services/document-number-sql";
 import { LINE_WORDS_SQL } from "@/modules/accounting/services/journal-words-sql";
+import { maySeePay, onePayrollRow, PAYROLL_DAY } from "@/modules/accounting/services/payroll-privacy";
 import { addMinor, sumMinorRatios } from "@/modules/accounting/calculations/money";
 import { getPayablesAging, getReceivablesAging, openInvoicesToday } from "./aging-service";
-import { listCashAllocations, type CashAllocationRow } from "./cash-basis";
+import { listCashAllocations, movedMoneySql, type CashAllocationRow } from "./cash-basis";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { sectionOfAccount } from "@/modules/accounting/chart-layout";
@@ -109,12 +110,19 @@ export type LedgerRow = {
   party_name: string | null;
 };
 
-/** The lines of the ledger by date, up to today without an end date. */
-export function getGeneralLedger(businessId: string, userId: string, filters: LedgerFilters) {
+/** Payroll of a day on an account in one line, for whoever may not see what each person earns. */
+const payrollOfADay = (rows: LedgerRow[]): LedgerRow => ({
+  ...rows[0], journal_entry_id: `${PAYROLL_DAY}-${rows[0].date}`, entry_number: "", source_type: PAYROLL_DAY, source_id: "", position: 0,
+  description: "", reference: null, party_name: null,
+  debit_minor: addMinor(rows.map((row) => row.debit_minor)), credit_minor: addMinor(rows.map((row) => row.credit_minor)),
+});
+
+/** The lines of the ledger by date, up to today without an end date; `only`: of these entries. */
+export function getGeneralLedger(businessId: string, userId: string, filters: LedgerFilters, only?: ReadonlySet<string>) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const { from, where, params } = ledgerScope(filters);
   const opening = getLedgerOpenings(businessId, userId, filters);
-  const rows = sqlite
+  const all = sqlite
     .prepare(`
       WITH ${ENTRY_PARTIES_CTE}
       SELECT je.id AS journal_entry_id, je.entry_number, je.date, je.source_type,
@@ -129,6 +137,10 @@ export function getGeneralLedger(businessId: string, userId: string, filters: Le
       ORDER BY je.date, je.entry_number, jl.position
     `)
     .all({ ...params, dateFrom: validIsoDate(filters.dateFrom) ?? "0000-01-01", dateTo: reportEnd(filters.dateTo, filters.dateFrom) }) as LedgerRow[];
+  const asked = only ? all.filter((row) => only.has(row.journal_entry_id)) : all;
+  // Put together before the balances are worked out: a balance in between would tell the amounts.
+  const rows = maySeePay(businessId, userId) ? asked
+    : onePayrollRow(asked, (row) => ({ sourceType: row.source_type, key: `${row.date}:${row.account_id}` }), payrollOfADay);
   const running = new Map(opening);
   return rows.map((row) => {
     const naturalDebit = row.account_type === "asset" || row.account_type === "expense";
@@ -402,7 +414,7 @@ export function getProfitAndLoss(
           AND EXISTS (
             SELECT 1 FROM journal_lines jl_cash
             INNER JOIN accounts a_cash ON a_cash.id = jl_cash.account_id
-            WHERE jl_cash.journal_entry_id = je.id AND a_cash.subtype IN ('bank', 'cash')
+            WHERE jl_cash.journal_entry_id = je.id AND ${movedMoneySql("a_cash")}
           )
         WHERE a.type IN ('income', 'expense')
         GROUP BY a.id

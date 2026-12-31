@@ -148,7 +148,7 @@ test("an advance bill, then all goods: only the rest is offered, and stock keeps
   const orderId = newOrder([{ itemId: pumps, description: "Pumps", quantity: "10", unitPrice: "100" }]);
   billOrder(orderId, "50");
   const receiptId = receive({ orderId }, []);
-  assert.deepEqual(linesOf(receiptId), [["10", "50.00"]], "the received quantity, at what the advance left of the price");
+  assert.deepEqual(linesOf(receiptId), [["10", "100.00"]], "the received quantity at the agreed price; the advance comes off as already invoiced");
   assert.equal(noticeOf(receiptId), `${order(orderId).order.orderNumber}: AED 500.00 of these goods is already invoiced.`);
   billReceipt(receiptId);
   assert.deepEqual(status(orderId), ["closed", "invoiced", 100_000, 100_000]);
@@ -165,12 +165,12 @@ test("an advance bill, then all goods: only the rest is offered, and stock keeps
   billReceipt(last);
   assert.deepEqual([status(parts)[0], stockValue(pumps), gap()], ["closed", 200_000, start]);
 
-  // One unit: the rest is one unit at half the price, which is not what it cost.
+  // One unit: half of it is already invoiced, which is not what it cost.
   const machine = newItem("Machine");
   const single = newOrder([{ itemId: machine, description: "Machine", quantity: "1", unitPrice: "1000" }]);
   billOrder(single, "50");
   const machineIn = receive({ orderId: single }, []);
-  assert.deepEqual(linesOf(machineIn), [["1", "500.00"]]);
+  assert.deepEqual(linesOf(machineIn), [["1", "1000.00"]]);
   const billId = billReceipt(machineIn);
   assert.deepEqual([stockValue(machine), gap()], [100_000, start], "not halved");
   assert.match(lastActivity(billId), new RegExp(`stock value of goods receipt ${numberOf(machineIn)} not changed \\(difference AED -500\\.00\\): part of its order was billed in advance$`));
@@ -182,7 +182,7 @@ test("an advance bill, then all goods: only the rest is offered, and stock keeps
   const [a, b] = [newItem("A"), newItem("B")];
   const mixed = newOrder([{ itemId: a, description: "A", quantity: "10" }, { itemId: b, description: "B", quantity: "10" }]);
   billOrder(mixed, "50");
-  assert.deepEqual(linesOf(receive({ orderId: mixed }, [undefined as never, null])), [["10", "5.00"]]);
+  assert.deepEqual(linesOf(receive({ orderId: mixed }, [undefined as never, null])), [["10", "10.00"]]);
 });
 
 test("another price on goods already received and billed never lowers the next receipt's bill", () => {
@@ -462,7 +462,7 @@ test("a draft bill can be edited, posted and deleted; posted it is locked, and v
   assert.equal(bills.postPurchaseInvoiceDoc(businessId, userId, billId), "posted");
   assert.deepEqual([stockValue(item), gap()], [2_400, start]);
   assert.equal(pluck("SELECT unit_cost_minor FROM goods_receipt_lines WHERE goods_receipt_id = ?", receiptId), 1_200);
-  const lock = `Goods receipt ${numberOf(receiptId)} moved stock for this purchase invoice. Only the due date, reference and wording can be changed. For the rest, make a corrected copy with Cancel or correct.`;
+  const lock = `Goods receipt ${numberOf(receiptId)} moved stock for this purchase invoice. Only the due date, reference and wording can be changed. For the rest, make a corrected copy with Refund or cancel.`;
   assert.equal(bills.getPurchaseInvoice(businessId, userId, billId)!.editLock?.text, lock);
   assert.throws(() => bills.savePurchaseInvoice(businessId, userId, billInput(billId, { lines: formOfLines("13") }), "post", billId), { message: lock });
 
@@ -623,7 +623,7 @@ test("10 received at 40, 15 delivered, billed at 55: nothing left on the invento
   const second = billReceipt(receiptId, "post", at("30"));
   assert.deepEqual([booked(second, INVENTORY), booked(second, COST), differences(second), gap()], [40_000, -10_000, [-10_000], start]);
 
-  // Cancel or correct: the copy at another price books its own difference.
+  // Refund or cancel: the copy at another price books its own difference.
   const copyId = cancelOrCorrectInvoice(businessId, userId, "purchases", second, { choice: "copy", way: "void", reason: "Price" }).copyId!;
   bills.savePurchaseInvoice(businessId, userId, billInput(copyId, { ...at50(copyId), supplierInvoiceNumber: `SI-${++billNo}` }), "post", copyId);
   assert.deepEqual([booked(second, INVENTORY), booked(second, COST)], [0, 0]);
@@ -725,7 +725,7 @@ test("a bill debited in full still holds the receipt until it is void; the list 
   // A debit note takes nothing off the inventory account: a second bill would count the goods twice.
   const note = debit("100");
   assert.deepEqual(offered(), [false, false]);
-  assert.throws(() => goodsReceiptBillInput(businessId, userId, receiptId), { message: `Goods receipt ${numberOf(receiptId)} is already on purchase invoice ${billNumber(billId)}. Use Cancel or correct on that invoice first.` });
+  assert.throws(() => goodsReceiptBillInput(businessId, userId, receiptId), { message: `Goods receipt ${numberOf(receiptId)} is already on purchase invoice ${billNumber(billId)}. Use Refund or cancel on that invoice first.` });
   debitNotes.voidDebitNote(businessId, userId, note);
   bills.voidPurchaseInvoice(businessId, userId, billId);
   assert.deepEqual(offered(), [true, true]);

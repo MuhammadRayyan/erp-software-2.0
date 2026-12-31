@@ -1,5 +1,8 @@
 import "server-only";
 
+import { shownNumberSql } from "@/lib/document-name";
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
+import { supplierPaperNameSql } from "@/modules/documents/record-names";
 import type Database from "better-sqlite3";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
 import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
@@ -159,10 +162,10 @@ export function proformaLinks(sqlite: Sqlite, side: ProformaSide, header: { orde
     ? (sqlite.prepare(`SELECT id, order_number AS number, ${side.order.statusColumn} AS status FROM ${side.order.table} WHERE id = ?`).get(header.orderId) as ProformaLinks["order"] | undefined) ?? null
     : null;
   const quote = header.quoteId
-    ? (sqlite.prepare(`SELECT id, quote_number AS number, document_status AS status FROM ${side.quote.table} WHERE id = ?`).get(header.quoteId) as ProformaLinks["quote"] | undefined) ?? null
+    ? (sqlite.prepare(`SELECT id, ${side.quote.table === "purchase_quotes" ? supplierPaperNameSql("purchase_quotes", "quote_number") : "quote_number"} AS number, document_status AS status FROM ${side.quote.table} WHERE id = ?`).get(header.quoteId) as ProformaLinks["quote"] | undefined) ?? null
     : null;
   const invoice = header.invoiceId
-    ? (sqlite.prepare(`SELECT id, ${side.invoice.numberColumn} AS number, document_status AS status FROM ${side.invoice.table} WHERE id = ?`).get(header.invoiceId) as ProformaLinks["invoice"] | undefined) ?? null
+    ? (sqlite.prepare(`SELECT id, ${side.invoice.table === "purchase_invoices" ? purchaseDocumentNameSql("purchase_invoices") : shownNumberSql("invoice_number")} AS number, document_status AS status FROM ${side.invoice.table} WHERE id = ?`).get(header.invoiceId) as ProformaLinks["invoice"] | undefined) ?? null
     : null;
   return { order, quote, invoice };
 }
@@ -170,7 +173,7 @@ export function proformaLinks(sqlite: Sqlite, side: ProformaSide, header: { orde
 /** Pro formas made for an order or a quote, or copied to an invoice (shown there for reference), oldest first. */
 export function listProformasFor(sqlite: Sqlite, side: ProformaSide, link: "order" | "quote" | "invoice", documentId: string) {
   const column = side[link].column;
-  return sqlite.prepare(`SELECT id, proforma_number, proforma_date, document_status, request_mode, request_value, request_total_minor, total_minor, currency_code
+  return sqlite.prepare(`SELECT id, ${side.table === "purchase_proformas" ? supplierPaperNameSql("purchase_proformas", "proforma_number") : "proforma_number"} AS proforma_number, proforma_date, document_status, request_mode, request_value, request_total_minor, total_minor, currency_code
       FROM ${side.table} WHERE ${column} = ? AND document_status <> 'cancelled' ORDER BY proforma_date, created_at`).all(documentId) as {
     id: string; proforma_number: string; proforma_date: string; document_status: string; request_mode: ProformaRequestMode; request_value: string;
     request_total_minor: number; total_minor: number; currency_code: string;
@@ -189,10 +192,12 @@ export function forgetInvoiceOfAnotherParty(sqlite: Sqlite, side: ProformaSide, 
 
 /**
  * A pro forma was copied to an invoice: it remembers that invoice ("copied
- * to", the last copy wins) and nothing else changes; it stays issued.
+ * to", the last copy wins) and nothing else changes; it stays issued. Each
+ * invoice remembers the pro forma, so that its parts are counted together.
  */
 export function linkProformaToInvoice(sqlite: Sqlite, side: ProformaSide, proformaId: string, invoiceId: string) {
   sqlite.prepare(`UPDATE ${side.table} SET ${side.invoice.column} = ?, updated_at = ? WHERE id = ?`).run(invoiceId, new Date().toISOString(), proformaId);
+  sqlite.prepare(`UPDATE ${side.invoice.table} SET ${side.table === "sales_proformas" ? "sales_proforma_id" : "purchase_proforma_id"} = ? WHERE id = ?`).run(proformaId, invoiceId);
 }
 
 /** An invoice is deleted: the pro formas copied to it forget it (they are otherwise untouched). */

@@ -16,7 +16,7 @@ export const createdSupplier = (id: string, values: SupplierInput) => ({
   isActive: true,
   paymentTermsDays: Number(values.paymentTermsDays ?? 0),
   paymentTermsId: values.paymentTermsId || null,
-  defaultCurrencyCode: null,
+  defaultCurrencyCode: values.defaultCurrencyCode || null,
   countryCode: values.countryCode?.trim() || null,
   trn: values.trn?.trim() || null,
 });

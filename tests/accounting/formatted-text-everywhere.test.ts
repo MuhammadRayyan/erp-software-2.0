@@ -128,7 +128,7 @@ test("sales: quote, revision, order, pro forma, invoice, credit note and deliver
   check.invoice("the same, posted from its page", part);
   check.invoice("the rest of the order", id(salesOrders.createInvoiceFromSalesOrder(businessId, userId, second, { mode: "remaining" })));
 
-  const invoiceId = id(invoices.createInvoice(businessId, userId, { ...fromQuote, invoiceDate: today, dueDate: today, lines: prefill.invoiceLinesFromOrder(quote.lines, "AED", 2, { field: "salesAccountId", id: SALES }, VAT) } as never, "post"));
+  const invoiceId = id(invoices.createInvoice(businessId, userId, { ...fromQuote, invoiceDate: today, dueDate: today, lines: prefill.orderLinesFromQuote(quote.lines, "AED", 2, VAT).map((line) => ({ ...line, salesAccountId: SALES })) } as never, "post"));
   check.invoice("invoice from a quote", invoiceId);
   prints("sales-invoice", invoiceId);
   check.invoice("copy of an invoice", id(invoices.duplicateInvoice(businessId, userId, invoiceId)));

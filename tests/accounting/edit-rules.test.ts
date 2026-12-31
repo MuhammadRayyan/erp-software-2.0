@@ -5,7 +5,7 @@ import test, { afterEach } from "node:test";
 // What can still be changed on a posted document. A closed period, a finalized
 // VAT return and received stock hold the figures, not the due date, reference
 // and wording; a delivery note or goods receipt without stock is held by none
-// of them. And the void in the lists says no where Cancel or correct would ask.
+// of them. And the void in the lists says no where Refund or cancel would ask.
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
@@ -146,7 +146,7 @@ for (const side of ["sales", "purchases"] as const) {
     assert.equal(get(side, id).editLock, null);
     assert.equal(get(side, id).paymentStatus, "overdue");
     setFinancialLockDate(b, u, lockedTo);
-    const lock = `${closedText} ${HELD} For the rest, use Cancel or correct.`;
+    const lock = `${closedText} ${HELD} For the rest, use Refund or cancel.`;
     assert.deepEqual(get(side, id).editLock, { text: lock, held: ["party", "dates", "lines", "goods", "accounts", "projects"] });
 
     const before = ledger();
@@ -180,7 +180,7 @@ for (const side of ["sales", "purchases"] as const) {
   test(`${side}: a finalized VAT return holds party, dates, amounts and VAT, not accounts and projects, and keeps its rows`, () => {
     const id = post(side);
     taxLock(lockedTo);
-    const held = `Its VAT return is finalized, so the ${side === "sales" ? "customer" : "supplier"}, dates, amounts and VAT stay. To change those, reopen the VAT period or use Cancel or correct.`;
+    const held = `Its VAT return is finalized, so the ${side === "sales" ? "customer" : "supplier"}, dates, amounts and VAT stay. To change those, reopen the VAT period or use Refund or cancel.`;
     assert.deepEqual(get(side, id).editLock, { text: held, held: ["party", "dates", "lines", "goods"] });
     const emirate = pluck("SELECT default_supply_emirate FROM business_tax_settings WHERE id = 'default'");
     sqlite.prepare("UPDATE business_tax_settings SET default_supply_emirate = ? WHERE id = 'default'").run(emirate === "sharjah" ? "dubai" : "sharjah");
@@ -268,10 +268,10 @@ test("an e-invoice that was sent still locks everything", () => {
   const id = post("sales", undefined, { invoiceDate: today, dueDate: today });
   sqlite.prepare("DELETE FROM einvoice_documents WHERE source_id = ?").run(id);
   sqlite.prepare("INSERT INTO einvoice_documents (id, source_type, source_id, document_type, uuid, specification_version, status, created_at, updated_at) VALUES (?, 'sales_invoice', ?, 'invoice', ?, '1.0.5', 'Accepted', ?, ?)").run(randomUUID(), id, randomUUID(), today, today);
-  assert.throws(() => edit("sales", id, undefined, { invoiceDate: today, dueDate: day(9) }), /Delivered as an e-invoice\. To change it: Cancel or correct\./);
+  assert.throws(() => edit("sales", id, undefined, { invoiceDate: today, dueDate: day(9) }), /Delivered as an e-invoice\. To change it: Refund or cancel\./);
 });
 
-test("the void in the lists leaves emailed and paid invoices to Cancel or correct", () => {
+test("the void in the lists leaves emailed and paid invoices to Refund or cancel", () => {
   const [plain, emailed, failed, paid] = [post("sales"), post("sales"), post("sales"), post("sales")];
   const mail = sqlite.prepare("INSERT INTO sent_emails (id, message_id, from_address, to_addresses, subject, body_html, body_text, status, related_entity_type, related_entity_id, created_by, created_at) VALUES (?, 'm', 'a@b.c', 'd@e.f', 's', '', '', ?, 'sales_invoice', ?, ?, ?)");
   mail.run(randomUUID(), "sent", emailed, u, new Date().toISOString());
@@ -279,11 +279,11 @@ test("the void in the lists leaves emailed and paid invoices to Cancel or correc
   createReceipt(b, u, { customerId, date: today, bankAccountId: BANK, amount: "5.00", allocations: [{ invoiceId: paid, amount: "5.00" }] } as never);
   const result = invoices.batchVoidInvoices(b, u, [plain, emailed, failed, paid]);
   assert.deepEqual([result.successCount, result.errors], [2, [
-    { id: emailed, number: nr(emailed), error: `It was emailed to the customer. Use Cancel or correct on ${nr(emailed)}.` },
-    { id: paid, number: nr(paid), error: `Receipts or credit are applied to it. Use Cancel or correct on ${nr(paid)}.` },
+    { id: emailed, number: nr(emailed), error: `It was emailed to the customer. Use Refund or cancel on ${nr(emailed)}.` },
+    { id: paid, number: nr(paid), error: `Receipts or credit are applied to it. Use Refund or cancel on ${nr(paid)}.` },
   ]]);
   const [free, partPaid] = [post("purchases"), post("purchases")];
   createSupplierPayment(b, u, { supplierId, date: today, bankAccountId: BANK, amount: "5.00", allocations: [{ invoiceId: partPaid, amount: "5.00" }] } as never);
   const answer = bills.batchVoidPurchaseInvoices(b, u, [free, partPaid]);
-  assert.deepEqual([answer.successCount, answer.errors], [1, [{ id: partPaid, number: nr(partPaid), error: `Payments or credit are applied to it. Use Cancel or correct on ${nr(partPaid)}.` }]]);
+  assert.deepEqual([answer.successCount, answer.errors], [1, [{ id: partPaid, number: nr(partPaid), error: `Payments or credit are applied to it. Use Refund or cancel on ${nr(partPaid)}.` }]]);
 });

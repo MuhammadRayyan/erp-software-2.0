@@ -1,12 +1,15 @@
+import { isDraftNumber } from "@/lib/document-name";
+import { paymentName } from "@/modules/documents/record-names";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
 import { DetourLink } from "@/components/detour-link";
+import { closedText } from "@/modules/settlement/closed-words";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { findChequeForSettlement } from "@/modules/banking/pdc-service";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
-import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getSupplierPayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { SettlementDocumentViewActions } from "@/components/documents/settlement-document-actions";
@@ -27,7 +30,8 @@ import { DocumentViewLayout } from "@/modules/document-templates/components/docu
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
-import { UnusedMoney, UsedFor } from "@/modules/settlement/party-credit-panel";
+import { UnusedMoney } from "@/modules/settlement/unused-money";
+import { UsedFor } from "@/modules/settlement/used-for";
 import { getSettlementEmailDefaults } from "@/modules/settlement/settlement-email";
 
 export default async function SupplierPaymentViewPage({ params }: {
@@ -102,26 +106,26 @@ export default async function SupplierPaymentViewPage({ params }: {
         businessId={businessId}
         items={[
           { label: "Payments", href: `/b/${businessId}/purchases/payments` },
-          { label: number },
+          { label: paymentName(String(payment.supplier_name)) },
         ]}
       />
       <PageHeader
         stacked
-        title={number}
-        titleClassName="tabular"
+        title={<>{paymentName("")}<DetourLink href={`/b/${businessId}/suppliers/${String(payment.supplier_id)}`} className="hover:text-primary hover:underline transition-colors">{String(payment.supplier_name)}</DetourLink></>}
         badges={<StatusBadge status={status} />}
         meta={<>
-          <p className="mt-2 font-medium">
-            <DetourLink href={`/b/${businessId}/suppliers/${String(payment.supplier_id)}`} className="hover:text-primary hover:underline transition-colors">
-              {String(payment.supplier_name)}
-            </DetourLink>
-          </p>
           <DocumentFactLine businessId={businessId} userId={user.id} kind="supplier-payment" id={paymentId} facts={facts} edits={record.edits}>
             {formatDate(String(payment.date))}
+            {!isDraftNumber(number) && number}
           </DocumentFactLine>
           <p className="money mt-3 text-xl font-semibold">
             {formatMoney(Number(payment.amount_minor), String(payment.currency_code))}
           </p>
+          {payment.closed_minor > 0 && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {closedText(payment.closed_as)} <span className="money">{formatMoney(payment.closed_minor, String(payment.currency_code))}</span>
+            </p>
+          )}
           {String(payment.currency_code) !== access.business.currency && (
             <p className="mt-1 text-sm text-muted-foreground">
               Bank {formatMoney(Number(payment.base_amount_minor), access.business.currency)} at 1 {String(payment.currency_code)} = {String(payment.exchange_rate_to_base)} {access.business.currency} · Exchange difference {formatMoney(Number(payment.realized_fx_amount_minor), access.business.currency)}
@@ -152,7 +156,7 @@ export default async function SupplierPaymentViewPage({ params }: {
         />
       </div>
 
-      {creditPanel && <UnusedMoney businessId={businessId} side="supplier" today={getBusinessTodayIso()} {...creditPanel} />}
+      {creditPanel && <UnusedMoney businessId={businessId} side="supplier" of={{ partyId: creditPanel.partyId, currencyCode: creditPanel.currencyCode, source: { kind: creditPanel.kind, sourceId: creditPanel.sourceId } }} minorUnit={creditPanel.minorUnit} unusedMinor={creditPanel.unallocatedMinor} canUse={creditPanel.canUse} />}
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}

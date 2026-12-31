@@ -5,6 +5,7 @@ import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { minorToDecimalString } from "@/core/format";
 import { normalizeDocumentDiscount } from "@/modules/accounting/calculations/document-pricing";
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
+import { linePartInput } from "@/modules/documents/line-part";
 import { pricedLinesToInput, type PricedLineInput, type StoredPricedLine } from "@/modules/documents/engine/document-prefill";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
 import { inForceSql, quoteFamilySql } from "@/modules/documents/engine/document-sql";
@@ -56,6 +57,8 @@ export type OrderSide = {
   invoices: string;
   invoiceNumber: "invoice_number" | "internal_number";
   invoiceOrder: string;
+  /** The pro forma an invoice was made from; those from before v99 are only named by the pro forma. */
+  invoiceProforma: "sales_proforma_id" | "purchase_proforma_id";
   /** The invoice's direct link to a quote (sales), else null. */
   quoteColumn: "quote_id" | null;
   invoiceLines: string;
@@ -72,14 +75,14 @@ export type OrderSide = {
 export const SALES_ORDER_SIDE: OrderSide = {
   orders: "sales_orders", orderStatus: "document_status", open: "active", done: "completed", doneByInvoicing: "completed_by_invoicing",
   orderLines: "sales_order_lines", orderLineOrder: "order_id", party: "customer_id", quote: { table: "sales_quotes", column: "sales_quote_id" },
-  invoices: "sales_invoices", invoiceNumber: "invoice_number", invoiceOrder: "sales_order_id", quoteColumn: "quote_id", invoiceLines: "sales_invoice_lines", invoiceLineInvoice: "invoice_id",
+  invoices: "sales_invoices", invoiceNumber: "invoice_number", invoiceOrder: "sales_order_id", invoiceProforma: "sales_proforma_id", quoteColumn: "quote_id", invoiceLines: "sales_invoice_lines", invoiceLineInvoice: "invoice_id",
   replaces: "replaces_invoice_id", notes: "sales_credit_notes", noteInvoice: "source_invoice_id", selfAssessable: false,
 };
 
 export const PURCHASE_ORDER_SIDE: OrderSide = {
   orders: "purchase_orders", orderStatus: "status", open: "issued", done: "closed", doneByInvoicing: "closed_by_invoicing",
   orderLines: "purchase_order_lines", orderLineOrder: "purchase_order_id", party: "supplier_id", quote: { table: "purchase_quotes", column: "purchase_quote_id" },
-  invoices: "purchase_invoices", invoiceNumber: "internal_number", invoiceOrder: "purchase_order_id", quoteColumn: null, invoiceLines: "purchase_invoice_lines", invoiceLineInvoice: "purchase_invoice_id",
+  invoices: "purchase_invoices", invoiceNumber: "internal_number", invoiceOrder: "purchase_order_id", invoiceProforma: "purchase_proforma_id", quoteColumn: null, invoiceLines: "purchase_invoice_lines", invoiceLineInvoice: "purchase_invoice_id",
   replaces: "replaces_invoice_id", notes: "debit_notes", noteInvoice: "purchase_invoice_id", selfAssessable: true,
 };
 
@@ -209,25 +212,29 @@ function invoicesForOrder(order: Pick<OrderHeaderRow, "currency_code" | "subtota
 
 const discountKind = (type: string | null) => (type === "percentage" || type === "fixed" ? type : "none");
 
+type LinesLeft = Pick<InvoicingContext, "leftPerLine" | "inParts">;
+
 /**
  * What is left on each order line, matching the counted invoices' lines to the
  * order's; null when they cannot be matched (another currency or VAT basis,
  * renamed lines, extra work), and an invoice is then shared over all lines.
+ * `inParts`: those invoices say that their lines are parts.
  */
-function linesLeftOnOrder(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow, orderLines: readonly (StoredPricedLine & { id: string })[], minorUnit: number, counted: readonly { id: string }[]) {
+function linesLeftOnOrder(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow, orderLines: readonly (StoredPricedLine & { id: string })[], minorUnit: number, counted: readonly { id: string }[]): LinesLeft {
   const invoices = sqlite.prepare(`SELECT si.id, si.currency_code, si.amounts_include_tax FROM ${side.invoices} si WHERE si.id IN (SELECT value FROM json_each(?))`)
     .all(JSON.stringify(counted.map((invoice) => invoice.id))) as { id: string; currency_code: string; amounts_include_tax: number }[];
-  if (invoices.some((invoice) => invoice.currency_code !== order.currency_code || Boolean(invoice.amounts_include_tax) !== Boolean(order.amounts_include_tax))) return null;
+  if (invoices.some((invoice) => invoice.currency_code !== order.currency_code || Boolean(invoice.amounts_include_tax) !== Boolean(order.amounts_include_tax))) return { leftPerLine: null, inParts: true };
   const invoiceLines = invoices.length
-    ? (sqlite.prepare(`SELECT item_id, description, quantity_micros, unit_price_minor, discount_type, discount_value FROM ${side.invoiceLines}
+    ? (sqlite.prepare(`SELECT item_id, description, quantity_micros, unit_price_minor, discount_type, discount_value, part_quantity_micros FROM ${side.invoiceLines}
         WHERE ${side.invoiceLineInvoice} IN (${invoices.map(() => "?").join(", ")})`).all(...invoices.map((invoice) => invoice.id)) as {
-        item_id: string | null; description: string; quantity_micros: number; unit_price_minor: number; discount_type: string | null; discount_value: string | null;
+        item_id: string | null; description: string; quantity_micros: number; unit_price_minor: number; discount_type: string | null; discount_value: string | null; part_quantity_micros: number | null;
       }[])
     : [];
-  return orderLinesLeft(
+  const leftPerLine = orderLinesLeft(
     orderLines.map((line) => ({ key: lineMatchKey(line.itemId, line.description), baseMinor: lineBaseMinor(line.quantityMicros, line.unitPriceMinor, discountKind(line.discountType), line.discountValue ?? "0", minorUnit) })),
     invoiceLines.map((line) => ({ key: lineMatchKey(line.item_id, line.description), baseMinor: lineBaseMinor(line.quantity_micros, line.unit_price_minor, discountKind(line.discount_type), line.discount_value ?? "0", minorUnit) })),
   );
+  return { leftPerLine, inParts: invoiceLines.some((line) => line.part_quantity_micros !== null) };
 }
 
 const amountsOf = (header: Pick<OrderHeaderRow, "subtotal_minor" | "total_minor" | "amounts_include_tax">) =>
@@ -369,13 +376,13 @@ export function orderInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, source: 
   return plannedInvoiceLinesInput(sqlite, { lineTable: side.orderLines, lineParent: side.orderLineOrder, selfAssessable: side.selfAssessable }, order, source, choice, {
     invoicing,
     minorUnit,
-    leftPerLine: linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit, invoices),
+    ...linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit, invoices),
   });
 }
 
 /** A document that is not an order: its tables, and that its purchase lines can be self-assessed. */
 type OtherDocument = { table: string; lineTable: string; lineParent: string; selfAssessable: boolean };
-type InvoicingContext = { invoicing: OrderInvoicing; minorUnit: number; leftPerLine: readonly number[] | null };
+type InvoicingContext = { invoicing: OrderInvoicing; minorUnit: number; leftPerLine: readonly number[] | null; inParts?: boolean };
 
 /** Its header, read as an order. */
 function loadDocument(sqlite: Sqlite, document: Pick<OtherDocument, "table">, id: string): OrderHeaderRow {
@@ -391,7 +398,7 @@ export type DocumentInvoice = InvoiceForOrder & { number: string; /** Only a par
 
 /** How the pro formas of a side name their quote and the invoice they were copied to. */
 type ProformaColumns = { table: string; quoteColumn: string; invoiceColumn: string };
-const PROFORMA_COLUMNS = {
+export const PROFORMA_COLUMNS = {
   customer_id: { table: "sales_proformas", quoteColumn: "sales_quote_id", invoiceColumn: "sales_invoice_id" },
   supplier_id: { table: "purchase_proformas", quoteColumn: "purchase_quote_id", invoiceColumn: "purchase_invoice_id" },
 } as const satisfies Record<OrderSide["party"], ProformaColumns>;
@@ -400,20 +407,23 @@ const PROFORMA_COLUMNS = {
  * What quotes without an order are invoiced: the invoices made straight from
  * each, any revision, and those its pro formas were copied to (the only link a
  * supplier's quote has), without an order. A pro forma (`proformaId`) also
- * counts the invoice it was copied to itself, whatever became of its quote.
+ * counts the invoices it was copied to itself, whatever became of its quote.
  * Counted as on an order: not void, not replaced by a live corrected copy (the
  * copy counts), not credited in full. Oldest first, one read for all quotes;
  * `quote_root` says whose an invoice is. CROSS JOIN makes SQLite start at the
  * quotes: it would read every invoice first.
  */
-function unorderedInvoices(sqlite: Sqlite, side: OrderSide, source: { quoteIds: readonly string[]; proformaId?: string }): UnorderedInvoiceRow[] {
+export function unorderedInvoices(sqlite: Sqlite, side: OrderSide, source: { quoteIds: readonly string[]; proformaId?: string }): UnorderedInvoiceRow[] {
   const pf = PROFORMA_COLUMNS[side.party];
   const { table } = side.quote;
   return sqlite.prepare(`WITH RECURSIVE
       roots(id) AS (SELECT DISTINCT COALESCE(root_quote_id, id) FROM ${table} WHERE id IN (SELECT value FROM json_each(@quotes))),
       family(id, root) AS MATERIALIZED (SELECT q.id, roots.id FROM roots INNER JOIN ${table} q ON q.root_quote_id = roots.id UNION SELECT id, id FROM roots),
-      own(id) AS (SELECT ${pf.invoiceColumn} FROM ${pf.table} WHERE id = @proforma AND ${pf.invoiceColumn} IS NOT NULL UNION SELECT r.id FROM ${side.invoices} r INNER JOIN own ON r.${side.replaces} = own.id),
+      own(id) AS (SELECT ${pf.invoiceColumn} FROM ${pf.table} WHERE id = @proforma AND ${pf.invoiceColumn} IS NOT NULL
+        UNION SELECT i.id FROM ${pf.table} p INNER JOIN ${side.invoices} i ON i.${side.invoiceProforma} = p.id AND i.${side.party} = p.${side.party} WHERE p.id = @proforma
+        UNION SELECT r.id FROM ${side.invoices} r INNER JOIN own ON r.${side.replaces} = own.id),
       copied(id, root) AS (SELECT p.${pf.invoiceColumn}, family.root FROM family CROSS JOIN ${pf.table} p ON p.${pf.quoteColumn} = family.id WHERE p.${pf.invoiceColumn} IS NOT NULL
+        UNION SELECT i.id, family.root FROM family CROSS JOIN ${pf.table} p ON p.${pf.quoteColumn} = family.id CROSS JOIN ${side.invoices} i ON i.${side.invoiceProforma} = p.id AND i.${side.party} = p.${side.party}
         UNION SELECT r.id, copied.root FROM ${side.invoices} r INNER JOIN copied ON r.${side.replaces} = copied.id),
       made(id, root) AS (SELECT id, (SELECT root FROM family) FROM own
         UNION SELECT copied.id, copied.root FROM copied CROSS JOIN ${side.invoices} i ON i.id = copied.id WHERE i.${side.invoiceOrder} IS NULL
@@ -425,7 +435,7 @@ function unorderedInvoices(sqlite: Sqlite, side: OrderSide, source: { quoteIds: 
       AND ${notFullyCredited(side)}
     ORDER BY si.created_at, si.rowid`).all({ quotes: JSON.stringify(source.quoteIds), proforma: source.proformaId ?? null }) as UnorderedInvoiceRow[];
 }
-type UnorderedInvoiceRow = CountedInvoiceRow & { number: string; quote_root: string | null; own: number };
+export type UnorderedInvoiceRow = CountedInvoiceRow & { number: string; quote_root: string | null; own: number };
 
 const documentInvoices = (target: Pick<OrderHeaderRow, "currency_code" | "subtotal_minor" | "base_subtotal_minor">, rows: readonly UnorderedInvoiceRow[]) =>
   invoicesForOrder(target, rows).map((invoice, index) => ({ ...invoice, number: rows[index].number, own: Boolean(rows[index].own) }));
@@ -499,7 +509,7 @@ export function documentInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, docum
   return plannedInvoiceLinesInput(sqlite, document, header, source, choice, {
     invoicing: counted.invoicing,
     minorUnit,
-    leftPerLine: counted.invoices.some((invoice) => invoice.part) ? null : linesLeftOnOrder(sqlite, side, header, source.lines, minorUnit, counted.invoices),
+    ...(counted.invoices.some((invoice) => invoice.part) ? { leftPerLine: null, inParts: true } : linesLeftOnOrder(sqlite, side, header, source.lines, minorUnit, counted.invoices)),
   });
 }
 
@@ -516,7 +526,7 @@ export function receivedInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, sourc
   return receivedLinesInput(sqlite, { lineTable: side.orderLines, lineParent: side.orderLineOrder, selfAssessable: side.selfAssessable }, order, source, parts, earlier, {
     invoicing,
     minorUnit,
-    leftPerLine: linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit, invoices),
+    ...linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit, invoices),
   });
 }
 
@@ -532,11 +542,12 @@ function receivedLinesInput(sqlite: Sqlite, document: { lineTable: string; lineP
     amountsIncludeTax: Boolean(order.amounts_include_tax),
     documentDiscount: normalizeDocumentDiscount(order.document_discount_type, order.document_discount_value),
     leftPerLine: context.leftPerLine,
+    inParts: context.inParts,
     earlier,
   });
   const inputs = new Map(pricedLinesToInput(source.lines, source.order.currencyCode, { minorUnit: context.minorUnit }).map((input, index) => [source.lines[index].id, input]));
   return {
-    lines: plan.lines.map((line) => ({ part: line.part, input: withPlannedAmounts({ ...inputs.get(line.orderLineId)!, discountType: line.discountType }, line, source.order.currencyCode, context.minorUnit) })),
+    lines: plan.lines.map((line) => ({ part: line.part, input: withPlannedAmounts({ ...inputs.get(line.orderLineId)!, discountType: line.discountType }, { ...line, part: undefined }, source.order.currencyCode, context.minorUnit) })),
     ...discountInput(plan.documentDiscount),
     /** What an advance took off, and what the lines come to before VAT. */
     advanceMinor: plan.advanceMinor,
@@ -549,8 +560,9 @@ const discountInput = (discount: { type: "none" | "percentage" | "fixed"; value:
   documentDiscountValue: discount.type === "none" ? "" : discount.value,
 });
 
-const withPlannedAmounts = (input: PricedLineInput, planned: PlannedInvoiceLine, currencyCode: string, minorUnit: number): PricedLineInput => ({
+const withPlannedAmounts = (input: PricedLineInput, planned: PlannedInvoiceLine & { alreadyInvoicedMinor?: number }, currencyCode: string, minorUnit: number): PricedLineInput => ({
   ...input,
+  ...linePartInput({ partQuantityMicros: planned.part?.quantityMicros, partUnitPriceMinor: planned.part?.unitPriceMinor, alreadyInvoicedMinor: planned.alreadyInvoicedMinor }, minorUnit),
   quantity: quantityMicrosToInput(planned.quantityMicros),
   unitPrice: minorToDecimalString(planned.unitPriceMinor, currencyCode, minorUnit),
   discountValue: input.discountType === "none" ? "0" : planned.discountValue,
@@ -597,7 +609,7 @@ function plannedInvoiceLinesInput(
     percentage: choice.mode === "percentage" ? number : undefined,
     amountMinor: choice.mode === "amount" ? (Number.isFinite(number) ? Math.round(number * 10 ** minorUnit) : 0) : undefined,
     amountIncludesVat: Boolean(choice.amountIncludesVat),
-  }, { minorUnit, amountsIncludeTax: Boolean(order.amounts_include_tax), documentDiscount: discount, leftPerLine: context.leftPerLine });
+  }, { minorUnit, amountsIncludeTax: Boolean(order.amounts_include_tax), documentDiscount: discount, leftPerLine: context.leftPerLine, inParts: context.inParts });
 
   const planned = new Map(plan.lines.map((line) => [line.orderLineId, line]));
   const inputs = pricedLinesToInput(source.lines, source.order.currencyCode, { minorUnit });

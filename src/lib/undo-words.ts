@@ -3,8 +3,8 @@
  * can be changed in a minute.
  */
 
-/** The one way to cancel or correct a posted invoice: its menu entry, its window and every message that sends somebody there. */
-export const CANCEL_OR_CORRECT = "Cancel or correct";
+/** The one way to credit, refund, cancel or correct a posted invoice: its menu entry, its window and every message that sends somebody there. */
+export const REFUND_OR_CANCEL = "Refund or cancel";
 /** Menu entry and button on everything else that was posted. */
 export const VOID = "Void";
 /** The button that leaves a window which cancels, voids or deletes something. */

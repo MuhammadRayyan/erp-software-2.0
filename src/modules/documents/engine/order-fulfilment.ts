@@ -1,8 +1,11 @@
 import "server-only";
+import { deliveryNameSql } from "@/modules/documents/record-names";
+import { goodsMicrosSql, goodsTogether, namesAllPiecesSql } from "@/modules/documents/line-part";
 
 import type Database from "better-sqlite3";
 import { quoteFamilySql } from "@/modules/documents/engine/document-sql";
 import { lineMatchKey } from "@/modules/documents/engine/order-invoicing-math";
+import { agreedLines, agreementsOf, invoicesOfAgreements } from "@/modules/documents/engine/invoice-agreement";
 import { notFullyCredited, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide } from "@/modules/documents/engine/order-invoicing";
 
 /**
@@ -187,7 +190,7 @@ function fulfilOrders(sqlite: Sqlite, side: FulfilmentSide, orderWhere: string, 
  */
 export function getOrderFulfilment(sqlite: Sqlite, side: FulfilmentSide, orderId: string) {
   const { doneByLine, overByLine, surplusByParent } = fulfilOrders(sqlite, side, "o.id = ?", [orderId], { typed: true });
-  const documents = sqlite.prepare(`SELECT d.id, d.${side.documentNumber} AS number, d.date, d.document_status AS status
+  const documents = sqlite.prepare(`SELECT d.id, ${deliveryNameSql(side, "d")} AS number, d.date, d.document_status AS status
       FROM ${side.documents} d
       LEFT JOIN ${side.order.invoices} inv ON inv.id = d.${side.documentInvoice} AND inv.document_status <> 'void'
       WHERE d.document_status <> 'void' AND COALESCE(d.${side.documentOrder}, inv.${side.order.invoiceOrder}) = ?
@@ -224,15 +227,20 @@ export function quoteLinesFulfilment(sqlite: Sqlite, side: FulfilmentSide, quote
  * its lines (`left`: their quantity less their own deliveries): never more of
  * an item than the invoice's order still has to come, because goods delivered
  * against the order itself are not on the invoice (typed lines by their text).
- * An invoice without an order, and goods the order does not have, keep their quantity.
+ * Goods the order does not have keep their quantity. Without an order the
+ * parts of one quote or pro forma share their pieces (`openOnAgreements`).
  */
 export function capToOrder<Line extends { itemId: string | null; description?: string | null; left: number }>(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string, lines: readonly Line[]): Line[] {
   const o = side.order;
   const orderId = (sqlite.prepare(`SELECT ${o.invoiceOrder} AS id FROM ${o.invoices} WHERE id = ?`).get(invoiceId) as { id: string | null } | undefined)?.id;
-  if (!orderId) return [...lines];
-  const order = fulfilOrders(sqlite, side, "o.id = ?", [orderId], { typed: true });
-  const open = new Map<string, number>();
-  for (const line of order.lines) open.set(line.key, (open.get(line.key) ?? 0) + Math.max(0, line.quantityMicros - (order.doneByLine.get(line.id) ?? 0)));
+  let open: Map<string, number>;
+  if (orderId) {
+    const order = fulfilOrders(sqlite, side, "o.id = ?", [orderId], { typed: true });
+    open = new Map();
+    for (const line of order.lines) open.set(line.key, (open.get(line.key) ?? 0) + Math.max(0, line.quantityMicros - (order.doneByLine.get(line.id) ?? 0)));
+  } else {
+    open = openOnAgreements(sqlite, side, [invoiceId]).get(invoiceId) ?? new Map();
+  }
   return lines.map((line) => {
     const key = goodsKey(line.itemId, line.description);
     const available = open.get(key);
@@ -252,25 +260,89 @@ export function itemOrderLinesFulfilment(sqlite: Sqlite, side: FulfilmentSide, i
 }
 
 /**
+ * What is still to come of the goods that part invoices without an order name,
+ * by invoice and goods: each part of 5 pieces names all 5 (`goodsMicrosSql`),
+ * and they come once. The invoices of one quote or pro forma share one figure,
+ * less what came on any of them or straight on the quote. Goods that no part
+ * names are left out: there each invoice expects its own. Answers for all
+ * invoices of the quotes and pro formas that these were made from.
+ */
+function openOnAgreements(sqlite: Sqlite, side: FulfilmentSide, invoiceIds: readonly string[]): Map<string, Map<string, number>> {
+  const o = side.order;
+  const named = new Set(agreementsOf(sqlite, side, invoiceIds).values());
+  if (!named.size) return new Map();
+  const agreements = invoicesOfAgreements(sqlite, side, named);
+  type Row = { invoiceId: string; itemId: string | null; description: string; micros: number };
+  const rows = sqlite.prepare(`SELECT il.${o.invoiceLineInvoice} AS invoiceId, il.item_id AS itemId, il.description, ${goodsMicrosSql("il")} AS micros, ${namesAllPiecesSql("il")} AS allPieces
+      FROM ${o.invoices} si INNER JOIN ${o.invoiceLines} il ON il.${o.invoiceLineInvoice} = si.id
+      WHERE si.id IN (SELECT value FROM json_each(?)) AND si.document_status <> 'void' AND ${notFullyCredited(o)}`).all(JSON.stringify([...agreements.keys()])) as (Row & { allPieces: number })[];
+  const goodsOf = (agreement: string, row: { itemId: string | null; description: string }) => `${agreement} ${goodsKey(row.itemId, row.description)}`;
+  const byGoods = Map.groupBy(rows, (row) => goodsOf(agreements.get(row.invoiceId)!, row));
+  const inParts = [...byGoods].filter(([, own]) => own.some((row) => row.allPieces));
+  const result = new Map<string, Map<string, number>>();
+  if (!inParts.length) return result;
+
+  const sum = <T,>(all: readonly T[], key: (row: T) => string, micros: (row: T) => number) => {
+    const totals = new Map<string, number>();
+    for (const row of all) totals.set(key(row), (totals.get(key(row)) ?? 0) + micros(row));
+    return totals;
+  };
+  const agreed = sum(agreedLines(sqlite, side, named), (line) => goodsOf(line.agreement, line), (line) => line.quantityMicros);
+  const came = sqlite.prepare(`SELECT x.invoice_id AS invoiceId, COALESCE(q.root_quote_id, q.id) AS quoteId, dl.item_id AS itemId, dl.description, dl.quantity_micros AS micros
+      FROM (${postedDocumentsOf(side)}) x INNER JOIN ${side.documents} d ON d.id = x.id INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id
+      LEFT JOIN ${side.quote.table} q ON q.id = d.${side.documentQuote}
+      WHERE x.order_id IS NULL AND (x.invoice_id IN (SELECT value FROM json_each(@invoices)) OR (x.invoice_id IS NULL AND COALESCE(q.root_quote_id, q.id) IN (SELECT value FROM json_each(@quotes))))`)
+    .all({ invoices: JSON.stringify([...agreements.keys()]), quotes: JSON.stringify([...named]) }) as (Row & { invoiceId: string | null; quoteId: string | null })[];
+  const done = sum(came, (row) => goodsOf((row.invoiceId && agreements.get(row.invoiceId)) || row.quoteId || "", row), (row) => row.micros);
+
+  const left = new Map<string, Map<string, number>>();
+  for (const [goods, own] of inParts) {
+    const agreement = agreements.get(own[0].invoiceId)!;
+    const open = left.get(agreement) ?? new Map<string, number>();
+    open.set(goodsKey(own[0].itemId, own[0].description), Math.max(0, goodsTogether(own, agreed.get(goods) ?? 0) - (done.get(goods) ?? 0)));
+    left.set(agreement, open);
+  }
+  for (const { invoiceId } of rows) {
+    const open = left.get(agreements.get(invoiceId)!);
+    if (open) result.set(invoiceId, open);
+  }
+  return result;
+}
+
+/**
  * What their own deliveries (receipts) brought of the item lines of the
  * invoices matching `invoiceWhere` (on `si`). One linked to an order too
- * counts on both.
+ * counts on both. Of the pieces that part invoices of one quote or pro forma
+ * share, those that no longer come count as done (`openOnAgreements`).
  */
 function supplyInvoices(sqlite: Sqlite, side: FulfilmentSide, invoiceWhere: string, itemId?: string) {
   const o = side.order;
   const itemParams = itemId ? [itemId] : [];
-  const lines = (sqlite.prepare(`SELECT il.id, il.${o.invoiceLineInvoice} AS parent_id, il.item_id, il.quantity_micros,
+  const lines = (sqlite.prepare(`SELECT il.id, il.${o.invoiceLineInvoice} AS parent_id, il.item_id, ${goodsMicrosSql("il")} AS quantity_micros, ${namesAllPiecesSql("il")} AS all_pieces, si.${o.invoiceOrder} IS NULL AS no_order,
         ${side.documents === "goods_receipts" ? "(SELECT a.type = 'expense' FROM accounts a WHERE a.id = il.expense_account_id)" : "0"} AS as_cost
       FROM ${o.invoiceLines} il INNER JOIN ${o.invoices} si ON si.id = il.${o.invoiceLineInvoice}
       WHERE ${invoiceWhere} AND il.item_id IS NOT NULL ${itemId ? "AND il.item_id = ?" : ""}
-      ORDER BY il.${o.invoiceLineInvoice}, il.position`).all(...itemParams) as { id: string; parent_id: string; item_id: string; quantity_micros: number; as_cost: number }[])
-    .map((row) => ({ id: row.id, parentId: row.parent_id, itemId: row.item_id, key: row.item_id, quantityMicros: row.quantity_micros, asCost: Boolean(row.as_cost) }));
+      ORDER BY si.created_at, si.rowid, il.position`).all(...itemParams) as { id: string; parent_id: string; item_id: string; quantity_micros: number; all_pieces: number; no_order: number; as_cost: number }[])
+    .map((row) => ({ id: row.id, parentId: row.parent_id, itemId: row.item_id, key: row.item_id, quantityMicros: row.quantity_micros, allPieces: Boolean(row.all_pieces), noOrder: Boolean(row.no_order), asCost: Boolean(row.as_cost) }));
   const pools = sqlite.prepare(`SELECT x.invoice_id AS parent_id, dl.item_id, SUM(dl.quantity_micros) AS micros
       FROM (${postedDocumentsOf(side)}) x
       INNER JOIN ${side.documentLines} dl ON dl.${side.documentLineParent} = x.id AND dl.item_id IS NOT NULL
       WHERE x.invoice_id IN (SELECT si.id FROM ${o.invoices} si WHERE ${invoiceWhere}) ${itemId ? "AND dl.item_id = ?" : ""}
       GROUP BY x.invoice_id, dl.item_id`).all(...itemParams) as { parent_id: string; item_id: string; micros: number }[];
-  return { lines, doneByLine: allocateByParent(lines, pools).doneByLine };
+  const { doneByLine } = allocateByParent(lines, pools);
+  const inParts = lines.filter((line) => line.noOrder && line.allPieces);
+  if (inParts.length) {
+    const openOf = openOnAgreements(sqlite, side, [...new Set(inParts.map((line) => line.parentId))]);
+    for (const line of lines) {
+      const open = openOf.get(line.parentId);
+      const available = open?.get(line.key);
+      if (available === undefined) continue;
+      const left = Math.min(line.quantityMicros - (doneByLine.get(line.id) ?? 0), available);
+      open!.set(line.key, available - left);
+      doneByLine.set(line.id, line.quantityMicros - left);
+    }
+  }
+  return { lines, doneByLine };
 }
 
 /**

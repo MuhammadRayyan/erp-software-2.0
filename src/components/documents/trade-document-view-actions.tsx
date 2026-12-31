@@ -1,18 +1,17 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { useState } from "react";
-import { ReceiptText } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
+import { andList } from "@/lib/and-list";
 import { Button } from "@/components/ui/button";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { DetourLink } from "@/components/detour-link";
-import { useOpenedBy } from "@/hooks/use-opened-by";
-import { CONVERT } from "@/lib/open-window";
 import { DocumentViewActions, type TakeBack } from "@/components/document-view-actions";
 import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import type { ActionKey } from "@/core/permissions/module-access";
 import type { CancelBlock } from "@/modules/documents/engine/order-cancel";
-import type { DocumentKind, StepName } from "@/modules/documents/document-steps";
+import { CONVERSIONS, type DocumentKind, type StepName } from "@/modules/documents/document-steps";
+import { CONVERT, convertTo } from "@/modules/documents/document-words";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 
 type TradeKind = Extract<DocumentKind, "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order" | "sales-proforma" | "purchase-proforma">;
@@ -24,34 +23,32 @@ type TradeKind = Extract<DocumentKind, "sales-quote" | "purchase-quote" | "sales
  * be refused, and adds what its own figures allow (`also`).
  */
 export function TradeDocumentViewActions({
-  businessId, documentId, documentNumber, kind, status, without = [], also = [], emailDefaults, menuItems, cancelText, cancelBlock, reopenPermission, invoicing,
+  businessId, documentId, documentNumber, kind, steps = kind, status, without = [], also = [], emailDefaults, cancelText, cancelBlock, reopenPermission, convertNext = false,
 }: {
   businessId: string;
   documentId: string;
   documentNumber: string;
   kind: TradeKind;
+  /** The steps it is offered, when they are not its kind's. */
+  steps?: DocumentKind;
   status: string;
   without?: readonly (StepName | false)[];
   also?: readonly (StepName | false)[];
-  emailDefaults: DocumentEmailDefaults;
-  /** Entries of this page alone, among what is made from the document. */
-  menuItems?: ReactNode;
+  /** Without it nothing is sent: the supplier's own paper. */
+  emailDefaults?: DocumentEmailDefaults;
   /** Said when cancelling, before what cancelling means: what was delivered on it. */
   cancelText?: string;
   /** Orders: what was made from it holds it, so it is completed instead, or a draft goes first. */
   cancelBlock?: CancelBlock | null;
   /** "approve" when reopening brings it back in force. */
   reopenPermission?: ActionKey;
-  /** The window that asks how much to invoice. `next`: something is left, so it is the next step (unless an order is); else it stands under More. */
-  invoicing?: { next: boolean; window: (onClose: () => void) => ReactNode };
+  /** Something is left to make from it, so that is the next step; else it stands under More. */
+  convertNext?: boolean;
 }) {
-  const { offered, stepOf, hintOf, run, page, listHref, may } = useDocumentSteps(businessId, kind);
-  const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const { offered, stepOf, hintOf, run, page, listHref, may } = useDocumentSteps(businessId, steps);
   const [emailOpen, setEmailOpen] = useState(false);
   const [pending, setPending] = useState<StepName | null>(null);
   const has = (name: StepName) => !without.includes(name) && (offered(name, status) || (also.includes(name) && may(stepOf(name).permission)));
-
-  useOpenedBy(CONVERT, has("invoice") && invoicing ? () => setInvoiceOpen(true) : undefined);
 
   /** Busy until the page is there: a second click would make another. */
   async function press(name: StepName) {
@@ -74,12 +71,12 @@ export function TradeDocumentViewActions({
       </Button>
     );
   };
-  const entry = (name: StepName) => {
+  const entry = (name: StepName, label?: string) => {
     const step = stepOf(name);
-    const content = <><step.icon className="size-4" /> {step.label}</>;
+    const content = <><step.icon className="size-4" /> {label ?? step.label}</>;
     return step.form
       ? <DropdownMenuItem key={name} asChild><DetourLink back="cancel" href={`/b/${businessId}${step.form(documentId)}`}>{content}</DetourLink></DropdownMenuItem>
-      : <DropdownMenuItem key={name} onSelect={() => (name === "invoice" ? setInvoiceOpen(true) : void press(name))}>{content}</DropdownMenuItem>;
+      : <DropdownMenuItem key={name} onSelect={() => void press(name)}>{content}</DropdownMenuItem>;
   };
   /** Asked first; a refusal stays in the window. */
   const asks = (name: StepName, after?: string) => {
@@ -103,12 +100,14 @@ export function TradeDocumentViewActions({
       ...(cancelBlock.completes && has("complete") ? { action: asks("complete").action, confirmLabel: stepOf("complete").label, tone: "primary" as const } : { action: null }),
     };
   };
-  // One blue button, the next step: issuing it, then its order, then its invoice until all of it is invoiced.
-  const next = has("issue") ? "issue" : has("order") ? "order" : has("invoice") && invoicing?.next ? "invoice" : null;
-  const made = (["invoice", "deliver", "proforma", "revise"] as const).filter((name) => has(name) && name !== next && (name !== "invoice" || invoicing));
+  // One blue button, the next step: issuing it, then what is made from it until all of it is invoiced.
+  const conversions = CONVERSIONS.filter(has);
+  const converts = !has("issue") && convertNext && conversions.length > 0;
+  const made: StepName[] = [...(converts ? [] : conversions), ...(has("revise") ? ["revise" as const] : [])];
   const back = (["decline", "reopen"] as const).filter((name) => has(name) && (name !== "reopen" || !reopenPermission || may(reopenPermission)));
   const buttons = [
-    next === "invoice" ? <Button key="invoice" onClick={() => setInvoiceOpen(true)}><ReceiptText className="size-4" /> {stepOf("invoice").label}</Button> : next && button(next, { primary: true }),
+    has("issue") && button("issue", { primary: true }),
+    converts && <Convert key="convert" conversions={conversions} entry={entry} hrefOf={(name) => `/b/${businessId}${stepOf(name).form!(documentId)}`} labelOf={(name) => stepOf(name).label} />,
     has("current") && button("current", { warning: true }),
   ].filter(Boolean);
 
@@ -120,16 +119,15 @@ export function TradeDocumentViewActions({
         pdfHref={`/api/businesses/${businessId}/documents/${kind}/${documentId}/pdf`}
         onEmail={has("email") ? () => setEmailOpen(true) : undefined}
         onDuplicate={has("duplicate") ? async () => { await run("duplicate", documentId); } : undefined}
-        extraActions={made.length || menuItems ? <>{made.map(entry)}{menuItems}</> : undefined}
+        extraActions={made.length ? <>{made.map((name) => entry(name))}</> : undefined}
         onClose={ends ? { ...asks(ends), icon: "check" } : undefined}
-        moreEndings={back.length ? back.map(entry) : undefined}
+        moreEndings={back.length ? back.map((name) => entry(name)) : undefined}
         onVoid={has("cancel") ? cancelling() : undefined}
         onDelete={has("deleteDraft") ? asks("deleteDraft", listHref) : has("delete") ? asks("delete", listHref) : undefined}
         extraPrimaryActions={buttons.length ? <>{buttons}</> : undefined}
         hint={hintOf(status)}
       />
-      {invoiceOpen && has("invoice") && invoicing?.window(() => setInvoiceOpen(false))}
-      <DocumentEmailDialog
+      {emailDefaults && <DocumentEmailDialog
         open={emailOpen}
         onOpenChange={setEmailOpen}
         businessId={businessId}
@@ -138,7 +136,32 @@ export function TradeDocumentViewActions({
         documentNumber={documentNumber}
         defaults={emailDefaults}
         pdfAvailable
-      />
+      />}
     </>
+  );
+}
+
+/** Said when an order is cancelled that took along what was made from its quote. */
+export const returnsToQuoteText = (numbers: readonly string[]) => (numbers.length ? `${andList(numbers)} ${numbers.length === 1 ? "goes" : "go"} back to the quote.` : undefined);
+
+type Conversion = (typeof CONVERSIONS)[number];
+
+/** The blue button: a list of what can be made from the document, or straight there when it is one thing. */
+function Convert({ conversions, entry, hrefOf, labelOf }: {
+  conversions: readonly Conversion[];
+  entry: (name: StepName, label?: string) => ReactNode;
+  hrefOf: (name: Conversion) => string;
+  labelOf: (name: Conversion) => string;
+}) {
+  if (conversions.length === 1) return <Button asChild><DetourLink back="cancel" href={hrefOf(conversions[0])}>{labelOf(conversions[0])}</DetourLink></Button>;
+  const nounOf = (name: Conversion) => {
+    const noun = labelOf(name).slice(convertTo("").length);
+    return noun.charAt(0).toUpperCase() + noun.slice(1);
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button>{CONVERT} <ChevronDown className="size-4" /></Button></DropdownMenuTrigger>
+      <DropdownMenuContent align="end">{conversions.map((name) => entry(name, nounOf(name)))}</DropdownMenuContent>
+    </DropdownMenu>
   );
 }

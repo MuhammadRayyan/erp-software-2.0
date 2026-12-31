@@ -45,8 +45,6 @@ const { getCustomerStatement } = await import("../../src/modules/reports/custome
 const { cancelOrCorrectInvoice } = await import("../../src/modules/documents/engine/cancel-or-correct");
 const { saveEmailTemplate } = await import("../../src/modules/email/email-template-service");
 const { createCustomFieldDefinition, customFieldValuesForEntitiesInDb } = await import("../../src/modules/custom-fields/custom-field-service");
-const { convertSalesQuoteToOrderAction } = await import("../../src/modules/sales-quotes/actions");
-const { convertPurchaseQuoteToOrderAction } = await import("../../src/modules/purchase-quotes/actions");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const PAGES = {
   newInvoice: (await import("../../src/app/b/[businessId]/sales/invoices/new/page")).default,
@@ -253,8 +251,10 @@ test("without a live order a pro forma keeps to its own lines; with several, or 
     const alone = s.fromProforma(proformaId, "10");
     assert.deepEqual([alone.orderId, alone.net, alone.noun, alone.notice], [null, 10_000, "pro forma", ""], side);
 
+    // Its only order takes a pro forma along; one asked for once there are two is on neither.
     const two = [s.order(partyId, quoteId), s.order(partyId, quoteId)];
-    const unsure = s.fromProforma(proformaId, "10");
+    assert.equal(s.fromProforma(proformaId, "10").orderId, two[0]);
+    const unsure = s.fromProforma(s.proforma(partyId, quoteId), "10");
     assert.deepEqual([unsure.orderId, unsure.net, unsure.noun], [null, 10_000, "pro forma"]);
     assert.equal(unsure.notice, `This quote has several orders: ${two.map((id) => orderNumber(side, id)).join(", ")}. Choose the one this invoice is for.`);
 
@@ -346,8 +346,8 @@ test("a note of a quote with several orders goes on none, and the notice names t
     const s = books[side];
     const partyId = s.party();
     const quoteId = s.quote(partyId);
-    const note = s.deliver(quoteId);
     const [first, second] = [s.order(partyId, quoteId), s.order(partyId, quoteId)];
+    const note = s.deliver(quoteId);
     assert.deepEqual([s.fromDelivery(note).orderId, s.fromDelivery(note).notice], ["", `This quote has several orders: ${orderNumber(side, first)}, ${orderNumber(side, second)}. Choose the one this invoice is for.`]);
     if (side === "sales") orders.cancelSalesOrder(b, u, first);
     else purchaseOrders.cancelPurchaseOrder(b, u, first);
@@ -374,13 +374,11 @@ test("the corrected copy of a paid invoice: page, PDF, email, statement and orde
     const orderId = books.sales.order(partyId, "");
     const original = books.sales.invoiceOrder(orderId);
     books.sales.pay(partyId, original, paid);
-    const { noteId, copyId } = cancelOrCorrectInvoice(b, u, "sales", original, { choice: "copy", way: "note", reason: "Address" });
+    const { copyId } = cancelOrCorrectInvoice(b, u, "sales", original, { choice: "copy", way: "note", reason: "Address" });
     const totals = () => getDocumentViewData(b, u, "Chain", "AED", "sales-invoice", copyId!).data.extraTotals?.map((row) => [row.label, row.value.replace(/[^\d.-]/g, "")]);
     invoices.postInvoice(b, u, copyId!);
-    assert.equal(totals(), undefined, "until the credit is used on it, the whole amount is due");
-    books.sales.credit(noteId!, copyId!, paid);
-
-    assert.deepEqual(totals(), [["Less: amount received", `-${paid}`], ["Balance due", due]]);
+    // Posting it put the money of the original on it.
+    assert.deepEqual(totals(), [["Credited", paid], ["Balance due", due]]);
     const page = await open(PAGES.invoice, { invoiceId: copyId });
     assert.match(plain(passed<{ messageHtml: string }>(page, "emailDefaults").messageHtml), new RegExp(`Left: AED ${due.replace(".", "\\.")}`));
     const statement = getCustomerStatement(b, u, partyId);
@@ -418,9 +416,8 @@ test("Credited on an order is what its own credit or debit notes took off; credi
   books.purchases.pay(partyId, original, "1050.00");
   setFinancialLockDate(b, u, earlier);
   try {
-    const { noteId, copyId } = cancelOrCorrectInvoice(b, u, "purchases", original, { choice: "copy", way: "note", reason: "Wrong account" });
+    const { copyId } = cancelOrCorrectInvoice(b, u, "purchases", original, { choice: "copy", way: "note", reason: "Wrong account" });
     books.purchases.post(copyId!);
-    books.purchases.credit(noteId!, copyId!, "1050.00");
     const payments = passed<{ receivedMinor: number; creditedMinor: number; dueMinor: number }>(await open(PAGES.purchaseOrder, { orderId }), "payments");
     assert.deepEqual([payments.receivedMinor, payments.creditedMinor, payments.dueMinor], [105_000, 0, 0]);
   } finally {
@@ -616,9 +613,7 @@ test("custom fields go into the field of the same name and type of the next docu
       assert.deepEqual(await inForm("invoice", { proformaId: books.purchases.proforma(party, quote, values("proforma", "Pro", "Forma")) }), ["Pro", "Forma", "", ""], "pro forma to bill, form");
     }
 
-    // From the quote's page, then on from what the order says now.
-    const made = await act(() => (side === "sales" ? convertSalesQuoteToOrderAction : convertPurchaseQuoteToOrderAction)(b, quote));
-    assert.deepEqual(saved("order", made.orderId!), expected, `${side}: quote to order`);
+    // On from what the order says now.
     const own = s.order(party, "", values("order", "Eng. Omar", "Kitchen"));
     for (const kind of ["proforma", "delivery", "invoice"] as const) assert.deepEqual(await inForm(kind, { orderId: own }), ["Eng. Omar", "Kitchen", "", ""], `${side}: order to ${kind}, form`);
 
@@ -639,11 +634,17 @@ test("custom fields go into the field of the same name and type of the next docu
   sqlite.prepare("DELETE FROM custom_field_definitions").run();
 });
 
-test("a required custom field the quote doesn't have never stops its order: the draft waits for it", async () => {
-  const required = createCustomFieldDefinition(b, u, { entityType: "sales_order", name: "Gate pass", fieldType: "text", isRequired: true } as never);
-  const { orderId, error } = await act(() => convertSalesQuoteToOrderAction(b, books.sales.quote(customer())));
-  assert.ok(orderId, error);
-  sqlite.prepare("DELETE FROM custom_field_definitions WHERE id = ?").run(required);
+test("an order's form takes the quote's sections, terms and notes from before there were sections; nothing is stored yet", async () => {
+  for (const side of SIDES) {
+    const s = books[side];
+    const termsSections = [{ id: "t1", title: "Payment", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "50% upfront" }] }] } }];
+    const quoteId = s.quote(s.party(), { termsSections });
+    sqlite.prepare(`UPDATE ${side === "sales" ? "sales" : "purchase"}_quotes SET notes = 'Deliver after 5pm' WHERE id = ?`).run(quoteId);
+    const count = () => pluck<number>(`SELECT COUNT(*) FROM ${side === "sales" ? "sales" : "purchase"}_orders`);
+    const before = count();
+    const initial = passed<Extra & { termsSections: unknown[] }>(await open(side === "sales" ? PAGES.newOrder : PAGES.newPurchaseOrder, {}, { quoteId }), "initial");
+    assert.deepEqual([initial.notes, initial.termsSections.length, JSON.stringify(initial.termsSections).includes("50% upfront"), count() - before], ["Deliver after 5pm", 1, true, 0], side);
+  }
 });
 
 const { documentFacts } = await import("../../src/modules/documents/document-facts");
@@ -654,7 +655,7 @@ const { createProject } = await import("../../src/modules/projects/project-servi
 
 test("every kind of document says its reference, its project and who made it", async () => {
   const kinds = ["sales-quote", "sales-order", "sales-proforma", "sales-invoice", "sales-credit-note", "delivery-note", "sales-receipt", "customer-refund", "purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt", "supplier-payment", "supplier-refund"] as const;
-  for (const kind of kinds) assert.deepEqual(documentFacts(b, u, kind, "nobody"), { reference: null, projects: [], madeBy: null }, kind);
+  for (const kind of kinds) assert.deepEqual(documentFacts(b, u, kind, "nobody"), { reference: null, ourNumber: null, projects: [], madeBy: null }, kind);
   const name = `Tower ${randomUUID().slice(0, 6)}`;
   const projectId = idOf(createProject(b, u, { code: name.slice(-6), name, status: "active", customerId: "" } as never));
   for (const side of SIDES) {
@@ -662,7 +663,8 @@ test("every kind of document says its reference, its project and who made it", a
     const partyId = s.party();
     const quoteId = s.quote(partyId, { reference: " LPO-7781 ", projectId });
     const facts = documentFacts(b, u, side === "sales" ? "sales-quote" : "purchase-quote", quoteId);
-    assert.deepEqual([facts.reference, facts.projects.map((project) => project.name), Boolean(facts.madeBy)], ["LPO-7781", [name], true], side);
+    // The number of a supplier's quote is its title; ours stands in the line instead.
+    assert.deepEqual([facts.reference, facts.ourNumber?.slice(0, 3) ?? null, facts.projects.map((project) => project.name), Boolean(facts.madeBy)], [side === "sales" ? "LPO-7781" : null, side === "sales" ? null : "PQ-", [name], true], side);
     assert.deepEqual(documentFacts(b, u, side === "sales" ? "sales-quote" : "purchase-quote", s.quote(partyId)).projects, []);
     assert.equal(passed<string>(await open(s.quotePage(), { quoteId }), "madeBy"), facts.madeBy);
   }

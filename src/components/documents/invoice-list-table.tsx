@@ -1,9 +1,10 @@
 "use client";
 
+import { nameDraft, shownNumber } from "@/lib/document-name";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { PartyLink } from "@/components/documents/party-link";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
-import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
+import { RefundOrCancelDialog } from "@/components/documents/refund-or-cancel-lazy";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
@@ -53,7 +54,7 @@ export type InvoiceListRow = {
   partyId: string;
   partyName: string;
   partyEmail?: string | null;
-  /** The supplier's own invoice number (purchase bills only). */
+  /** Our own number (purchase bills only, which are named by the supplier's). */
   reference?: string;
   /** The sales or purchase order the invoice is part of. */
   orderId?: string | null;
@@ -214,7 +215,7 @@ export function InvoiceListTable({
   const csvColumns = useMemo((): CsvColumn<InvoiceListRow>[] => {
     const { reference, order } = config.columns;
     return [
-      { header: `${config.noun.title} Number`, accessorKey: "number" },
+      { header: `${config.noun.title} Number`, accessorFn: (r) => shownNumber(r.number) },
       { header: PartyLabel, accessorKey: "partyName" },
       ...(reference ? [{ header: reference.csvHeader, accessorKey: "reference" }] : []),
       ...(order ? [{ header: order.csvHeader, accessorFn: (r: InvoiceListRow) => r.orderNumber ?? "" }] : []),
@@ -257,7 +258,7 @@ export function InvoiceListTable({
         enableHiding: false,
         cell: ({ row }: any) => (
           <Link href={`${listHref}/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
-            {row.original.number}
+            {shownNumber(row.original.number)}
           </Link>
         ),
       },
@@ -440,7 +441,7 @@ export function InvoiceListTable({
           router.refresh();
         }
         if (res.failedCount > 0) {
-          const detail = res.errors.map((e) => (e.number ? `${e.number}: ${e.error}` : e.error)).join(", ");
+          const detail = res.errors.map((e) => (e.number ? `${shownNumber(e.number)}: ${nameDraft(e.error).text}` : e.error)).join(", ");
           toast.error(
             detail
               ? `Failed to process ${res.failedCount} ${plural(res.failedCount)}: ${detail}`
@@ -473,7 +474,7 @@ export function InvoiceListTable({
     <DocumentRowMenus<InvoiceListRow & { status: string }>
       businessId={businessId}
       kind={config.pdfKind}
-      without={(inv) => [...(inv.balanceMinor > 0 ? [] : ["pay" as const]), ...(isEditLocked?.(inv) ? ["edit" as const] : []), ...(inv.cancelledWithNote ? ["edit" as const, "email" as const, "note" as const] : [])]}
+      without={(inv) => [...(inv.balanceMinor > 0 ? [] : ["pay" as const]), ...(isEditLocked?.(inv) ? ["edit" as const] : []), ...(inv.cancelledWithNote ? ["edit" as const, "email" as const] : [])]}
       onPay={(inv) => setPaymentTarget({ businessId, documentId: inv.id })}
       onCorrect={(inv) => setCancelTarget({ id: inv.id, number: inv.number })}
     >
@@ -655,7 +656,7 @@ export function InvoiceListTable({
         />
       )}
 
-      {cancelTarget && <CancelOrCorrectDialog businessId={businessId} side={isCustomer ? "sales" : "purchases"} invoiceId={cancelTarget.id} invoiceNumber={cancelTarget.number} onClose={() => setCancelTarget(null)} />}
+      {cancelTarget && <RefundOrCancelDialog businessId={businessId} side={isCustomer ? "sales" : "purchases"} invoiceId={cancelTarget.id} invoiceNumber={cancelTarget.number} onClose={() => setCancelTarget(null)} />}
 
       {paymentTarget ? (
         <RecordPaymentSheet

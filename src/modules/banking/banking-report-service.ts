@@ -52,14 +52,15 @@ export function getSourceBankingStatus(
       bsl.id AS statement_line_id, bsl.transaction_date AS statement_date,
       br.id AS reconciliation_id, br.statement_date AS reconciliation_date, br.id IS NOT NULL AS reconciled
     FROM ${sourceTable} r
-    LEFT JOIN bank_accounts ba ON ba.${bankColumn} = r.bank_account_id
+    LEFT JOIN bank_accounts ba ON ba.${bankColumn} = r.bank_account_id AND ba.is_owner = 0
     LEFT JOIN bank_statement_match_items mi ON mi.source_type = ?
       AND mi.source_id = r.id AND mi.bank_account_id = ba.id
     LEFT JOIN bank_statement_lines bsl ON bsl.id = mi.statement_line_id
     LEFT JOIN bank_reconciliations br ON br.status = 'completed'
-      AND br.id IN (SELECT bri.reconciliation_id FROM bank_reconciliation_items bri WHERE bri.statement_line_id = bsl.id)
+      AND br.bank_account_id = ba.id AND br.id IN (SELECT bri.reconciliation_id FROM bank_reconciliation_items bri WHERE bri.statement_line_id = bsl.id
+        OR (bri.statement_line_id IS NULL AND bri.journal_entry_id = (SELECT id FROM journal_entries WHERE source_type = ? AND source_id = r.id)))
     WHERE r.id = ?
-  `).get(sourceType, sourceId) as Omit<SourceBankingStatus, "state"> | undefined;
+  `).get(sourceType, sourceType, sourceId) as Omit<SourceBankingStatus, "state"> | undefined;
   return status && { ...status, state: status.bank_account_id ? entryStateOf(sqlite, status.bank_account_id, sourceType, sourceId) : "" };
 }
 

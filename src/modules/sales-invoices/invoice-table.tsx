@@ -1,6 +1,6 @@
 "use client";
 
-import { CANCEL_OR_CORRECT, VOID } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL, VOID } from "@/lib/undo-words";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -89,7 +89,7 @@ const CONFIG: InvoiceListTableConfig = {
   voidDialog: {
     title: "Void selected invoices",
     description:
-      `They stay in the list and no longer count. Drafts are not affected; delete them separately. For invoices that were paid or emailed, use ${CANCEL_OR_CORRECT} on the invoice.`,
+      `They stay in the list and no longer count. Drafts are not affected; delete them separately. For invoices that were paid or emailed, use ${REFUND_OR_CANCEL} on the invoice.`,
     confirmLabel: `${VOID} invoices`,
     itemLabel: "invoices",
   },

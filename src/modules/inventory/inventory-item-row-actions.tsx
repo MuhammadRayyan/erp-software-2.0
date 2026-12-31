@@ -38,7 +38,7 @@ export function InventoryItemRowActions({
 }) {
   const canEdit = useActionPermission("edit");
   const canCreate = useActionPermission("create");
-  const canViewReports = useActionPermission("view", "reports");
+  const canViewReports = useActionPermission("view", "inventory");
   const canDelete = useActionPermission("delete");
   const { askDelete, dialog } = useDeleteRecords(businessId, "inventory_item");
   const hasLower = inStock && (canCreate || canViewReports);
@@ -68,7 +68,7 @@ export function InventoryItemRowActions({
               <ClipboardPlus className="size-4 text-muted-foreground" /> Adjust stock
             </DetourLink>
           </DropdownMenuItem>}
-          {inStock && <DropdownMenuItem permission="view" permissionModule="reports" asChild>
+          {inStock && <DropdownMenuItem permission="view" permissionModule="inventory" asChild>
             <Link href={`/b/${businessId}/reports/inventory-movement?itemId=${itemId}`}>
               <BarChart3 className="size-4 text-muted-foreground" /> Stock movement report
             </Link>

@@ -51,7 +51,7 @@ export async function submitOrPostDraftSupplierPaymentAction(
 }
 
 export async function deleteDraftSupplierPaymentAction(businessId: string, paymentId: string): Promise<ActionResult> {
-  return deleteDraftSettlementDocumentAction(PAYMENTS, businessId, (userId) => deleteDraftSupplierPayment(businessId, userId, paymentId));
+  return deleteDraftSettlementDocumentAction(PAYMENTS, businessId, paymentId, (userId) => deleteDraftSupplierPayment(businessId, userId, paymentId));
 }
 
 export async function batchDeleteDraftSupplierPaymentsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {

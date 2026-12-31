@@ -1,7 +1,8 @@
 import type Database from "better-sqlite3";
 import { assertVersionKept, isHistoryType, keepEntry } from "@/modules/history/history-service";
 import { assertDateNotLocked } from "./financial-lock-service";
-import { reverseTransaction } from "./posting-service";
+import { closeEmptiedAccounts } from "./emptied-account-service";
+import { foreignBankLedgers, reverseTransaction } from "./posting-service";
 
 /**
  * Editing a posted document overwrites its journal entry: the entry is emptied
@@ -83,6 +84,10 @@ function readEntry(sqlite: Database.Database, sourceType: string, sourceId: stri
   return entry && { ...entry, lines: sqlite.prepare("SELECT account_id, debit_minor, credit_minor FROM journal_lines WHERE journal_entry_id = ? ORDER BY position").all(entry.id) as TakenLine[] };
 }
 
+/** Without this entry an account in another currency may stand at zero, or no longer. */
+const closeForeign = (sqlite: Database.Database, entry: { date: string; lines: TakenLine[] }) =>
+  closeEmptiedAccounts(sqlite, foreignBankLedgers(sqlite, entry.lines.map((line) => line.account_id)).keys(), entry.date);
+
 /**
  * Empties the entry of a document that is edited. The caller posts the new
  * version afterwards, in the same transaction: `postTransaction` fills an empty
@@ -95,6 +100,7 @@ export function takeBackPosting(sqlite: Database.Database, input: { sourceType: 
   assertDateNotLocked(sqlite, entry.date, input.documentLabel);
   assertVersionKept(sqlite, input.sourceType, input.documentId, entry.number);
   sqlite.prepare("DELETE FROM journal_lines WHERE journal_entry_id = ?").run(entry.id);
+  closeForeign(sqlite, entry);
   return { entryId: entry.id, entryNumber: entry.number, lines: entry.lines };
 }
 
@@ -113,6 +119,7 @@ export function removePosting(sqlite: Database.Database, sourceType: string, sou
   sqlite.prepare("DELETE FROM vat_data_review WHERE source_type = ? AND source_id = ?").run(sourceType, sourceId);
   sqlite.prepare("DELETE FROM journal_lines WHERE journal_entry_id = ?").run(entry.id);
   sqlite.prepare("DELETE FROM journal_entries WHERE id = ?").run(entry.id);
+  closeForeign(sqlite, entry);
   return { entryNumber: entry.number, date: entry.date, lines: entry.lines };
 }
 

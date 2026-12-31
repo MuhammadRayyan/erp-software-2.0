@@ -1,6 +1,8 @@
 "use client";
 
-import { CANCEL_OR_CORRECT, VOID } from "@/lib/undo-words";
+import { isDraftNumber } from "@/lib/document-name";
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
+import { REFUND_OR_CANCEL, VOID } from "@/lib/undo-words";
 import { useMemo, type ReactNode } from "react";
 import { countLabel } from "@/core/format";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
@@ -47,7 +49,7 @@ const CONFIG: InvoiceListTableConfig = {
   columns: {
     number: { id: "internal_number", header: "Invoice" },
     party: { id: "supplier_name", header: "Supplier" },
-    reference: { id: "supplierInvoice", header: "Supplier invoice no.", label: "Supplier invoice no.", csvHeader: "Supplier Invoice No." },
+    reference: { id: "ourNumber", header: "Our no.", label: "Our no.", csvHeader: "Our No.", hidden: true },
     order: { id: "orderNumber", header: "Order", label: "Order", csvHeader: "Purchase Order", basePath: "/purchases/orders" },
     date: { id: "date", header: "Date", label: "Date" },
     due: { id: "due", header: "Due", label: "Due" },
@@ -65,7 +67,7 @@ const CONFIG: InvoiceListTableConfig = {
   voidDialog: {
     title: "Void selected purchase invoices",
     description:
-      `They stay in the list and no longer count. Drafts are not affected; delete them separately. For those that were paid, use ${CANCEL_OR_CORRECT} on the purchase invoice.`,
+      `They stay in the list and no longer count. Drafts are not affected; delete them separately. For those that were paid, use ${REFUND_OR_CANCEL} on the purchase invoice.`,
     confirmLabel: `${VOID} purchase invoices`,
     itemLabel: "purchase invoices",
   },
@@ -99,10 +101,10 @@ export function PurchaseInvoiceTable({
     (): InvoiceListRow[] =>
       invoices.map((bill) => ({
         id: bill.id,
-        number: bill.internal_number,
+        number: purchaseDocumentName({ supplierInvoiceNumber: bill.supplier_invoice_number, internalNumber: bill.internal_number }),
         partyId: bill.supplier_id,
         partyName: bill.supplier_name,
-        reference: bill.supplier_invoice_number,
+        reference: isDraftNumber(bill.internal_number) ? "" : bill.internal_number,
         date: bill.invoice_date,
         dueDate: bill.due_date,
         totalMinor: bill.total_minor,

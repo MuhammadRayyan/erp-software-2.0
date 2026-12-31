@@ -14,7 +14,7 @@ import {
 import { getSystemDb } from "@/core/db/system";
 import { users } from "@/core/db/system-schema";
 import { permissionRefusal } from "./module-access";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "./mutation-permissions";
+import { assertDeleteDraftPermission, assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "./mutation-permissions";
 import type { AccountFeatureKey } from "./account-features";
 import { NO_LONGER_ACCESS } from "@/lib/action-result";
 import { getMembershipRow } from "@/core/db/access-rows";
@@ -138,6 +138,13 @@ export async function requirePostDraftPermission(businessId: string, module: Per
   const access = getBusinessAccess(businessId, user.id);
   assertPostDraftPermission(businessId, user.id, module, intent === "submit_approval" || Boolean(access?.requiresApproval));
   return { user, access: access! };
+}
+
+/** Deleting a draft: `assertDeleteDraftPermission` for the signed-in person. */
+export async function requireDeleteDraftPermission(businessId: string, module: PermissionScope, id: string) {
+  const user = await requireUser();
+  assertDeleteDraftPermission(businessId, user.id, module, id);
+  return { user, access: getBusinessAccess(businessId, user.id)! };
 }
 
 export async function requireMutationPermission(businessId: string, module: PermissionScope, ...actions: ActionKey[]) {

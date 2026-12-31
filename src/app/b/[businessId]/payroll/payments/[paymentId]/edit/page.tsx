@@ -1,3 +1,4 @@
+import { salaryPaymentName } from "@/modules/documents/record-names";
 import { notFound, redirect } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
@@ -13,11 +14,11 @@ export default async function EditSalaryPaymentPage({ params }: { params: Promis
   if (!data) notFound();
   const listHref = `/b/${businessId}/payroll/payments`;
   if (data.payment!.status === "void") redirect(`${listHref}/${paymentId}`);
-  const number = data.payment!.paymentNumber;
+  const name = salaryPaymentName(data.lines.map((line) => line.period));
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: "Salary payments", href: listHref }, { label: number, href: `${listHref}/${paymentId}` }, { label: "Edit" }]} />
-      <PageHeader title={`Edit ${number}`} />
+      <Breadcrumbs businessId={businessId} items={[{ label: "Salary payments", href: listHref }, { label: name, href: `${listHref}/${paymentId}` }, { label: "Edit" }]} />
+      <PageHeader title="Edit salary payment" />
       <BankMatchNote businessId={businessId} userId={user.id} type="salary_payment" id={paymentId} />
       <SalaryPaymentForm {...data.form} />
     </div>

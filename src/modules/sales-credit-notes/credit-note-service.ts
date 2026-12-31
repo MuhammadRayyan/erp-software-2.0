@@ -11,7 +11,7 @@ import { buyerIsHeld, buyerOnSave, logBuyerDetails } from "@/modules/documents/e
 import { assertNoteEditable, noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { noteStart, restUnclear, settleNoteLines } from "@/modules/documents/engine/note-rest";
 import { syncSalesOrderOfInvoice } from "@/modules/sales-orders/order-invoicing";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
@@ -30,6 +30,7 @@ import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input
 import { convertDocumentLinesToBase, convertToBase, minorToCurrencyInput,  proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { receiptConfig } from "@/modules/receipts/receipt-service";
 import { assertNotAfterVoidedRefund } from "@/modules/settlement/credit-sources";
+import { takeBackClosedRests } from "@/modules/settlement/closed-rest-service";
 import { coverWithSourceNotes, undoSourceNoteFx } from "@/modules/settlement/note-credit";
 import { LinkedError } from "@/lib/document-links";
 import { storedRateSnapshot } from "@/modules/currency/validation";
@@ -458,6 +459,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       if (replace && figuresPosted) assertNoteNotNeeded(context.sqlite, SALES_NOTES, data.sourceInvoiceId);
       // Made smaller, it leaves the invoice open for what another of its notes has left.
       if (replace && figuresPosted) coverWithSourceNotes(businessId, userId, context.sqlite, receiptConfig, [data.sourceInvoiceId]);
+      if (figuresPosted) takeBackClosedRests(businessId, userId, context.sqlite, receiptConfig, data.sourceInvoiceId);
       // An invoice credited in full no longer counts towards its order.
       syncSalesOrderOfInvoice(context.sqlite, data.sourceInvoiceId);
     }
@@ -529,7 +531,7 @@ export function postDraftCreditNote(businessId: string, userId: string, noteId: 
 }
 
 export function deleteCreditNote(businessId: string, userId: string, noteId: string) {
-  assertMutationPermission(businessId, userId, "sales", "delete");
+  assertDeleteDraftPermission(businessId, userId, "sales", noteId);
   const context = getBusinessDb(businessId, userId); const note = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
   if (!note) throw new Error("Credit note not found."); if (note.documentStatus !== "draft") throw new Error("Only draft credit notes can be deleted.");
   assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "delete", { businessId, userId });

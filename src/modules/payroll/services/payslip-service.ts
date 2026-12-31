@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate } from "@/core/format";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
@@ -67,6 +67,8 @@ export interface PayslipRecord {
   leaveMicros: number | null;
   /** Final payslip: the last working day. */
   lastDay: string | null;
+  /** The joining date it was posted with; a draft has none yet. */
+  joiningDate: string | null;
   documentStatus: PayslipStatus;
   payStatus: PayslipPayStatus;
   notes: string | null;
@@ -89,7 +91,7 @@ export function payStatusOf(status: PayslipStatus, netMinor: number, paidMinor: 
 function readPayslip(sqlite: Sqlite, id: string): PayslipRecord | null {
   const row = sqlite.prepare(`
     SELECT p.id, p.payslip_number AS payslipNumber, p.employee_id AS employeeId, p.date, p.period, p.gross_amount_minor AS grossAmountMinor,
-      p.deductions_minor AS deductionsMinor, p.net_amount_minor AS netAmountMinor, ${payslipPaidSql("p")} AS paidMinor, p.settled_minor AS settledMinor, p.salary_minor AS salaryMinor, p.paid_days AS paidDays, p.leave_micros AS leaveMicros, p.last_day AS lastDay, p.document_status AS documentStatus,
+      p.deductions_minor AS deductionsMinor, p.net_amount_minor AS netAmountMinor, ${payslipPaidSql("p")} AS paidMinor, p.settled_minor AS settledMinor, p.salary_minor AS salaryMinor, p.paid_days AS paidDays, p.leave_micros AS leaveMicros, p.last_day AS lastDay, p.joining_date AS joiningDate, p.document_status AS documentStatus,
       p.notes, p.journal_entry_id AS journalEntryId, p.created_at AS createdAt, p.posted_at AS postedAt, p.updated_at AS updatedAt
     FROM payslips p WHERE p.id = ?
   `).get(id) as Omit<PayslipRecord, "balanceMinor" | "payStatus"> | undefined;
@@ -410,6 +412,10 @@ function assertPostable(sqlite: Sqlite, payslip: PayslipRecord, lines: readonly 
   assertPayslipAccounts(sqlite, lines.filter((line) => !line.advanceId).map((line) => line.accountId));
 }
 
+/** The joining date it prints: the employee's now, and from then on that one. Employed again later, the old payslips stay as they are. */
+const takeJoiningDate = (sqlite: Sqlite, payslipId: string) =>
+  sqlite.prepare("UPDATE payslips SET joining_date = (SELECT joining_date FROM employees WHERE id = payslips.employee_id) WHERE id = ?").run(payslipId);
+
 function postPayslip(businessId: string, userId: string, sqlite: Sqlite, payslipId: string) {
   const payslip = readPayslip(sqlite, payslipId)!;
   const lines = readLines(sqlite, payslipId);
@@ -427,6 +433,7 @@ function postPayslip(businessId: string, userId: string, sqlite: Sqlite, payslip
   });
   const now = new Date().toISOString();
   sqlite.prepare("UPDATE payslips SET document_status = 'posted', posted_at = COALESCE(posted_at, ?), journal_entry_id = ?, updated_at = ? WHERE id = ?").run(now, journal.id, now, payslipId);
+  takeJoiningDate(sqlite, payslipId);
   if (payslip.lastDay && !payslip.postedAt) recordLeavingDate(businessId, userId, sqlite, payslip.employeeId, payslip.lastDay);
 }
 
@@ -517,6 +524,7 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
 
     let note = "";
     if (posted) {
+      takeJoiningDate(sqlite, id);
       const saved = readPayslip(sqlite, id)!;
       assertPostable(sqlite, saved, readLines(sqlite, id));
       assertItemSides(sqlite, readLines(sqlite, id), wrongBefore);
@@ -592,7 +600,7 @@ export function voidPayslip(businessId: string, userId: string, payslipId: strin
 
 /** Deletes a draft; a posted payslip is voided instead. */
 export function deleteDraftPayslip(businessId: string, userId: string, payslipId: string): void {
-  assertMutationPermission(businessId, userId, "payroll", "delete");
+  assertDeleteDraftPermission(businessId, userId, "payroll", payslipId);
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   let files: string[] = [];
   sqlite.transaction(() => {

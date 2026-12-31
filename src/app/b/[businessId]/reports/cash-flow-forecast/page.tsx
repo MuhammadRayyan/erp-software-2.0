@@ -21,7 +21,7 @@ export default async function CashFlowForecastPage({
 }) {
   const { businessId } = await params;
   const { horizon, asOfDate } = await searchParams;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "financials");
 
   const horizonDays: CashFlowHorizon =
     horizon === "60" ? 60 : horizon === "90" ? 90 : 30;

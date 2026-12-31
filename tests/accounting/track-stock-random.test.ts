@@ -21,6 +21,10 @@ const bills = await import("../../src/modules/purchase-invoices/purchase-invoice
 const notes = await import("../../src/modules/debit-notes/debit-note-service");
 const { noteStart } = await import("../../src/modules/documents/engine/note-rest");
 const { PURCHASE_NOTES } = await import("../../src/modules/documents/engine/invoice-notes");
+const proformas = await import("../../src/modules/purchase-proformas/proforma-service");
+const { purchaseInvoicePart, purchaseInvoiceStart } = await import("../../src/modules/purchase-invoices/bill-start");
+const { agreementsOf } = await import("../../src/modules/documents/engine/invoice-agreement");
+const { PURCHASE_FULFILMENT } = await import("../../src/modules/documents/engine/order-fulfilment");
 const links = await import("../../src/modules/documents/engine/delivery-links");
 
 const seeded = await seedDemoData();
@@ -45,6 +49,9 @@ const receiptsOf = (item: string) => live("SELECT d.id, d.purchase_order_id AS o
 const deliveriesOf = (item: string) => live("SELECT d.id, NULL AS orderId, d.document_status AS status FROM delivery_notes d WHERE d.document_status = 'posted' AND EXISTS (SELECT 1 FROM delivery_note_lines l WHERE l.delivery_note_id = d.id AND l.item_id = ?) ORDER BY d.rowid", item);
 const notesOf = (item: string) => live("SELECT d.id, NULL AS orderId, d.purchase_invoice_id AS billId, d.document_status AS status FROM debit_notes d WHERE d.document_status = 'posted' AND EXISTS (SELECT 1 FROM debit_note_lines l WHERE l.debit_note_id = d.id AND l.item_id = ?) ORDER BY d.rowid", item);
 
+/** Goods receipts that were typed with a cost of their own. */
+const ownCost = new Set<string>();
+
 /** What the account may differ by from the stock of the item, worked out from the documents alone: [least, most]. */
 function allowed(item: string): { least: number; most: number; open: boolean; documents: number; rounding: number } {
   const billRows = sqlite.prepare(`SELECT pi.id, pi.purchase_order_id AS orderId, a.type = 'asset' AS stock, SUM(l.quantity_micros) AS micros, SUM(l.net_amount_minor) AS minor, MIN((l.net_amount_minor + l.document_discount_net_minor) * 1.0 / l.quantity_micros) AS rate FROM purchase_invoice_lines l INNER JOIN purchase_invoices pi ON pi.id = l.purchase_invoice_id INNER JOIN accounts a ON a.id = l.expense_account_id
@@ -53,19 +60,39 @@ function allowed(item: string): { least: number; most: number; open: boolean; do
       LEFT JOIN purchase_invoices pi ON pi.id = gr.purchase_invoice_id AND pi.document_status = 'posted' LEFT JOIN inventory_movements m ON m.source_type = 'goods_receipt' AND m.source_line_id = l.id
       WHERE l.item_id = ? AND gr.document_status = 'posted' GROUP BY 1, 4`).all(item) as { id: string; orderId: string | null; billId: string | null; stock: number; micros: number; minor: number; ownPrice: number }[];
   const debited = sqlite.prepare("SELECT n.purchase_invoice_id AS id, SUM(l.quantity_micros) AS micros, SUM(l.net_amount_minor) AS minor FROM debit_note_lines l INNER JOIN debit_notes n ON n.id = l.debit_note_id WHERE l.item_id = ? AND n.document_status = 'posted' GROUP BY 1, l.id").all(item) as { id: string; micros: number; minor: number }[];
+  // Billed in parts ("30% of 5 at 80.00", or the rest of it): together by what they were made from.
+  const parts = sqlite.prepare(`SELECT pi.id, pi.purchase_order_id AS orderId FROM purchase_invoice_lines l INNER JOIN purchase_invoices pi ON pi.id = l.purchase_invoice_id
+      WHERE l.item_id = ? AND pi.document_status = 'posted' AND (l.already_invoiced_minor > 0 OR (l.unit_price_minor <> l.part_unit_price_minor AND l.part_quantity_micros % 10000 = 0))`).all(item) as { id: string; orderId: string | null }[];
+  const madeFrom = agreementsOf(sqlite, PURCHASE_FULFILMENT, billRows.map((row) => row.id));
+  const inParts = new Set(parts.map((row) => row.orderId ?? madeFrom.get(row.id) ?? row.id));
+  const flowOfBill = (row: { id: string; orderId: string | null }) => row.orderId ?? (inParts.has(madeFrom.get(row.id) ?? "") ? madeFrom.get(row.id)! : row.id);
+  const billById = new Map(billRows.map((row) => [row.id, row]));
+  const flowOfReceipt = (row: { id: string; orderId: string | null; billId: string | null }) => row.orderId ?? (row.billId && billById.has(row.billId) ? flowOfBill(billById.get(row.billId)!) : row.billId ?? row.id);
   const result = { least: 0, most: 0, open: false, documents: billRows.length + receiptRows.length + debited.length,
     // A receipt on an order has the order's price to the fils for each piece.
     rounding: receiptRows.filter((row) => row.orderId && !row.billId).reduce((total, row) => total + row.micros / 20_000, 0) };
   // One that is on nothing may be what a debit note's bill brought (`debitedGoodsOfBill`).
   let loose = receiptRows.filter((row) => !row.orderId && !row.billId && row.stock).reduce((total, row) => total + row.micros, 0);
-  const flows = new Set([...billRows.map((row) => row.orderId ?? row.id), ...receiptRows.map((row) => row.orderId ?? row.billId ?? row.id)]);
+  const flows = new Set([...billRows.map(flowOfBill), ...receiptRows.map(flowOfReceipt)]);
   for (const flow of flows) {
-    const billed = billRows.filter((row) => (row.orderId ?? row.id) === flow);
-    const came = receiptRows.filter((row) => (row.orderId ?? row.billId ?? row.id) === flow);
+    const billed = billRows.filter((row) => flowOfBill(row) === flow);
+    const came = receiptRows.filter((row) => flowOfReceipt(row) === flow);
     const sum = (rows: readonly { micros: number }[]) => rows.reduce((total, row) => total + row.micros, 0);
     const assets = billed.filter((row) => row.stock);
     const inStock = came.filter((row) => row.stock);
     const paper = Math.max(0, sum(came.filter((row) => !row.stock)) - sum(billed.filter((row) => !row.stock)));
+    if (inParts.has(flow)) {
+      const agreed = (sqlite.prepare("SELECT quantity_micros AS micros, net_amount_minor AS minor FROM purchase_order_lines WHERE purchase_order_id = @flow AND item_id = @item UNION ALL SELECT quantity_micros, net_amount_minor FROM purchase_proforma_lines WHERE proforma_id = @flow AND item_id = @item").get({ flow, item }) as { micros: number; minor: number });
+      const asked = billed.reduce((total, row) => total + row.minor, 0);
+      // Billed at another price or for more than was agreed, a cost by then, or taken back: nothing to go by.
+      if (billed.some((row) => !row.stock || (!parts.some((part) => part.id === row.id) && Math.abs(row.minor / row.micros / (agreed.minor / agreed.micros) - 1) > 0.009)) || asked > agreed.minor * 1.001 || debited.some((row) => billed.some((bill) => bill.id === row.id))) { result.least = -Infinity; result.most = Infinity; continue; }
+      const paperPart = sum(came.filter((row) => !row.stock)) / Math.max(agreed.micros, sum(came));
+      const rates = [agreed.minor / agreed.micros, ...inStock.filter((row) => ownCost.has(row.id)).flatMap((row) => [row.minor / row.micros, row.ownPrice])];
+      result.least += asked * (1 - paperPart) - sum(inStock) * Math.max(...rates);
+      result.most += asked * (1 - paperPart) - sum(inStock) * Math.min(...rates);
+      result.open ||= sum(came) !== agreed.micros || Math.abs(asked - agreed.minor) > 3;
+      continue;
+    }
     // More billed than ordered, or one piece, at another price: billed by amount, where the quantities say nothing (`itemsBilledByAmount`).
     const ordered = sqlite.prepare("SELECT quantity_micros AS micros, (net_amount_minor + document_discount_net_minor) * 1.0 / quantity_micros AS rate FROM purchase_order_lines WHERE purchase_order_id = ? AND item_id = ?").get(flow, item) as { micros: number; rate: number } | undefined;
     if (ordered && billed.some((row) => Math.abs(row.rate / ordered.rate - 1) > 0.009 && (sum(billed) > ordered.micros || (row.micros === 10_000 && ordered.micros > 10_000)))) { result.least = -Infinity; result.most = Infinity; continue; }
@@ -112,16 +139,28 @@ function play(seed: number, log: (step: string) => void) {
   const receive = (source: object, extra: object = {}) => {
     const input = { ...formData.newGoodsReceiptInput(b, u, source), supplierId, date: DAY };
     if (!input.lines.length || !input.lines[0].itemId) throw new Error("nothing to receive");
-    receipts.saveGoodsReceipt(b, u, { ...input, lines: setLines(input.lines, chance(0.5) ? Number(input.lines[0].quantity) : upTo(8)), updatesStock: chance(0.7), ...extra } as never, "post");
+    return receipts.saveGoodsReceipt(b, u, { ...input, lines: setLines(input.lines, chance(0.5) ? Number(input.lines[0].quantity) : upTo(8)), updatesStock: chance(0.7), ...extra } as never, "post");
   };
+  const proformasOf: string[] = [];
   const steps: Record<string, () => void> = {
     track: () => items.saveInventoryItem(b, u, { ...items.inventoryItemToInput(items.getInventoryItem(b, u, item)!.item), trackStock: !items.getInventoryItem(b, u, item)!.item.track_stock } as never, item),
     order: () => { purchaseOrders.savePurchaseOrder(b, u, { supplierId, date: DAY, lines: [line(upTo(12), orderPrice)], ...discount } as never, "issue"); },
-    receiveOrder: () => receive({ orderId: pick(ordersOf(item))!.id }),
-    receiveLoose: () => receive({ itemId: item }, { lines: [{ itemId: item, description: "Thing", quantity: String(upTo(8)), unitCost: price(), projectId: "" }] }),
-    receiveBill: () => receive({ invoiceId: pick(billsOf(item))!.id }),
+    receiveOrder: () => void receive({ orderId: pick(ordersOf(item))!.id }),
+    receiveLoose: () => void ownCost.add(receive({ itemId: item }, { lines: [{ itemId: item, description: "Thing", quantity: String(upTo(8)), unitCost: price(), projectId: "" }] })),
+    receiveBill: () => void receive({ invoiceId: pick(billsOf(item))!.id }),
     // Now and then the supplier bills another price, or gives a discount the order didn't have.
     billOrder: () => { saveBill([line(1 + upTo(9), chance(0.15) ? price() : orderPrice)], { purchaseOrderId: pick(ordersOf(item))!.id, ...(chance(0.15) ? { documentDiscountType: "percentage", documentDiscountValue: "25" } : discount) }); },
+    proforma: () => { proformasOf.push(idOf(proformas.savePurchaseProforma(b, u, { supplierId, date: DAY, currencyCode: "AED", lines: [line(1 + upTo(9), orderPrice)] } as never, "issue"))); },
+    billPart: () => {
+      const orderId = pick(ordersOf(item))?.id;
+      const proformaId = pick(proformasOf);
+      const from = orderId && (!proformaId || chance(0.6)) ? { orderId } : proformaId ? { proformaId } : {};
+      if (!Object.keys(from).length) throw new Error("nothing to bill");
+      const start = purchaseInvoiceStart(b, u, from)!;
+      const part = purchaseInvoicePart(b, u, from, chance(0.4) ? { mode: "remaining", value: "", amountIncludesVat: false } : { mode: "percentage", value: pick(["20", "30", "50"])!, amountIncludesVat: false });
+      if (!part.lines.length) throw new Error("nothing to bill");
+      bills.savePurchaseInvoice(b, u, { ...start.initial, ...part, supplierInvoiceNumber: `R-${++number}`, invoiceDate: DAY, taxDate: DAY, dueDate: DAY } as never, "post");
+    },
     billReceipt: () => {
       const receipt = pick(receiptsOf(item).filter((row) => !row.billId))!;
       const quantity = pluck<number>("SELECT SUM(quantity_micros) FROM goods_receipt_lines WHERE goods_receipt_id = ?", receipt.id) / 10_000;
@@ -168,7 +207,7 @@ function play(seed: number, log: (step: string) => void) {
   };
   const names = Object.keys(steps);
   // Tried more often than the others: a tick that is refused changes nothing.
-  const bag = [...names, "track", "track", "empty", "deliver", "receiveOrder", "billOrder", "receiveBill"];
+  const bag = [...names, "track", "track", "empty", "deliver", "receiveOrder", "billOrder", "receiveBill", "billPart", "billPart", "billPart"];
   const start = ledger();
   let worst = 0;
   for (let count = 0, tries = 0; count < 18 && tries < 90; count++, tries++) {
@@ -177,7 +216,7 @@ function play(seed: number, log: (step: string) => void) {
     try { steps[name](); } catch (error) {
       refused = (error as Error).message;
       // Nothing there to do it with: another step instead.
-      if (error instanceof TypeError || refused === "nothing to receive") {
+      if (error instanceof TypeError || /^nothing to/.test(refused)) {
         if (!/^nothing|reading '(id|billId|quantity|orderId)'/.test(refused)) throw error;
         count--;
         continue;

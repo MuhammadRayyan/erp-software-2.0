@@ -204,7 +204,8 @@ for (const [name, { table, status = "posted", module, draft, act, post, change }
     const refusal = `You don't have the right to post in ${module}. Ask an administrator.`;
     for (const user of [typist, viewer]) {
       assert.throws(() => post(user, fromPage), DENIED);
-      assert.equal((await asUser(user, () => act(fromPage), "action")).error, refusal);
+      // One's own expense could be posted with either right.
+      assert.equal((await asUser(user, () => act(fromPage), "action")).error?.replace(/(Banking & accounts) or Purchases/, "$1"), refusal);
     }
     assert.throws(() => change(poster, fromPage), (error: Error) => DENIED.test(error.message) && error.message.includes(`right to edit in ${module}`));
     assert.deepEqual([statusOf(table, fromPage), contents(table, fromPage)], ["draft", before], "a refusal leaves the draft as it was");

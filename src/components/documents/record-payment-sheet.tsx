@@ -22,6 +22,8 @@ import { CashShort } from "@/modules/banking/cash-short";
 import { safeParseMinorAmount } from "./settlement-allocation-math";
 import { convertToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyFieldsHandle } from "@/modules/currency/document-currency-fields";
+import { BankAmountField } from "@/modules/currency/bank-amount-field";
+import { ClosedRestChoice, useAskToClose } from "./closed-rest-choice";
 import { createReceiptAction } from "@/modules/receipts/actions";
 import { createSupplierPaymentAction } from "@/modules/supplier-payments/actions";
 import {
@@ -40,6 +42,8 @@ type Values = {
   exchangeRateToBase: string;
   exchangeRateDate: string;
   exchangeRateSource: string;
+  bankAmount: string;
+  closeAs: string;
 };
 
 const COPY = {
@@ -48,6 +52,7 @@ const COPY = {
     action: "Post receipt",
     dateLabel: "Receipt date",
     bankLabel: "Paid into",
+    bankAmountLabel: "Arrived in",
     party: "Customer",
     cheque: "It pays this invoice when it clears. Record a receipt only for other money.",
     success: "Receipt posted",
@@ -60,6 +65,7 @@ const COPY = {
     action: "Post payment",
     dateLabel: "Payment date",
     bankLabel: "Paid from",
+    bankAmountLabel: "Taken from",
     party: "Supplier",
     cheque: "It pays this invoice when it clears. Record a payment only for other money.",
     success: "Payment posted",
@@ -123,6 +129,8 @@ export function RecordPaymentSheet({
         exchangeRateToBase: foreign ? "" : "1",
         exchangeRateDate: foreign ? "" : loaded.today,
         exchangeRateSource: foreign ? "" : "Base",
+        bankAmount: "",
+        closeAs: "",
       });
     });
     return () => {
@@ -146,7 +154,7 @@ export function RecordPaymentSheet({
       next.amount = "Enter a valid amount.";
     }
     if (loaded.currencyCode !== loaded.baseCurrencyCode && !hasRate(current.exchangeRateToBase)) {
-      next.exchangeRateToBase = "Enter the exchange rate.";
+      next[loaded.bankAccounts.find((entry) => entry.id === current.bankAccountId)?.currencyCode ? "exchangeRateToBase" : "bankAmount"] = "Enter the exchange rate or the amount in the account.";
     }
     return next;
   }
@@ -154,6 +162,13 @@ export function RecordPaymentSheet({
   const amountMinor = context && values ? safeParseMinorAmount(values.amount, context.minorUnit) : 0;
   const unusedMinor = context ? Math.max(0, amountMinor - context.balanceMinor) : 0;
   const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
+  const { ask: askToClose, dialog: closeQuestion } = useAskToClose();
+  const setRate = useCallback((rate: Pick<Values, "exchangeRateToBase" | "exchangeRateDate" | "exchangeRateSource">) => setValues((current) => (current ? { ...current, ...rate } : current)), []);
+  // A little less than is due: what becomes of the rest?
+  const restMinor = context && amountMinor > 0 ? Math.max(0, context.balanceMinor - amountMinor) : 0;
+  const foreign = context ? context.currencyCode !== context.baseCurrencyCode : false;
+  const account = context?.bankAccounts.find((entry) => entry.id === values?.bankAccountId);
+  const asksBankAmount = foreign && Boolean(account) && !account?.currencyCode;
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!context || !values) return;
@@ -165,6 +180,10 @@ export function RecordPaymentSheet({
       return;
     }
     if (await currencyFields.current?.confirmRate() === false) return;
+    if (restMinor > 0 && values.closeAs && !(await askToClose({
+      as: values.closeAs, number: context.documentNumber, amount: formatMoney(restMinor, context.currencyCode, context.minorUnit),
+      baseMinor: foreign ? convertToBase(restMinor, context.minorUnit, context.baseMinorUnit, values.exchangeRateToBase) : restMinor,
+    }))) return;
     setSubmitting(true);
     setServerError("");
     const shared = {
@@ -176,13 +195,14 @@ export function RecordPaymentSheet({
       exchangeRateToBase: values.exchangeRateToBase,
       exchangeRateDate: values.exchangeRateDate,
       exchangeRateSource: values.exchangeRateSource,
+      bankAmount: asksBankAmount ? values.bankAmount : "",
       // More than is due stays unused with the customer or supplier.
       allocations: [{ invoiceId: context.documentId, amount: unusedMinor > 0 ? minorToCurrencyInput(context.balanceMinor, context.minorUnit) : values.amount }],
     };
     try {
       const result = kind === "receipt"
-        ? await saveAnswer(createReceiptAction(businessId, { ...shared, customerId: context.partyId, invoiceId: context.documentId }, "stay"))
-        : await saveAnswer(createSupplierPaymentAction(businessId, { ...shared, supplierId: context.partyId, purchaseInvoiceId: context.documentId }, "stay"));
+        ? await saveAnswer(createReceiptAction(businessId, { ...shared, customerId: context.partyId, invoiceId: context.documentId, closeAs: restMinor > 0 ? values.closeAs as "" | "bank_charge" | "write_off" : "" }, "stay"))
+        : await saveAnswer(createSupplierPaymentAction(businessId, { ...shared, supplierId: context.partyId, purchaseInvoiceId: context.documentId, closeAs: restMinor > 0 ? values.closeAs as "" | "write_off" : "" }, "stay"));
       if (result.error || !result.saved) {
         setServerError(result.error ?? "Could not record this payment.");
         if (result.fieldErrors) {
@@ -206,9 +226,7 @@ export function RecordPaymentSheet({
     }
   }
 
-  const foreign = context ? context.currencyCode !== context.baseCurrencyCode : false;
   // A cash box in the document's own foreign currency holds that; one in the business's gives the value at the rate.
-  const account = context?.bankAccounts.find((entry) => entry.id === values?.bankAccountId);
   const cashMinor = !context || !values ? null : !foreign || account?.currencyCode ? amountMinor
     : hasRate(values.exchangeRateToBase) ? convertToBase(amountMinor, context.minorUnit, context.baseMinorUnit, values.exchangeRateToBase) : null;
 
@@ -259,6 +277,7 @@ export function RecordPaymentSheet({
                   />
                   {unusedMinor > 0 && <p role="status" className="text-xs text-muted-foreground"><span className="money">{formatMoney(unusedMinor, context.currencyCode, context.minorUnit)}</span> more than is due. It stays unused with {context.partyName}.</p>}
                 </FormField>
+                {restMinor > 0 && <ClosedRestChoice side={kind === "receipt" ? "customer" : "supplier"} rest={`${formatMoney(restMinor, context.currencyCode, context.minorUnit)} left`} value={values.closeAs} onChange={(value) => update("closeAs", value)} />}
                 <div className="grid gap-4 sm:grid-cols-2">
                   <FormField label={copy.dateLabel} htmlFor="record-payment-date" required error={errors.date}>
                     <Input id="record-payment-date" type="date" value={values.date}
@@ -291,12 +310,29 @@ export function RecordPaymentSheet({
                       exchangeRateDate={values.exchangeRateDate}
                       exchangeRateSource={values.exchangeRateSource}
                       relevantDate={values.date}
+                      hide={asksBankAmount ? { field: "record-payment-bankAmount", what: "all" } : undefined}
                       lockCurrency
                       bankRate
                       onChange={(field, value) => {
                         if (field !== "currencyCode") update(field, value);
                       }}
                     />
+                    {asksBankAmount && <BankAmountField
+                      id="record-payment-bankAmount"
+                      label={`${copy.bankAmountLabel} ${account?.name}`}
+                      baseCurrencyCode={context.baseCurrencyCode}
+                      baseMinorUnit={context.baseMinorUnit}
+                      currencyCode={context.currencyCode}
+                      minorUnit={context.minorUnit}
+                      amountMinor={amountMinor}
+                      rate={values.exchangeRateToBase}
+                      rateDate={values.exchangeRateDate}
+                      date={values.date}
+                      value={values.bankAmount}
+                      error={errors.bankAmount}
+                      onChange={(value) => update("bankAmount", value)}
+                      onRate={setRate}
+                    />}
                     {errors.exchangeRateToBase ? <FormError message={errors.exchangeRateToBase} /> : null}
                   </div>
                 ) : null}
@@ -310,7 +346,7 @@ export function RecordPaymentSheet({
           </SheetBody>
           <SheetFooter className="justify-between">
             <DetourLink
-              href={withParams(copy.fullForm(businessId, documentId), values ? { amount: values.amount, currency: context?.currencyCode, rate: values.exchangeRateSource === "Typed" ? values.exchangeRateToBase : null, date: values.date, bankAccountId: values.bankAccountId || null, reference: values.reference || null } : {})}
+              href={withParams(copy.fullForm(businessId, documentId), values ? { amount: values.amount, currency: context?.currencyCode, rate: values.exchangeRateSource === "Typed" ? values.exchangeRateToBase : null, bankAmount: (asksBankAmount && values.bankAmount) || null, date: values.date, bankAccountId: values.bankAccountId || null, reference: values.reference || null } : {})}
               className="text-[13px] font-medium text-primary hover:underline"
             >
               Open full form
@@ -324,6 +360,7 @@ export function RecordPaymentSheet({
             </div>
           </SheetFooter>
         </form>
+        {closeQuestion}
       </SheetContent>
     </SheetRoot>
   );

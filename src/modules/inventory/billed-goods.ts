@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
+import { goodsMicrosSql, goodsTogether, namesAllPiecesSql, type LinePartInput } from "@/modules/documents/line-part";
 import { FieldInputError } from "@/lib/action-result";
 import { parseQuantityToMicros } from "@/modules/accounting/calculations/money";
 import { ITEM_PURCHASE_ACCOUNT_SQL } from "@/modules/accounting/services/document-line-calculator";
@@ -29,10 +30,15 @@ const MOVED = "EXISTS (SELECT 1 FROM inventory_movements m WHERE m.source_type =
 
 /** Quantities per item on a purchase order: on its posted bills (not debited in full) as goods and as a cost, and on its posted receipts into stock and on paper. */
 function orderQuantities(sqlite: Sqlite, orderId: string, except: { billIds?: readonly string[]; receiptId?: string }) {
-  const billed = sqlite.prepare(`SELECT pil.item_id AS itemId, ${onInventorySql("pil")} AS counts, SUM(pil.quantity_micros) AS micros, MIN(si.internal_number) AS number
+  const billed = sqlite.prepare(`SELECT pil.item_id AS itemId, ${onInventorySql("pil")} AS counts, si.id AS invoiceId, ${goodsMicrosSql("pil")} AS micros, ${namesAllPiecesSql("pil")} AS allPieces, si.internal_number AS number
       FROM purchase_invoice_lines pil INNER JOIN purchase_invoices si ON si.id = pil.purchase_invoice_id
       WHERE si.purchase_order_id = ? AND si.document_status = 'posted' AND ${notFullyCredited(PURCHASE_ORDER_SIDE)} AND pil.item_id IS NOT NULL AND si.id NOT IN (SELECT value FROM json_each(?))
-      GROUP BY 1, 2`).all(orderId, JSON.stringify(except.billIds ?? [])) as { itemId: string; counts: number; micros: number; number: string }[];
+      ORDER BY si.internal_number`).all(orderId, JSON.stringify(except.billIds ?? [])) as { itemId: string; counts: number; invoiceId: string; micros: number; allPieces: number; number: string }[];
+  const ordered = sqlite.prepare("SELECT COALESCE(SUM(quantity_micros), 0) FROM purchase_order_lines WHERE purchase_order_id = ? AND item_id = ?").pluck();
+  const onBills = (itemId: string, counts: number) => {
+    const own = billed.filter((row) => row.itemId === itemId && row.counts === counts);
+    return own.length ? goodsTogether(own, ordered.get(orderId, itemId) as number) : 0;
+  };
   const received = sqlite.prepare(`SELECT grl.item_id AS itemId, ${MOVED} AS counts, SUM(grl.quantity_micros) AS micros
       FROM (${postedDocumentsOf(PURCHASE_FULFILMENT)}) x INNER JOIN goods_receipt_lines grl ON grl.goods_receipt_id = x.id
       WHERE x.order_id = ? AND grl.item_id IS NOT NULL AND x.id <> ?
@@ -41,8 +47,8 @@ function orderQuantities(sqlite: Sqlite, orderId: string, except: { billIds?: re
   const taken = paperBilledOnOrder(sqlite, orderId, except.billIds);
   const of = (rows: readonly { itemId: string; counts: number; micros: number }[], itemId: string, counts: number) => rows.find((row) => row.itemId === itemId && row.counts === counts)?.micros ?? 0;
   return {
-    asGoods: (itemId: string) => of(billed, itemId, 1),
-    asCost: (itemId: string) => of(billed, itemId, 0),
+    asGoods: (itemId: string) => onBills(itemId, 1),
+    asCost: (itemId: string) => onBills(itemId, 0),
     costBill: (itemId: string) => billed.find((row) => row.itemId === itemId && !row.counts)?.number,
     intoStock: (itemId: string) => of(received, itemId, 1),
     onPaper: (itemId: string) => Math.max(0, of(received, itemId, 0) - taken(itemId)),
@@ -54,6 +60,12 @@ const accountTypes = (sqlite: Sqlite) => {
   return (accountId: string) => type.get(accountId) as string | undefined;
 };
 
+/** `goodsMicrosSql` for a line that is not stored yet; its price is compared as typed. */
+const goodsOf = (line: { quantity: string; unitPrice: string } & LinePartInput) => {
+  const part = line.partQuantity && line.partUnitPrice && Number(line.partUnitPrice) !== Number(line.unitPrice) ? parseQuantityToMicros(line.partQuantity) : 0;
+  return part && part % 10_000 === 0 ? part : parseQuantityToMicros(line.quantity);
+};
+
 type PostedItemLine = { itemId: string | null; accountId: string };
 
 /**
@@ -63,7 +75,7 @@ type PostedItemLine = { itemId: string | null; accountId: string };
  * (`posted`); its corrected copy goes where the item belongs now. `billIds`: the bill, and the one it is a corrected copy of, whose
  * receipts it takes over; `postedLines`: as that was posted.
  */
-export function billItemAccounts(sqlite: Sqlite, lines: readonly { itemId?: string | null; quantity: string }[], bill: { billIds: readonly string[]; receiptId?: string; orderId: string | null; postedLines: readonly PostedItemLine[]; posted?: boolean }): Map<string, string> {
+export function billItemAccounts(sqlite: Sqlite, lines: readonly ({ itemId?: string | null; quantity: string; unitPrice: string } & LinePartInput)[], bill: { billIds: readonly string[]; receiptId?: string; orderId: string | null; postedLines: readonly PostedItemLine[]; posted?: boolean }): Map<string, string> {
   const items = sqlite.prepare(`SELECT id, track_stock AS trackStock, inventory_asset_account_id AS stock, cost_of_sales_account_id AS cost, ${ITEM_PURCHASE_ACCOUNT_SQL} AS own
       FROM inventory_items WHERE id IN (SELECT value FROM json_each(?))`).all(JSON.stringify([...new Set(lines.map((line) => line.itemId).filter(Boolean))])) as { id: string; trackStock: number; stock: string; cost: string; own: string }[];
   if (!items.length) return new Map();
@@ -78,7 +90,7 @@ export function billItemAccounts(sqlite: Sqlite, lines: readonly { itemId?: stri
     if (own.get(item.id)?.moved || (order && order.intoStock(item.id) > order.asGoods(item.id))) return [item.id, item.stock];
     // What came on paper only is a cost. While some of the bill is still to come, its lines stay on the inventory account and that part is taken off (`coverDifferences`).
     const onPaper = (own.get(item.id)?.micros ?? 0) + (order ? Math.max(0, order.onPaper(item.id) - order.asCost(item.id)) : 0);
-    const billed = lines.reduce((sum, line) => sum + (line.itemId === item.id ? parseQuantityToMicros(line.quantity) : 0), 0);
+    const billed = lines.reduce((sum, line) => sum + (line.itemId === item.id ? goodsOf(line) : 0), 0);
     if (item.trackStock && ((onPaper > 0 && onPaper >= billed) || (wasCost.has(item.id) && (bill.posted || onPaper > 0)))) return [item.id, item.cost];
     return [item.id, item.own];
   }));
@@ -139,7 +151,7 @@ export function notStockedNotice(sqlite: Sqlite, receiptId: string): string | nu
       WHERE gr.id = ? AND gr.document_status = 'posted' AND gr.updates_stock = 1 ORDER BY grl.position`).all(receiptId) as { name: string; bill: string }[];
   if (!rows.length) return null;
   const names = [...new Set(rows.map((row) => row.name))].join(", ");
-  return `${names} didn't go into stock, because purchase invoice ${rows[0].bill} has it as a cost. To stock it, void this goods receipt, use ${CANCEL_OR_CORRECT} on that invoice and receive the copy.`;
+  return `${names} didn't go into stock, because purchase invoice ${rows[0].bill} has it as a cost. To stock it, void this goods receipt, use ${REFUND_OR_CANCEL} on that invoice and receive the copy.`;
 }
 
 /** The items that a posted bill has on the inventory account: a receipt on it brings them into stock, tracked or not. */

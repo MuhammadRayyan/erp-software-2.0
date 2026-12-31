@@ -21,6 +21,7 @@ import { goodsFlowStep, linkedDocumentsFlowStep, proformaFlowStep } from "@/comp
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
 import { InvoicingOverview } from "@/components/documents/invoicing-overview";
+import { leavesSomethingToInvoice } from "@/modules/documents/engine/order-invoicing-math";
 import { quoteStatus } from "@/modules/documents/quote-status";
 import { RevisionBanner } from "@/components/documents/revision-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
@@ -86,7 +87,7 @@ export default async function QuoteViewPage({ params }: { params: Promise<{ busi
   );
   const emailDefaults = buildDocumentEmailDefaults(emailContext, record.customer.email ?? "", { businessId, userId: user.id });
   
-  const { invoicing, invoices } = record.invoicing;
+  const { invoicing } = record.invoicing;
   const b = `/b/${businessId}`;
   const hasOrders = record.linkedOrders.length > 0;
   // What carries on from here once it is more than a draft: changes are made there.
@@ -141,7 +142,7 @@ export default async function QuoteViewPage({ params }: { params: Promise<{ busi
           emailDefaults={emailDefaults}
           hasOrders={hasOrders}
           state={record.state}
-          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: quote.amountsIncludeTax, amounts: invoicing.amounts, invoices: invoices.map((invoice) => ({ number: invoice.number, href: `${b}/sales/invoices/${invoice.id}` })) }}
+          leftToInvoice={leavesSomethingToInvoice(invoicing)}
         />
       </PageHeader>
       {!["cancelled", "superseded", "rejected"].includes(quote.documentStatus) && <VatChargedNotice businessId={businessId} userId={user.id} document="quote" date={quote.quoteDate} lines={record.lines} />}

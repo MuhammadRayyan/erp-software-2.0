@@ -14,14 +14,12 @@ import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { FormError } from "@/components/form-error";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
 import { copyToClipboard } from "@/lib/clipboard";
-import { moduleKeys, type ModuleCapabilities, type ModuleKey } from "@/core/permissions/module-access";
-import { capabilitiesForPreset } from "@/core/permissions/permission-presets";
+import { getEmptyCapabilities, moduleKeys, type ModuleCapabilities, type ModuleKey } from "@/core/permissions/module-access";
 import { inviteBusinessUserAction } from "./actions";
 import { ListRowActions } from "@/components/list-row-actions";
 import { MemberActionsMenu } from "./member-actions-menu";
-import { PermissionEditor, SelectAllClear, StartFromSelect, countEnabledModules, type CopySource } from "./permission-editor";
+import { RoleField, countEnabledModules, roleName, type CopySource } from "./permission-editor";
 import { saveAnswer } from "@/lib/action-result";
 
 export type MemberRow = {
@@ -36,11 +34,6 @@ export type MemberRow = {
   isOwner: boolean;
   status: "registered" | "invited" | "suspended";
 };
-
-export const ROLE_OPTIONS = [
-  { value: "standard", label: "Standard user" },
-  { value: "administrator", label: "Administrator" },
-];
 
 export const APPROVAL_OPTIONS = [
   { value: "rules", label: "Follows the approval rules" },
@@ -68,13 +61,12 @@ function AddUserDialog({
 }) {
   const router = useRouter();
   const modules = moduleKeys.filter((m) => allowedModules.includes(m));
-  const defaultCaps = () => capabilitiesForPreset("sales", allowedModules);
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"administrator" | "standard">("standard");
   const { approvalsEnabled } = useApprovalPolicy();
   const [alwaysApproval, setAlwaysApproval] = useState(false);
-  const [capabilities, setCapabilities] = useState<ModuleCapabilities>(defaultCaps);
+  const [capabilities, setCapabilities] = useState<ModuleCapabilities>(getEmptyCapabilities);
   const [extraBusinessIds, setExtraBusinessIds] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -88,7 +80,7 @@ function AddUserDialog({
     setEmail("");
     setRole("standard");
     setAlwaysApproval(false);
-    setCapabilities(defaultCaps());
+    setCapabilities(getEmptyCapabilities());
     setExtraBusinessIds([]);
     setError("");
     setInviteUrl(null);
@@ -100,7 +92,7 @@ function AddUserDialog({
     const clean = email.trim().toLowerCase();
     setAttempt((count) => count + 1);
     if (!/^\S+@\S+\.\S+$/.test(clean)) return setError("Enter a valid email address.");
-    if (role === "standard" && countEnabledModules(capabilities, modules) === 0) return setError("Turn on at least one module.");
+    if (role === "standard" && countEnabledModules(capabilities, modules) === 0) return setError("Choose a role.");
     setPending(true);
     setError("");
     const result = await saveAnswer(inviteBusinessUserAction(businessId, {
@@ -175,15 +167,6 @@ function AddUserDialog({
               <FormField label="Email" htmlFor="add-user-email" required>
                 <Input id="add-user-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
               </FormField>
-              <FormField label="Role" htmlFor="add-user-role" required>
-                <Select
-                  id="add-user-role"
-                  ariaLabel="Role"
-                  value={role}
-                  onValueChange={(v) => setRole(v as typeof role)}
-                  options={ROLE_OPTIONS}
-                />
-              </FormField>
             </div>
 
             {otherBusinesses.length > 0 && (
@@ -224,24 +207,16 @@ function AddUserDialog({
               </fieldset>
             )}
 
-            {role === "standard" && (
-              <div className="space-y-3 border-t border-border pt-4">
-                <div className="flex flex-wrap items-end justify-between gap-2">
-                  <FormField label="Start from" htmlFor="add-user-start">
-                    <StartFromSelect
-                      id="add-user-start"
-                      allowedModules={allowedModules}
-                      copySources={copySources}
-                      value={capabilities}
-                      onApply={setCapabilities}
-                    />
-                  </FormField>
-                  <SelectAllClear modules={modules} onChange={setCapabilities} />
-                </div>
-                <PermissionEditor value={capabilities} onChange={setCapabilities} modules={modules} />
-                {approvalsEnabled && <CheckboxField id="add-user-approval" className="w-fit" checked={alwaysApproval} onCheckedChange={(v) => setAlwaysApproval(v === true)} label="Always needs approval" />}
-              </div>
-            )}
+            <RoleField
+              id="add-user-role"
+              className="sm:w-1/2 sm:pr-2"
+              role={role}
+              capabilities={capabilities}
+              allowedModules={allowedModules}
+              copySources={copySources}
+              onChange={(next, rights) => { setRole(next); if (rights) setCapabilities(rights); setError(""); }}
+            />
+            {role === "standard" && approvalsEnabled && <CheckboxField id="add-user-approval" className="w-fit" checked={alwaysApproval} onCheckedChange={(v) => setAlwaysApproval(v === true)} label="Always needs approval" />}
 
             {/* Always in sight, with the reason of a refusal: the top of this window is far away from here. */}
             <div className="sticky -bottom-5 -mx-5 -mb-5 space-y-2 border-t border-border bg-surface-raised px-5 py-3">
@@ -275,7 +250,6 @@ function AddUserDialog({
 }
 
 type UserRow = MemberRow & { id: string };
-const roleOf = (row: UserRow) => (row.isOwner ? "Owner" : row.role === "administrator" ? "Administrator" : "Standard user");
 const approvalOf = (row: UserRow) => (row.role === "administrator" ? "Not needed" : row.requiresApproval ? "Always" : "By rules");
 const userSearchText = (row: UserRow) => `${row.name} ${row.email}`;
 const USER_FILTERS: SimpleListFilter<UserRow>[] = [
@@ -302,6 +276,7 @@ export function UsersList({
     .filter((r) => r.role === "standard")
     .map((r) => ({ id: r.userId, name: r.name, capabilities: r.capabilities }));
   const accessOf = useCallback((row: UserRow) => (row.role === "administrator" ? "Everything" : `${countEnabledModules(row.capabilities, modules)} of ${modules.length} modules`), [modules]);
+  const roleOf = useCallback((row: UserRow) => (row.isOwner ? "Owner" : row.role === "administrator" ? "Administrator" : roleName(row.capabilities, modules)), [modules]);
   const hrefOf = useCallback((row: UserRow) => `/b/${businessId}/settings/users/${row.membershipId}`, [businessId]);
 
   const columns = useMemo(() => {
@@ -340,7 +315,7 @@ export function UsersList({
         ),
       },
     ];
-  }, [businessId, accessOf, hrefOf, approvalsEnabled]);
+  }, [businessId, accessOf, hrefOf, approvalsEnabled, roleOf]);
 
   return (
     <SimpleList

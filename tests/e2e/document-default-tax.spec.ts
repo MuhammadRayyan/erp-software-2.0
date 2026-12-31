@@ -109,7 +109,7 @@ test.describe("Default tax on documents", () => {
     await expect(totalsRow(page, /^VAT$/)).toContainText("11.00");
 
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^SQ-\d+$/);
 
     // Editing: Default tax says Mixed and the Tax code column is shown without asking.
     await page.getByRole("link", { name: "Edit", exact: true }).click();

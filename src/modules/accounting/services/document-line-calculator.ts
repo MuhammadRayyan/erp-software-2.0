@@ -1,4 +1,5 @@
 import type { BaseStoredLine } from "@/modules/documents/document-types";
+import { linePartOf, type LinePart } from "@/modules/documents/line-part";
 
 import { addMinor, multiplyMoneyByQuantity, parseQuantityToMicros, calculateDiscount } from "@/modules/accounting/calculations/money";
 import { markDocumentImagesUsed } from "@/modules/document-images/document-image-service";
@@ -34,6 +35,8 @@ export type StoredLine = BaseStoredLine & {
   documentDiscountGrossMinor: number;
   lineIndex: number;
   customFields?: Record<string, string>;
+  /** Invoices: what part of the agreement it is (line-part.ts). */
+  linePart?: LinePart;
   /** It comes from a posted document (`postedLines`, `takesBack`), so what it uses may be inactive since. */
   kept?: boolean;
 };
@@ -236,6 +239,7 @@ export function calculateLines(
       documentDiscountGrossMinor: 0,
       lineIndex: position,
       customFields: line.customFields,
+      linePart: linePartOf(line, minorUnit),
       ...(posted || kept.accounts.has(accountId) || kept.taxCodes.has(taxCode.id) ? { kept: true } : {}),
     };
   });

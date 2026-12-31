@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { parseQuantityToMicros } from "@/modules/accounting/calculations/money";
 import { allocateNumber, type NumberKind } from "@/modules/accounting/services/numbering-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
@@ -31,6 +31,8 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { addCustomerToProjects } from "@/modules/projects/project-clients";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
 import { logOnInvoice } from "./invoice-deliveries";
+import type { KnownDocuments } from "@/modules/documents/made-meanwhile";
+import { assertEditDeliversOnce, goodsOn } from "./job-documents";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "./order-fulfilment";
 
 /**
@@ -68,7 +70,7 @@ export type StockDocumentHeader = {
 };
 
 type StockInputLine = { itemId: string; description: string; descriptionRich?: unknown; quantity: string; projectId: string; customFields?: Record<string, string> };
-type StockInput = { version?: string; date: string; locationId: string; updatesStock: boolean; projectId: string; lines: StockInputLine[] } & DocumentExtras;
+type StockInput = { version?: string; known?: KnownDocuments; date: string; locationId: string; updatesStock: boolean; projectId: string; lines: StockInputLine[] } & DocumentExtras;
 export type StockLineBase = { id: string; itemId: string | null; quantityMicros: number; lineIndex: number };
 
 export type StockDocumentConfig<Data extends StockInput, Line extends StockLineBase, State = void> = {
@@ -225,6 +227,8 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
   const id = documentId ?? randomUUID();
 
   sqlite.transaction(() => {
+    const fulfilment = config.table === "delivery_notes" ? SALES_FULFILMENT : PURCHASE_FULFILMENT;
+    const goodsBefore = documentId && data.known ? goodsOn(sqlite, fulfilment, [documentId]) : null;
     config.validateHeader(sqlite, data, documentId);
     const enteredLines = prepareStockLines(config, sqlite, data, documentId);
     config.validateSources(sqlite, data, enteredLines, documentId);
@@ -337,6 +341,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       if (previousInvoiceId) logOnInvoice(businessId, userId, side, previousInvoiceId, "removed", [number]);
       if (invoiceId) logOnInvoice(businessId, userId, side, invoiceId, "added", [number]);
     }
+    if (goodsBefore) assertEditDeliversOnce(sqlite, fulfilment, id, data.known, goodsBefore);
   }).immediate();
 
   return id;
@@ -473,7 +478,7 @@ export function deleteStockDocument<Data extends StockInput, Line extends StockL
   userId: string,
   documentId: string,
 ) {
-  assertMutationPermission(businessId, userId, config.scope, "delete");
+  assertDeleteDraftPermission(businessId, userId, config.scope, documentId);
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   const row = sqlite.prepare(`SELECT document_status, ${config.numberColumn} AS number FROM ${config.table} WHERE id = ?`).get(documentId) as { document_status: string; number: string } | undefined;
   if (!row) throw new Error(`${config.label} not found.`);

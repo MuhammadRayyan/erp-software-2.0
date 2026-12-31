@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useMemo } from "react";
 import { usePathname } from "next/navigation";
-import { hasPermission, mayOpen, moduleForBusinessPath, type ModuleCapabilities, type PermissionScope, type ActionKey } from "@/core/permissions/module-access";
+import { hasPermission, isPageOf, mayOpen, moduleForBusinessPath, type ModuleCapabilities, type PermissionScope, type ActionKey } from "@/core/permissions/module-access";
 import type { AccountFeatureKey, AccountFeatures } from "@/core/permissions/account-features";
 
 const PermissionsContext = createContext<{
@@ -13,6 +13,8 @@ const PermissionsContext = createContext<{
   requiresApproval: boolean;
   readOnly: boolean;
   features?: AccountFeatures;
+  /** The drafts this person made and may change with the right to create (`listOwnDrafts`). */
+  ownDrafts?: ReadonlySet<string>;
 } | null>(null);
 const DocumentWorkflowContext = createContext<ActionKey | undefined>(undefined);
 export function PermissionsProvider({
@@ -23,6 +25,7 @@ export function PermissionsProvider({
   requiresApproval = false,
   readOnly = false,
   features,
+  ownDrafts,
   children,
 }: {
   capabilities: ModuleCapabilities;
@@ -35,10 +38,12 @@ export function PermissionsProvider({
   readOnly?: boolean;
   /** The account's features (switched by the platform admin for the whole account). */
   features?: AccountFeatures;
+  ownDrafts?: readonly string[];
   children: React.ReactNode;
 }) {
+  const own = useMemo(() => new Set(ownDrafts), [ownDrafts]);
   return (
-    <PermissionsContext.Provider value={{ capabilities, isAdministrator, isSuperAdmin, approvalsEnabled, requiresApproval, readOnly, features }}>
+    <PermissionsContext.Provider value={{ capabilities, isAdministrator, isSuperAdmin, approvalsEnabled, requiresApproval, readOnly, features, ownDrafts: own }}>
       {children}
     </PermissionsContext.Provider>
   );
@@ -107,10 +112,10 @@ export function useStatusOptions<T extends { value: string }>(options: T[]): T[]
  */
 export function useMayOpen(): (href: unknown) => boolean {
   const context = useContext(PermissionsContext);
-  return useCallback((href) => !context || typeof href !== "string" || mayOpen(context.capabilities, href), [context]);
+  return useCallback((href) => !context || typeof href !== "string" || mayOpen(context.capabilities, href, context.ownDrafts), [context]);
 }
 
-/** For lists of actions: asks one right after the other without a hook for each. */
+/** For lists of actions: asks one right after the other without a hook for each. On a draft one made oneself (`document`: its id, else the page's own) changing and deleting take no more than the right to create. */
 export function usePermissionChecker() {
   const context = useContext(PermissionsContext);
   const workflow = useContext(DocumentWorkflowContext);
@@ -118,15 +123,17 @@ export function usePermissionChecker() {
   const scope = moduleForBusinessPath(pathname);
 
   return useCallback(
-    (action?: ActionKey | ActionKey[], moduleOverride?: PermissionScope | PermissionScope[]) => {
+    (action?: ActionKey | ActionKey[], moduleOverride?: PermissionScope | PermissionScope[], document?: string) => {
       if (!action || !context) return true;
       const { capabilities, isAdministrator, readOnly } = context;
       const actions = Array.isArray(action) ? action : [action];
       // Read-only account: reading and downloading only, whatever the role.
       if (readOnly && actions.some((value) => !["view", "export"].includes(value))) return false;
 
+      const own = isPageOf(document ?? pathname, context.ownDrafts);
       const evalModule = (mod: PermissionScope, required: ActionKey) =>
-        hasPermission(capabilities, mod, mod === "settings" && !["view", "export", "backup"].includes(required) ? "edit" : required);
+        hasPermission(capabilities, mod, mod === "settings" && !["view", "export", "backup"].includes(required) ? "edit" : required)
+        || (own && (required === "edit" || required === "delete") && hasPermission(capabilities, mod, "create"));
 
       if (moduleOverride) {
         const modules = Array.isArray(moduleOverride) ? moduleOverride : [moduleOverride];
@@ -182,9 +189,9 @@ const rightToSaveIn = (status?: string) => {
 /** Whether this person may save changes to a document in the given status: Edit is offered only then, on its page and in its list. `module`: the document's, where the page is of another. */
 export function useMayEditDocument() {
   const check = usePermissionChecker();
-  return useCallback((status?: string, module?: PermissionScope) => {
+  return useCallback((status?: string, module?: PermissionScope, document?: string) => {
     const right = rightToSaveIn(status);
-    return check(right ? ["edit", right] : "edit", module);
+    return check(right ? ["edit", right] : "edit", module, document);
   }, [check]);
 }
 

@@ -1,3 +1,5 @@
+import { ownPurchaseNumber, purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
+import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { SetupMissing } from "@/components/documents/setup-missing";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
@@ -109,8 +111,8 @@ export default async function NewDebitNotePage({
           taxDefaults={taxDefaults}
           invoices={eligibleInvoices.map((inv) => ({
             id: inv.id,
-            invoiceNumber: inv.internal_number,
-            theirNumber: inv.supplier_invoice_number,
+            invoiceNumber: purchaseDocumentName({ supplierInvoiceNumber: inv.supplier_invoice_number, internalNumber: inv.internal_number }),
+            otherNumber: ownPurchaseNumber({ supplierInvoiceNumber: inv.supplier_invoice_number, internalNumber: inv.internal_number }),
             supplierId: inv.supplier_id,
             balanceMinor: inv.balanceMinor,
             currencyCode: inv.currency_code,
@@ -137,7 +139,7 @@ export default async function NewDebitNotePage({
             supplierId: selectedSupplierId,
             projectId: selectedProject?.id ?? "",
             purchaseInvoiceId: sourceInvoice?.invoice.id ?? "",
-            amountsIncludeTax: start?.amountsIncludeTax ?? Boolean(formDefaults.amountsIncludeTax),
+            amountsIncludeTax: start?.amountsIncludeTax ?? pricesIncludeVatByDefault(businessId, user.id, formDefaults),
             documentDiscountType: start?.documentDiscountType ?? "none",
             documentDiscountValue: start?.documentDiscountValue ?? "",
             ...({ knownAmounts: start?.knownAmounts ?? [] } as object),

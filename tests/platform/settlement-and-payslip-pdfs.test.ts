@@ -23,7 +23,7 @@ const { createInvoice } = await import("../../src/modules/sales-invoices/invoice
 const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const { createReceipt, voidReceipt } = await import("../../src/modules/receipts/receipt-service");
 const { createSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
-const { createCustomerRefund, getPartyCreditOverview } = await import("../../src/modules/settlement/party-credit-service");
+const { createCustomerRefund, getCreditActivity } = await import("../../src/modules/settlement/party-credit-service");
 const refunds = await import("../../src/modules/settlement/refund-service");
 const { getSettlementEmailDefaults } = await import("../../src/modules/settlement/settlement-email");
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
@@ -175,8 +175,8 @@ test("a refund to a customer prints as a payment, one line per credit it pays ba
   templates.deleteDocumentTemplate(businessId, userId, payments);
   assert.equal(view("customer-refund", refundId).templatePicker.selectedId, templates.BUILTIN_TEMPLATE_ID);
 
-  // The credit names the refund that took from it.
-  assert.deepEqual(getPartyCreditOverview(businessId, userId, "customer", customerId).sources.find((source) => source.sourceId === noteId)?.refunds, [{ id: refundId, refundNumber: view("customer-refund", refundId).number }]);
+  // The credit note names the refund that took from it.
+  assert.deepEqual(getCreditActivity(businessId, userId, "customer", "note", noteId).refunds.map(({ id, refundNumber }) => ({ id, refundNumber })), [{ id: refundId, refundNumber: view("customer-refund", refundId).number }]);
 
   const email = getSettlementEmailDefaults(businessId, userId, "Biz", "customer-refund", { number: "CRF-1", date: DATE, status: "posted", amountMinor: 10_050, currencyCode: "AED", partyId: customerId, partyName: "Sons", partyEmail: "ar@sons.example" })!;
   assert.deepEqual([email.to, email.subject], ["ar@sons.example", "Payment CRF-1 from Biz"]);

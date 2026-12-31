@@ -4,7 +4,6 @@ import { getBusinessDb } from "@/core/db/business";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { sanitizeRichDoc, type RichDoc } from "./rich-text";
 import { richDocSchema } from "./sections";
-import { TERMS_DOCUMENTS, type TermsDocument } from "./terms-options";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { whatChanged } from "@/modules/activity-log/what-changed";
 import { richDocToPlainText } from "./rich-text";
@@ -14,24 +13,21 @@ export type TermsSectionSetting = {
   id: string;
   name: string;
   defaultBody: RichDoc | null;
-  defaultOn: TermsDocument[];
+  defaultOn: boolean;
   position: number;
   isActive: boolean;
 };
 
 type Row = { id: string; name: string; default_body: string | null; default_on: number; position: number; is_active: number };
 
-/** One number holds the ticks: 1 is all of them (the one tick from before "quotes, orders, invoices"), else a bit for each. */
-const BITS: Record<TermsDocument, number> = { quotes: 2, orders: 4, invoices: 8 };
-const readTicks = (value: number): TermsDocument[] => TERMS_DOCUMENTS.map((document) => document.value).filter((document) => value === 1 || (value & BITS[document]) !== 0);
-const writeTicks = (ticks: readonly TermsDocument[]) => (TERMS_DOCUMENTS.every(({ value }) => ticks.includes(value)) ? 1 : [...new Set(ticks)].reduce((sum, document) => sum + BITS[document], 0));
-const ticksInWords = (ticks: readonly TermsDocument[]) => TERMS_DOCUMENTS.filter(({ value }) => ticks.includes(value)).map(({ short }) => short.toLowerCase()).join(", ") || "no documents";
+const yesNo = (value: boolean) => (value ? "yes" : "no");
 
 const toSetting = (row: Row): TermsSectionSetting => ({
   id: row.id,
   name: row.name,
   defaultBody: sanitizeRichDoc(row.default_body),
-  defaultOn: readTicks(row.default_on),
+  // Above 1: ticked for quotes, orders or invoices alone, while there was a tick for each.
+  defaultOn: row.default_on !== 0,
   position: row.position,
   isActive: row.is_active === 1,
 });
@@ -39,7 +35,7 @@ const toSetting = (row: Row): TermsSectionSetting => ({
 export const termsSectionSettingInputSchema = z.object({
   name: z.string().trim().min(1, "Enter a name").max(200),
   defaultBody: richDocSchema,
-  defaultOn: z.array(z.enum(["quotes", "orders", "invoices"])).max(3).default([]),
+  defaultOn: z.boolean().default(false),
 });
 export type TermsSectionSettingInput = z.input<typeof termsSectionSettingInputSchema>;
 
@@ -75,8 +71,8 @@ export function createTermsSectionSetting(businessId: string, userId: string, in
   const position = (sqlite.prepare("SELECT COALESCE(MAX(position), 0) + 1 AS next FROM document_terms_sections").get() as { next: number }).next;
   sqlite
     .prepare("INSERT INTO document_terms_sections (id, name, default_body, default_on, position, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)")
-    .run(id, data.name, data.defaultBody ? JSON.stringify(data.defaultBody) : null, writeTicks(data.defaultOn), position, now, now);
-  logTerms(businessId, userId, sqlite, "created", id, `Added terms & conditions "${data.name}", on new ${ticksInWords(data.defaultOn)}`);
+    .run(id, data.name, data.defaultBody ? JSON.stringify(data.defaultBody) : null, data.defaultOn ? 1 : 0, position, now, now);
+  logTerms(businessId, userId, sqlite, "created", id, `Added terms & conditions "${data.name}"`);
   return id;
 }
 
@@ -89,10 +85,10 @@ export function updateTermsSectionSetting(businessId: string, userId: string, id
   assertUniqueName(sqlite, data.name, id);
   sqlite
     .prepare("UPDATE document_terms_sections SET name = ?, default_body = ?, default_on = ?, updated_at = ? WHERE id = ?")
-    .run(data.name, data.defaultBody ? JSON.stringify(data.defaultBody) : null, writeTicks(data.defaultOn), new Date().toISOString(), id);
+    .run(data.name, data.defaultBody ? JSON.stringify(data.defaultBody) : null, data.defaultOn ? 1 : 0, new Date().toISOString(), id);
   logTerms(businessId, userId, sqlite, "updated", id, `Updated terms & conditions "${data.name}": ${whatChanged([
     { label: "Name", from: before.name, to: data.name },
-    { label: "On new", from: ticksInWords(before.defaultOn), to: ticksInWords(data.defaultOn) },
+    { label: "On new sales documents", from: yesNo(before.defaultOn), to: yesNo(data.defaultOn) },
     { label: "Text", from: richDocToPlainText(before.defaultBody), to: richDocToPlainText(sanitizeRichDoc(data.defaultBody)) },
   ]) || "nothing changed"}`);
 }

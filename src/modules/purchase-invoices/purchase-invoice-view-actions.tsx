@@ -1,7 +1,6 @@
 "use client";
 
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
-import { DetourLink } from "@/components/detour-link";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
 import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useState } from "react";
@@ -14,13 +13,14 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { useActionPermission } from "@/components/permissions-provider";
 import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import type { StepName } from "@/modules/documents/document-steps";
-import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
+import { RefundOrCancelDialog } from "@/components/documents/refund-or-cancel-lazy";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 
 export function PurchaseInvoiceViewActions({
-  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, journalEntryId, reversalJournalEntryId, cancelledState, canAddDeliveries, goodsToReceive
+  businessId, invoiceId, name, documentStatus, balanceMinor, journalEntryId, reversalJournalEntryId, cancelledState, canAddDeliveries, goodsToReceive
 }: {
-  businessId: string; invoiceId: string; internalNumber: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; journalEntryId: string | null; reversalJournalEntryId?: string | null;
+  businessId: string; invoiceId: string; /** What it is called: the supplier's number, or ours. */
+  name: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; journalEntryId: string | null; reversalJournalEntryId?: string | null;
   /** Whether debit notes cancel it in full already, and whether it has its corrected copy. */
   cancelledState: "live" | "cancelled" | "corrected";
   /** Goods receipts can be put on it. */
@@ -41,7 +41,6 @@ export function PurchaseInvoiceViewActions({
   const showCancel = documentStatus === "posted" && (live ? has("correct") : cancelledState === "cancelled" && canCreate);
   const showRecordPayment = has("pay") && balanceMinor > 0;
   const issue = stepOf("issue");
-  const note = stepOf("note");
 
   const handlePost = async () => {
     setPosting(true);
@@ -52,7 +51,7 @@ export function PurchaseInvoiceViewActions({
   return (
     <>
     <DocumentViewActions
-      documentNumber={internalNumber}
+      documentNumber={name}
       // A paid bill can still be corrected (as a sales invoice can); the service refuses lowering it below what was paid.
       editHref={has("edit") && live ? `${page(invoiceId)}/edit` : undefined}
       pdfHref={`/api/businesses/${businessId}/documents/purchase-invoice/${invoiceId}/pdf`}
@@ -80,15 +79,10 @@ export function PurchaseInvoiceViewActions({
         ) : undefined
       }
       extraActions={
-        goodsToReceive || canAddDeliveries || (has("note") && live) || (canViewAccounting && (journalEntryId || reversalJournalEntryId)) ? (
+        goodsToReceive || canAddDeliveries || (canViewAccounting && (journalEntryId || reversalJournalEntryId)) ? (
           <>
             {goodsToReceive && <StockDocumentMenuItem kind="goods-receipt" businessId={businessId} source={{ invoiceId }} />}
             {canAddDeliveries && <AddDeliveriesMenuItem kind="goods-receipt" onSelect={() => setAddDeliveriesOpen(true)} />}
-            {has("note") && live && (
-              <DropdownMenuItem asChild>
-                <DetourLink back="cancel" href={`/b/${businessId}${note.form!(invoiceId)}`}><note.icon className="size-4" /> {note.label}</DetourLink>
-              </DropdownMenuItem>
-            )}
             {canViewAccounting && journalEntryId && (
               <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
                 <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View journal entry</Link>
@@ -102,9 +96,9 @@ export function PurchaseInvoiceViewActions({
           </>
         ) : undefined
       }
-      moreEndings={showCancel ? <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> {CANCEL_OR_CORRECT}</DropdownMenuItem> : undefined}
+      moreEndings={showCancel ? <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> {REFUND_OR_CANCEL}</DropdownMenuItem> : undefined}
     />
-    {cancelOpen && <CancelOrCorrectDialog businessId={businessId} side="purchases" invoiceId={invoiceId} invoiceNumber={internalNumber} onClose={() => setCancelOpen(false)} />}
+    {cancelOpen && <RefundOrCancelDialog businessId={businessId} side="purchases" invoiceId={invoiceId} invoiceNumber={name} onClose={() => setCancelOpen(false)} />}
     {addDeliveriesOpen && <AddDeliveriesDialog businessId={businessId} kind="goods-receipt" invoiceId={invoiceId} onClose={() => setAddDeliveriesOpen(false)} />}
     {showRecordPayment ? (
       <RecordPaymentSheet businessId={businessId} kind="payment" documentId={invoiceId} open={paymentOpen} onOpenChange={setPaymentOpen} />

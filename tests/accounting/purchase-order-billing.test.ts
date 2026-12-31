@@ -383,7 +383,7 @@ test("PDFs carry the supplier's numbers and our order", () => {
   const poData = buildDocumentTemplateData(businessId, userId, "Test", "AED", "purchase-order", orderId).data;
   assert.deepEqual(poData.references, [{ label: "Your ref.", value: "SUPP-SO-55" }]);
   const billData = buildDocumentTemplateData(businessId, userId, "Test", "AED", "purchase-invoice", billId).data;
-  assert.deepEqual(billData.references?.map((r) => r.label), ["Supplier invoice no.", "PO no."]);
+  assert.deepEqual(billData.references?.map((r) => r.label), ["Our no.", "PO no."]);
 });
 
 test("v76 data fix: our numbers leave purchase references; issued orders already billed in full close", () => {

@@ -1,7 +1,10 @@
+import { documentTitle, isDraftNumber } from "@/lib/document-name";
+import { RECORD_NAMES } from "@/modules/documents/record-names";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMoney } from "@/core/format";
 import type { PermissionScope } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
+import { payrollSourceSql } from "@/modules/accounting/services/payroll-privacy";
 
 /** One thing found: what it is, its name or number, and its page inside the business (employees share their list). */
 export type SearchResult = { id: string; kind: string; label: string; detail: string; path: string };
@@ -10,7 +13,7 @@ type Source = {
   kind: string;
   scope: PermissionScope;
   path: string;
-  /** The columns searched, the first shown as the result's name. */
+  /** The columns searched, the first its number or name (`RECORD_NAMES` says what stands in its place). */
   columns: string[];
   table: string;
   /** Documents: whose it is, its date and total. */
@@ -52,7 +55,7 @@ const SOURCES: Source[] = [
   { kind: "Advance", scope: "payroll", path: "/payroll/advances", table: "employee_advances", columns: ["advance_number", "reference"], party: "employees", date: "date" },
   { kind: "Salary payment", scope: "payroll", path: "/payroll/payments", table: "salary_payments", columns: ["payment_number", "reference"], date: "date" },
   { kind: "Cheque", scope: "banking", path: "/banking/pdcs", table: "post_dated_cheques", columns: ["cheque_number", "pdc_number", "reference"], date: "maturity_date", total: "amount_minor" },
-  { kind: "Bank transaction", scope: "banking", path: "/banking/transactions", table: "bank_transactions", columns: ["transaction_number", "contact_name", "reference"], detail: "contact_name", date: "date" },
+  { kind: "Bank transaction", scope: "banking", path: "/banking/transactions", table: "bank_transactions", columns: ["transaction_number", "description", "contact_name", "reference"], detail: "contact_name", date: "date" },
   { kind: "Transfer", scope: "banking", path: "/banking/transfers", table: "bank_transfers", columns: ["transfer_number", "reference"], date: "date" },
   { kind: "Journal entry", scope: "accounting", path: "/accounting/journal", table: "journal_entries", columns: ["entry_number"], date: "date" },
 ];
@@ -79,10 +82,13 @@ export function searchBusiness(businessId: string, userId: string, text: string)
   };
 
   const found = SOURCES.filter((source) => may(source.scope)).flatMap((source, order) => {
-    const { columns, table, party, date, total, detail, where } = source;
+    const { columns, table, party, date, total, detail } = source;
+    const named = RECORD_NAMES[table];
+    // An entry of payroll opens only for who may see what each person earns.
+    const where = table === "journal_entries" && !may("payroll") ? `NOT ${payrollSourceSql("d.source_type")}` : source.where;
     const matches = columns.map((column) => `d.${column} LIKE @any ESCAPE '\\'`).join(" OR ");
     const rows = sqlite.prepare(`
-      SELECT d.id, d.${columns[0]} AS name,
+      SELECT d.id, d.${columns[0]} AS number,${named ? ` ${named.columns},` : ""}
         ${detail ? `d.${detail}` : "NULL"} AS detail,
         ${party ? "p.name" : "NULL"} AS party,
         ${date ? `d.${date}` : "NULL"} AS date,
@@ -96,18 +102,24 @@ export function searchBusiness(businessId: string, userId: string, text: string)
       WHERE (${matches}) ${where ? `AND ${where}` : ""}
       ORDER BY rank, ${date ? `d.${date} DESC,` : ""} d.${columns[0]}
       LIMIT ${PER_KIND}
-    `).all({ any: `%${escaped}%`, start: `${escaped}%`, exact: query }) as { id: string; name: string | null; detail: string | null; party: string | null; date: string | null; total: number | null; currency: string | null; minorUnit: number | null; rank: number }[];
-    return rows.map((row) => ({
-      rank: row.rank,
-      order,
-      result: {
-        id: `${source.table}/${row.id}`,
-        kind: source.kind,
-        label: row.name ?? "",
-        detail: [row.detail, row.party, row.date ? formatDate(row.date) : null, row.total !== null && row.currency ? formatMoney(row.total, row.currency, row.minorUnit ?? undefined) : null].filter(Boolean).join(" · "),
-        path: `${source.path}/${row.id}`,
-      },
-    }));
+    `).all({ any: `%${escaped}%`, start: `${escaped}%`, exact: query }) as { id: string; number: string | null; detail: string | null; party: string | null; date: string | null; total: number | null; currency: string | null; minorUnit: number | null; rank: number }[];
+    return rows.map((row) => {
+      const number = row.number ?? "";
+      const label = named ? named.name(row as unknown as Record<string, string | null>) : documentTitle(number, source.kind.toLowerCase());
+      // What the name says already is not repeated behind it.
+      const more = (text: string | null) => (text && !label.includes(text) ? text : null);
+      return {
+        rank: row.rank,
+        order,
+        result: {
+          id: `${source.table}/${row.id}`,
+          kind: source.kind,
+          label,
+          detail: [isDraftNumber(number) ? null : more(number), more(row.detail), more(row.party), row.date ? formatDate(row.date) : null, row.total !== null && row.currency ? formatMoney(row.total, row.currency, row.minorUnit ?? undefined) : null].filter(Boolean).join(" · "),
+          path: `${source.path}/${row.id}`,
+        },
+      };
+    });
   });
   return found.sort((a, b) => a.rank - b.rank || a.order - b.order).slice(0, MAX_RESULTS).map((entry) => entry.result);
 }

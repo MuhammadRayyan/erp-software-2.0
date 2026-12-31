@@ -27,7 +27,7 @@ import { isPurchase, templateTypeOf, typesThatPrint, type DocumentCapability } f
 import { ROW_ALIGN_DEFAULT, ROW_PADDING_DEFAULT, ROW_PADDING_MAX, type TemplateSettings } from "./template-settings";
 
 /** The registry version templates and document choices are stamped with. */
-export const PRINT_FIELDS_VERSION = 2;
+export const PRINT_FIELDS_VERSION = 3;
 
 export type PrintGroup = "header" | "details" | "customer" | "lines" | "totals" | "body" | "footer" | "page";
 
@@ -114,7 +114,9 @@ export const PRINT_FIELDS: readonly PrintField[] = [
   { key: "details.supply-emirate", label: "Place of supply", group: "details", types: only("supplyEmirate"), default: true, since: 2, existing: true, targets: [prop(["DocumentDetails"], "showSupplyEmirate")], panel: "HeaderPart" },
   { key: "details.due", label: "Due or valid until", typeLabels: { "sales-receipt": "Account", "supplier-payment": "Account", payslip: "Pay period", "employee-advance": "Account" }, group: "details", types: only("secondDate"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showDue")], panel: "HeaderPart" },
   { key: "details.revised", label: "Revised date", group: "details", types: only("revisions"), default: true, since: 1, targets: [prop(["DocumentDetails"], "showRevised")], panel: "HeaderPart" },
-  { key: "details.references", label: "References", typeLabels: { "customer-statement": "Period and total due", "supplier-statement": "Period and total due" }, group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showReferences")], panel: "HeaderPart" },
+  { key: "details.references", label: "References", typeLabels: { "customer-statement": "Period and total due", "supplier-statement": "Period and total due", "sales-order": "Customer PO no.", "sales-proforma": "Customer PO no.", "sales-invoice": "Customer PO no." }, group: "details", default: true, since: 1, targets: [prop(["DocumentDetails"], "showReferences")], panel: "HeaderPart" },
+  // Off wherever the page does not switch it on, as the next one: the customer looks for his own number.
+  { key: "details.own-numbers", label: "Our quote and order numbers", group: "details", types: only("ownNumbers"), default: false, since: 3, targets: [prop(["DocumentDetails"], "showOwnNumbers")], panel: "HeaderPart" },
   // Off wherever the page does not switch it on (FLAGS_OFF_UNLESS_SET), so older templates need no new version.
   { key: "details.delivery-notes", label: "Delivery notes", group: "details", types: only("deliveryNotes"), default: false, since: 2, targets: [prop(["DocumentDetails"], "showDeliveryNotes")], panel: "HeaderPart" },
   // Customer
@@ -142,6 +144,8 @@ export const PRINT_FIELDS: readonly PrintField[] = [
   // Totals
   { key: "totals.totals", label: "Totals", group: "totals", types: only("document"), offByDefault: STOCK_DOCUMENTS, default: true, since: 1, targets: [{ kind: "part", part: "TotalsPart" }] },
   { key: "totals.words", label: "Amount in words", group: "totals", types: only("amountInWords"), default: true, since: 1, targets: [prop(["Totals"], "showInWords")], panel: "TotalsPart" },
+  // Prints wherever the page does not switch it off, so older templates need no new version: an invoice sent again must not ask for what was paid.
+  { key: "totals.paid", label: "Received and balance due", group: "totals", types: only("paid"), default: true, since: 3, targets: [prop(["Totals"], "showPaid")], panel: "TotalsPart" },
   { key: "totals.foreign", label: "Exchange rate and AED amounts", group: "totals", types: only("foreign"), default: true, since: 1, targets: [prop(["Totals"], "showForeign")], panel: "TotalsPart" },
   { key: "totals.reverse-charge", label: "Reverse charge statement", group: "totals", types: only("reverseCharge"), default: true, since: 1, targets: [prop(["Totals"], "showReverseCharge")], panel: "TotalsPart" },
   { key: "payslip.advances", label: "Advances", group: "totals", types: only("payslip"), default: true, since: 1, targets: [prop(["Totals"], "showAdvances")], panel: "TotalsPart" },
@@ -499,11 +503,14 @@ export function applyFieldVersion(settings: TemplateSettings, registry: readonly
 // ---------------------------------------------------------------------------
 // Fields with a default of their own on some document types (offByDefault)
 
-/** The fields a document type has a default of its own for, with what the template prints of them on it. */
+/** The fields a document type has a value of its own for (by default, or set in the template), with what the template prints of them on it. */
 function typeFieldChoices(settings: TemplateSettings, documentType: string): Record<string, boolean> {
   const own = settings.typeFields?.[documentType] ?? {};
-  return Object.fromEntries(PRINT_FIELDS.filter((field) => field.offByDefault?.includes(documentType)).map((field) => [field.key, own[field.key] === true]));
+  return { ...Object.fromEntries(PRINT_FIELDS.filter((field) => field.offByDefault?.includes(documentType)).map((field) => [field.key, own[field.key] === true])), ...own };
 }
+
+/** What the built-in design shows on some document types only: where to pay, on what asks for money. */
+export const BUILTIN_TYPE_FIELDS: NonNullable<TemplateSettings["typeFields"]> = { "sales-invoice": { "body.bank": true }, "sales-proforma": { "body.bank": true } };
 
 /**
  * A template as one document type prints it: the fields that are off by
@@ -528,7 +535,8 @@ export function setTemplateFields(settings: TemplateSettings, documentType: stri
   return { ...next, typeFields: { ...next.typeFields, [documentType]: { ...next.typeFields?.[documentType], ...forType } } };
 }
 
-/** The field that shows or hides a whole part on a document type with a default of its own for it (delivery note totals), or null. */
-export function typeFieldOfPart(partType: string, documentType: string): string | null {
-  return PRINT_FIELDS.find((field) => field.offByDefault?.includes(documentType) && field.targets.some((target) => target.kind === "part" && target.part === partType))?.key ?? null;
+/** The field that shows or hides a whole part on a document type with a value of its own for it (delivery note totals, an invoice's bank details), or null. */
+export function typeFieldOfPart(partType: string, documentType: string, settings?: TemplateSettings): string | null {
+  const own = settings?.typeFields?.[documentType] ?? {};
+  return PRINT_FIELDS.find((field) => (field.offByDefault?.includes(documentType) || Object.hasOwn(own, field.key)) && field.targets.some((target) => target.kind === "part" && target.part === partType))?.key ?? null;
 }

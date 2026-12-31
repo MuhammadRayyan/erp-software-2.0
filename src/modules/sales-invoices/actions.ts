@@ -11,7 +11,7 @@ import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requirePermission, requirePostDraftPermission, requireSavePermission } from "@/core/permissions/require-module";
+import { requirePermission, requirePostDraftPermission, requireSavePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import {
   APPROVALS_AND_OVERVIEW,
   actionErrorMessage,
@@ -20,6 +20,8 @@ import {
   revalidateBusinessDocument,
   recordStatus,
 } from "@/modules/documents/engine/document-action-helpers";
+import { getBusinessDb } from "@/core/db/business";
+import { putOnCopyText } from "@/modules/settlement/copy-credit";
 import { invoiceInputSchema } from "./invoice-input";
 import {
   createInvoice,
@@ -41,12 +43,30 @@ export type InvoiceActionResult = {
   links?: DocumentLink[];
   fieldErrors?: Record<string, string[]>;
   documentStatus?: "draft" | "pending_approval" | "posted" | "void";
+  /** The money of a cancelled original that posting put on it. */
+  said?: string;
+  /** Stopped because its order, quote or pro forma was used while the form was open. */
+  meanwhile?: MadeMeanwhile<unknown, InvoicePartOf>;
 };
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
+import type { MadeMeanwhile } from "@/modules/documents/made-meanwhile";
+import { stoppedEdit } from "@/modules/documents/engine/job-documents";
+import { cleanPartChoice, type InvoicePartChoice, type InvoicePartOf, type InvoiceSourceIds } from "@/modules/documents/invoice-part";
+import { salesInvoiceMeanwhile, salesInvoicePart } from "./invoice-start";
 const customFieldValuesSchema = z.record(z.string(), z.string()).optional();
 
 const SECTION = "sales/invoices";
+
+/** The lines of another part of the order, quote or pro forma, for a form that is open. */
+export async function salesInvoicePartAction(businessId: string, source: InvoiceSourceIds, choice: InvoicePartChoice) {
+  try {
+    const { user } = await requirePermission(businessId, "sales", "create");
+    return { part: salesInvoicePart(businessId, user.id, source ?? {}, cleanPartChoice(choice)) };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The amount could not be worked out.") };
+  }
+}
 
 export async function createInvoiceAction(
   businessId: string,
@@ -70,7 +90,13 @@ export async function createInvoiceAction(
     const dates = laterDateRefusal(businessId, user.id, "sales_invoices", null, parsed.data);
     if (dates) return dates;
     appliedCredit = Boolean(parsed.data.applyAvailableCredit);
-    invoiceId = createInvoice(businessId, user.id, parsed.data, intent, parsedCustomFields.data);
+    try {
+      invoiceId = createInvoice(businessId, user.id, parsed.data, intent, parsedCustomFields.data);
+    } catch (error) {
+      const meanwhile = salesInvoiceMeanwhile(businessId, user.id, parsed.data, error);
+      if (meanwhile) return meanwhile;
+      throw error;
+    }
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be saved. Your entries are still here."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) };
   }
@@ -108,10 +134,13 @@ export async function updateInvoiceAction(
     before = recordStatus(businessId, user.id, "sales_invoices", invoiceId);
     updateInvoice(businessId, user.id, invoiceId, parsed.data, intent, parsedCustomFields.data);
   } catch (error) {
+    const stopped = stoppedEdit(error);
+    if (stopped) return stopped;
     return { error: actionErrorMessage(error, "The invoice could not be updated. Your entries are still here."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) };
   }
   const updated = getInvoice(businessId, userId, invoiceId);
-  const notice = documentNotice("Invoice", before, updated?.invoice.documentStatus);
+  const taken = before === "posted" ? null : putOnCopyText(getBusinessDb(businessId, userId).sqlite, "customer", invoiceId);
+  const notice = documentNotice("Invoice", before, updated?.invoice.documentStatus, taken ? `posted. ${taken}` : "posted");
   revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
   return openSaved(businessId, { path: `${businessPath(businessId, SECTION)}/${invoiceId}`, notice });
 }
@@ -125,7 +154,7 @@ export async function postInvoiceAction(
     const { user } = await requirePostDraftPermission(businessId, "sales", intent);
     const documentStatus = postInvoice(businessId, user.id, invoiceId, intent);
     revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
-    return { documentStatus };
+    return { documentStatus, said: documentStatus === "posted" ? putOnCopyText(getBusinessDb(businessId, user.id).sqlite, "customer", invoiceId) ?? undefined : undefined };
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be posted.") };
   }
@@ -133,7 +162,7 @@ export async function postInvoiceAction(
 
 export async function deleteInvoiceAction(businessId: string, invoiceId: string) {
   try {
-    const { user } = await requirePermission(businessId, "sales", "delete");
+    const { user } = await requireDeleteDraftPermission(businessId, "sales", invoiceId);
     deleteInvoice(businessId, user.id, invoiceId);
     revalidateBusinessDocument(businessId, SECTION);
     return {};

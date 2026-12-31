@@ -57,6 +57,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
   const [unitQuestion, setUnitQuestion] = useState<{ next: string; answer: (agreed: boolean) => void } | null>(null);
   // Opening stock is posted with the item when its stock begins to be tracked; later it takes a stock adjustment.
   const canPost = useActionPermission("post");
+  const mayPrice = useActionPermission("view", "costs");
   async function save(values: InventoryItemInput) {
     setServerError("");
     if (stock && values.unitId !== initial.unitId) {
@@ -91,7 +92,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
       </div>
       <div className="flex flex-wrap gap-5">
         <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="salesPrice">Sales price</Label><Input id="salesPrice" inputMode="decimal" className="money text-right" {...register("salesPrice")} {...fieldErrorProps("salesPrice", errors.salesPrice)} /><FieldError name="salesPrice" message={errors.salesPrice?.message} /></div>
-        <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="purchasePrice">Purchase price</Label><Input id="purchasePrice" inputMode="decimal" className="money text-right" {...register("purchasePrice")} {...fieldErrorProps("purchasePrice", errors.purchasePrice)} /><FieldError name="purchasePrice" message={errors.purchasePrice?.message} /></div>
+        {mayPrice && <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="purchasePrice">Purchase price</Label><Input id="purchasePrice" inputMode="decimal" className="money text-right" {...register("purchasePrice")} {...fieldErrorProps("purchasePrice", errors.purchasePrice)} /><FieldError name="purchasePrice" message={errors.purchasePrice?.message} /></div>}
       </div>
       {offersStock && itemType !== "S" && <div className="space-y-1.5">
         <Controller control={control} name="trackStock" render={({ field }) => <CheckboxField ref={field.ref} id="trackStock" checked={ticked} onCheckedChange={(checked) => { field.onChange(checked === true); if (checked !== true) noOpeningStock(); }} label="Track stock" aria-describedby={errors.trackStock ? fieldErrorId("trackStock") : undefined} />} />

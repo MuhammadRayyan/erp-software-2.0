@@ -6,7 +6,7 @@ import { COPIED_NOTICE, documentNotice } from "@/lib/saved-notice";
 import { redirect } from "next/navigation";
 import { actionFieldErrors } from "@/lib/action-result";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
-import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
+import { requirePermission, requireSavePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
@@ -14,7 +14,6 @@ import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { actionErrorMessage, documentCurrencyMinorUnit, exchangeRateToInput, pricedLinesToInput, sameValidity, revalidateDocumentPaths } from "@/modules/documents/engine/document-action-helpers";
-import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import { purchaseProformaInputSchema } from "./proforma-input";
 import {
   cancelPurchaseProforma,
@@ -22,8 +21,6 @@ import {
   getPurchaseProforma,
   issuePurchaseProforma,
   reopenPurchaseProforma,
-  previewBillFromPurchaseProforma,
-  purchaseProformaBillInput,
   savePurchaseProforma,
   type PurchaseProformaIntent,
 } from "./proforma-service";
@@ -60,7 +57,7 @@ export async function savePurchaseProformaAction(
 
 async function runStatusAction(businessId: string, proformaId: string, action: "reopen" | "cancel" | "delete") {
   try {
-    const { user } = await requirePermission(businessId, "purchases", action === "reopen" ? "edit" : "delete");
+    const { user } = action === "delete" ? await requireDeleteDraftPermission(businessId, "purchases", proformaId) : await requirePermission(businessId, "purchases", action === "reopen" ? "edit" : "delete");
     if (action === "reopen") reopenPurchaseProforma(businessId, user.id, proformaId);
     else if (action === "cancel") cancelPurchaseProforma(businessId, user.id, proformaId);
     else deletePurchaseProforma(businessId, user.id, proformaId);
@@ -92,32 +89,6 @@ export async function cancelPurchaseProformaAction(businessId: string, proformaI
 
 export async function deletePurchaseProformaAction(businessId: string, proformaId: string) {
   return runStatusAction(businessId, proformaId, "delete");
-}
-
-/** What the purchase invoice copied from the supplier pro forma would come to (the dialog's figures). */
-export async function previewPurchaseProformaInvoiceAction(businessId: string, proformaId: string, choice: OrderInvoiceChoice) {
-  try {
-    const { user } = await requirePermission(businessId, "purchases", "create");
-    return { preview: previewBillFromPurchaseProforma(businessId, user.id, proformaId, choice) };
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The purchase invoice could not be worked out.") };
-  }
-}
-
-/**
- * Opens the purchase invoice form filled in from the supplier pro forma (the
- * supplier's invoice number is entered there before saving; the pro forma then
- * shows it as "copied to"). Checks the choice first.
- */
-export async function copyPurchaseProformaToInvoiceAction(businessId: string, proformaId: string, choice: OrderInvoiceChoice) {
-  try {
-    const { user } = await requirePermission(businessId, "purchases", "create");
-    purchaseProformaBillInput(businessId, user.id, proformaId, choice);
-    const query = new URLSearchParams({ proformaId, part: choice.mode, value: choice.value ?? "", withVat: choice.amountIncludesVat ? "1" : "0" });
-    return { href: `/b/${businessId}/purchases/invoices/new?${query.toString()}` };
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The purchase invoice could not be prepared.") };
-  }
 }
 
 export async function duplicatePurchaseProformaAction(businessId: string, proformaId: string) {

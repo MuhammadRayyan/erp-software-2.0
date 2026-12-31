@@ -86,10 +86,11 @@ test("the amount asked for: the owner's three examples", () => {
 test("a sales pro forma never posts and is numbered in its own series", () => {
   const journals = journalCount();
   const draft = salesProforma({ requestMode: "percentage", requestValue: "40" }, undefined, "draft");
-  assert.match(sP(draft).proforma.proformaNumber, /^DRAFT-PF-/);
+  const { proformaNumber } = sP(draft).proforma;
+  assert.match(proformaNumber, /^PF-\d{4}$/);
   spf.issueSalesProforma(b, u, draft);
   const record = sP(draft);
-  assert.match(record.proforma.proformaNumber, /^PF-\d{4}$/);
+  assert.equal(record.proforma.proformaNumber, proformaNumber, "its number is final from the first save");
   assert.equal(record.proforma.documentStatus, "sent");
   assert.deepEqual([record.proforma.requestSubtotalMinor, record.proforma.requestTaxMinor, record.proforma.requestTotalMinor], [2_473_600, 123_680, 2_597_280]);
   assert.equal(journalCount(), journals, "nothing is posted");
@@ -97,7 +98,7 @@ test("a sales pro forma never posts and is numbered in its own series", () => {
   const pdf = buildDocumentTemplateData(b, u, "Test", "AED", "sales-proforma", draft).data;
   assert.equal(pdf.invoiceTitle, "PRO FORMA INVOICE");
   assert.equal(pdf.titleNote, "Not a tax invoice");
-  assert.deepEqual(pdf.extraTotals?.map((row) => row.label), ["40% advance", "VAT", "Balance due"]);
+  assert.deepEqual(pdf.extraTotals?.map((row) => row.label), ["40% advance", "VAT", "Amount due"]);
   assert.equal(pdf.extraTotals?.[2].value.replace(/[^\d.]/g, ""), "25972.80");
   assert.match(pdf.totalInWords ?? "", /Twenty-?Five Thousand Nine Hundred Seventy-?Two/i);
   assert.equal(pdf.onlyExtraTotals, undefined);
@@ -155,7 +156,7 @@ test("60%, 40% and 10% pro formas on an order, advances received, then one tax i
   // The tax invoice prints the whole 63,000, less the advances received, and the balance.
   const invoicePdf = buildDocumentTemplateData(b, u, "Test", "AED", "sales-invoice", invoiceId).data;
   assert.equal(invoicePdf.total.replace(/[^\d.]/g, ""), "63000.00");
-  assert.deepEqual(invoicePdf.extraTotals?.map((row) => [row.label, row.value.replace(/[^\d.-]/g, "")]), [["Less: amount received", "-50400.00"], ["Balance due", "12600.00"]]);
+  assert.deepEqual(invoicePdf.extraTotals?.map((row) => [row.label, row.value.replace(/[^\d.-]/g, "")]), [["Received", "50400.00"], ["Balance due", "12600.00"]]);
   assert.equal(ledgerTotal(), 0, "ledger balanced");
 
   // Voiding the invoice is refused while advances are applied.
@@ -304,7 +305,7 @@ test("supplier pro forma: advance paid as a plain payment, then the supplier's i
   assert.equal(po.getPurchaseOrder(b, u, orderId)!.order.status, "closed");
   // PDF: the supplier's number and our PO.
   const pdf = buildDocumentTemplateData(b, u, "Test", "AED", "purchase-proforma", proformaId).data;
-  assert.deepEqual(pdf.references?.map((row) => row.label), ["Supplier pro forma no.", "Our PO no."]);
+  assert.deepEqual(pdf.references?.map((row) => row.label), ["Our no.", "Our PO no."]);
   // Voiding the bill leaves the pro forma as it is.
   pi.voidPurchaseInvoice(b, u, billId);
   assert.deepEqual([ppf.getPurchaseProforma(b, u, proformaId)!.proforma.documentStatus, ppf.getPurchaseProforma(b, u, proformaId)!.proforma.purchaseInvoiceId], ["sent", billId]);

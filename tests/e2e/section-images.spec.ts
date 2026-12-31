@@ -215,7 +215,7 @@ test("pictures are added, named, sized one by one, moved and printed", async ({ 
   await shot(page, "02-form", true);
 
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+/);
+  await expect(page.locator("h1.page-title")).toHaveText(/^SQ-\d+/);
   const paper = page.frameLocator("iframe[title='Document']").locator("body");
   await expect(paper.locator(".l-image-name")).toHaveText(["Entrance", "Reception counter", "Brass handle", "Facade"]);
   await expect.poll(() => paper.locator(".l-image img").evaluateAll((images) => images.map((image) => (image as HTMLImageElement).naturalWidth))).toEqual([1600, 1600, 1200, 900]);
@@ -251,6 +251,8 @@ test("every other document takes pictures as well", async ({ page }) => {
   const file = await picture(page, "Site photo one.jpg", 800, 600, "#0f766e");
   for (const [document, path] of FORMS) {
     await page.goto(`/b/${demoBusinessId()}/${path}`);
+    // Behind "More" on the papers we only record.
+    if (path.startsWith("purchases/invoices") || path.startsWith("purchases/goods-receipts")) await page.getByRole("button", { name: "More", exact: true }).click();
     await choose(page, page.getByRole("button", { name: "Add image section" }), [file]);
     await expect(page.locator("figure"), document).toHaveCount(1);
     await expect(page.getByRole("img", { name: "Site photo one" }), document).toBeVisible();

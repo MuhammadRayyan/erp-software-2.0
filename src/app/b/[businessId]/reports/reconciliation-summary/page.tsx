@@ -10,7 +10,7 @@ import { BackLink } from "@/components/back-link";
 
 export default async function ReconciliationSummaryPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
-  const { user } = await requireModule(businessId, "reports");
+  const { user } = await requireModule(businessId, "banking");
   await requireModule(businessId, "banking");
   const rows = getReconciliationSummary(businessId, user.id);
   return (

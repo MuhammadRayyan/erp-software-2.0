@@ -275,6 +275,8 @@ test("users and permissions: a standard member's rights as a table; Full access 
   await expect(page).toHaveURL(/\/settings\/users\/[^/?]+/);
 
   const table = page.locator("table").filter({ has: page.getByRole("columnheader", { name: /Full access/ }) });
+  await expect(table).toBeHidden();
+  await page.getByText("Detailed rights", { exact: true }).click();
   await expect(table).toBeVisible();
   for (const column of ["Module", "Full access", "View", "Create", "Edit", "Delete", "Post", "Export"]) {
     await expect(table.getByRole("columnheader", { name: new RegExp(`^${column}`) })).toBeVisible();

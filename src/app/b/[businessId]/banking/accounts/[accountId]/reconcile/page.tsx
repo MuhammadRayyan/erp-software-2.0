@@ -1,21 +1,20 @@
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
-import { FileUp } from "lucide-react";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { countLabel, formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { cn } from "@/lib/cn";
-import { journalSourceHref } from "@/modules/accounting/journal-source";
+import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getBankAccount } from "@/modules/banking/bank-account-service";
 import { EntryName, EntryType } from "@/modules/banking/entry-cells";
 import { CompleteReconciliationButton, ReconciliationStartForm, StartAgainButton } from "@/modules/banking/reconciliation-controls";
 import { UndoReconciliationButton } from "@/modules/banking/reconciliation-list";
-import { getOpenReconciliationId, getReconciliationSnapshot, listReconciliations, type ReconciliationSnapshot } from "@/modules/banking/reconciliation-service";
+import { canTick, getOpenReconciliationId, getReconciliationSnapshot, listReconciliations, type ReconciliationSnapshot } from "@/modules/banking/reconciliation-service";
 import { hasStatementLines } from "@/modules/banking/statement-service";
+import { EntryTick } from "@/modules/banking/entry-tick";
 import { BackLink } from "@/components/back-link";
 import { listUnmatchedMovements } from "@/modules/banking/matching-service";
 import { ReconciliationWorkspace, type WorkspaceClearedLine } from "@/modules/banking/reconciliation-workspace";
@@ -44,9 +43,7 @@ export default async function ReconcilePage({ params, searchParams }: { params: 
       <div className="page-container">
         {back}
         <PageHeader title="Reconciliation" />
-        {hasStatementLines(businessId, user.id, accountId)
-          ? <ReconciliationStartForm businessId={businessId} accountId={accountId} statementDate={getBusinessTodayIso()} />
-          : <EmptyState title="Import the statement first" action={<Button permission="create" asChild><Link href={`${path}/import`}><FileUp className="size-4" /> Import statement</Link></Button>} />}
+        <ReconciliationStartForm businessId={businessId} accountId={accountId} statementDate={getBusinessTodayIso()} />
       </div>
     );
   }
@@ -56,6 +53,11 @@ export default async function ReconcilePage({ params, searchParams }: { params: 
   const others = listReconciliations(businessId, user.id, accountId);
   const canUndo = others.some((row) => row.id === reconciliation.id && row.can_undo);
   const money = (minor: number) => formatMoney(minor, account.currency_code);
+  // A paper statement has no lines to match: its entries are ticked in the list below.
+  const hasLines = hasStatementLines(businessId, user.id, accountId);
+  const tickIds = new Set(open ? snapshot.outstanding.filter((entry) => canTick(snapshot, entry)).map((entry) => entry.journal_entry_id) : []);
+  const tick = (ids: string[], ticked: boolean, label: string) => <EntryTick businessId={businessId} accountId={accountId} reconciliationId={reconciliation.id} ids={ids} ticked={ticked} label={label} />;
+  const tickedIds = snapshot.ticked.map((entry) => entry.journal_entry_id);
   const sayNotYet = (id: string, said: string) => `${path}/reconcile?reconciliationId=${reconciliation.id}&notYet=${[...notYet.filter((other) => other !== id && other !== `-${id}`), said].join(",")}`;
 
   return (
@@ -84,21 +86,24 @@ export default async function ReconcilePage({ params, searchParams }: { params: 
           <BeforeFirstEntries businessId={businessId} beforeFirst={beforeFirst} money={money} notYetHref={open ? (id) => sayNotYet(id, id) : undefined} />
         </div>
 
-        {open ? <ReconciliationWorkspace
+        {open ? hasLines && <ReconciliationWorkspace
           businessId={businessId}
           accountId={accountId}
           ledgerAccountId={account.ledger_account_id}
           currency={account.currency_code}
           statementLines={snapshot.unmatched.map((row) => ({ id: row.id, transactionDate: row.transaction_date, description: row.description, reference: row.reference, amountMinor: row.amount_minor }))}
-          movements={listUnmatchedMovements(businessId, user.id, accountId, reconciliation.statement_date)}
+          movements={listUnmatchedMovements(businessId, user.id, accountId, reconciliation.statement_date).filter((movement) => !tickedIds.includes(movement.journalEntryId))}
           cleared={groupClearedLines(snapshot.cleared)}
           ignored={snapshot.ignored.map((row) => ({ id: row.id, transactionDate: row.transaction_date, description: row.description, reference: row.reference, amountMinor: row.amount_minor }))}
-        /> : <CompletedLines businessId={businessId} snapshot={snapshot} money={money} />}
+        /> : (hasLines || snapshot.cleared.length > 0) && <CompletedLines businessId={businessId} snapshot={snapshot} money={money} />}
 
         <EntrySection title={NOT_ON_STATEMENT} count={snapshot.outstanding.length} rows={snapshot.outstanding} businessId={businessId} money={money}
           empty="Everything up to this date is on the statement."
-          action={(entry) => (open && !previous && entry.is_before && !entry.matched_later ? <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={sayNotYet(entry.doc_id, `-${entry.doc_id}`)}>At the bank before</Link></Button> : null)}
+          tick={tickIds.size > 0 ? { all: tick([...tickIds], false, "Tick all"), one: (entry) => tickIds.has(entry.journal_entry_id) && tick([entry.journal_entry_id], false, `On the statement: ${entry.number ?? (entry.entry_number || journalSourceLabel(entry.source_type))}`) } : undefined}
+          action={(entry) => (open && !previous && entry.doc_id && entry.is_before && !entry.matched_later ? <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={sayNotYet(entry.doc_id, `-${entry.doc_id}`)}>At the bank before</Link></Button> : null)}
           last={snapshot.olderNetMinor ? { label: "Older entries", amountMinor: snapshot.olderNetMinor } : undefined} />
+        {snapshot.ticked.length > 0 && <EntrySection title="On the statement" count={snapshot.ticked.length} rows={snapshot.ticked} businessId={businessId} money={money} empty=""
+          tick={open ? { all: tick(tickedIds, true, "Take off all"), one: (entry) => tick([entry.journal_entry_id], true, `On the statement: ${entry.number ?? (entry.entry_number || journalSourceLabel(entry.source_type))}`) } : undefined} />}
       </div>
     </div>
   );
@@ -123,7 +128,7 @@ function BeforeFirstEntries({ businessId, beforeFirst, money, notYetHref }: { bu
     <details className="min-w-0 basis-full">
       <summary className="cursor-pointer text-sm text-muted-foreground">{countLabel(beforeFirst.count, "entry", "entries")}</summary>
       <div className="mt-3">
-        <EntryTable businessId={businessId} rows={beforeFirst.entries} money={money} action={notYetHref && ((entry) => (entry.source_type === "opening_balance" ? null
+        <EntryTable businessId={businessId} rows={beforeFirst.entries} money={money} action={notYetHref && ((entry) => (entry.source_type === "opening_balance" || !entry.doc_id ? null
           : <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={notYetHref(entry.doc_id)}>{NOT_ON_STATEMENT}</Link></Button>))} />
         {beforeFirst.count > beforeFirst.entries.length && <p className="mt-2 text-xs text-muted-foreground">The newest {beforeFirst.entries.length} of {beforeFirst.count}</p>}
       </div>
@@ -133,14 +138,17 @@ function BeforeFirstEntries({ businessId, beforeFirst, money, notYetHref }: { bu
 
 type Entry = ReconciliationSnapshot["outstanding"][number];
 
-function EntryTable({ businessId, rows, money, action, last }: { businessId: string; rows: Entry[]; money: (minor: number) => string; action?: (entry: Entry) => ReactNode; last?: { label: string; amountMinor: number } }) {
+type Tick = { all: ReactNode; one: (entry: Entry) => ReactNode };
+
+function EntryTable({ businessId, rows, money, action, tick, last }: { businessId: string; rows: Entry[]; money: (minor: number) => string; action?: (entry: Entry) => ReactNode; tick?: Tick; last?: { label: string; amountMinor: number } }) {
   return (
     <div className="data-panel">
       <table className="data-table phone-rows min-w-table-lg">
-        <thead><tr><th>Date</th><th>Type</th><th>Name</th><th>Reference</th><th className="text-right!">Amount</th>{action && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+        <thead><tr>{tick && <th className="w-10">{tick.all}</th>}<th>Date</th><th>Type</th><th>Name</th><th>Reference</th><th className="text-right!">Amount</th>{action && <th><span className="sr-only">Actions</span></th>}</tr></thead>
         <tbody>
           {rows.map((row) => (
             <tr key={row.journal_entry_id}>
+              {tick && <td>{tick.one(row)}</td>}
               <td data-place="detail" className="whitespace-nowrap">{formatDate(row.date)}</td>
               <td><EntryType businessId={businessId} sourceType={row.source_type} sourceId={row.source_id} number={row.number} /></td>
               <td data-place="name" className="col-name">
@@ -151,14 +159,14 @@ function EntryTable({ businessId, rows, money, action, last }: { businessId: str
               {action && <td data-place="wide" className="col-actions text-right">{action(row)}</td>}
             </tr>
           ))}
-          {last && <tr><td /><td /><td data-place="name" className="col-name">{last.label}</td><td /><td data-place="amount" className="money text-right">{money(last.amountMinor)}</td>{action && <td />}</tr>}
+          {last && <tr>{tick && <td />}<td /><td /><td data-place="name" className="col-name">{last.label}</td><td /><td data-place="amount" className="money text-right">{money(last.amountMinor)}</td>{action && <td />}</tr>}
         </tbody>
       </table>
     </div>
   );
 }
 
-function EntrySection({ title, count, rows, empty, last, ...table }: { title: string; count: number; rows: Entry[]; empty: string; businessId: string; money: (minor: number) => string; action?: (entry: Entry) => ReactNode; last?: { label: string; amountMinor: number } }) {
+function EntrySection({ title, count, rows, empty, last, ...table }: { title: string; count: number; rows: Entry[]; empty: string; businessId: string; money: (minor: number) => string; action?: (entry: Entry) => ReactNode; tick?: Tick; last?: { label: string; amountMinor: number } }) {
   return (
     <section>
       <SectionTitle title={title} count={countLabel(count, "entry", "entries")} />

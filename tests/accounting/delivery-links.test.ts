@@ -317,7 +317,7 @@ test("receipts on a posted bill: their stock takes the bill's cost, to the fils 
   assert.equal(activity(billId), `Added goods receipts ${three.map(nr).join(", ")} to purchase invoice ${nr(billId)}`);
 
   // Its stock has the bill's cost now, so it stays until the bill is void; then it is free again.
-  assert.throws(() => buys.remove(billId, three[0]), { message: `Goods receipt ${nr(three[0])} took its stock cost from this purchase invoice, so it stays on it. Use Cancel or correct on the purchase invoice to free it.` });
+  assert.throws(() => buys.remove(billId, three[0]), { message: `Goods receipt ${nr(three[0])} took its stock cost from this purchase invoice, so it stays on it. Use Refund or cancel on the purchase invoice to free it.` });
   bills.voidPurchaseInvoice(b, u, billId);
   assert.deepEqual(three.map(on), [null, null, null]);
 

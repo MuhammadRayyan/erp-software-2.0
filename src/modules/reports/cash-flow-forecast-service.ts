@@ -2,7 +2,9 @@ import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { validIsoDate } from "@/core/dates";
 import { getBusinessTodayIso } from "@/core/format";
+import { addMinor } from "@/modules/accounting/calculations/money";
 import { journalSourceHref } from "@/modules/accounting/journal-source";
+import { maySeePay, onePayrollRow, PAYROLL_DAY, PAYROLL_DAY_WORDS } from "@/modules/accounting/services/payroll-privacy";
 import { STANDING_ENTRIES_SQL } from "./later-entries";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { periodLabel, periodStart } from "@/modules/payroll/payroll-periods";
@@ -202,9 +204,13 @@ export function getCashFlowForecast(
     });
   }
   // 3. Money recorded with a date ahead: its invoice, bill or payslip is settled already, and it is not in today's cash yet.
-  for (const { id, date, description, amountMinor, sourceType, sourceId } of aging.includeFutureDated ? movementsAfter(sqlite, asOfDate) : []) {
+  const ahead = aging.includeFutureDated ? movementsAfter(sqlite, asOfDate) : [];
+  const movements = maySeePay(businessId, userId) ? ahead : onePayrollRow(ahead, (row) => ({ sourceType: row.sourceType, key: row.date }), (rows) => ({
+    ...rows[0], id: `${PAYROLL_DAY}-${rows[0].date}`, description: PAYROLL_DAY_WORDS, sourceType: PAYROLL_DAY, sourceId: "", amountMinor: addMinor(rows.map((row) => row.amountMinor)),
+  }));
+  for (const { id, date, description, amountMinor, sourceType, sourceId } of movements) {
     const item = {
-      href: journalSourceHref(businessId, sourceType, sourceId) ?? `/b/${businessId}/accounting/journal/${id}`, documentId: id, documentNumber: "",
+      href: sourceType === PAYROLL_DAY ? null : journalSourceHref(businessId, sourceType, sourceId) ?? `/b/${businessId}/accounting/journal/${id}`, documentId: id, documentNumber: "",
       invoiceDate: date, ...dueIn(date), currencyCode: baseCurrency.code, foreignOpenMinor: Math.abs(amountMinor), baseCarryingMinor: Math.abs(amountMinor),
     };
     if (amountMinor > 0) inflows.push({ ...item, customerId: "", customerName: description });

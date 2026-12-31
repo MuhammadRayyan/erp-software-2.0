@@ -4,42 +4,58 @@ import { settleDebitedGoods } from "@/modules/accounting/services/debit-note-pos
 import { isDateLocked } from "@/modules/accounting/services/financial-lock-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { debitedGoodsOfBill } from "@/modules/debit-notes/debited-goods";
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import { onInventorySql } from "./billed-goods";
 import { formatQuantityMicros } from "./inventory-format";
-import { coverDifferences } from "./paper-goods";
+import { coverDifferences, flowOf } from "./paper-goods";
+import { goodsMicrosSql, goodsTogether, namesAllPiecesSql } from "@/modules/documents/line-part";
+import { agreedLines } from "@/modules/documents/engine/invoice-agreement";
+import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 
 type Sqlite = Database.Database;
 
-type Group = { key: string; orderId: string | null; billed: number; cost: number; stock: number; paper: number; bill: string | null; receipt: string | null };
+type Group = { orderId: string | null; billed: number; cost: number; stock: number; paper: number; bill: string | null; receipt: string | null; /** Billed for part of its amount only. */ short: boolean };
 
-/** An item's posted bills and goods receipts, those of one order together. */
+/** An item's posted bills and goods receipts, those of one flow (`flowOf`) together. */
 function groupsOf(sqlite: Sqlite, itemId: string): Group[] {
-  const bills = sqlite.prepare(`SELECT si.id, si.internal_number AS number, si.purchase_order_id AS orderId, ${onInventorySql("l")} AS stock, SUM(l.quantity_micros) AS micros
+  type Bill = { invoiceId: string; name: string; orderId: string | null; stock: number; micros: number; allPieces: number; minor: number; never: number };
+  const bills = (sqlite.prepare(`SELECT si.id AS invoiceId, ${purchaseDocumentNameSql("si")} AS name, si.purchase_order_id AS orderId, ${onInventorySql("l")} AS stock, ${goodsMicrosSql("l")} AS micros, ${namesAllPiecesSql("l")} AS allPieces, l.net_amount_minor + l.document_discount_net_minor AS minor
       FROM purchase_invoice_lines l INNER JOIN purchase_invoices si ON si.id = l.purchase_invoice_id
-      WHERE l.item_id = ? AND si.document_status = 'posted' GROUP BY si.id, 4 ORDER BY si.invoice_date, si.created_at`).all(itemId) as { id: string; number: string; orderId: string | null; stock: number; micros: number }[];
-  const receipts = sqlite.prepare(`SELECT gr.id, gr.receipt_number AS number, si.id AS billId, COALESCE(gr.purchase_order_id, si.purchase_order_id) AS orderId, SUM(l.quantity_micros) AS micros,
+      WHERE l.item_id = ? AND si.document_status = 'posted' ORDER BY si.invoice_date, si.created_at`).all(itemId) as Omit<Bill, "never">[]).map((bill) => ({ ...bill, never: 0 }));
+  // Goods that a debit note says never came are not waited for.
+  for (const [billId, [first]] of Map.groupBy(bills.filter((bill) => bill.stock), (bill) => bill.invoiceId)) {
+    first.never = debitedGoodsOfBill(sqlite, billId).reduce((sum, line) => sum + (line.itemId === itemId ? line.neverMicros : 0), 0);
+  }
+  const receipts = sqlite.prepare(`SELECT gr.id, gr.receipt_number AS number, si.id AS billId, COALESCE(gr.purchase_order_id, si.purchase_order_id) AS orderId, (SELECT COALESCE(q.root_quote_id, q.id) FROM purchase_quotes q WHERE q.id = gr.purchase_quote_id) AS quote, SUM(l.quantity_micros) AS micros,
         EXISTS (SELECT 1 FROM inventory_movements m WHERE m.source_type = 'goods_receipt' AND m.source_id = gr.id AND m.source_line_id = l.id) AS moved
       FROM goods_receipt_lines l INNER JOIN goods_receipts gr ON gr.id = l.goods_receipt_id
       LEFT JOIN purchase_invoices si ON si.id = gr.purchase_invoice_id AND si.document_status = 'posted'
-      WHERE l.item_id = ? AND gr.document_status = 'posted' GROUP BY gr.id, 6 ORDER BY gr.date, gr.created_at`).all(itemId) as { id: string; number: string; billId: string | null; orderId: string | null; micros: number; moved: number }[];
-  const groups = new Map<string, Group>();
-  const group = (key: string, orderId: string | null) => {
-    if (!groups.has(key)) groups.set(key, { key, orderId, billed: 0, cost: 0, stock: 0, paper: 0, bill: null, receipt: null });
-    return groups.get(key)!;
-  };
-  for (const bill of bills) {
-    const of = group(bill.orderId ?? bill.id, bill.orderId);
-    if (!bill.stock) { of.cost += bill.micros; continue; }
-    // Goods that a debit note says never came are not waited for.
-    of.billed += bill.micros - debitedGoodsOfBill(sqlite, bill.id).reduce((sum, line) => sum + (line.itemId === itemId ? line.neverMicros : 0), 0);
-    of.bill = bill.number;
-  }
-  for (const receipt of receipts) {
-    const of = group(receipt.orderId ?? receipt.billId ?? receipt.id, receipt.orderId);
-    if (receipt.moved) { of.stock += receipt.micros; of.receipt = receipt.number; } else of.paper += receipt.micros;
-  }
-  return [...groups.values()];
+      WHERE l.item_id = ? AND gr.document_status = 'posted' GROUP BY gr.id, 7 ORDER BY gr.date, gr.created_at`).all(itemId) as { id: string; number: string; billId: string | null; orderId: string | null; quote: string | null; micros: number; moved: number }[];
+  const flows = new Map([...new Set(bills.map((bill) => bill.invoiceId))].map((id) => [id, flowOf(sqlite, id)]));
+  const keyOf = (billId: string) => flows.get(billId)!.orderId ?? flows.get(billId)!.agreement ?? billId;
+  const quotes = new Set(bills.map((bill) => keyOf(bill.invoiceId)));
+  const cameFor = Map.groupBy(receipts, (receipt) => receipt.orderId ?? (receipt.billId ? keyOf(receipt.billId) : receipt.quote && quotes.has(receipt.quote) ? receipt.quote : receipt.id));
+  const billedFor = Map.groupBy(bills, (bill) => keyOf(bill.invoiceId));
+  const sum = (rows: readonly { micros: number }[]) => rows.reduce((total, row) => total + row.micros, 0);
+  return [...new Set([...billedFor.keys(), ...cameFor.keys()])].map((key): Group => {
+    const own = billedFor.get(key) ?? [];
+    const came = cameFor.get(key) ?? [];
+    const flow = own.length ? flows.get(own[0].invoiceId)! : null;
+    const agreedLinesOf = flow?.agreement ? agreedLines(sqlite, PURCHASE_FULFILMENT, [flow.agreement]).filter((line) => line.itemId === itemId).map((line) => ({ micros: line.quantityMicros, minor: line.netMinor }))
+      : sqlite.prepare("SELECT quantity_micros AS micros, net_amount_minor + document_discount_net_minor AS minor FROM purchase_order_lines WHERE purchase_order_id = ? AND item_id = ?").all(key, itemId) as { micros: number; minor: number }[];
+    const minor = (rows: readonly { minor: number }[]) => rows.reduce((total, row) => total + row.minor, 0);
+    const onStock = own.filter((bill) => bill.stock);
+    const inStock = came.filter((receipt) => receipt.moved);
+    return {
+      orderId: came[0]?.orderId ?? own[0]?.orderId ?? null,
+      billed: goodsTogether(onStock, sum(agreedLinesOf)) - onStock.reduce((total, bill) => total + bill.never, 0),
+      cost: goodsTogether(own.filter((bill) => !bill.stock), sum(agreedLinesOf)),
+      stock: sum(inStock), paper: sum(came) - sum(inStock),
+      bill: onStock.at(-1)?.name ?? null, receipt: inStock.at(-1)?.number ?? null,
+      short: onStock.some((bill) => bill.allPieces) && BigInt(minor(own)) * 1000n < BigInt(minor(agreedLinesOf)) * 995n,
+    };
+  });
 }
 
 /**
@@ -53,9 +69,10 @@ export function openStock(sqlite: Sqlite, itemId: string, item: { name: string; 
     if (!group.billed && !group.stock) continue;
     const came = group.stock + Math.max(0, group.paper - group.cost);
     if (group.billed > came) {
-      return `${of(group.billed - came)} on purchase invoice ${group.bill} are still to receive. Receive them first. If they were never ${item.what ?? "for stock"}, use ${CANCEL_OR_CORRECT} on that invoice, change the item, then post the copy.`;
+      return `${of(group.billed - came)} on purchase invoice ${group.bill} are still to receive. Receive them first. If they were never ${item.what ?? "for stock"}, use ${REFUND_OR_CANCEL} on that invoice, change the item, then post the copy.`;
     }
     if (group.stock && came > group.billed) return `${of(came - group.billed)} on goods receipt ${group.receipt} are not on a purchase invoice yet. Bill them first.`;
+    if (group.short) return `${item.name} is billed in part on purchase invoice ${group.bill}. Bill the rest first.`;
     const order = group.orderId ? sqlite.prepare(`SELECT o.order_number AS number, SUM(l.quantity_micros) AS micros FROM purchase_orders o INNER JOIN purchase_order_lines l ON l.purchase_order_id = o.id
       WHERE o.id = ? AND l.item_id = ? AND o.status = 'issued'`).get(group.orderId, itemId) as { number: string | null; micros: number | null } : null;
     const left = (order?.micros ?? 0) - group.stock - group.paper;
@@ -81,10 +98,12 @@ const known = (ids: StockChange["billIds"]) => [...new Set((ids ?? []).filter((i
 export function settleStock(sqlite: Sqlite, actor: { businessId: string; userId: string }, changed: StockChange) {
   const billIds = known(changed.billIds);
   const orderIds = known(changed.orderIds);
-  const bills = sqlite.prepare(`SELECT pi.id, pi.invoice_date AS date FROM purchase_invoices pi WHERE pi.document_status = 'posted' AND (pi.id IN (SELECT value FROM json_each(@bills))
+  // The parts of one quote or pro forma share what came, as the bills of an order do.
+  const parts = billIds.flatMap((id) => flowOf(sqlite, id).billIds);
+  const bills = sqlite.prepare(`SELECT pi.id, pi.invoice_date AS date FROM purchase_invoices pi WHERE pi.document_status = 'posted' AND (pi.id IN (SELECT value FROM json_each(@bills)) OR pi.id IN (SELECT value FROM json_each(@parts))
       OR pi.purchase_order_id IN (SELECT value FROM json_each(@orders)) OR pi.purchase_order_id IN (SELECT purchase_order_id FROM purchase_invoices WHERE id IN (SELECT value FROM json_each(@bills))))
       AND EXISTS (SELECT 1 FROM purchase_invoice_lines l WHERE l.purchase_invoice_id = pi.id AND l.item_id IS NOT NULL AND ${onInventorySql("l")})`)
-    .all({ bills: JSON.stringify(billIds), orders: JSON.stringify(orderIds) }) as { id: string; date: string }[];
+    .all({ bills: JSON.stringify(billIds), parts: JSON.stringify(parts), orders: JSON.stringify(orderIds) }) as { id: string; date: string }[];
   const reposted: string[] = [];
   for (const bill of bills) {
     const booked = bookedStockDifferences(sqlite, bill.id);

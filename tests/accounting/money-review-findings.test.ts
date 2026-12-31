@@ -58,7 +58,6 @@ const { importBankStatement } = await import("../../src/modules/banking/statemen
 const { applyBankRule, createBankRule } = await import("../../src/modules/banking/bank-rule-service");
 const { saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 const { MoneyFormPage } = await import("../../src/modules/settlement/money-form-page");
-const { default: NewBankTransactionPage } = await import("../../src/app/b/[businessId]/banking/transactions/new/page");
 const { default: CustomerPage } = await import("../../src/app/b/[businessId]/customers/[customerId]/page");
 const { default: SupplierPage } = await import("../../src/app/b/[businessId]/suppliers/[supplierId]/page");
 
@@ -303,9 +302,9 @@ test("credit is applied by hand to an invoice the note is on already: the alloca
     s.pays(who, "500.00", [[source, "500.00"]]);
     const note = s.note(who, source, "500.00");
     const first = apply(side, note, other, "100.00");
-    const offered = credit.getCreditPanelData(b, u, side, "note", note)!.openDocuments.map((row) => row.id);
+    const offered = credit.getUnusedMoneyOptions(b, u, side, { partyId: who, currencyCode: "AED", source: { kind: "note", sourceId: note } }).documents.map((row) => row.id);
     assert.ok(offered.includes(other), "still offered on the note's page");
-    assert.ok(credit.getPartyCreditOverview(b, u, side, who).sources.find((row) => row.sourceId === note)!.openDocuments.some((row) => row.id === other), "and on the party's");
+    assert.ok(credit.getUnusedMoneyOptions(b, u, side, { partyId: who, currencyCode: "AED" }).documents.some((row) => row.id === other), "and on the party's");
     assert.ok(credit.listPartyCredits(b, u, side, who).some((row) => row.sourceId === note), "and on the invoice's");
     assert.equal(apply(side, note, other, "250.00").allocationId, first.allocationId);
     assert.deepEqual([s.owed(other), left(side, "note", note)], [5_000, 15_000]);
@@ -430,14 +429,14 @@ approvalTest("other money follows the approval rules: payments for money out, re
 approvalTest("whoever needs approval saves a draft: the form offers no Post and says who to ask", async () => {
   const maker = await member({ banking: all }, { requiresApproval: true });
   const paymentPage = (userId: string, query: Record<string, string> = {}) => asUser(userId, async () => html(userId, await MoneyFormPage({ list: "payments", params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ to: "other", ...query }) })));
-  const bankingPage = (userId: string, query: Record<string, string> = {}) => asUser(userId, async () => html(userId, await NewBankTransactionPage({ params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve(query) } as never)));
-  for (const page of [await paymentPage(maker), await bankingPage(maker), await bankingPage(maker, { type: "money_in" })]) {
+  const receiptPage = (userId: string) => asUser(userId, async () => html(userId, await MoneyFormPage({ list: "receipts", params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ from: "other" }) })));
+  for (const page of [await paymentPage(maker), await receiptPage(maker)]) {
     assert.ok(page.includes("Ask an approver to post this.") && page.includes("Save draft"));
     assert.ok(!/Post (payment|receipt)/.test(page));
   }
-  for (const page of [await paymentPage(u), await bankingPage(u)]) assert.ok(/Post payment/.test(page) && !page.includes("Ask an approver"));
+  for (const page of [await paymentPage(u)]) assert.ok(/Post payment/.test(page) && !page.includes("Ask an approver"));
   importBankStatement(b, u, main.id, "form.csv", `Date,Description,Amount\n${DAY},Form fee,-12.00\n`, { date: "Date", description: "Description", amount: "Amount", dateFormat: "yyyy-mm-dd" } as never);
-  const onLine = await bankingPage(maker, { accountId: main.id, statementLineId: pluck<string>("SELECT id FROM bank_statement_lines WHERE description = 'Form fee'") });
+  const onLine = await paymentPage(maker, { bankAccountId: main.id, statementLineId: pluck<string>("SELECT id FROM bank_statement_lines WHERE description = 'Form fee'") });
   assert.ok(onLine.includes("Post payment") && !onLine.includes("Ask an approver"));
 });
 
@@ -488,7 +487,7 @@ test("a void invoice says why, once; a cancelled one offers nothing more to make
     assert.deepEqual([cancelled.cancelledState, cancelled[p.goods]], ["cancelled", false]);
 
     const note = text(await html(u, await open(p.note, { [p.noteKey]: noteId })));
-    assert.match(note, /Unused AED 100\.00/);
+    assert.match(note, /AED 100\.00 unused/);
     assert.ok(!/credit not yet used|Applied to/.test(note), note);
     if (side === "customer") assert.match(note, /For invoice INV-/);
   }

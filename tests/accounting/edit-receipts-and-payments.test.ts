@@ -149,8 +149,10 @@ test("foreign currency: an edited receipt equals one recorded right the first ti
   credit.applyPartyCredit(b, u, "customer", { sourceKind: "payment", sourceId: id, documentId: e2, amount: "200.00" } as never);
   const firstAllocation = pluck<string>("SELECT id FROM receipt_allocations WHERE receipt_id = ? AND sales_invoice_id = ?", id, e1);
   credit.removeCreditAllocation(b, u, "customer", "payment", firstAllocation);
-  assert.throws(() => receipts.updateReceipt(b, u, id, terms(edited, { ...usd("3.700000"), amount: "900.00" })), /exchange rate of a posted receipt can't be changed/);
-  assert.throws(() => receipts.updateReceipt(b, u, id, terms(edited, { amount: "900.00" })), /currency and exchange rate/);
+  // Its rate can be put right too, and what counts at the end is the last one.
+  receipts.updateReceipt(b, u, id, terms(edited, { ...usd("3.700000"), amount: "900.00" }));
+  assert.equal(party("customer_id", edited, ar), 367_250 + 148_000 - 333_000);
+  assert.throws(() => receipts.updateReceipt(b, u, id, terms(edited, { amount: "900.00" })), /currency of a posted receipt/);
   receipts.updateReceipt(b, u, id, terms(edited, { ...usd("3.650000"), amount: "1200.00", allocations: [{ invoiceId: e1, amount: "1000.00" }, { invoiceId: e2, amount: "150.00" }] }));
   const editedFx = fxBalance() - before;
 
@@ -252,7 +254,7 @@ test("a dollar account, and payments with exchange differences", () => {
   const receipt = receipts.createReceipt(b, u, terms(who, { ...usd("3.650000"), bankAccountId: dollars, amount: "300.00", allocations: [{ invoiceId: owed, amount: "300.00" }] }));
   receipts.updateReceipt(b, u, receipt.id, terms(who, { ...usd("3.650000"), bankAccountId: dollars, amount: "500.00", date: "2026-11-12", allocations: [{ invoiceId: owed, amount: "500.00" }] }));
   assert.deepEqual([inDollars(), balance(dollars), open(owed), party("customer_id", who, ar)], [50_000, 182_500, 0, 0]);
-  assert.throws(() => receipts.updateReceipt(b, u, receipt.id, terms(who, { ...usd("3.650000"), bankAccountId: dollars, amount: "500.00", currencyCode: "AED" })), /currency and exchange rate/);
+  assert.throws(() => receipts.updateReceipt(b, u, receipt.id, terms(who, { ...usd("3.650000"), bankAccountId: dollars, amount: "500.00", currencyCode: "AED" })), /currency of a posted receipt/);
 
   const [edited, direct] = [supplier("Edited USD"), supplier("Direct USD")];
   const settle = (whom: string) => [bill(whom, "1000.00", usd("3.700000")), bill(whom, "400.00", usd("3.600000"))];
@@ -346,12 +348,12 @@ test("refunds, cheques, reconciliations and lock dates", () => {
   const refused: [Partial<Terms>, string][] = [
     [{ allocations: [{ invoiceId: target, amount: "50.01" }] }, "only AED 50\\.00 is left for invoices"],
     [{ amount: "39.99" }, "the amount can't be lower than that"],
-    [{ date: "2026-11-11" }, "the receipt can't be dated after CRF-\\d+, 10 Nov 2026"],
+    [{ date: "2026-11-11" }, "the receipt can't be dated after PAY-\\d+, 10 Nov 2026"],
     [{ customerId: customer("Somebody else") } as Partial<Terms>, "the customer stays"],
   ];
   for (const [change, why] of refused) {
     assert.throws(() => receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "90.00", ...change })), (error: Error & { links?: { number: string; path: string }[] }) =>
-      new RegExp(`^AED 40\\.00 of REC-\\d+ was paid back with CRF-\\d+, so ${why}\\.$`).test(error.message) && /^sales\/refunds\//.test(error.links![0].path), why);
+      new RegExp(`^AED 40\\.00 of REC-\\d+ was paid back with PAY-\\d+, so ${why}\\.$`).test(error.message) && /^sales\/refunds\//.test(error.links![0].path), why);
   }
   assert.throws(() => credit.applyPartyCredit(b, u, "customer", { sourceKind: "payment", sourceId: refunded.id, documentId: target, amount: "50.01" }), /50\.00|credit/i);
   assert.equal(open(target), 10_000);
@@ -360,7 +362,7 @@ test("refunds, cheques, reconciliations and lock dates", () => {
   const paid = payments.createSupplierPayment(b, u, payTerms(vendor, { amount: "90.00" }));
   credit.createSupplierRefund(b, u, { sourceKind: "payment", sourceId: paid.id, amount: "40.00", date: DAY, bankAccountId: bank } as never);
   for (const amount of ["90.00", "50.01"]) {
-    assert.throws(() => payments.updateSupplierPayment(b, u, paid.id, payTerms(vendor, { amount: "90.00", allocations: [{ invoiceId: owed, amount }] })), /was paid back with SRF-\d+, so only AED 50\.00 is left for invoices/, amount);
+    assert.throws(() => payments.updateSupplierPayment(b, u, paid.id, payTerms(vendor, { amount: "90.00", allocations: [{ invoiceId: owed, amount }] })), /was paid back with REC-\d+, so only AED 50\.00 is left for invoices/, amount);
   }
   assert.equal(bills.getPurchaseInvoice(b, u, owed)!.balanceMinor, 10_000);
 

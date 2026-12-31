@@ -29,7 +29,7 @@ const BESIDE = "beside:";
 export function useSaveForm<TFieldValues extends FieldValues = FieldValues, TContext = any, TTransformedValues = TFieldValues>(
   props?: UseFormProps<TFieldValues, TContext, TTransformedValues>,
   { beside, keep = true }: { beside?: TypedBeside; keep?: boolean } = {},
-): UseFormReturn<TFieldValues, TContext, TTransformedValues> & { unfinished: Unfinished } {
+): UseFormReturn<TFieldValues, TContext, TTransformedValues> & { unfinished: Unfinished; beside?: TypedBeside } {
   const form = useForm<TFieldValues, TContext, TTransformedValues>({
     // By the order of the page, not of registration: `focusFirstInvalidField` does it.
     shouldFocusError: false,
@@ -92,5 +92,5 @@ export function useSaveForm<TFieldValues extends FieldValues = FieldValues, TCon
     [ownState, saved],
   );
 
-  return { ...form, handleSubmit, formState, unfinished };
+  return { ...form, handleSubmit, formState, unfinished, beside };
 }

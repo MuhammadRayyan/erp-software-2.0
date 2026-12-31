@@ -10,11 +10,14 @@ import {
 amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
 import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
 import { lineDescriptionShape } from "@/modules/documents/line-description";
+import { knownDocumentsShape } from "@/modules/documents/made-meanwhile";
+import { linePartShape } from "@/modules/documents/line-part";
 
 const purchaseInvoiceLineSchema = z.object({
   itemId: itemIdField,
   ...lineDescriptionShape,
   quantity: quantitySchema,
+  ...linePartShape,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
   unitPrice: unitPriceSchema,
@@ -28,17 +31,20 @@ const purchaseInvoiceLineSchema = z.object({
 
 export const purchaseInvoiceInputSchema = z.object({
   version: versionInput,
+  ...knownDocumentsShape,
   ...documentHeaderCustomFieldsShape,
   ...exchangeRateInputShape,
   supplierId: z.string().uuid("Choose a supplier"),
   projectId: projectIdField,
-  supplierInvoiceNumber: z.string().trim().min(1, "Enter the supplier invoice number").max(100),
+  /** Empty for a till receipt, which has none. */
+  supplierInvoiceNumber: z.string().trim().max(100).optional().default(""),
   invoiceDate: z.iso.date("Enter a valid invoice date"),
   taxDate: z.union([z.literal(""), z.iso.date("Enter a valid tax date")]).optional().default(""),
   amountsIncludeTax: amountsIncludeTaxSchema,
   ...documentDiscountShape,
   ...documentSectionsShape,
   dueDate: z.iso.date("Enter a valid due date"),
+  /** Only bills from before have one; the form no longer asks. */
   reference: z.string().trim().max(100).optional().default(""),
   subject: z.string().trim().max(200, "Keep the subject under 200 characters").optional().default(""),
   notes: z.string().trim().max(1_000).optional().default(""),
@@ -57,5 +63,6 @@ export const purchaseInvoiceInputSchema = z.object({
 });
 
 export type PurchaseInvoiceInput = z.input<typeof purchaseInvoiceInputSchema>;
+export type SavedPurchaseInvoiceInput = z.output<typeof purchaseInvoiceInputSchema>;
 
 

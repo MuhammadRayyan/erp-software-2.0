@@ -1,3 +1,4 @@
+import { transferName } from "@/modules/documents/record-names";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { BankMatchNote } from "@/modules/banking/bank-match-note";
@@ -17,11 +18,11 @@ export default async function EditBankTransferPage({ params }: { params: Promise
   const initial = bankTransferToInput(record);
   // It keeps an account made inactive since.
   const accounts = moneyAccounts(getBusinessDb(businessId, user.id).sqlite, initial.fromBankAccountId, initial.toBankAccountId);
-  const number = String(record.transfer.transfer_number);
+  const name = transferName(String(record.transfer.from_account_name), String(record.transfer.to_account_name));
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: "Accounts", href: `/b/${businessId}/banking/accounts` }, { label: number, href: `/b/${businessId}/banking/transfers/${transferId}` }, { label: "Edit" }]} />
-      <PageHeader title={`Edit transfer ${number}`} />
+      <Breadcrumbs businessId={businessId} items={[{ label: "Accounts", href: `/b/${businessId}/banking/accounts` }, { label: name, href: `/b/${businessId}/banking/transfers/${transferId}` }, { label: "Edit" }]} />
+      <PageHeader title="Edit transfer" />
       <BankMatchNote businessId={businessId} userId={user.id} type="bank_transfer" id={transferId} />
       <BankTransferForm businessId={businessId} transferId={transferId} editLock={bankTransferEditLock(businessId, user.id, transferId)} currency={access.business.currency} accounts={accounts} cash={cashInHand(businessId, user.id)} initial={initial} />
     </div>

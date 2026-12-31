@@ -1,4 +1,4 @@
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import "server-only";
 
 import type Database from "better-sqlite3";
@@ -49,8 +49,8 @@ const invoicePeriodLock = (sqlite: Sqlite, side: FulfilmentSide, invoice: Edited
   invoice.documentStatus !== "posted" ? null : periodLock(sqlite, { id: invoice.id, source: deliveryWords(side).invoiceSource, date: invoice.invoiceDate, taxDate: invoice.taxDate }, {
     free: "due date, reference and wording",
     party: side === SALES_FULFILMENT ? "customer" : "supplier",
-    closed: ` For the rest, use ${CANCEL_OR_CORRECT}.`,
-    vat: `reopen the VAT period or use ${CANCEL_OR_CORRECT}`,
+    closed: ` For the rest, use ${REFUND_OR_CANCEL}.`,
+    vat: `reopen the VAT period or use ${REFUND_OR_CANCEL}`,
   });
 
 /** Stock holds the goods and the order, which its deliveries count on, and for a bill also what it posted: its price is what they cost. */

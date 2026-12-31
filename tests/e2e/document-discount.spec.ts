@@ -54,7 +54,7 @@ test.describe("Discount on total", () => {
     await shot(page, "02-inclusive-amount");
 
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^SQ-\d+$/);
     const sheet = documentPaper(page);
     await expect(sheet).toContainText("Total before VAT");
     await expect(sheet).toContainText("90.00");
@@ -90,7 +90,7 @@ test.describe("Discount on total", () => {
     await expect(totalsRow(page, /^VAT$/)).toContainText("13.50");
     await expect(totalsRow(page, /^Total$/)).toContainText("283.50");
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-PO-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^PO-\d+$/);
     const sheet = documentPaper(page);
     await expect(sheet).toContainText("Total before VAT");
     await expect(sheet).toContainText("270.00");

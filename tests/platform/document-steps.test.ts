@@ -205,7 +205,7 @@ test("the lists find what the customer or supplier reads out: his number, the su
   for (const q of ["rfq-778", "villa 12", "7647.48", "7,647.48", "AED 7,647.48", "7647", "7,647", base, `${base}-R1`, `${base.toLowerCase()}-r2`]) assert.deepEqual(found("sales-quote", q), [third], q);
   assert.deepEqual(found("sales-quote", "7647.4"), [], "not a part of an amount");
   assert.deepEqual(found("sales-quote", "7648"), []);
-  assert.ok(draftNumber !== base);
+  assert.equal(draftNumber, base, "its number is final from the first save");
 
   const order = orders.saveSalesOrder(b, u, { customerId, reference: "LPO-4433", ...all, lines: [line("0.5")] } as never, "issue");
   assert.deepEqual([found("sales-order", "LPO-4433"), found("sales-order", "0.53")], [[order], [order]]);
@@ -215,7 +215,7 @@ test("the lists find what the customer or supplier reads out: his number, the su
   assert.deepEqual([found("purchase-quote", "jq-901-x"), found("purchase-quote", "cables")], [[purchase], [purchase]]);
   const receipt = receipts.saveGoodsReceipt(b, u, { supplierId, date: today, reference: "JDN-31", updatesStock: false, lines: [{ description: "Cable", quantity: "40", unitCost: "1" }] } as never, "post");
   assert.deepEqual(found("goods-receipt", "JDN-31"), [receipt]);
-  assert.equal((listDocuments("goods-receipt", b, u, { q: "JDN-31" }).rows[0] as { reference: string }).reference, "JDN-31");
+  assert.equal((listDocuments("goods-receipt", b, u, { q: "JDN-31" }).rows[0] as { number: string }).number, "JDN-31");
   const bill = idOf(bills.savePurchaseInvoice(b, u, { supplierId, supplierInvoiceNumber: "JE-INV-200", invoiceDate: today, dueDate: today, currencyCode: "AED", subject: "Panel boards", lines: [line("40", { taxCodeId: VAT_IN, expenseAccountId: EXPENSE })] } as never, "post"));
   const note = idOf(debitNotes.saveDebitNote(b, u, { supplierId, purchaseInvoiceId: bill, date: today, reference: "JE-CN-7", lines: [line("10", { taxCodeId: VAT_IN, expenseAccountId: EXPENSE })] } as never, "post"));
   for (const q of ["JE-INV-200", "JE-CN-7", "10.50"]) assert.deepEqual(found("debit-note", q), [note], q);
