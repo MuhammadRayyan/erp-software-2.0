@@ -222,7 +222,7 @@ test("money and stock: each change is logged once, with what it was", () => {
     deliveries.saveDeliveryNote(businessId, userId, note, "draft", posted);
     deliveries.voidDeliveryNote(businessId, userId, posted);
   });
-  assert.deepEqual(stock.map((entry) => entry.summary.replace(/ \S+$/, "")), ["Created draft delivery note", "Deleted draft delivery note", "Posted delivery note", "Updated posted delivery note", "Voided delivery note"]);
+  assert.deepEqual(stock.map((entry) => entry.summary.replace(/ \S+$/, "")), ["Created draft delivery note", "Deleted draft delivery note", "Posted delivery note", "Updated posted delivery note", "Cancelled delivery note"]);
   assert.deepEqual(stock.map((entry) => entry.entity_type), Array(5).fill("delivery_note"));
 });
 

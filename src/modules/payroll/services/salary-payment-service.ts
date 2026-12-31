@@ -123,7 +123,7 @@ function assertPayable(sqlite: Sqlite, lines: readonly { payslipId: string; amou
   for (const line of lines) {
     const payslip = find.get(exceptPaymentId, line.payslipId) as { number: string; status: string; employee: string; payable: number } | undefined;
     if (!payslip) throw new Error("A payslip in this payment no longer exists.");
-    if (payslip.status !== "posted") throw new Error(`Payslip ${payslip.number} for ${payslip.employee} is ${payslip.status === "void" ? "void" : "still a draft"}. Post it before paying it.`);
+    if (payslip.status !== "posted") throw new Error(`Payslip ${payslip.number} for ${payslip.employee} is ${payslip.status === "void" ? "cancelled" : "still a draft"}. Post it before paying it.`);
     if (payslip.payable <= 0) throw new Error(`Payslip ${payslip.number} for ${payslip.employee} is already paid.`);
     if (line.amountMinor > payslip.payable) throw new Error(`The amount for ${payslip.employee} is more than is left to pay on ${payslip.number}.`);
   }

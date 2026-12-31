@@ -32,6 +32,8 @@ const u = seeded.admin.id;
 const b = createBusiness({ name: "Random stock LLC", country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, u).id;
 const { sqlite } = getBusinessDb(b, u);
 const DAY = "2026-11-10";
+/** Taken out later than its own day, both days keep their entry. */
+const LATER = "2026-11-20";
 const STOCK = "acct-inventory-1210";
 const TAX = "tax-uae-vat-5-purchases";
 const idOf = (value: unknown) => (typeof value === "string" ? value : (value as { id: string }).id);
@@ -142,6 +144,7 @@ function play(seed: number, log: (step: string) => void) {
     return receipts.saveGoodsReceipt(b, u, { ...input, lines: setLines(input.lines, chance(0.5) ? Number(input.lines[0].quantity) : upTo(8)), updatesStock: chance(0.7), ...extra } as never, "post");
   };
   const proformasOf: string[] = [];
+  const onADay = () => (chance(0.25) ? { day: LATER } : {});
   const steps: Record<string, () => void> = {
     track: () => items.saveInventoryItem(b, u, { ...items.inventoryItemToInput(items.getInventoryItem(b, u, item)!.item), trackStock: !items.getInventoryItem(b, u, item)!.item.track_stock } as never, item),
     order: () => { purchaseOrders.savePurchaseOrder(b, u, { supplierId, date: DAY, lines: [line(upTo(12), orderPrice)], ...discount } as never, "issue"); },
@@ -190,9 +193,9 @@ function play(seed: number, log: (step: string) => void) {
       const input = deliveries.deliveryNoteToInput(deliveries.getDeliveryNote(b, u, id)!);
       deliveries.saveDeliveryNote(b, u, { ...input, lines: setLines(input.lines, upTo(8)) } as never, "post", id);
     },
-    voidBill: () => bills.voidPurchaseInvoice(b, u, pick(billsOf(item))!.id),
-    voidReceipt: () => receipts.voidGoodsReceipt(b, u, pick(receiptsOf(item))!.id),
-    voidDelivery: () => deliveries.voidDeliveryNote(b, u, pick(deliveriesOf(item))!.id),
+    voidBill: () => bills.voidPurchaseInvoice(b, u, pick(billsOf(item))!.id, onADay()),
+    voidReceipt: () => receipts.voidGoodsReceipt(b, u, pick(receiptsOf(item))!.id, onADay()),
+    voidDelivery: () => deliveries.voidDeliveryNote(b, u, pick(deliveriesOf(item))!.id, onADay()),
     debit: () => {
       const bill = pick(billsOf(item).filter((row) => !row.orderId))!;
       const start = noteStart(sqlite, PURCHASE_NOTES, bill.id);
@@ -200,7 +203,7 @@ function play(seed: number, log: (step: string) => void) {
       notes.saveDebitNote(b, u, { supplierId, purchaseInvoiceId: bill.id, date: DAY, amountsIncludeTax: start.amountsIncludeTax, documentDiscountType: start.documentDiscountType, documentDiscountValue: start.documentDiscountValue,
         lines: start.lines.map((row) => ({ ...row, expenseAccountId: row.accountId, quantity: String(chance(0.4) ? left : Math.min(left, upTo(6))) })) } as never, "post");
     },
-    voidDebit: () => notes.voidDebitNote(b, u, pick(notesOf(item))!.id),
+    voidDebit: () => notes.voidDebitNote(b, u, pick(notesOf(item))!.id, onADay()),
     link: () => {
       const bill = pick(billsOf(item))!;
       const free = links.listLinkableDeliveries(b, u, "goods-receipt", bill.id).rows.filter((row) => receiptsOf(item).some((receipt) => receipt.id === row.id && (!receipt.orderId || receipt.orderId === bill.orderId)));

@@ -49,7 +49,7 @@ async function createGroup(page: Page, name: string, section: string) {
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel(/^Name/).fill(name);
   await selectComboboxOption(page, dialog.getByRole("combobox", { name: "Section" }), section);
-  await dialog.getByRole("button", { name: "Create group", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(groupRow(page, name)).toBeVisible();
 }
@@ -59,7 +59,7 @@ async function createAccount(page: Page, name: string, group?: string) {
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel(/^Name/).fill(name);
   if (group) await selectComboboxOption(page, dialog.getByRole("combobox", { name: "Group" }), group);
-  await dialog.getByRole("button", { name: "Create account", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(accountRow(page, name)).toBeVisible();
 }

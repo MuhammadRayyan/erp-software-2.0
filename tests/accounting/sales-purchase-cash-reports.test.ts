@@ -295,14 +295,14 @@ test("the cash flow ties to the bank ledger after every kind of entry", () => {
 
   const bankLine = (accountId: string, amount: string, taxCodeId = "tax-out-of-scope") => ({ accountId, taxCodeId, description: "Line", amount });
   let spent = "";
-  step("a bank payment with several lines and VAT", { "operating: Operating Expenses": -20_000, "operating: General Purchases / Expenses": -5_000, "operating: VAT": -1_000, "investing: Fixed Assets": -300_000 }, () => {
+  step("a bank payment with several lines and VAT", { "operating: General expenses": -20_000, "operating: Purchases": -5_000, "operating: VAT": -1_000, "investing: Fixed Assets": -300_000 }, () => {
     spent = idOf(bankTransactions.saveBankTransaction(b, u, { bankAccountId: aed, date: day, type: "money_out", description: "Costs", lines: [bankLine("acct-operating-expenses-6000", "210", VAT), bankLine(EXPENSE, "50"), bankLine("acct-fixed-assets-1500", "3000")] } as never, "post"));
   });
   step("a bank payment that is a draft", {}, () => bankTransactions.saveBankTransaction(b, u, { bankAccountId: aed, date: day, type: "money_out", description: "Draft", lines: [bankLine(EXPENSE, "1")] } as never, "draft"));
-  step("a bank payment voided: it is out of its own month", { "operating: Operating Expenses": 20_000, "operating: General Purchases / Expenses": 5_000, "operating: VAT": 1_000, "investing: Fixed Assets": 300_000 }, () => bankTransactions.voidBankTransaction(b, u, spent));
+  step("a bank payment voided: it is out of its own month", { "operating: General expenses": 20_000, "operating: Purchases": 5_000, "operating: VAT": 1_000, "investing: Fixed Assets": 300_000 }, () => bankTransactions.voidBankTransaction(b, u, spent));
 
   const loan = idOf(createAccount(b, u, { name: "Bank loan", groupId: "grp-current-liabilities", isActive: true } as never) as never ?? pluck("SELECT id FROM accounts WHERE name = 'Bank loan'"));
-  step("a loan and the owner's money", { "financing: Bank loan": 1_000_000, "financing: Owner's Equity / Retained Earnings": 250_000, "operating: Sales": 1_000, "operating: VAT": 50 }, () =>
+  step("a loan and the owner's money", { "financing: Bank loan": 1_000_000, "financing: Owner's money": 250_000, "operating: Sales": 1_000, "operating: VAT": 50 }, () =>
     bankTransactions.saveBankTransaction(b, u, { bankAccountId: aed, date: day, type: "money_in", description: "Funding", lines: [bankLine(loan, "10000"), bankLine("acct-equity-3000", "2500"), bankLine(SALES, "10.50", VAT)] } as never, "post"));
 
   step("a transfer between own accounts", {}, () => transfers.createBankTransfer(b, u, { fromBankAccountId: aed, toBankAccountId: pluck<string>("SELECT id FROM bank_accounts WHERE currency_code = 'AED' AND id <> ? LIMIT 1", aed), date: day, amount: "40" } as never));
@@ -319,7 +319,7 @@ test("the cash flow ties to the bank ledger after every kind of entry", () => {
   });
 
   // Journal entries made here can't use bank or cash accounts; imported ones can.
-  step("an imported journal entry over bank, cash and an account", { "operating: Operating Expenses": -1_500 }, () => {
+  step("an imported journal entry over bank, cash and an account", { "operating: General expenses": -1_500 }, () => {
     const cash = pluck<string>("SELECT id FROM accounts WHERE subtype = 'cash' LIMIT 1");
     postTransaction(sqlite, { sourceType: "general", sourceId: "imported-1", date: day, description: "Imported", lines: [
       { accountId: "acct-operating-expenses-6000", description: "Fuel", debitMinor: 1_500 }, { accountId: cash, description: "Cash", debitMinor: 500 }, { accountId: main, description: "Bank", creditMinor: 2_000 },

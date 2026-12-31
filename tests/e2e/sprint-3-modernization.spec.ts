@@ -169,16 +169,16 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await expect(rail).toHaveAttribute("data-sidebar-collapsed", "false");
 
     // 2. Collapsible nav group persists across reload
-    const bankingToggle = page.locator("aside nav button", { hasText: "Accounts" }).first();
+    const bankingToggle = page.locator("aside nav button", { hasText: "Bank & cash" }).first();
     await expect(bankingToggle).toHaveAttribute("aria-expanded", "true");
     await bankingToggle.click();
     await expect(bankingToggle).toHaveAttribute("aria-expanded", "false");
     await page.reload();
-    await expect(page.locator("aside nav button", { hasText: "Accounts" }).first()).toHaveAttribute(
+    await expect(page.locator("aside nav button", { hasText: "Bank & cash" }).first()).toHaveAttribute(
       "aria-expanded",
       "false",
     );
-    await page.locator("aside nav button", { hasText: "Accounts" }).first().click();
+    await page.locator("aside nav button", { hasText: "Bank & cash" }).first().click();
 
     // 3. Static active business label on top-left (no Switcher popover; switch lives in profile menu) & no Flow & Audit Guide
     await expect(rail.getByLabel(/Active business:/i)).toBeVisible();
@@ -311,7 +311,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await selectComboboxOption(page, page.locator("#custom-field-entity"), "sales_invoice_line");
     await selectComboboxOption(page, page.locator("#custom-field-type"), "checkbox");
     await page.locator("#custom-field-name").fill("Tax Exempt Line");
-    await page.getByRole("button", { name: "Create field", exact: true }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Tax Exempt Line")).toBeVisible();
 
     await page.goto(`/b/${f.secondaryBusinessId}/sales/invoices/new`);

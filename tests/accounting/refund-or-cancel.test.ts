@@ -247,7 +247,7 @@ test("two tabs, a wrong account, a closed month: refused, and nothing half done"
   const plan = getRefundOrCancelPlan(b, u, "sales", id);
   const [goods, whole] = [inputOf(plan, { answer: "goods", quantities: ["1", ""] }, REFUND), inputOf(plan, { answer: "cancelled" }, REFUND)];
   let before = books();
-  assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...goods, money: { ...REFUND, bankAccountId: INCOME } as Money }), /bank or cash account/);
+  assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...goods, money: { ...REFUND, bankAccountId: INCOME } as Money }), /from Bank & cash/);
   assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...goods, money: { ...REFUND, date: day(-3) } as Money }), /can(no|')t be dated before/);
   assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...whole, money: { to: "use", documentId: id } }), /Nothing is due any more/);
   assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...whole, freedMinor: whole.freedMinor + 1 }), /has changed since/);

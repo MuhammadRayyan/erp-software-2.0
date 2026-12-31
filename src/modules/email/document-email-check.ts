@@ -1,3 +1,4 @@
+import { statusLabel } from "@/lib/status-label";
 import "server-only";
 
 import type Database from "better-sqlite3";
@@ -41,7 +42,7 @@ export function checkDocumentEmail(sqlite: Sqlite, documentType: string, documen
     FROM ${source.table} WHERE id = ?`).get(documentId) as { number: string; status: string; total: number } | undefined;
   if (!row) return { number: "", refusal: "This document no longer exists." };
   const { number, status } = row;
-  if (isTakenBack(status)) return { number, refusal: `${number} is ${status}, so it can't be emailed.` };
+  if (isTakenBack(status)) return { number, refusal: `${number} is ${statusLabel(status).toLowerCase()}, so it can't be emailed.` };
   // A draft's number stops existing once it is issued, and money on a draft hasn't moved.
   if (status === "draft" || status === "pending_approval") {
     const issued = /-(quote|order|proforma)$/.test(documentType);

@@ -26,6 +26,7 @@ const { deletePostedDocument } = await import("../../src/modules/history/delete-
 const { refundOrCancelInvoice, getRefundOrCancelPlan } = await import("../../src/modules/documents/engine/refund-or-cancel");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { editQuestionOf } = await import("../../src/modules/documents/edit-question");
+const { listOpenCredits } = await import("../../src/modules/settlement/credit-sources");
 const { reconcileBusinessDatabase } = await import("../../src/core/db/reconciliation");
 const seeded = await seedDemoData();
 const [b, u] = [seeded.business.id, seeded.admin.id];
@@ -167,6 +168,12 @@ for (const seed of (process.env.EDIT_SEEDS ?? "5,23").split(",").map(Number)) te
         assert.equal(statement(b, u, party, { toDate: date, currencyCode }).at(-1)?.balanceMinor ?? 0, aged, `${at}: ${currencyCode} statement of ${party} on ${date}`);
         if (parties === customers) assert.equal(getCustomerAging(b, u, party, date, currencyCode).totalMinor, aged, `${at}: ${currencyCode} figures of ${party} on ${date}`);
       }
+    }
+    // What is unused of every receipt, payment and note, as the forms offer it, against the ageing.
+    if (step % 10 === 9) for (const [parties, side, rows] of [[customers, "customer", getReceivablesAging(b, u, "2099-12-31").rows], [suppliers, "supplier", getPayablesAging(b, u, "2099-12-31").rows]] as const) for (const party of parties) for (const currencyCode of ["AED", "EUR"]) {
+      const due = posted(side === "customer" ? "sales" : "purchases").filter((row) => row.party === party && row.currency === currencyCode).reduce((sum, row) => sum + dueOf(side === "customer" ? "sales" : "purchases", row.id), 0);
+      const unused = listOpenCredits(sqlite, side, party).filter((credit) => credit.currencyCode === currencyCode).reduce((sum, credit) => sum + credit.unallocatedMinor, 0);
+      assert.equal(due - unused, rows.filter((row) => row.party_id === party && row.currency_code === currencyCode).reduce((sum, row) => sum + row.foreign_open_minor, 0), `${at}: ${currencyCode} unused of ${party}`);
     }
   }
   setFinancialLockDate(b, u, null, "test");

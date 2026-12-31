@@ -1,3 +1,4 @@
+import { statusLabel } from "@/lib/status-label";
 import "server-only";
 
 import { shownNumberSql } from "@/lib/document-name";
@@ -92,7 +93,7 @@ export function assertProformaLinks(
       .get(input.orderId) as { order_number: string; party_id: string; status: string; currency_code: string } | undefined;
     if (!order) throw new Error(`Choose a ${side.order.label}.`);
     if (order.party_id !== input.partyId) throw new Error(`${capitalize(side.order.label)} ${order.order_number} belongs to another ${side.party.noun}.`);
-    if (input.orderId !== current?.orderId && isDeadStatus(order.status)) throw new Error(`${capitalize(side.order.label)} ${order.order_number} is ${order.status}.`);
+    if (input.orderId !== current?.orderId && isDeadStatus(order.status)) throw new Error(`${capitalize(side.order.label)} ${order.order_number} is ${statusLabel(order.status).toLowerCase()}.`);
     if (input.currencyCode && order.currency_code !== input.currencyCode) throw new Error(`${capitalize(side.order.label)} ${order.order_number} is in ${order.currency_code}: use the same currency.`);
   }
   if (input.quoteId) {
@@ -100,7 +101,7 @@ export function assertProformaLinks(
       .get(input.quoteId) as { quote_number: string; party_id: string; status: string } | undefined;
     if (!quote) throw new Error(`Choose a ${side.quote.label}.`);
     if (quote.party_id !== input.partyId) throw new Error(`${capitalize(side.quote.label)} ${quote.quote_number} belongs to another ${side.party.noun}.`);
-    if (input.quoteId !== current?.quoteId && isDeadStatus(quote.status)) throw new Error(`${capitalize(side.quote.label)} ${quote.quote_number} is ${quote.status}.`);
+    if (input.quoteId !== current?.quoteId && isDeadStatus(quote.status)) throw new Error(`${capitalize(side.quote.label)} ${quote.quote_number} is ${statusLabel(quote.status).toLowerCase()}.`);
   }
 }
 

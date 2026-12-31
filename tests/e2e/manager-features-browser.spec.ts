@@ -205,7 +205,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await expect(page).not.toHaveURL(/basis=cash/);
 
     // Verify export CSV button is present
-    await expect(page.getByRole('link', { name: /Export CSV/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Export$/ })).toBeVisible();
   });
 
   test('9. Commercial register multi-select batch operations bar', async ({ page }) => {
@@ -223,7 +223,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
       // Verify BatchActionBar floating bar appears at bottom
       const batchBar = page.getByText(/^\d+ selected$/i);
       await expect(batchBar).toBeVisible();
-      await expect(page.getByRole('button', { name: /Export CSV/i }).first()).toBeVisible();
+      await expect(page.getByRole('button', { name: /^Export$/ }).first()).toBeVisible();
       await expect(page.getByRole('button', { name: /^Print$/i })).toHaveCount(0);
 
       // Click "Clear" button in dock

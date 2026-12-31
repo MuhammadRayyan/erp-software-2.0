@@ -71,10 +71,10 @@ test.describe("Refund or cancel", () => {
     await expect(dialog.getByText("Enter a reason.")).toBeVisible();
     await dialog.getByLabel("Reason").fill("Job cancelled");
     await question.getByText("No", { exact: true }).click();
-    await expect(dialog).toContainText("is voided");
-    await dialog.getByRole("button", { name: "Void invoice" }).click();
+    await expect(dialog).toContainText("is cancelled");
+    await dialog.getByRole("button", { name: "Cancel invoice" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
   });
 
   test("a paid invoice gets a credit note and a corrected copy, and says so", async ({ page }) => {
@@ -144,9 +144,9 @@ test.describe("Refund or cancel", () => {
     const dialog = await openDialog(page);
     await expect(dialog).toContainText("What about the AED 525.00?");
     await shot(page, "cancel-paid-bill");
-    await dialog.getByRole("button", { name: "Void purchase invoice" }).click();
+    await dialog.getByRole("button", { name: "Cancel purchase invoice" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
   });
 
   test("delivery notes are added to an invoice together and taken off again", async ({ page }) => {

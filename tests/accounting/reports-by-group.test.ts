@@ -42,7 +42,7 @@ const settings = sqlite.prepare(`
   FROM business_accounting_settings WHERE id = 'default'
 `).get() as { ar: string; ap: string; sales: string; purchases: string; cos: string };
 const accountId = (name: string) => (sqlite.prepare("SELECT id FROM accounts WHERE name = ?").get(name) as { id: string }).id;
-const operatingExpenses = accountId("Operating Expenses");
+const operatingExpenses = accountId("General expenses");
 const otherIncome = accountId("Other Income");
 
 // Postings: sales with an overpayment (customer credit), a supplier advance,

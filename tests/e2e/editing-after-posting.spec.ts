@@ -70,9 +70,9 @@ test.describe("Editing after posting", () => {
     await page.getByRole("button", { name: /^More/ }).first().click();
     await page.getByRole("menuitem", { name: "Came back from the bank" }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog.getByLabel("Came back on")).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+    await expect(dialog.getByLabel("Came back on")).toHaveValue(/^\d{1,2} [A-Z][a-z]{2} \d{4}$/);
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText(/It came back on/)).toBeVisible();
-    await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
   });
 });

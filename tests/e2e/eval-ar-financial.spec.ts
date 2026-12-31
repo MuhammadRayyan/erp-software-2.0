@@ -64,7 +64,7 @@ test.describe('Evaluation Suite C: AR/AP Financial Integrity', () => {
 
     // Settled invoice must hide Void and Record Receipt actions while receipt allocations exist
     await page.getByRole('button', { name: /more actions/i }).click();
-    await expect(page.getByRole('menuitem', { name: /void/i })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: /^Cancel/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Record Receipt' })).toHaveCount(0);
   });
 });

@@ -192,7 +192,7 @@ test("tax code changes are recorded in the activity log, with what changed", () 
   assert.deepEqual(rows.map((row) => [row.action, row.summary]), [
     ["created", 'Created tax code "Logged VAT 5%"'],
     ["updated", 'Deactivated tax code "Logged VAT 5%"'],
-    ["updated", 'Updated tax code "Logged VAT 5%" (activated): Rate: 5% → 0%; Sales tax account: VAT Payable → empty; Purchase tax account: VAT Recoverable / Input VAT → empty'],
+    ["updated", 'Updated tax code "Logged VAT 5%" (activated): Rate: 5% → 0%; Sales tax account: VAT charged on sales → empty; Purchase tax account: VAT paid on purchases → empty'],
   ]);
   const last = JSON.parse(rows[2].details_json ?? "{}");
   assert.equal(last.rateBasisPoints, 0);

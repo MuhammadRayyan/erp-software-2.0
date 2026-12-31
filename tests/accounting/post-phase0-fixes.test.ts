@@ -121,7 +121,7 @@ test("fixes from the production-copy release check", async (t) => {
     const types = (sqlite.prepare("SELECT source_type FROM journal_entries WHERE source_id = ? OR source_id LIKE ? ORDER BY entry_number").all(invoiceId, `${invoiceId}:%`) as { source_type: string }[]).map((row) => row.source_type).sort();
     assert.deepEqual(types, ["sales_invoice"]);
     assert.equal(journal("sales_invoice", invoiceId).id, original.id);
-    assert.deepEqual(sqlite.prepare("SELECT action, reason FROM document_history WHERE document_id = ?").all(invoiceId), [{ action: "edited", reason: "Find & recode" }]);
+    assert.deepEqual(sqlite.prepare("SELECT action, reason FROM document_history WHERE document_id = ?").all(invoiceId), [{ action: "edited", reason: "Change accounts in bulk" }]);
     const vat = sqlite.prepare("SELECT COALESCE(SUM(credit_minor - debit_minor), 0) AS n FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE (je.source_id = ? OR je.source_id LIKE ?) AND jl.account_id = ?").get(invoiceId, `${invoiceId}:%`, settings.vatOutputAccountId) as { n: number };
     assert.equal(vat.n, 0, "net output VAT is zero after recoding to zero-rated");
   });

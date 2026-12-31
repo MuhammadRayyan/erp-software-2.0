@@ -318,7 +318,7 @@ test("scoreCommandItem prioritizes exact and prefix navigation matches over Crea
   assert.equal(scoreCommandItem(findAndRecodeNav, "code"), 500);
   assert.equal(scoreCommandItem(recordSupplierPayment, "payment record"), 400);
   assert.equal(scoreCommandItem(recordSupplierPayment, "disbursement"), 250);
-  assert.equal(scoreCommandItem(recordSupplierPayment, "bursement"), 150);
+  assert.equal(scoreCommandItem(recordSupplierPayment, "bursement"), 0);
   assert.equal(scoreCommandItem(recordSupplierPayment, "nonexistent-command"), 0);
 });
 

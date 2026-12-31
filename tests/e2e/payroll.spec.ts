@@ -38,7 +38,7 @@ test("a month of payroll: employee, advance, payslips, payment and WPS file", as
   await page.locator("#iban").fill("AE070331234567890123456");
   await page.locator("#bankRoutingCode").fill("303100001");
   await page.locator("#molPersonId").fill("12345678901234");
-  await page.getByRole("button", { name: "Save employee", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/payroll\/employees\/[a-f0-9-]{36}/);
   const employeeUrl = page.url().split("?")[0];
   await expect(page.getByText(/EMP-\d+/).first()).toBeVisible();

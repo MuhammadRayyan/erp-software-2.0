@@ -111,7 +111,7 @@ test("without a connection or a session a save says so, keeps the text and works
   const name = `Offline ${Date.now()}`;
   await page.goto(`${own.base}/customers/new`);
   await page.getByLabel("Customer name").fill(name);
-  const button = page.getByRole("button", { name: "Save customer" });
+  const button = page.getByRole("button", { name: "Save", exact: true });
   await context.setOffline(true);
   await button.click();
   await expect(page.getByRole("alert").filter({ hasText: "No connection." })).toBeInViewport();

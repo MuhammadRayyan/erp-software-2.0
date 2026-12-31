@@ -193,11 +193,11 @@ test("the menu is short on the first day and grows with use; what somebody hides
   const { b } = business();
   const shown = (path: string) => !getHiddenNavPaths(b, u).includes(path);
   assert.deepEqual(["/overview", "/customers", "/sales/invoices", "/banking/accounts", "/reports", "/tax/vat"].map(shown), Array(6).fill(true));
-  assert.deepEqual(["/sales/orders", "/projects", "/einvoicing", "/accounting/chart-of-accounts", "/accounting/fx-revaluation"].map(shown), Array(5).fill(false));
+  assert.deepEqual(["/sales/orders", "/projects", "/einvoicing", "/accounting/chart-of-accounts"].map(shown), Array(4).fill(false));
 
   createProject(b, u, { name: "Villa 12", code: "", customerId: "", status: "active" } as never);
   saveBankAccount(b, u, { name: "Dollar", currencyCode: "USD" } as never);
-  assert.deepEqual([shown("/projects"), shown("/accounting/fx-revaluation"), shown("/sales/orders")], [true, true, false]);
+  assert.deepEqual([shown("/projects"), shown("/sales/orders")], [true, false]);
 
   // Settings → Menu: one page ticked, one with records unticked; the rest still waits.
   const now = readNavCustomization(b, u).hiddenPaths;

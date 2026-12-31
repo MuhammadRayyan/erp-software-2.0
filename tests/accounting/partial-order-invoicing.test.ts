@@ -279,7 +279,7 @@ test("bad choices and wrong orders are refused", () => {
   assert.throws(() => invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: orderId, customerId: otherCustomer }), "draft"), /another customer/);
   const draftOrder = orders.saveSalesOrder(businessId, userId, { customerId, date: today, lines: [orderLine({ description: "x", quantity: "1", unitPrice: "1" })] } as never, "draft");
   assert.throws(() => invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: draftOrder }), "draft"), /is a draft/);
-  assert.throws(() => convert(draftOrder, "remaining"), /Only an active or completed order/);
+  assert.throws(() => convert(draftOrder, "remaining"), /Only an issued or completed order/);
   // An invoice already linked to a draft order (allowed before v75) can still be edited and posted.
   const legacy = invoices.createInvoice(businessId, userId, plainInvoice(), "draft");
   sqlite.prepare("UPDATE sales_invoices SET sales_order_id = ? WHERE id = ?").run(draftOrder, legacy);

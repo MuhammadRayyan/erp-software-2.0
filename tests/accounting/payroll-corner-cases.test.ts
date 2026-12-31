@@ -442,7 +442,7 @@ test("an old bank entry that had paid salaries: its words change, its amount doe
   assert.deepEqual(owed(), [["2026-02", 60_000]]);
   const edit = (change: object) => saveBankTransaction(b, u, { ...bankTransactionToInput(getBankTransaction(b, u, id)!), ...change } as never, "post", id);
   edit({ description: "Salaries January" });
-  assert.throws(() => edit({ lines: [line("acct-payroll-payable-2200", "500"), line("acct-operating-expenses-6000", "50")] }), /Payroll Payable is kept by payroll/);
+  assert.throws(() => edit({ lines: [line("acct-payroll-payable-2200", "500"), line("acct-operating-expenses-6000", "50")] }), /Salaries to pay is kept by payroll/);
   const lines = getBankTransaction(b, u, id)!.lines;
   recodeSelectedLines(b, u, { action: { type: "account", targetAccountId: "acct-purchases-6100" }, lines: [{ lineId: String(lines[1]!.id), sourceType: "bank_transaction", sourceId: id }] });
   assert.deepEqual([owed(), account("acct-payroll-payable-2200")], [[["2026-02", 60_000]], -60_000], "the other line of it moves alone");

@@ -83,7 +83,7 @@ test("what arrived in the bank is booked to the fil, and the rate follows from i
   const lines = entry("receipt", receipt.id);
   assert.equal(on(lines, bank), 448_713);
   assert.equal(on(lines, ar), -441_000, "the invoice stood at 4.20");
-  assert.equal(named(lines, /FX Gain/i), -7_713);
+  assert.equal(named(lines, /Exchange gain/), -7_713);
   assert.equal(openOf(id), 0);
   const row = sqlite.prepare("SELECT exchange_rate_source AS source, base_amount_minor AS base, exchange_rate_to_base AS rate FROM receipts WHERE id = ?").get(receipt.id) as { source: string; base: number; rate: string };
   assert.deepEqual([row.source, row.base], ["Typed", 448_713]);
@@ -104,7 +104,7 @@ test("a payment in euros from a dirham account takes what the bank took", () => 
   const id = bill(s, "400.00", "EUR");
   const payment = pay({ supplierId: s, currencyCode: "EUR", amount: "400.00", bankAmount: "1745.25", allocations: [{ invoiceId: id, amount: "400.00" }] });
   const lines = entry("supplier_payment", payment.id);
-  assert.deepEqual([on(lines, bank), on(lines, ap), named(lines, /FX Loss/i)], [-174_525, 168_000, 6_525]);
+  assert.deepEqual([on(lines, bank), on(lines, ap), named(lines, /Exchange loss/)], [-174_525, 168_000, 6_525]);
 });
 
 test("in the business's own currency, and into an account of the same currency, a typed bank amount means nothing", () => {
@@ -232,7 +232,7 @@ test("a euro invoice short by a bank fee: money, fee and exchange difference eac
   const booked = -on(lines, ar);
   assert.equal(booked, pluck("SELECT base_total_minor FROM sales_invoices WHERE id = ?", id));
   assert.equal(named(lines, /^Bank charges$/), 6_450, "15 euros at the rate of the money");
-  assert.equal(named(lines, /FX Gain/i), -(423_550 + 6_450 - booked));
+  assert.equal(named(lines, /Exchange gain/), -(423_550 + 6_450 - booked));
   assert.equal(openOf(id), 0);
 });
 

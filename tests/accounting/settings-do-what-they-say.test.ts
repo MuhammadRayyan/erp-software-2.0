@@ -33,11 +33,11 @@ const PAYABLE = pluck<string>("SELECT accounts_payable_account_id FROM business_
 const BANK = pluck<string>("SELECT ledger_account_id FROM bank_accounts LIMIT 1");
 
 test("a tax code starts with the VAT accounts, and no other part of the app's account is offered or taken", () => {
-  assert.equal(pluck("SELECT name FROM accounts WHERE id = ?", accounts.defaultSalesAccountId), "VAT Payable");
-  assert.equal(pluck("SELECT name FROM accounts WHERE id = ?", accounts.defaultPurchaseAccountId), "VAT Recoverable / Input VAT");
+  assert.equal(pluck("SELECT name FROM accounts WHERE id = ?", accounts.defaultSalesAccountId), "VAT charged on sales");
+  assert.equal(pluck("SELECT name FROM accounts WHERE id = ?", accounts.defaultPurchaseAccountId), "VAT paid on purchases");
   assert.ok([...accounts.sales, ...accounts.purchases].every((account) => account.fits && account.id !== PAYABLE && account.id !== BANK));
-  assert.throws(() => codes.createTaxCode(b, u, { ...vat, name: "Wrong payable", salesTaxAccountId: PAYABLE }), /can't keep VAT\. Choose VAT Payable/);
-  assert.throws(() => codes.createTaxCode(b, u, { ...vat, name: "Wrong bank", purchaseTaxAccountId: BANK }), /can't keep VAT\. Choose VAT Recoverable/);
+  assert.throws(() => codes.createTaxCode(b, u, { ...vat, name: "Wrong payable", salesTaxAccountId: PAYABLE }), /can't keep VAT\. Choose VAT charged on sales/);
+  assert.throws(() => codes.createTaxCode(b, u, { ...vat, name: "Wrong bank", purchaseTaxAccountId: BANK }), /can't keep VAT\. Choose VAT paid on purchases/);
 });
 
 test("a tax code that stands on a wrong account is shown, can be changed and is put right", () => {
@@ -48,7 +48,7 @@ test("a tax code that stands on a wrong account is shown, can be changed and is 
   codes.updateTaxCode(b, u, id, { ...vat, name: "Old and wrong", salesTaxAccountId: PAYABLE, isActive: false });
   assert.equal(lastLog(), 'Deactivated tax code "Old and wrong"');
   codes.updateTaxCode(b, u, id, { ...vat, name: "Old and right" });
-  assert.match(lastLog(), /Name: Old and wrong → Old and right; Sales tax account: .*Payable → VAT Payable$/);
+  assert.match(lastLog(), /Name: Old and wrong → Old and right; Sales tax account: .* → VAT charged on sales$/);
   assert.throws(() => codes.updateTaxCode(b, u, id, { ...vat, name: "Old and right", salesTaxAccountId: PAYABLE }), /can't keep VAT/);
   codes.deleteTaxCode(b, u, id);
 });

@@ -81,12 +81,12 @@ test("a new business starts with other currencies off, and so does one from befo
   assert.equal(currency.showsOtherCurrencies(fresh.id, u), false);
   assert.deepEqual(currency.getCurrencySettings(fresh.id, u).currencies.filter((entry) => entry.is_active).map((entry) => entry.code), ["AED"]);
   assert.ok(getHiddenNavPaths(fresh.id, u).includes("/accounting/fx-revaluation"));
-  assert.ok(!listAccountsWithBalances(fresh.id, u).some((account) => /FX/.test(account.name)));
-  assert.ok(!getSalesAccountOptions(fresh.id, u).some((account) => /FX/.test(account.name)));
+  assert.ok(!listAccountsWithBalances(fresh.id, u).some((account) => /Exchange/.test(account.name)));
+  assert.ok(!getSalesAccountOptions(fresh.id, u).some((account) => /Exchange/.test(account.name)));
   currency.setOtherCurrencies(fresh.id, u, true);
   assert.ok(currency.getCurrencySettings(fresh.id, u).currencies.filter((entry) => entry.is_active).length > 1);
   assert.ok(!getHiddenNavPaths(fresh.id, u).includes("/accounting/fx-revaluation"));
-  assert.ok(listAccountsWithBalances(fresh.id, u).some((account) => /FX/.test(account.name)));
+  assert.ok(listAccountsWithBalances(fresh.id, u).some((account) => /Exchange/.test(account.name)));
 });
 
 test("off and on again: every figure and every record is the same, and the log says who did it", () => {
@@ -199,7 +199,7 @@ test("off: money that came in dollars before there was an invoice gets its invoi
   const early = createCustomer(b, u, { name: "Paid Early", isActive: true });
   createReceipt(b, u, { customerId: early, date: today, bankAccountId: BANK, amount: "42", ...usd, allocations: [] } as never);
   setOtherCurrencies(sqlite, false);
-  const invoice = (customerId: string) => invoices.createInvoice(b, u, { customerId, invoiceDate: today, dueDate: today, ...usd, lines: [line()] } as never, "draft");
+  const invoice = (customerId: string) => invoices.createInvoice(b, u, { customerId, invoiceDate: today, dueDate: today, ...usd, lines: [{ ...line(), salesAccountId: "acct-sales-4000" }] } as never, "draft");
   assert.equal(currencyOf("sales_invoices", invoice(early)), "USD");
   assert.throws(() => invoice(dirhamCustomer), off);
   ties();

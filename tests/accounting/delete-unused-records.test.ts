@@ -65,7 +65,7 @@ test("one in use stays, and says by what: drafts, void documents and stock count
   const [voided, sold] = [customer("Voided"), item("Sold once")];
   const invoiceId = idOf(createInvoice(b, u, { customerId: voided, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [line({ itemId: sold, salesAccountId: income })] } as never, "post"));
   voidInvoice(b, u, invoiceId);
-  assert.match(refusal("customer", voided), /^Cancelled is used by sales invoices, so/, "the journal entries behind it go without saying");
+  assert.match(refusal("customer", voided), /^Voided is used by sales invoices, so/, "the journal entries behind it go without saying");
   assert.match(refusal("inventory_item", sold), /used by sales invoices/);
 
   const ordered = supplier("Ordered from");

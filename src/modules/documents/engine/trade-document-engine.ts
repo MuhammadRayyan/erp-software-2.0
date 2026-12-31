@@ -306,7 +306,7 @@ function assertNothingOfAnotherParty(sqlite: Sqlite, config: TradeDocumentConfig
     if (made) refuse(made.number, made.status === "draft" ? "delete" : "cancel");
   }
   const delivered = config.deliveredOn?.(sqlite, current.id as string).find((note) => note.partyId !== partyId);
-  if (delivered) refuse(delivered.number, "void");
+  if (delivered) refuse(delivered.number, "cancel");
 }
 
 /** The revision in force of a family, other than `exceptId`. */

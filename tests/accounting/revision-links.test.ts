@@ -334,7 +334,7 @@ test("a quote with two direct invoices: one credited, the other voided, leaves t
   const note = (sqlite.prepare("SELECT id FROM sales_credit_notes WHERE source_invoice_id = ? AND document_status = 'posted'").get(a) as { id: string }).id;
   creditNotes.voidCreditNote(b, u, note);
   assert.equal(Q(q)!.s, "accepted");
-  assert.ok(sqlite.prepare("SELECT 1 FROM activity_logs WHERE entity_id = ? AND summary LIKE 'Credit note % voided'").get(a));
+  assert.ok(sqlite.prepare("SELECT 1 FROM activity_logs WHERE entity_id = ? AND summary LIKE 'Credit note % cancelled'").get(a));
 });
 
 test("Void is offered only when the server would accept it", async () => {

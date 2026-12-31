@@ -456,7 +456,7 @@ function checkPlannedAllocations(sqlite: any, config: SettlementConfig, payment:
   // Only a draft can be edited; one that waits for approval becomes a draft when it is rejected.
   const edit = (then: string) => (payment.document_status === "draft" ? `Edit this ${noun}${then || " first"}.` : `Reject this ${noun}, then edit it${then}.`);
   return planned.map((share) => {
-    const changed = share.document_status !== "posted" ? `is ${share.document_status === "void" ? "void" : "not posted"} now`
+    const changed = share.document_status !== "posted" ? `is ${share.document_status === "void" ? "cancelled" : "not posted"} now`
       : share.party_id !== payment.party_id ? `belongs to another ${config.partyType} now` : null;
     if (changed) throw new Error(`${share.document_number} ${changed}. ${edit(" and take the invoice off")}`);
     const open = getOpenState(sqlite, config, share.document_id);

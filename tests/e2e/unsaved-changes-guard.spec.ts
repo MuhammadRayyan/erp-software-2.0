@@ -34,7 +34,7 @@ test.describe("Unsaved changes guard", () => {
       }
       await route.continue();
     });
-    await page.getByRole("button", { name: "Save customer" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByLabel("Business modules").getByRole("link", { name: "Sales invoices", exact: true }).click();
     const leave = page.getByText("Leave without saving?");
     await expect(leave).toBeVisible();
