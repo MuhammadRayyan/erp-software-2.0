@@ -365,7 +365,7 @@ test("employees: unpaid payslips are paid and advances handed back, for people w
 
   const pay = await form("payments", { to: "employee", bankAccountId: bank.ledger, date: LATER, reference: "TT-9" });
   assert.deepEqual(kindsOf(pay), ["Supplier", "Customer", "Employee*", "Other"]);
-  for (const expected of ["Private Worker", "Give advance", `value="${LATER}"`, "TT-9", "Post payment"]) assert.ok(pay.includes(expected), expected);
+  for (const expected of ["Private Worker", "Give advance", `value="20 Mar 2026"`, "TT-9", "Post payment"]) assert.ok(pay.includes(expected), expected);
   assert.ok(!/data-state="checked"[^>]*aria-label="Pay |aria-label="Pay [^"]*"[^>]*data-state="checked"/.test(pay), "nobody is ticked for them");
   const repay = await form("receipts", { from: "employee" });
   assert.deepEqual(kindsOf(repay), ["Customer", "Supplier", "Employee*", "Other"]);

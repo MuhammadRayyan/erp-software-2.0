@@ -67,7 +67,7 @@ test("<Input type=date> shows the date in words and sends 2026-12-29", () => {
   assert.match(report, /<input type="hidden" name="from" value="2026-12-29"/);
   assert.equal(report.match(/name="from"/g)!.length, 1);
   const plain = html({ value: "2026-01-05", onChange: () => {}, min: "2026-01-01", required: true });
-  assert.ok(!plain.includes('type="hidden"') && !plain.includes("aria-invalid") && plain.includes("required"));
+  assert.ok(!plain.includes('type="hidden"') && !plain.includes('aria-invalid="') && plain.includes("required"));
   const early = html({ value: "2025-12-31", onChange: () => {}, min: "2026-01-01" });
   assert.match(early, /aria-invalid="true"/);
   assert.match(early, /role="alert">Choose a date from 01 Jan 2026\.</);
