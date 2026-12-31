@@ -12,7 +12,6 @@ Object.assign(process.env, {
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { closeAllBusinessConnections } = await import("../../src/core/db/business");
-const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const {
   getProfitAndLoss,
   getTrialBalance,

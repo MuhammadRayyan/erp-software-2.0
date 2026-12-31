@@ -27,7 +27,7 @@ type Props = { business: { id: string; currency: string; financialYearStartMonth
 const TOTAL = "h-11 px-3";
 
 /** Title, CSV and PDF, and the period and other filters of a report. `children`: its table. */
-export function PeriodReportShell({ business, userId, report, title, query, filters, later, children }: Omit<Props, "modules"> & { report: "sales-by-customer" | "sales-by-item" | "purchases-by-supplier" | "cash-flow-statement"; title: string; filters?: ReactNode; /** Entries dated ahead, not counted. */ later: number; children: ReactNode }) {
+export function PeriodReportShell({ business, report, title, query, filters, later, children }: Omit<Props, "modules" | "userId"> & { report: "sales-by-customer" | "sales-by-item" | "purchases-by-supplier" | "cash-flow-statement"; title: string; filters?: ReactNode; /** Entries dated ahead, not counted. */ later: number; children: ReactNode }) {
   return (
     <div className="page-container">
       <BackLink href={`/b/${business.id}/reports`}>Reports</BackLink>

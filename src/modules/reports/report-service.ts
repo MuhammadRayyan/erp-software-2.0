@@ -738,7 +738,7 @@ export function getOverviewSummary(
   const balances = new Map(balanceSheet.accounts.map((row) => [row.id, row.amountsMinor[0]]));
   const movements = new Map(getProfitAndLoss(businessId, userId, from, asOf, "accrual").map((row) => [row.id, row.net_minor]));
 
-  const useOf = accountUses(sqlite);
+  const visibilityOf = accountUses(sqlite);
   const settings = sqlite.prepare("SELECT accounts_receivable_account_id AS ar, accounts_payable_account_id AS ap, vat_output_account_id AS vat_output FROM business_accounting_settings WHERE id = 'default'").get() as Record<"ar" | "ap" | "vat_output", string | null> | undefined;
   const accounts = sqlite.prepare("SELECT id, name, type, subtype, is_system, is_active FROM accounts").all() as {
     id: string; name: string; type: SummaryAccountType; subtype: string; is_system: number; is_active: number;
@@ -747,7 +747,7 @@ export function getOverviewSummary(
   for (const account of accounts) {
     const onBalanceSheet = account.type === "asset" || account.type === "liability" || account.type === "equity";
     const amountMinor = (onBalanceSheet ? balances.get(account.id) : movements.get(account.id)) ?? 0;
-    if (!isSummaryAccountVisible({ ...useOf(account), isActive: Boolean(account.is_active), amountMinor })) continue;
+    if (!isSummaryAccountVisible({ ...visibilityOf(account), isActive: Boolean(account.is_active), amountMinor })) continue;
     const link: SummaryLink = account.id === settings?.ar ? { kind: "receivables" }
       : account.id === settings?.ap ? { kind: "payables" }
       : account.id === settings?.vat_output ? { kind: "vat" }
