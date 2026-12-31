@@ -2,7 +2,6 @@ import { removePosting } from "@/modules/accounting/services/posting-amendment-s
 import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import { payCopyFromOriginal } from "@/modules/settlement/copy-credit";
-import { applyPartyCredit } from "@/modules/settlement/party-credit-service";
 import { openInvoicesToday } from "@/modules/reports/aging-service";
 import { reportEnd } from "@/modules/reports/report-periods";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
@@ -989,7 +988,13 @@ export function createInvoice(
                 ? parseCurrencyAmountToMinor(data.applyCreditAmount, rate.currencyMinorUnit)
                 : maxApplicable;
               const allocMinor = Math.min(customAmountMinor, maxApplicable);
-              if (allocMinor > 0) applyPartyCredit(businessId, userId, "customer", { sourceKind: "payment", sourceId: target.receiptId, documentId: id, amount: minorToCurrencyInput(allocMinor, rate.currencyMinorUnit) });
+              if (allocMinor > 0) {
+                applySettlementCredit(context.sqlite, receiptConfig, {
+                  paymentId: target.receiptId,
+                  documentId: id,
+                  amount: allocMinor,
+                });
+              }
             }
           } else {
             // Auto-allocate FIFO across candidate credits

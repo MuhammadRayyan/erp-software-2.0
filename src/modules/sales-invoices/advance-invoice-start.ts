@@ -10,8 +10,8 @@ import { salesInvoiceStart, type SalesInvoiceStart } from "./invoice-start";
 /**
  * "Make the invoice" on a receipt without one: money a customer paid before
  * there was an invoice. The form opens over what is unused of it, VAT included,
- * on the one job of the customer that is still open; posting it puts the
- * receipt on it (`applyCreditReceiptId`).
+ * on the one job of the customer that is still open. Once it is posted, its
+ * page offers the money with "Use it here".
  */
 export type AdvanceInvoice = { customerId: string; currencyCode: string; amount: string; ids: InvoiceSourceIds; start: SalesInvoiceStart | null };
 

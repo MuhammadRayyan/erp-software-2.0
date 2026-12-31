@@ -204,7 +204,7 @@ export default async function NewInvoicePage({
             contentSections: [],
             termsSections: defaultTermsSections(termsOptions),
             lines: [blankLine],
-            ...(advance ? { amountsIncludeTax: true, applyAvailableCredit: true, applyCreditReceiptId: query.receiptId, lines: [{ ...blankLine, unitPrice: advance.amount }] } : {}),
+            ...(advance ? { amountsIncludeTax: true, lines: [{ ...blankLine, unitPrice: advance.amount }] } : {}),
             ...(start ? { ...start.initial, lines: start.initial.lines.length ? start.initial.lines : [blankLine] } : {}),
             ...(fromDelivery
               ? {

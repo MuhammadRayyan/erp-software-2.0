@@ -52,7 +52,7 @@ export function getSupplierMoneyOptions(businessId: string, userId: string, supp
   };
 }
 
-export function recordMoneyFromSupplier(businessId: string, userId: string, input: SupplierMoneyInput): { path: string; documentStatus: string; records: { sourceType: MatchSourceType; sourceId: string }[] } {
+export function recordMoneyFromSupplier(businessId: string, userId: string, input: SupplierMoneyInput): { path: string; documentStatus: string; /** Two receipts were made of it: what each is over. */ parts?: string[]; records: { sourceType: MatchSourceType; sourceId: string }[] } {
   assertMutationPermission(businessId, userId, "purchases", "create");
   const { sqlite } = getBusinessDb(businessId, userId);
   const { rest, statementLineId: _line, ...header } = input;
@@ -88,6 +88,6 @@ export function recordMoneyFromSupplier(businessId: string, userId: string, inpu
     const other = { sourceType: "bank_transaction" as const, sourceId: transactionId };
     if (!input.lines.length) return { path: `banking/transactions/${transactionId}`, documentStatus: "posted", records: [other] };
     const refund = createRefund(businessId, userId, "supplier", { ...header, currencyCode, amount: minorToCurrencyInput(owedMinor, minorUnit), lines: input.lines });
-    return { path: `purchases/refunds/${refund.id}`, documentStatus: refund.documentStatus, records: [{ sourceType: "supplier_refund" as const, sourceId: refund.id }, other] };
+    return { path: `purchases/refunds/${refund.id}`, documentStatus: refund.documentStatus, parts: [owedMinor, restMinor].map((minor) => moneyText(minor, currencyCode, minorUnit)), records: [{ sourceType: "supplier_refund" as const, sourceId: refund.id }, other] };
   }).immediate();
 }

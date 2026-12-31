@@ -193,6 +193,7 @@ function postPartNote(businessId: string, userId: string, sqlite: Sqlite, side: 
 
 /** A debit note over an amount, VAT included, for money a supplier sent back on a paid bill (settlement/supplier-receipt-service.ts). */
 export function postAmountOffBill(businessId: string, userId: string, sqlite: Sqlite, billId: string, amount: string): string {
+  assertMutationPermission(businessId, userId, "purchases", "post");
   const bill = loadInvoice(sqlite, "purchases", billId);
   if (bill.status !== "posted") throw new Error("Choose a posted purchase invoice.");
   if (openOn(sqlite, "purchases", bill) > 0) throw new Error(`${bill.number} isn't paid in full, so nothing of it can come back. Choose another.`);
