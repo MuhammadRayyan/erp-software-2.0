@@ -690,7 +690,7 @@ export function updateSettlement(
     document_status: string;
   } | undefined;
   if (!current) throw new Error(`${label} not found.`);
-  if (current.document_status === "void") throw new Error(`A void ${noun} cannot be edited.`);
+  if (current.document_status === "void") throw new Error(`A cancelled ${noun} cannot be edited.`);
   if (current.document_status === "pending_approval") throw new Error(`This ${noun} is waiting for approval. Withdraw or reject it to draft before editing.`);
   if (data.version && data.version !== settlementVersion(sqlite, config, paymentId)) refuseChanged(sqlite, paymentId, noun);
   const posted = current.document_status === "posted";
@@ -1119,9 +1119,9 @@ export function voidSettlement(
     `).get(paymentId) as any;
     if (!payment) throw new Error("Payment not found.");
     if (payment.document_status !== "posted") {
-      throw new Error("Only a posted payment can be voided.");
+      throw new Error("Only a posted payment can be cancelled.");
     }
-    assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt void" : "Payment void");
+    assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt cancelled" : "Payment cancelled");
 
     const refunds = refundSql(config);
     const paidBack = paidBackOf(sqlite, config.partyType, paymentId);

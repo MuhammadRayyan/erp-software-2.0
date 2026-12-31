@@ -489,7 +489,7 @@ export function reverseGratuityAccrual(businessId: string, userId: string, perio
     const held = provisionByEmployee(sqlite);
     const short = (sqlite.prepare("SELECT l.employee_id AS id, l.amount_minor AS amount, e.name FROM gratuity_accrual_lines l INNER JOIN employees e ON e.id = l.employee_id WHERE l.accrual_id = ?").all(run.id) as { id: string; amount: number; name: string }[])
       .find((line) => line.amount > 0 && (held.get(line.id) ?? 0) < line.amount);
-    if (short) throw new Error(`A payslip of ${short.name} already paid gratuity out of this month. Void that payslip first, or use Update.`);
+    if (short) throw new Error(`A payslip of ${short.name} already paid gratuity out of this month. Cancel that payslip first, or use Update.`);
     reverseRun(sqlite, run, period, accrualDate, userId);
     recordActivity(businessId, {
       userId,

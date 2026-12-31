@@ -189,7 +189,7 @@ export function updateBankTransfer(businessId: string, userId: string, transferI
   sqlite.transaction(() => {
     const current = readTransfer(sqlite, transferId);
     if (!current) throw new Error("Transfer not found.");
-    if (current.document_status !== "posted") throw new Error("A void transfer can’t be edited. Duplicate it instead.");
+    if (current.document_status !== "posted") throw new Error("A cancelled transfer can’t be edited. Duplicate it instead.");
     if (data.version && data.version !== transferVersion(current)) refuseChanged(sqlite, transferId, "transfer");
     const sides = readSides(sqlite, data, current);
     const sideChanged = {
@@ -276,7 +276,7 @@ export function voidBankTransfer(businessId: string, userId: string, transferId:
       SELECT transfer_number, document_status, date FROM bank_transfers WHERE id = ?
     `).get(transferId) as { transfer_number: string; document_status: string; date: string } | undefined;
     if (!transfer) throw new Error("Transfer not found.");
-    if (transfer.document_status !== "posted") throw new Error("Only a posted transfer can be voided.");
+    if (transfer.document_status !== "posted") throw new Error("Only a posted transfer can be cancelled.");
     assertDateNotLocked(context.sqlite, transfer.date, "Bank transfer");
     releaseStatementMatchesForSource(context.sqlite, "bank_transfer", transferId);
     keepVersion(context.sqlite, { type: "bank_transfer", id: transferId, action: "voided" });
@@ -289,7 +289,7 @@ export function voidBankTransfer(businessId: string, userId: string, transferId:
       entityType: "bank_transfer",
       entityId: transferId,
       entityNumber: transfer.transfer_number,
-      summary: `Voided bank transfer ${transfer.transfer_number}`,
+      summary: `Cancelled bank transfer ${transfer.transfer_number}`,
       sqlite: context.sqlite,
     });
   }).immediate();

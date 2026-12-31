@@ -16,6 +16,7 @@ const STATUS_TONES: Record<string, StatusTone> = {
   returned: "danger",
   posted: "info",
   sent: "info",
+  active: "info",
   open: "info",
   issued: "info",
   unpaid: "warning",
@@ -27,7 +28,6 @@ const STATUS_TONES: Record<string, StatusTone> = {
   settled: "success",
   completed: "success",
   closed: "success",
-  active: "success",
   accepted: "success",
   void: "danger",
   cancelled: "danger",
@@ -50,4 +50,9 @@ const STATUS_TONES: Record<string, StatusTone> = {
 /** Single source of truth for document/payment status badges. */
 export function StatusBadge({ status, label }: { status: string; /** Wording for this document, e.g. "Recorded" for a supplier's pro forma; the tone still follows the status. */ label?: string }) {
   return <Badge tone={STATUS_TONES[status] ?? "neutral"}>{label ?? statusLabel(status)}</Badge>;
+}
+
+/** For what is switched on and off (accounts, items, locations), which no document status is. */
+export function ActiveBadge({ active }: { active: boolean }) {
+  return <Badge tone={active ? "success" : "neutral"}>{active ? "Active" : "Inactive"}</Badge>;
 }

@@ -6,7 +6,7 @@ import { formatDateTime } from "@/core/format";
 import { getDocumentHistory, type HistoryStep } from "../history-view";
 import type { HistoryType } from "../history-service";
 
-const ACTION_WORDS = { edited: "Changed", voided: "Voided", deleted: "Deleted" } as const;
+const ACTION_WORDS = { edited: "Changed", voided: "Cancelled", deleted: "Deleted" } as const;
 
 /** Who did what and when, and what it changed. */
 export function HistorySteps({ steps }: { steps: HistoryStep[] }) {

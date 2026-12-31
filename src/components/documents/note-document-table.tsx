@@ -245,7 +245,7 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
             { value: "", label: "All statuses" },
             { value: "draft", label: "Draft" },
             { value: "posted", label: "Posted" },
-            { value: "void", label: "Void" },
+            { value: "void", label: "Cancelled" },
           ]}
         />
         <div className="ml-auto flex items-center gap-1.5 shrink-0">

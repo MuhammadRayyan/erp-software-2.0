@@ -78,7 +78,7 @@ export function ProjectForm({ businessId, projectId, customers, initial }: { bus
       </div>
     </section>
     <DocumentFormFooter cancelHref={cancelHref}>
-      <Button permission={"save"} type="submit" loading={isSubmitting}>{projectId ? "Save changes" : "Create project"}</Button>
+      <Button permission={"save"} type="submit" loading={isSubmitting}>{projectId ? "Save changes" : "Save"}</Button>
     </DocumentFormFooter>
     </form>;
 }

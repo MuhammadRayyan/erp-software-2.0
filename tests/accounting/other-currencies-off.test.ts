@@ -193,3 +193,14 @@ test("off: what is made from a dollar quote, order or invoice stays in dollars",
   assert.equal(currencyOf("purchase_invoices", bills.duplicatePurchaseInvoice(b, u, dollarBill)), "USD");
   assert.equal(currencyOf("sales_quotes", quotes.createSalesQuoteRevision(b, u, revised)), "USD");
 });
+
+test("off: money that came in dollars before there was an invoice gets its invoice in dollars; another customer's doesn't", () => {
+  setOtherCurrencies(sqlite);
+  const early = createCustomer(b, u, { name: "Paid Early", isActive: true });
+  createReceipt(b, u, { customerId: early, date: today, bankAccountId: BANK, amount: "42", ...usd, allocations: [] } as never);
+  setOtherCurrencies(sqlite, false);
+  const invoice = (customerId: string) => invoices.createInvoice(b, u, { customerId, invoiceDate: today, dueDate: today, ...usd, lines: [line()] } as never, "draft");
+  assert.equal(currencyOf("sales_invoices", invoice(early)), "USD");
+  assert.throws(() => invoice(dirhamCustomer), off);
+  ties();
+});

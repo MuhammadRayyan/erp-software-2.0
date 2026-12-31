@@ -279,7 +279,7 @@ export function CustomFieldsManager({
           {serverError && <FormError message={serverError} />}
           <div className="mt-5 flex justify-end gap-2">
             <Button press variant="ghost" onClick={() => setEditing(undefined)}>Cancel</Button>
-            <Button permission={"save"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Create field"}</Button>
+            <Button permission={"save"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Save"}</Button>
           </div>
         </DialogContent>
       </DialogRoot>

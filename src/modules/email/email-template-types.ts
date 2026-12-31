@@ -47,7 +47,7 @@ export const SUPPORTED_TEMPLATE_TYPES: { type: string; name: string; description
   {
     type: "purchase-order",
     name: "Purchase Order",
-    description: "Official purchase order issued to vendors and suppliers.",
+    description: "Official purchase order issued to suppliers.",
   },
   {
     type: "purchase-proforma",

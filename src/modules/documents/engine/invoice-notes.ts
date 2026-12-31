@@ -138,7 +138,7 @@ export function noteVoidBlock(sqlite: Sqlite, side: NoteSide, invoice: { id: str
   const notes = postedNotesAgainst(sqlite, side, invoice.id);
   if (!notes.length) return draftNoteOn(sqlite, side, invoice.id)?.message ?? null;
   return sumOf(notes) >= invoice.totalMinor
-    ? `${named(side, notes, "already cancels", "already cancel")} this ${side.invoiceLabel}. Void ${notes.length > 1 ? "them" : "it"} first.`
+    ? `${named(side, notes, "already cancels", "already cancel")} this ${side.invoiceLabel}. Cancel ${notes.length > 1 ? "them" : "it"} first.`
     : `${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}. Use ${REFUND_OR_CANCEL}.`;
 }
 
@@ -209,7 +209,7 @@ export function assertNoteNotNeeded(sqlite: Sqlite, { order }: NoteSide, invoice
   if (!invoiceId) return;
   const invoice = sqlite.prepare(`SELECT si.${order.invoiceNumber} AS number FROM ${order.invoices} si WHERE si.id = ? AND si.document_status = 'posted' AND ${notFullyCredited(order)}`).get(invoiceId) as { number: string } | undefined;
   const copy = invoice && liveCopyOf(sqlite, order, invoiceId);
-  if (copy) throw new Error(`${invoice.number} has a corrected copy, ${copy.number}. Void or delete ${copy.number} first.`);
+  if (copy) throw new Error(`${invoice.number} has a corrected copy, ${copy.number}. Cancel or delete ${copy.number} first.`);
 }
 
 /**
@@ -220,5 +220,5 @@ export function assertNoteNotNeeded(sqlite: Sqlite, { order }: NoteSide, invoice
 export function debitNoteStockBlock(sqlite: Sqlite, billId: string): string | null {
   const holds = sqlite.prepare(`SELECT 1 WHERE EXISTS (SELECT 1 FROM purchase_invoice_lines l INNER JOIN accounts a ON a.id = l.expense_account_id AND a.type <> 'expense' WHERE l.purchase_invoice_id = @bill AND l.item_id IS NOT NULL)
     OR EXISTS (SELECT 1 FROM goods_receipts gr INNER JOIN inventory_movements m ON m.source_type = 'goods_receipt' AND m.source_id = gr.id WHERE gr.purchase_invoice_id = @bill AND gr.document_status <> 'void')`).get({ bill: billId });
-  return holds ? "It has inventory items, and a debit note can't take their cost off the inventory account. Reopen the closed period or VAT return, then void it." : null;
+  return holds ? "It has inventory items, and a debit note can't take their cost off the inventory account. Reopen the closed period or VAT return, then cancel it." : null;
 }

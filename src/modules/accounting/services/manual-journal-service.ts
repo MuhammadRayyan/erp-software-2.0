@@ -265,7 +265,7 @@ export function saveManualJournal(
   sqlite.transaction(() => {
     const current = journalId ? readJournal(sqlite, journalId) : undefined;
     if (journalId && !current) throw new Error("Journal entry not found.");
-    if (current?.document_status === "void") throw new Error("A void journal entry cannot be edited.");
+    if (current?.document_status === "void") throw new Error("A cancelled journal entry cannot be edited.");
     if (current) {
       assertUnchanged(sqlite, "manual_journals", id, data.version, "journal entry");
       keepVersion(sqlite, { type: "manual_journal", id, action: "edited", userId });
@@ -359,7 +359,7 @@ export function voidManualJournal(businessId: string, userId: string, journalId:
   sqlite.transaction(() => {
     const journal = readJournal(sqlite, journalId);
     if (!journal) throw new Error("Journal entry not found.");
-    if (journal.document_status !== "posted") throw new Error("Only a posted journal entry can be voided.");
+    if (journal.document_status !== "posted") throw new Error("Only a posted journal entry can be cancelled.");
     assertDateNotLocked(sqlite, journal.date, "Journal entries");
     keepVersion(sqlite, { type: "manual_journal", id: journalId, action: "voided" });
     const taken = removePosting(sqlite, "manual_journal", journalId);
@@ -367,7 +367,7 @@ export function voidManualJournal(businessId: string, userId: string, journalId:
     sqlite.prepare("UPDATE manual_journals SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, journalId);
     recordActivity(businessId, {
       userId, action: "voided", entityType: "manual_journal", entityId: journalId, entityNumber: journal.journal_number,
-      summary: `Voided journal entry ${journal.journal_number}`, sqlite,
+      summary: `Cancelled journal entry ${journal.journal_number}`, sqlite,
     });
   }).immediate();
 }

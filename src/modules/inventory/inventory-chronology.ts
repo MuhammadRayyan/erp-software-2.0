@@ -85,7 +85,7 @@ export function laterMovement(sqlite: Database.Database, sourceType: string, sou
 /** Why the date, items, quantities and location of a posted document stay, and what to do instead, or null. */
 export function stockHeldText(sqlite: Database.Database, sourceType: string, sourceId: string): string | null {
   const later = laterMovement(sqlite, sourceType, sourceId);
-  return later && `${movedAgain(later)} Date, items, quantities and location stay. To change the stock, make a stock adjustment, or void ${later.paper} first.`;
+  return later && `${movedAgain(later)} Date, items, quantities and location stay. To change the stock, make a stock adjustment, or cancel ${later.paper} first.`;
 }
 
 /** Refuses an edit, void or removal while stock that moved later depends on the document. */
@@ -100,7 +100,7 @@ export function assertInventorySourceIsLatest(sqlite: Database.Database, sourceT
   }
   const later = laterMovement(sqlite, sourceType, sourceId);
   if (!later) return;
-  throw new Error(`${movedAgain(later)} ${sourceType === "stock_transfer" ? "Transfer the stock back instead." : `Void ${later.paper} first, or put the stock right with a stock adjustment.`}`);
+  throw new Error(`${movedAgain(later)} ${sourceType === "stock_transfer" ? "Transfer the stock back instead." : `Cancel ${later.paper} first, or put the stock right with a stock adjustment.`}`);
 }
 
 /**

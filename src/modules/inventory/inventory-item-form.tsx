@@ -173,6 +173,6 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
         <FieldError name="costOfSalesAccountId" message={errors.costOfSalesAccountId?.message} />
       </div>
     </div></section>
-    <DocumentFormFooter cancelHref={itemId ? `/b/${businessId}/inventory/items/${itemId}` : `/b/${businessId}/inventory/items`}><Button permission={"save"} type="submit" loading={isSubmitting}>{itemId ? "Save changes" : "Create item"}</Button></DocumentFormFooter>
+    <DocumentFormFooter cancelHref={itemId ? `/b/${businessId}/inventory/items/${itemId}` : `/b/${businessId}/inventory/items`}><Button permission={"save"} type="submit" loading={isSubmitting}>{itemId ? "Save changes" : "Save"}</Button></DocumentFormFooter>
   </form>;
 }

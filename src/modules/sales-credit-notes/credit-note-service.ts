@@ -336,7 +336,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
     if (noteId) {
       const current = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
       if (!current) throw new Error("Credit note not found.");
-      if (current.documentStatus === "void") throw new Error("A void credit note cannot be edited.");
+      if (current.documentStatus === "void") throw new Error("A cancelled credit note cannot be edited.");
       assertUnchanged(context.sqlite, "sales_credit_notes", noteId, data.version, "credit note");
       keepVersion(context.sqlite, { type: "sales_credit_note", id: noteId, action: "edited", userId });
       assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "fiscal", { businessId, userId });
@@ -559,13 +559,13 @@ export function deleteCreditNote(businessId: string, userId: string, noteId: str
 export function voidCreditNote(businessId: string, userId: string, noteId: string) {
   assertMutationPermission(businessId, userId, "sales", "delete");
   const context = getBusinessDb(businessId, userId); const note = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
-  if (!note) throw new Error("Credit note not found."); if (note.documentStatus !== "posted") throw new Error("Only posted credit notes can be voided.");
+  if (!note) throw new Error("Credit note not found."); if (note.documentStatus !== "posted") throw new Error("Only posted credit notes can be cancelled.");
   const lock = noteVoidLock(context.sqlite, SALES_NOTES, editedNote(note));
   if (lock) throw new LinkedError(lock.text, lock.links ?? []);
   const now = new Date().toISOString();
   context.sqlite.transaction(() => {
     assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "void", { businessId, userId });
-    assertDateNotLocked(context.sqlite, note.date, "Sales credit note void");
+    assertDateNotLocked(context.sqlite, note.date, "Sales credit note cancelled");
     assertVatSourceUnlocked(context.sqlite, "sales_credit_note", noteId, note.taxDate);
     keepVersion(context.sqlite, { type: "sales_credit_note", id: noteId, action: "voided" });
     removePosting(context.sqlite, "sales_credit_note", noteId);
@@ -582,7 +582,7 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
       entityType: "sales_credit_note",
       entityId: noteId,
       entityNumber: note.creditNoteNumber,
-      summary: `Voided sales credit note ${note.creditNoteNumber}`,
+      summary: `Cancelled sales credit note ${note.creditNoteNumber}`,
       details: { creditNoteNumber: note.creditNoteNumber, totalMinor: note.totalMinor, customerId: note.customerId },
       sqlite: context.sqlite,
     });
@@ -595,7 +595,7 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
         entityType: "sales_invoice",
         entityId: note.sourceInvoiceId,
         entityNumber: invoiceNumber,
-        summary: `Credit note ${note.creditNoteNumber} on sales invoice ${invoiceNumber} voided`,
+        summary: `Credit note ${note.creditNoteNumber} on sales invoice ${invoiceNumber} cancelled`,
         details: { creditNoteId: noteId, creditNoteNumber: note.creditNoteNumber },
         sqlite: context.sqlite,
       });

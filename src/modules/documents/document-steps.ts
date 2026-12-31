@@ -96,10 +96,10 @@ const revise = (run: Step["run"], path: string, key: string): Step => ({ label: 
 const current = (run: Step["run"]): Step => ({ label: "Make current", icon: History, permission: ["edit", "approve"], run, success: "This version is current now" });
 const reopen = (noun: string, run: Step["run"]): Step => ({ label: "Reopen", icon: RotateCcw, permission: "edit", run, success: `${capital(noun)} reopened` });
 const decline = (noun: string, run: Step["run"]): Step => ({ label: "Decline", icon: ThumbsDown, permission: "edit", run, success: `${capital(noun)} declined` });
-const accept = (noun: string, run: Step["run"]): Step => ({ label: "Accept quote", icon: CheckCircle2, permission: "edit", run, success: `${capital(noun)} accepted`, asks: { description: "The quote is marked as accepted.", tone: "primary" } });
+const accept = (noun: string, run: Step["run"]): Step => ({ label: "Accept quote", icon: CheckCircle2, permission: "edit", run, success: `${capital(noun)} accepted` });
 const complete = (noun: string, stays: string, run: Step["run"]): Step => ({ label: MARK_AS_COMPLETED, icon: CheckCircle2, permission: "edit", run, success: `${capital(noun)} completed`, asks: { description: `Nothing more is expected on this order. ${stays} stay.`, tone: "primary" } });
 const cancel = (label: string, noun: string, run: Step["run"]): Step => ({ label, icon: Ban, permission: "delete", run, success: `${capital(noun)} cancelled`, asks: { description: NO_LONGER_COUNTS } });
-const takeBack = (noun: string, run: Step["run"], description = NO_LONGER_COUNTS): Step => ({ label: VOID, icon: Ban, permission: "delete", run, success: `${capital(noun)} voided`, asks: { description } });
+const takeBack = (noun: string, run: Step["run"], description = NO_LONGER_COUNTS): Step => ({ label: `${VOID} ${noun}`, icon: Ban, permission: "delete", run, success: `${capital(noun)} cancelled`, asks: { description } });
 const deleteDraft = (noun: string, run: Step["run"]): Step => ({ label: "Delete draft", icon: Trash2, permission: "delete", run, success: `Draft ${noun} deleted`, asks: { description: "This permanently removes the draft." } });
 const remove = (noun: string, run: Step["run"], versions = false): Step => ({ label: "Delete", icon: Trash2, permission: "delete", run, success: `Cancelled ${noun} deleted`, asks: { description: `This permanently removes the cancelled ${noun}${versions ? " and its earlier versions" : ""}.` } });
 /** Money goes for good, also when it was posted: nobody else holds its number. */

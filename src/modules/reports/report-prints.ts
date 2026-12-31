@@ -247,7 +247,7 @@ function aging(side: "receivable" | "payable", report: AgingReport, context: Con
         rows: [{ cells: [...agingBucketOrder.map((bucket) => amount(report.bucketTotals[bucket])), amount(tieOut.subledgerMinor)] }],
       },
       {
-        columns: [text(words.party), text("Date", "13%"), text("Due", "13%"), text("Age", "10%"), number("Open amount", "18%"), ...(twoAmounts ? [number(`In ${currency}`, "16%")] : [])],
+        columns: [text(words.party), text("Date", "13%"), text("Due", "13%"), text("Age", "10%"), number("Balance due", "18%"), ...(twoAmounts ? [number(`In ${currency}`, "16%")] : [])],
         rows: [
           ...parties.flatMap(({ name, totalMinor, rows }): Row[] => [
             { kind: "heading", cells: [name, "", "", "", ...second(""), formatAmount(totalMinor, currency)] },

@@ -16,7 +16,7 @@ import { BankAccountTransactionsTable } from "@/modules/banking/bank-account-sec
 import { ImportedLinesTable, type ImportedLinesPage } from "@/modules/banking/imported-lines-table";
 import { accountEntryFilters, pageBankEntries } from "@/modules/banking/bank-entries";
 import { ReconciliationList } from "@/modules/banking/reconciliation-list";
-import { BANK_LINES_TO_CHECK, BANK_SAID } from "@/modules/banking/words";
+import { BANK_AND_CASH, BANK_LINES_TO_CHECK, BANK_SAID } from "@/modules/banking/words";
 import { LaterBalance } from "@/components/later-balance";
 import { suggestMatchesForLines } from "@/modules/banking/matching-service";
 import { getSourceHref } from "@/modules/banking/matching-types";
@@ -52,7 +52,7 @@ export default async function BankAccountViewPage({ params, searchParams }: {
   return <div className="page-container">    <Breadcrumbs
       businessId={businessId}
       items={[
-        { label: "Accounts", href: `/b/${businessId}/banking/accounts` },
+        { label: BANK_AND_CASH, href: `/b/${businessId}/banking/accounts` },
         { label: account.name },
       ]}
     />

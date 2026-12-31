@@ -274,7 +274,7 @@ export function postFxRevaluation(businessId: string, userId: string, input: FxR
     }
     const active = sqlite.prepare("SELECT revaluation_number FROM fx_revaluations WHERE date = ? AND status = 'posted'")
       .get(preview.date) as { revaluation_number: string } | undefined;
-    if (active) throw new Error(`${active.revaluation_number} already revalues ${formatDate(preview.date)}. Void it before posting a new run.`);
+    if (active) throw new Error(`${active.revaluation_number} already revalues ${formatDate(preview.date)}. Cancel it before posting a new run.`);
     const adjusted = preview.lines.filter((line) => line.adjustmentMinor !== 0);
     if (adjusted.length === 0) throw new Error("Nothing to revalue: every open balance is already at these rates.");
 
@@ -361,9 +361,9 @@ export function voidFxRevaluation(businessId: string, userId: string, revaluatio
   const run = sqlite.prepare("SELECT id, revaluation_number, date, reversal_date, status FROM fx_revaluations WHERE id = ?")
     .get(revaluationId) as { id: string; revaluation_number: string; date: string; reversal_date: string; status: string } | undefined;
   if (!run) throw new Error("FX revaluation not found.");
-  if (run.status !== "posted") throw new Error("Only a posted FX revaluation can be voided.");
+  if (run.status !== "posted") throw new Error("Only a posted FX revaluation can be cancelled.");
   sqlite.transaction(() => {
-    assertDateNotLocked(sqlite, run.date, "FX revaluation void");
+    assertDateNotLocked(sqlite, run.date, "FX revaluation cancelled");
     removePosting(sqlite, "fx_revaluation", run.id);
     removePosting(sqlite, "fx_revaluation_bank", run.id);
     removePosting(sqlite, "fx_revaluation_reversal", run.id);
@@ -377,7 +377,7 @@ export function voidFxRevaluation(businessId: string, userId: string, revaluatio
     entityType: "fx_revaluation",
     entityId: run.id,
     entityNumber: run.revaluation_number,
-    summary: `Voided FX revaluation ${run.revaluation_number} at ${formatDate(run.date)}`,
+    summary: `Cancelled FX revaluation ${run.revaluation_number} at ${formatDate(run.date)}`,
   });
 }
 
@@ -414,7 +414,7 @@ export function redoFxRevaluation(businessId: string, userId: string, revaluatio
     // A currency that had nothing open then: the latest rate saved up to that day.
     for (const latest of getFxRevaluationRateDefaults(businessId, userId, run.date)) if (!rates[latest.code] && latest.rateToBase) rates[latest.code] = latest.rateToBase;
     const now = computeFxRevaluation(businessId, userId, sqlite, run.date, rates, run.id);
-    if (now.missingRates.length) throw new Error(`There is no rate for ${now.missingRates.join(", ")} up to ${formatDate(run.date)}. Void ${run.revaluation_number} and post a new one with a closing rate.`);
+    if (now.missingRates.length) throw new Error(`There is no rate for ${now.missingRates.join(", ")} up to ${formatDate(run.date)}. Cancel ${run.revaluation_number} and post a new one with a closing rate.`);
     voidFxRevaluation(businessId, userId, run.id);
     if (!now.lines.some((line) => line.adjustmentMinor !== 0)) return { id: run.id, revaluationNumber: null };
     return postFxRevaluation(businessId, userId, { date: run.date, rates });

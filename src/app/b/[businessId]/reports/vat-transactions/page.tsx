@@ -72,7 +72,7 @@ export default async function VatTransactionsPage({
         />
         <Button permission={"export"} asChild variant="secondary">
           <a href={`/api/businesses/${businessId}/tax/vat/export?type=detail&${detailQuery}`}>
-            <Download className="size-4" /> Export CSV
+            <Download className="size-4" /> Export
           </a>
         </Button>
         <ReportExportButtons businessId={businessId} report="vat-transactions" csv={false} />

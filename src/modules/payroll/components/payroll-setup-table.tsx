@@ -14,7 +14,7 @@ import { PageHeader } from "@/components/page-header";
 import { useActionPermission } from "@/components/permissions-provider";
 import type { SettingsListEditor } from "@/components/settings-list-manager";
 import { SimpleList, type SimpleListFilter } from "@/components/simple-list";
-import { StatusBadge, statusLabel } from "@/components/status-badge";
+import { ActiveBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
@@ -26,7 +26,7 @@ import type { BatchActionResult } from "@/modules/shared/batch";
 type SetupRow = { id: string; name: string; isActive: boolean };
 const statusOf = (row: SetupRow) => (row.isActive ? "active" : "inactive");
 const STATUS_FILTER: SimpleListFilter<SetupRow> = {
-  key: "status", label: "Status", all: "All statuses", options: ["active", "inactive"].map((value) => ({ value, label: statusLabel(value) })), matches: (row, value) => statusOf(row) === value,
+  key: "status", label: "Status", all: "All statuses", options: ["active", "inactive"].map((value) => ({ value, label: value === "active" ? "Active" : "Inactive" })), matches: (row, value) => statusOf(row) === value,
 };
 const NO_FILTERS: never[] = [];
 
@@ -97,7 +97,7 @@ export function PayrollSetupTable<T extends SetupRow, D>({ businessId, title, st
   const allColumns = [
     { accessorKey: "name", header: "Name", enableHiding: false, meta: { className: "font-medium" } },
     ...columns,
-    { id: "status", accessorFn: statusOf, header: "Status", cell: ({ row: { original: row } }: Cell) => <StatusBadge status={statusOf(row)} /> },
+    { id: "status", accessorFn: statusOf, header: "Status", cell: ({ row: { original: row } }: Cell) => <ActiveBadge active={row.isActive} /> },
     {
       id: "actions",
       header: () => <span className="sr-only">Actions</span>,
@@ -117,7 +117,7 @@ export function PayrollSetupTable<T extends SetupRow, D>({ businessId, title, st
       <PageHeader title={title}>{add}</PageHeader>
       {rows.length ? (
         <SimpleList storageKey={storageKey} businessId={businessId} serverSnapshot={serverSnapshot} rows={rows} columns={allColumns} noun={noun.many} searchText={searchText} filters={allFilters}
-          csv={[{ header: "Name", accessorKey: "name" }, ...csv, { header: "Status", accessorFn: (row) => statusLabel(statusOf(row)) }]} onRowClick={canEdit ? open : undefined} minWidth={minWidth} />
+          csv={[{ header: "Name", accessorKey: "name" }, ...csv, { header: "Status", accessorFn: (row) => row.isActive ? "Active" : "Inactive" }]} onRowClick={canEdit ? open : undefined} minWidth={minWidth} />
       ) : <EmptyState title={`No ${noun.many} yet`} action={add} />}
       <DialogRoot open={editing !== null} onOpenChange={(value) => !value && setEditing(null)}>
         <DialogContent className="max-w-lg" aria-describedby={undefined}>
@@ -130,7 +130,7 @@ export function PayrollSetupTable<T extends SetupRow, D>({ businessId, title, st
               </div>
               <div className="mt-5 flex justify-end gap-2">
                 <Button press type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-                <Button press type="submit" permission={editing.id ? "edit" : "create"} loading={saving}>{editing.id ? "Save changes" : `Add ${noun.one}`}</Button>
+                <Button press type="submit" permission={editing.id ? "edit" : "create"} loading={saving}>{editing.id ? "Save changes" : "Save"}</Button>
               </div>
             </form>
           )}

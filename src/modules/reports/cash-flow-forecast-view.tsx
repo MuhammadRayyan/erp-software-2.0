@@ -329,8 +329,8 @@ export function CashFlowForecastView({ businessId, data, currency, open }: Props
                   <th>Invoice date</th>
                   <th>Due</th>
                   <th />
-                  {twoAmounts && <th className="text-right!">Open amount</th>}
-                  <th className="text-right!">{twoAmounts ? `In ${currency}` : "Open amount"}</th>
+                  {twoAmounts && <th className="text-right!">Balance due</th>}
+                  <th className="text-right!">{twoAmounts ? `In ${currency}` : "Balance due"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -379,8 +379,8 @@ export function CashFlowForecastView({ businessId, data, currency, open }: Props
                   <th>Invoice</th>
                   <th>Due</th>
                   <th />
-                  {twoAmounts && <th className="text-right!">Open amount</th>}
-                  <th className="text-right!">{twoAmounts ? `In ${currency}` : "Open amount"}</th>
+                  {twoAmounts && <th className="text-right!">Balance due</th>}
+                  <th className="text-right!">{twoAmounts ? `In ${currency}` : "Balance due"}</th>
                 </tr>
               </thead>
               <tbody>

@@ -253,7 +253,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
         | { number: string; document_status: InventoryDocumentStatus; date: string }
         | undefined;
       if (!current) throw new Error(`${config.label} not found.`);
-      if (current.document_status === "void") throw new Error(`A void ${config.label} cannot be edited.`);
+      if (current.document_status === "void") throw new Error(`A cancelled ${config.label} cannot be edited.`);
       assertUnchanged(sqlite, config.table, documentId, data.version, config.label.toLowerCase());
       keepVersion(sqlite, { type: config.sourceType, id: documentId, action: "edited", userId });
       number = current.number;
@@ -420,10 +420,10 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
       .prepare(`SELECT ${config.numberColumn} AS number, date, location_id, updates_stock, project_id, document_status FROM ${config.table} WHERE id = ?`)
       .get(documentId) as VoidHeader | undefined;
     if (!header) throw new Error(`${config.label} not found.`);
-    if (header.document_status !== "posted") throw new Error(`Only a posted ${config.label} can be voided.`);
+    if (header.document_status !== "posted") throw new Error(`Only a posted ${config.label} can be cancelled.`);
     keepVersion(sqlite, { type: config.sourceType, id: documentId, action: "voided", userId });
     if (hasMovedStock(sqlite, config.sourceType, documentId)) {
-      assertDateNotLocked(sqlite, header.date, `${config.lockLabel} void`);
+      assertDateNotLocked(sqlite, header.date, `${config.lockLabel} cancelled`);
     }
     assertInventorySourceIsLatest(sqlite, config.sourceType, documentId, "void");
 
@@ -457,7 +457,7 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
         sourceId: documentId,
         sourceLineId: line.id,
         projectId: line.project_id ?? header.project_id,
-        description: `Void ${header.number}`,
+        description: `Cancel ${header.number}`,
         createdAt: now,
       });
     }
@@ -470,7 +470,7 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
       config.afterGoodsMoved?.(sqlite, { businessId, userId }, { invoiceIds: [invoiceId], orderIds: [orderId] });
     }
     settleStock(sqlite, { businessId, userId }, { itemIds: lines.map((line) => line.item_id), ...(config.sourceType === "goods_receipt" ? { received: true, billIds: [invoiceId], orderIds: [orderId] } : {}) });
-    logStockDocument(config, businessId, userId, sqlite, documentId, header.number, "voided", "Voided");
+    logStockDocument(config, businessId, userId, sqlite, documentId, header.number, "voided", "Cancelled");
   }).immediate();
 }
 

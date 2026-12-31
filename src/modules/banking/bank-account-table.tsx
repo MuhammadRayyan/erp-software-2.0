@@ -10,7 +10,7 @@ import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { ActiveFiltersRow, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { StatusBadge } from "@/components/status-badge";
+import { ActiveBadge } from "@/components/status-badge";
 import { TableTotalsBar } from "@/components/table-totals-bar";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
@@ -139,7 +139,7 @@ export function BankAccountTable({
         accessorKey: "is_active",
         header: "Status",
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
-          <StatusBadge status={row.original.is_active ? "active" : "inactive"} />
+          <ActiveBadge active={Boolean(row.original.is_active)} />
         ),
       },
       {

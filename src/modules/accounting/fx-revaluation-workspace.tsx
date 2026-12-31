@@ -137,7 +137,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
     startTransition(async () => {
       const result = await saveAnswer(voidFxRevaluationAction(businessId, voidTarget.id));
       if (result.error) { setVoidError(result.error); return; }
-      toast.success(`Voided ${voidTarget.revaluation_number}`);
+      toast.success(`Cancelled ${voidTarget.revaluation_number}`);
       setVoidTarget(null);
       router.refresh();
     });
@@ -147,7 +147,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
     startTransition(async () => {
       const result = await saveAnswer(redoFxRevaluationAction(businessId, run.id));
       if (result.error) { toast.error(result.error); return; }
-      toast.success(result.revaluationNumber ? `Voided ${run.number}, posted ${result.revaluationNumber}` : `Voided ${run.number}; nothing is left to revalue`);
+      toast.success(result.revaluationNumber ? `Cancelled ${run.number}, posted ${result.revaluationNumber}` : `Cancelled ${run.number}; nothing is left to revalue`);
       router.push(`/b/${businessId}/accounting/fx-revaluation?date=${run.date}&run=${result.id}`);
       router.refresh();
     });
@@ -216,9 +216,9 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
             <td className="tabular text-sm text-muted-foreground">{Object.entries(run.rates).map(([code, rate]) => `${code} ${rate}`).join(" · ")}</td>
             <td className="tabular text-right">{run.line_count}</td>
             <td className="money text-right"><SignedMoney minor={run.net_adjustment_minor} currency={baseCurrency} /></td>
-            <td><Badge tone={run.status === "posted" ? "info" : "danger"}>{run.status === "posted" ? "Posted" : "Void"}</Badge></td>
+            <td><Badge tone={run.status === "posted" ? "info" : "danger"}>{run.status === "posted" ? "Posted" : "Cancelled"}</Badge></td>
             <td className="text-sm">{run.journal_entry_id && <Link href={`/b/${businessId}/accounting/journal/${run.journal_entry_id}`} className="text-primary hover:underline">Entry</Link>}{run.bank_journal_entry_id && <>{run.journal_entry_id && " · "}<Link href={`/b/${businessId}/accounting/journal/${run.bank_journal_entry_id}`} className="text-primary hover:underline">Bank accounts</Link></>}{run.reversal_journal_entry_id && <> · <Link href={`/b/${businessId}/accounting/journal/${run.reversal_journal_entry_id}`} className="text-primary hover:underline">Reversal</Link></>}</td>
-            <td className="text-right">{run.status === "posted" && <Button press type="button" size="sm" variant="ghost" permission="delete" onClick={() => { setVoidError(""); setVoidTarget(run); }}><Ban className="size-4" /> Void</Button>}</td>
+            <td className="text-right">{run.status === "posted" && <Button press type="button" size="sm" variant="ghost" permission="delete" onClick={() => { setVoidError(""); setVoidTarget(run); }}><Ban className="size-4" /> Cancel</Button>}</td>
           </tr>)}
         </tbody></table></div>}
     </section>
@@ -238,8 +238,8 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
       description={preview ? `Posts ${adjusted} adjustment${adjusted === 1 ? "" : "s"} on ${formatDate(preview.date)} with a net ${preview.netAdjustmentMinor >= 0 ? "gain" : "loss"} of ${formatMoney(Math.abs(preview.netAdjustmentMinor), baseCurrency)}.` : undefined}
       confirmLabel="Post revaluation" onConfirm={post} />
     <ConfirmDialog open={Boolean(voidTarget)} onOpenChange={(open) => { if (!open) setVoidTarget(null); }} pending={pending} error={voidError}
-      title={`Void ${voidTarget?.revaluation_number ?? "revaluation"}?`}
+      title={`Cancel ${voidTarget?.revaluation_number ?? "revaluation"}?`}
       description={voidTarget ? `Cancels the revaluation on ${formatDate(voidTarget.date)}${voidTarget.reversal_journal_entry_id ? ` and what was taken back on ${formatDate(voidTarget.reversal_date)}` : ""}.` : undefined}
-      confirmLabel="Void revaluation" onConfirm={voidRun} />
+      confirmLabel="Cancel revaluation" onConfirm={voidRun} />
   </div>;
 }

@@ -84,8 +84,8 @@ export function AgingReportView({
                 <th>{words.party}</th>
                 <th>Due</th>
                 <th className="max-sm:hidden">Age</th>
-                {twoAmounts && <th className="text-right! max-sm:hidden">Open amount</th>}
-                <th className="text-right!">{twoAmounts ? `In ${baseCurrency}` : "Open amount"}</th>
+                {twoAmounts && <th className="text-right! max-sm:hidden">Balance due</th>}
+                <th className="text-right!">{twoAmounts ? `In ${baseCurrency}` : "Balance due"}</th>
               </tr>
             </thead>
             <tbody>

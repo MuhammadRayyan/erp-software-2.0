@@ -766,7 +766,7 @@ function assertOrderLinkable(
   const keeps = (invoice.keepsLinkOf ?? []).filter(Boolean) as string[];
   if (keeps.some((id) => sqlite.prepare("SELECT 1 FROM sales_invoices WHERE id = ? AND sales_order_id = ?").get(id, orderId))) return;
   if (order.document_status === "cancelled") throw new Error(`Sales order ${order.order_number} is cancelled.`);
-  if (order.document_status === "draft" || order.document_status === "pending_approval") throw new Error(`Sales order ${order.order_number} is a draft: activate it before invoicing it.`);
+  if (order.document_status === "draft" || order.document_status === "pending_approval") throw new Error(`Sales order ${order.order_number} is a draft: issue it before invoicing it.`);
   if (order.document_status === "superseded") throw new Error(`Sales order ${order.order_number} was replaced by a newer revision: invoice the current one.`);
   if (order.currency_code !== invoice.currencyCode) throw new Error(`The invoice must be in the sales order's currency (${order.currency_code}).`);
 }
@@ -1060,7 +1060,7 @@ export function updateInvoice(
   const context = getBusinessDb(businessId, userId);
   const current = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
   if (!current) throw new Error("Invoice not found.");
-  if (current.documentStatus === "void") throw new Error("A void invoice cannot be edited.");
+  if (current.documentStatus === "void") throw new Error("A cancelled invoice cannot be edited.");
   if (current.documentStatus === "pending_approval" && !options?.bypassApprovalPolicy) {
     throw new Error("This invoice is pending approval. Withdraw or reject it to draft before editing.");
   }
@@ -1569,7 +1569,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
   if (!invoice) throw new Error("Invoice not found.");
-  if (invoice.documentStatus !== "posted") throw new Error("Only posted invoices can be voided.");
+  if (invoice.documentStatus !== "posted") throw new Error("Only posted invoices can be cancelled.");
   const noteBlock = noteVoidBlock(context.sqlite, SALES_NOTES, invoice);
   if (noteBlock) throw new Error(noteBlock);
   if (allocatedForInvoice(context.sqlite, invoiceId) > 0) {
@@ -1581,7 +1581,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   let released: Delivery[] = [];
   context.sqlite.transaction(() => {
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "void", { businessId, userId });
-    assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void");
+    assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice cancelled");
     assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate);
     const due = overdueVatReturn(context.sqlite, invoice.taxDate, getBusinessTodayIso());
     if (due) throw new Error(`The VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed. Use ${REFUND_OR_CANCEL} on ${invoice.invoiceNumber} for a credit note.`);
@@ -1605,10 +1605,10 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     entityType: "sales_invoice",
     entityId: invoiceId,
     entityNumber: invoice.invoiceNumber,
-    summary: `Voided sales invoice ${invoice.invoiceNumber}${options.reason?.trim() ? ` (${options.reason.trim()})` : ""}`,
+    summary: `Cancelled sales invoice ${invoice.invoiceNumber}${options.reason?.trim() ? ` (${options.reason.trim()})` : ""}`,
     details: { customerId: invoice.customerId },
   });
-  logDeliveries(businessId, userId, SALES_FULFILMENT, released, (note, returnedTo) => (returnedTo ? `Moved ${note} back to sales invoice ${returnedTo} from its voided corrected copy ${invoice.invoiceNumber}` : `Took ${note} off voided sales invoice ${invoice.invoiceNumber}`));
+  logDeliveries(businessId, userId, SALES_FULFILMENT, released, (note, returnedTo) => (returnedTo ? `Moved ${note} back to sales invoice ${returnedTo} from its cancelled corrected copy ${invoice.invoiceNumber}` : `Took ${note} off cancelled sales invoice ${invoice.invoiceNumber}`));
 }
 
 function buildInvoiceInputFromRecord(
@@ -1666,7 +1666,7 @@ export function postInvoice(
   const forApproval = intent === "submit_approval" || evaluateApprovalRequirement(businessId, userId, "sales_invoice", record.invoice.baseTotalMinor, context.sqlite).requiresApproval;
   assertPostDraftPermission(businessId, userId, "sales", forApproval);
   if (record.invoice.documentStatus === "posted") return "posted";
-  if (record.invoice.documentStatus === "void") throw new Error("A void invoice cannot be posted.");
+  if (record.invoice.documentStatus === "void") throw new Error("A cancelled invoice cannot be posted.");
   if (record.invoice.documentStatus === "pending_approval") {
     throw new Error("This invoice is pending approval and must be finalized through the approval queue.");
   }
@@ -1680,7 +1680,7 @@ export function postPendingSalesInvoice(businessId: string, userId: string, invo
   const record = getInvoice(businessId, userId, invoiceId);
   if (!record) throw new Error("Invoice not found.");
   if (record.invoice.documentStatus === "posted") return;
-  if (record.invoice.documentStatus === "void") throw new Error("A void invoice cannot be posted.");
+  if (record.invoice.documentStatus === "void") throw new Error("A cancelled invoice cannot be posted.");
   const context = getBusinessDb(businessId, userId);
   updateInvoice(
     businessId,
@@ -1756,7 +1756,7 @@ export function batchPostInvoices(
       }
       if (record.invoice.documentStatus === "void") {
         result.failedCount++;
-        result.errors.push({ id, number: invoiceNumber, error: "Cannot post a void invoice" });
+        result.errors.push({ id, number: invoiceNumber, error: "Cannot post a cancelled invoice" });
         continue;
       }
       const nextStatus = postInvoice(businessId, userId, id, intent);
@@ -1792,7 +1792,7 @@ export function batchVoidInvoices(businessId: string, userId: string, invoiceIds
       if (record.invoice.documentStatus !== "posted") {
         // Voiding never deletes: drafts and pending invoices are removed only by an explicit Delete.
         result.failedCount++;
-        result.errors.push({ id, number: record.invoice.invoiceNumber, error: "Only posted invoices can be voided. Delete drafts instead." });
+        result.errors.push({ id, number: record.invoice.invoiceNumber, error: "Only posted invoices can be cancelled. Delete drafts instead." });
         continue;
       }
       // Here nobody is asked whether the customer has the invoice, as Refund or cancel does.
@@ -1801,7 +1801,7 @@ export function batchVoidInvoices(businessId: string, userId: string, invoiceIds
       result.successCount++;
     } catch (err) {
       result.failedCount++;
-      result.errors.push({ id, number: (getInvoice(businessId, userId, id)?.invoice.invoiceNumber) || id, error: err instanceof Error ? err.message : "Void failed" });
+      result.errors.push({ id, number: (getInvoice(businessId, userId, id)?.invoice.invoiceNumber) || id, error: err instanceof Error ? err.message : "Cancel failed" });
     }
   }
   return result;

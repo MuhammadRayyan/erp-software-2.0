@@ -311,7 +311,7 @@ export function saveStockAdjustment(
       } | undefined;
       if (!current) throw new Error("Stock adjustment not found.");
       if (current.document_status === "void") {
-        throw new Error("A void stock adjustment cannot be edited.");
+        throw new Error("A cancelled stock adjustment cannot be edited.");
       }
       assertUnchanged(context.sqlite, "stock_adjustments", adjustmentId, data.version, "stock adjustment");
       keepVersion(context.sqlite, { type: "stock_adjustment", id: adjustmentId, action: "edited", userId });
@@ -476,7 +476,7 @@ export function voidStockAdjustment(
     } | undefined;
     if (!adjustment) throw new Error("Stock adjustment not found.");
     if (adjustment.document_status !== "posted") {
-      throw new Error("Only a posted stock adjustment can be voided.");
+      throw new Error("Only a posted stock adjustment can be cancelled.");
     }
     assertDateNotLocked(context.sqlite, adjustment.date, "Stock adjustment");
     assertInventorySourceIsLatest(context.sqlite, "stock_adjustment", adjustmentId, "void");
@@ -498,7 +498,7 @@ export function voidStockAdjustment(
       && getStockBalance(context.sqlite, adjustment.item_id, adjustment.location_id).quantityMicros
         < -reverseQuantity
     ) {
-      throw new Error("Cannot void this stock adjustment because the stock has already been consumed.");
+      throw new Error("Cannot cancel this stock adjustment because the stock has already been consumed.");
     }
     insertInventoryMovement(context.sqlite, {
       date: adjustment.date,
@@ -511,7 +511,7 @@ export function voidStockAdjustment(
       sourceType: "stock_adjustment_void",
       sourceId: adjustmentId,
       projectId: adjustment.project_id,
-      description: `Void ${adjustment.adjustment_number}`,
+      description: `Cancel ${adjustment.adjustment_number}`,
       createdAt: now,
     });
     keepVersion(context.sqlite, { type: "stock_adjustment", id: adjustmentId, action: "voided" });
@@ -529,7 +529,7 @@ export function voidStockAdjustment(
       entityType: "stock_adjustment",
       entityId: adjustmentId,
       entityNumber: adjustment.adjustment_number,
-      summary: `Voided stock adjustment ${adjustment.adjustment_number}`,
+      summary: `Cancelled stock adjustment ${adjustment.adjustment_number}`,
       details: { adjustmentNumber: adjustment.adjustment_number, itemId: adjustment.item_id },
       sqlite: context.sqlite,
     });

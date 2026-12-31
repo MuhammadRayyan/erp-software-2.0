@@ -61,7 +61,7 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
     const send = (sure: boolean) => saveAnswer(saveBankAccountAction(businessId, accountId ?? null, { ...values, isCashAccount: isCash }, sure));
     let result = await send(false);
     if ("sameName" in result && result.sameName) {
-      if (!await confirmed({ title: `You already have an account called ${result.sameName}`, confirmLabel: accountId ? "Save anyway" : "Create anyway", tone: "warning" })) return;
+      if (!await confirmed({ title: `You already have an account called ${result.sameName}`, confirmLabel: "Save anyway", tone: "warning" })) return;
       result = await send(true);
     }
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
@@ -120,6 +120,6 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
       )}
       <div className="flex flex-wrap gap-5"><Controller control={control} name="isActive" render={({ field }) => <CheckboxField checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(Boolean(c))} label="Active" />} /></div>
     </div></section>
-    <DocumentFormFooter cancelHref={accountId ? `/b/${businessId}/banking/accounts/${accountId}` : `/b/${businessId}/banking/accounts`}><Button permission={"save"} type="submit" loading={isSubmitting}>{accountId ? "Save changes" : isCash ? "Create cash account" : "Create bank account"}</Button></DocumentFormFooter>
+    <DocumentFormFooter cancelHref={accountId ? `/b/${businessId}/banking/accounts/${accountId}` : `/b/${businessId}/banking/accounts`}><Button permission={"save"} type="submit" loading={isSubmitting}>{accountId ? "Save changes" : "Save"}</Button></DocumentFormFooter>
   </form>;
 }

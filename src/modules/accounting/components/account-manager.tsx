@@ -449,7 +449,7 @@ export function AccountManager({
             />
           </div>
           {serverError && <FormError message={serverError} />}
-          <div className="mt-5 flex justify-end gap-2"><Button press variant="ghost" onClick={() => setEditing(undefined)}>Cancel</Button><Button permission={editing ? "edit" : "create"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Create account"}</Button></div>
+          <div className="mt-5 flex justify-end gap-2"><Button press variant="ghost" onClick={() => setEditing(undefined)}>Cancel</Button><Button permission={editing ? "edit" : "create"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Save"}</Button></div>
         </DialogContent>
       </DialogRoot>
 
@@ -463,7 +463,7 @@ export function AccountManager({
                 <div className="space-y-1.5"><Label htmlFor="group-section" required>Section</Label><Select id="group-section" ariaLabel="Section" value={groupDraft.section} onValueChange={(value) => setGroupDraft((current) => current && { ...current, section: value as AccountSection })} options={SECTION_OPTIONS} /></div>
               )}
               {groupError && <FormError message={groupError} />}
-              <div className="flex justify-end gap-2"><Button type="button" press variant="ghost" onClick={() => setGroupDraft(null)}>Cancel</Button><Button type="submit" permission={groupDraft.id ? "edit" : "create"} disabled={pending}>{groupDraft.id ? "Save changes" : "Create group"}</Button></div>
+              <div className="flex justify-end gap-2"><Button type="button" press variant="ghost" onClick={() => setGroupDraft(null)}>Cancel</Button><Button type="submit" permission={groupDraft.id ? "edit" : "create"} disabled={pending}>{groupDraft.id ? "Save changes" : "Save"}</Button></div>
             </form>
           ) : null}
         </DialogContent>

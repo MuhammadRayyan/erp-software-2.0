@@ -233,7 +233,7 @@ export function getPayslipDefaults(businessId: string, userId: string, employeeI
 /** Logs a change to a payslip. Pay amounts stay in payroll, not in the log. */
 function logPayslip(businessId: string, userId: string, sqlite: Sqlite, action: "created" | "updated" | "posted" | "voided" | "deleted", payslip: { id: string; number: string; employeeId: string; period: string }, note = "") {
   const employee = sqlite.prepare("SELECT name FROM employees WHERE id = ?").get(payslip.employeeId) as { name: string } | undefined;
-  const verb = { created: "Created draft", updated: "Updated", posted: "Posted", voided: "Voided", deleted: "Deleted draft" }[action];
+  const verb = { created: "Created draft", updated: "Updated", posted: "Posted", voided: "Cancelled", deleted: "Deleted draft" }[action];
   recordActivity(businessId, {
     userId, action, entityType: "payslip", entityId: payslip.id, entityNumber: payslip.number,
     summary: `${verb} payslip ${payslip.number}${employee ? ` for ${employee.name}` : ""}, ${periodLabel(payslip.period)}${note}`, details: { employeeId: payslip.employeeId, period: payslip.period }, sqlite,
@@ -328,8 +328,8 @@ function assertSettledOnce(sqlite: Sqlite, payslip: PayslipRecord, lines: readon
     if (payslip.lastDay && payslip.lastDay > other.lastDay) continue;
     const paid = settledKinds(readLines(sqlite, other.id));
     const twice = kinds.filter((kind) => paid.has(kind)).map((kind) => SETTLED_ONCE[kind]);
-    if (twice.length) throw new Error(`Final payslip ${other.number}${other.isDraft ? ", still a draft," : ""} already pays the ${twice.join(" and the ")}. ${other.isDraft ? "Take it off there, or delete that draft" : "Change that one, or void it"} first.`);
-    if (payslip.lastDay && !payslip.postedAt) throw new Error(`${other.number} is the final payslip already. Change that one, or void it first.`);
+    if (twice.length) throw new Error(`Final payslip ${other.number}${other.isDraft ? ", still a draft," : ""} already pays the ${twice.join(" and the ")}. ${other.isDraft ? "Take it off there, or delete that draft" : "Change that one, or cancel it"} first.`);
+    if (payslip.lastDay && !payslip.postedAt) throw new Error(`${other.number} is the final payslip already. Change that one, or cancel it first.`);
   }
 }
 
@@ -464,7 +464,7 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
   sqlite.transaction(() => {
     const current = data.id ? readPayslip(sqlite, id) : null;
     if (data.id && !current) throw new Error("Payslip not found.");
-    if (current?.documentStatus === "void") throw new Error("Cannot modify a voided payslip.");
+    if (current?.documentStatus === "void") throw new Error("Cannot modify a cancelled payslip.");
     if (current) {
       assertUnchanged(sqlite, "payslips", id, data.version, "payslip");
       keepVersion(sqlite, { type: "payslip", id, action: "edited", userId });
@@ -472,7 +472,7 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
     const posted = current?.documentStatus === "posted";
     if (posted) {
       assertMutationPermission(businessId, userId, "payroll", "post");
-      if (data.employeeId !== current.employeeId) throw new Error("A posted payslip stays with its employee. Void it and make a new one.");
+      if (data.employeeId !== current.employeeId) throw new Error("A posted payslip stays with its employee. Cancel it and make a new one.");
       if (netMinor < current.paidMinor) {
         const payments = paymentsOf(sqlite, id);
         throw new Error(`More than this net pay was already paid. ${payments.length ? `Lower salary payment ${payments.join(", ")} first, or take` : "Take"} the rest off the next payslip as another deduction.`);
@@ -482,7 +482,7 @@ export function savePayslip(businessId: string, userId: string, input: PayslipIn
     if (!person) throw new Error("Employee not found.");
     if (data.leavingDate && person.joiningDate && data.leavingDate < person.joiningDate) throw new Error("The last working day is before the joining date.");
     const final = !current && data.leavingDate ? readFinalPayslip(sqlite, data.employeeId) : null;
-    if (settlesLeaving(final, data.leavingDate ?? "")) throw new Error(`${final!.number} is the final payslip already${final!.status === "draft" ? ", still a draft. Open that one, or delete it first." : ". Open that one, or void it first."}`);
+    if (settlesLeaving(final, data.leavingDate ?? "")) throw new Error(`${final!.number} is the final payslip already${final!.status === "draft" ? ", still a draft. Open that one, or delete it first." : ". Open that one, or cancel it first."}`);
     const kindOf = new Map(readPayslipItems(sqlite).map((item) => [item.id, item.kind]));
     const quantityOf = (kind: "overtime" | null) => Math.max(0, ...data.lines.filter((line) => (kindOf.get(line.itemId ?? "") === "overtime" ? "overtime" : null) === kind && kindOf.get(line.itemId ?? "") !== "leave_salary").map((line) => line.quantityMicros ?? 0));
     if (quantityOf(null) > 31_000_000) throw new Error("A month has at most 31 days.");
@@ -549,7 +549,7 @@ export function postPayslipToLedger(businessId: string, userId: string, payslipI
   sqlite.transaction(() => {
     const payslip = readPayslip(sqlite, payslipId);
     if (!payslip) throw new Error("Payslip not found.");
-    if (payslip.documentStatus === "void") throw new Error("Cannot post a voided payslip.");
+    if (payslip.documentStatus === "void") throw new Error("Cannot post a cancelled payslip.");
     if (payslip.documentStatus === "posted") {
       if (!payslip.journalEntryId) throw new Error("Posted payslip is missing its journal. Reconciliation is required.");
       return;
@@ -576,7 +576,7 @@ function voidHoldOf(businessId: string, sqlite: Sqlite, payslip: PayslipRecord):
     reason: `${payslip.payslipNumber} is on salary payment ${inWords(payments.map((row) => row.number))}. ${putAside(payments)} or change ${payments.length === 1 ? "that payment" : "those payments"} first.`,
     links: payments.map(({ id, number }) => ({ text: number, href: `/b/${businessId}/payroll/payments/${id}` })),
   };
-  if (payslip.settledMinor) return { reason: `${payslip.payslipNumber} was paid before salary payments were kept here, so it can't be voided. Correct its amounts instead.`, links: [] };
+  if (payslip.settledMinor) return { reason: `${payslip.payslipNumber} was paid before salary payments were kept here, so it can't be cancelled. Correct its amounts instead.`, links: [] };
   return null;
 }
 
@@ -586,7 +586,7 @@ export function voidPayslip(businessId: string, userId: string, payslipId: strin
   sqlite.transaction(() => {
     const payslip = readPayslip(sqlite, payslipId);
     if (!payslip) throw new Error("Payslip not found.");
-    if (payslip.documentStatus === "void") throw new Error("Payslip is already void.");
+    if (payslip.documentStatus === "void") throw new Error("Payslip is already cancelled.");
     assertNotHeld(voidHoldOf(businessId, sqlite, payslip));
     if (payslip.documentStatus === "posted") {
       keepVersion(sqlite, { type: "payslip", id: payslipId, action: "voided" });

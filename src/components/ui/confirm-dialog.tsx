@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormError } from "@/components/form-error";
 import { cn } from "@/lib/cn";
+import { KEEP_IT } from "@/lib/undo-words";
 import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
 
 type ConfirmDialogTone = "danger" | "warning" | "primary";
@@ -115,7 +116,7 @@ export function ConfirmDialog({
             disabled={pending}
             onClick={() => onOpenChange(false)}
           >
-            {cancelLabel ?? (confirms ? "Cancel" : "Close")}
+            {cancelLabel ?? (!confirms ? "Close" : confirmLabel?.startsWith("Cancel") ? KEEP_IT : "Cancel")}
           </Button>
           {confirms && (
             <Button

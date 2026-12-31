@@ -45,7 +45,7 @@ export default async function SentEmailViewPage({ params }: { params: Promise<{ 
         stacked
         title={email.subject}
         badges={<>
-          <StatusBadge status={email.status} />
+          <StatusBadge status={email.status} label={email.status === "sent" ? "Sent" : undefined} />
         </>}
         meta={<>
           <p className="mt-2 text-sm text-muted-foreground">

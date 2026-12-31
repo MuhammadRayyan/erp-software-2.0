@@ -63,7 +63,7 @@ export async function voidFxRevaluationAction(
     revalidate(businessId);
     return {};
   } catch (error) {
-    return { error: actionErrorMessage(error, "The revaluation could not be voided.") };
+    return { error: actionErrorMessage(error, "The revaluation could not be cancelled.") };
   }
 }
 

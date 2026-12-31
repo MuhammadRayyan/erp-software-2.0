@@ -214,7 +214,7 @@ export function assertNotAfterVoidedRefund(sqlite: Database.Database, side: Part
   if (!refund) return;
   const noun = (kind === "note" ? t.noteEntityType : t.paymentEntityType).replace("sales_", "").replace("supplier_", "").replace("_", " ");
   const on = formatDate(refund.date);
-  throw new Error(`Refund ${refund.number} was taken from this ${noun} on ${on} and voided later, so the ${noun} can't be dated after that. Choose ${on} or earlier.`);
+  throw new Error(`Refund ${refund.number} was taken from this ${noun} on ${on} and cancelled later, so the ${noun} can't be dated after that. Choose ${on} or earlier.`);
 }
 
 export function formatMinor(sqlite: Database.Database, amountMinor: number, currencyCode: string) {

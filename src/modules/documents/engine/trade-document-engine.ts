@@ -908,7 +908,7 @@ export function reopenTradeDocument(config: TradeDocumentConfig, businessId: str
       if (made) throw new Error(`${label(config)} ${number} is linked to ${made}. Changes are made there.`);
       const delivered = config.deliveredOn?.(sqlite, documentId) ?? [];
       if (delivered.length) {
-        throw new Error(`${andList(delivered.map((note) => note.number))} ${delivered.length === 1 ? "was" : "were"} ${config.module === "sales" ? "delivered" : "received"} on this quote. Change it in a new revision, or void ${delivered.length === 1 ? "it" : "them"} first.`);
+        throw new Error(`${andList(delivered.map((note) => note.number))} ${delivered.length === 1 ? "was" : "were"} ${config.module === "sales" ? "delivered" : "received"} on this quote. Change it in a new revision, or cancel ${delivered.length === 1 ? "it" : "them"} first.`);
       }
     }
     if (cancelled) {

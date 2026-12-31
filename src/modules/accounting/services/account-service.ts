@@ -1,3 +1,4 @@
+import { BANK_AND_CASH } from "@/modules/banking/words";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
@@ -106,7 +107,7 @@ const moneyAccountOf = (sqlite: Database.Database, accountId: string) =>
   sqlite.prepare("SELECT name, is_active AS isActive FROM bank_accounts WHERE ledger_account_id = ? AND is_owner = 0 ORDER BY is_active DESC, name LIMIT 1").get(accountId) as { name: string; isActive: number } | undefined;
 
 const keptUnderAccounts = (name: string, accountName: string, verb: string) =>
-  `${isNameGivenFor(name, accountName) ? `${accountName} is kept` : `${name} belongs to ${accountName}`} under Accounts. ${verb} it there.`;
+  `${isNameGivenFor(name, accountName) ? `${accountName} is kept` : `${name} belongs to ${accountName}`} under ${BANK_AND_CASH}. ${verb} it there.`;
 
 /** A new account, last in its group; its type and subtype follow from the group. */
 export function createAccount(businessId: string, userId: string, input: AccountInput) {

@@ -292,7 +292,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
     /** The same rules as editing a receipt or payment (settlement-service.ts, `updateSettlement`). */
     update(sqlite, id, data: RefundData, { assertMayChangePosted }) {
       const current = readRefund(sqlite, side, id);
-      if (current.document_status === "void") throw new Error("A void refund cannot be edited.");
+      if (current.document_status === "void") throw new Error("A cancelled refund cannot be edited.");
       if (current.document_status === "pending_approval") throw new Error("This refund is waiting for approval. Withdraw or reject it to draft before editing.");
       if (data.version && data.version !== refundVersion(sqlite, side, id)) refuseChanged(sqlite, id, "refund");
       const posted = current.document_status === "posted";
@@ -341,7 +341,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
     postPending(sqlite, id) {
       const row = readRefund(sqlite, side, id);
       if (row.document_status === "posted") return;
-      if (row.document_status === "void") throw new Error("A void refund cannot be posted.");
+      if (row.document_status === "void") throw new Error("A cancelled refund cannot be posted.");
       postStored(sqlite, side, row);
     },
 
@@ -374,8 +374,8 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
 
     void(sqlite, id) {
       const row = readRefund(sqlite, side, id);
-      if (row.document_status !== "posted") throw new Error("Only a posted refund can be voided.");
-      assertDateNotLocked(sqlite, row.date, "Refund void");
+      if (row.document_status !== "posted") throw new Error("Only a posted refund can be cancelled.");
+      assertDateNotLocked(sqlite, row.date, "Refund cancelled");
       releaseStatementMatchesForSource(sqlite, type, id);
       keepVersion(sqlite, { type: type, id: id, action: "voided" });
       removePosting(sqlite, type, id);
@@ -480,7 +480,7 @@ export function voidRefund(businessId: string, userId: string, side: PartySide, 
   const { sqlite } = getBusinessDb(businessId, userId);
   const { number, currency_code: currencyCode } = readRefund(sqlite, side, refundId);
   logOnCredits(businessId, userId, side, { id: refundId, number, currencyCode }, readLines(sqlite, side, refundId), "voided",
-    (line, amount) => `Voided refund ${number} (${amount}) on ${line.number}`);
+    (line, amount) => `Cancelled refund ${number} (${amount}) on ${line.number}`);
 }
 
 export function voidCustomerRefund(businessId: string, userId: string, refundId: string) {

@@ -202,7 +202,7 @@ function buildAndStore(
     // A voided invoice, or a voided credit note of one, changes which earlier invoices later part invoices name.
     if (eInvoicingActive(settings) && source?.document_status === "void") rebuildLaterInvoicesOfOrder(sqlite, input, invoiceOf(sqlite, input.sourceType, input.sourceId));
     if (!existing || !isRebuildable(existing) || existing.status === "NotApplicable") return existing ? { documentId: existing.id, status: existing.status, changed: false } : null;
-    const why: NotApplicable = source?.document_status === "void" ? { code: "voided", reason: "Document voided." } : { code: "off", reason: "E-invoicing is turned off." };
+    const why: NotApplicable = source?.document_status === "void" ? { code: "voided", reason: "Document cancelled." } : { code: "off", reason: "E-invoicing is turned off." };
     sqlite.prepare(`
       UPDATE einvoice_documents SET status = 'NotApplicable', not_applicable_reason = ?, not_applicable_code = ?, rejection_stage = NULL, updated_at = ? WHERE id = ?
     `).run(why.reason, why.code, nowIso, existing.id);

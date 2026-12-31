@@ -56,7 +56,7 @@ export async function voidStockAdjustmentAction(businessId: string, adjustmentId
     revalidatePath(`/b/${businessId}/inventory/adjustments/${adjustmentId}`);
     return {};
   } catch (error) {
-    return { error: inventoryErrorMessage(error, "The stock adjustment could not be voided.") };
+    return { error: inventoryErrorMessage(error, "The stock adjustment could not be cancelled.") };
   }
 }
 

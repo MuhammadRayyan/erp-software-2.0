@@ -61,7 +61,7 @@ export function deletePostedDocument(businessId: string, userId: string, type: D
     sqlite.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
     // One entry in the log, not "voided" and then "deleted".
     const logged = sqlite.prepare("UPDATE activity_logs SET action = 'deleted', summary = replace(summary, 'Voided', 'Deleted') WHERE rowid > ? AND entity_id = ? AND action = 'voided'").run(last, id).changes;
-    if (!logged) recordActivity(businessId, { userId, action: "deleted", entityType: type, entityId: id, entityNumber: document.number, summary: `Deleted void ${label.toLowerCase()} ${document.number}`, sqlite });
+    if (!logged) recordActivity(businessId, { userId, action: "deleted", entityType: type, entityId: id, entityNumber: document.number, summary: `Deleted cancelled ${label.toLowerCase()} ${document.number}`, sqlite });
   }).immediate();
   removeStoredFiles(paths.attachments, files);
 }

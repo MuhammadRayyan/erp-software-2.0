@@ -318,7 +318,7 @@ const bankDetails: BlockRenderer = (props, ctx) => {
   if (!ctx.variant.showBank) return `<div class="l-empty">Bank details (not printed on this document)</div>`;
   const bank = ctx.data.bank;
   const note = str(ctx.settings.paymentInstructions).trim();
-  if (!bank && !note) return `<div class="l-empty">Bank details (add a bank account with an IBAN in Banking → Accounts)</div>`;
+  if (!bank && !note) return `<div class="l-empty">Bank details (add a bank account with an IBAN under Bank &amp; cash)</div>`;
   const color = safeColor(props.color, accent(ctx));
   const rows: [string, string | undefined][] = bank
     ? [["Bank", bank.bankName], ["Account name", bank.accountName], ["Account no.", bank.accountNumber], ["IBAN", bank.iban], ["SWIFT/BIC", bank.swiftBic]]

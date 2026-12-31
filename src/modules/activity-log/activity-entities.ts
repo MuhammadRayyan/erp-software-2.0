@@ -103,7 +103,7 @@ const ACTIVITY_ACTIONS: Record<string, { label: string; tone: Tone }> = {
   emailed: { label: "Emailed", tone: "info" },
   imported: { label: "Imported", tone: "info" },
   restored: { label: "Restored", tone: "info" },
-  voided: { label: "Voided", tone: "danger" },
+  voided: { label: "Cancelled", tone: "danger" },
   cancelled: { label: "Cancelled", tone: "danger" },
   reissued: { label: "Corrected", tone: "info" },
   deleted: { label: "Deleted", tone: "danger" },

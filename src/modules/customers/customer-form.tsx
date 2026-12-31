@@ -306,7 +306,7 @@ export function CustomerForm({
 
       <DocumentFormFooter cancelHref={cancelHref}>
         <Button permission={"save"} type="submit" loading={isSubmitting}>
-          {customerId ? "Save changes" : "Save customer"}
+          {customerId ? "Save changes" : "Save"}
         </Button>
       </DocumentFormFooter>
       </CustomerNeeds>

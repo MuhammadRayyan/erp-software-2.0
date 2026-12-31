@@ -2,6 +2,8 @@
 
 import { useOnlyOwnCurrency } from "@/components/other-currencies-provider";
 import { nameDraft, shownNumber } from "@/lib/document-name";
+import { statusLabel } from "@/lib/status-label";
+import { exportInvoiceListAction } from "@/modules/documents/lists/invoice-list-actions";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { PartyLink } from "@/components/documents/party-link";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
@@ -45,7 +47,7 @@ const DOCUMENT_STATUSES = [
   { value: "document:draft", label: "Draft" },
   { value: "document:pending_approval", label: "Pending approval" },
   { value: "document:posted", label: "Posted" },
-  { value: "document:void", label: "Void" },
+  { value: "document:void", label: "Cancelled" },
 ];
 
 /** One list row of a sales invoice or a purchase bill, whatever its module calls the fields. */
@@ -226,8 +228,8 @@ export function InvoiceListTable({
       { header: "Currency", accessorKey: "currencyCode", omit: onlyOwnCurrency },
       { header: "Total", accessorFn: (r) => minorToDecimalString(r.totalMinor, r.currencyCode, r.currencyMinorUnit) },
       { header: "Balance", accessorFn: (r) => minorToDecimalString(r.balanceMinor, r.currencyCode, r.currencyMinorUnit) },
-      { header: "Document Status", accessorKey: "documentStatus" },
-      { header: "Payment Status", accessorFn: (r) => r.paymentStatus ?? "" },
+      { header: "Document Status", accessorFn: (r) => statusLabel(r.documentStatus) },
+      { header: "Payment Status", accessorFn: (r) => (r.paymentStatus ? statusLabel(r.paymentStatus) : "") },
     ];
   }, [PartyLabel, config.columns, config.noun.title, onlyOwnCurrency]);
 
@@ -459,8 +461,8 @@ export function InvoiceListTable({
   const handleBatchVoid = () =>
     batchRunner.run(() => config.actions.void(businessId, selectedPosted.map((i) => i.id)), {
       noun: { one, many },
-      done: "Voided",
-      verb: "void",
+      done: "Cancelled",
+      verb: "cancel",
       onSuccess: () => { setRowSelection({}); setConfirmModal(null); },
     });
 
@@ -529,7 +531,8 @@ export function InvoiceListTable({
         />
 
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
-          <ExportCsvButton size="sm" filename={config.storageKey} data={rows} totalCount={summary.filteredTotal} columns={csvColumns} />
+          <ExportCsvButton size="sm" filename={config.storageKey} data={rows} totalCount={summary.filteredTotal} columns={csvColumns}
+            loadAll={() => exportInvoiceListAction(businessId, config.party, urlState) as Promise<{ rows?: InvoiceListRow[]; error?: string }>} />
           {dropdown}
         </div>
       </ListToolbar>
@@ -622,7 +625,7 @@ export function InvoiceListTable({
           disabled={isPending || selectedPosted.length === 0}
           className="h-8 gap-1.5 text-xs text-danger hover:text-danger hover:bg-danger/10"
         >
-          <Ban className="size-3.5" /> Void selected
+          <Ban className="size-3.5" /> Cancel selected
         </Button>
       </BatchActionBar>
 

@@ -92,7 +92,7 @@ export function moneyEditLock(sqlite: Sqlite, type: MoneyType, document: EditedM
 /** Voided before v97: its entry and the one that reversed it are in different months, so both stay. */
 export const hasOldVoid = (sqlite: Sqlite, id: string) => Boolean(sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_id = ? LIMIT 1").get(id));
 export const oldVoidText = (number: string, alsoStays?: string) =>
-  `${number} was voided when a void was still an entry of its own. It stays, so that the months in between keep their figures${alsoStays ? `, and ${alsoStays} stays with it` : ""}.`;
+  `${number} was cancelled when that was still an entry of its own. It stays, so that the months in between keep their figures${alsoStays ? `, and ${alsoStays} stays with it` : ""}.`;
 
 /** Refunds that pay nothing back and still name a receipt or payment: drafts and void ones. */
 function idleRefundsOf(sqlite: Sqlite, side: PartySide, paymentId: string) {

@@ -43,7 +43,7 @@ export default async function EditDebitNotePage({
   if (record.note.documentStatus === "void") {
     return (
       <div className="page-container">
-        <PageHeader title="Void debit note" description="Void debit notes are retained for history and cannot be edited." />
+        <PageHeader title="Cancelled debit note" description="Cancelled debit notes are retained for history and cannot be edited." />
         <Button asChild>
           <Link href={`/b/${businessId}/purchases/debit-notes/${debitNoteId}`}>Return to debit note</Link>
         </Button>
