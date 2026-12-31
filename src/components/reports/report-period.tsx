@@ -26,9 +26,9 @@ export function ReportPeriod({ from = "", to = "" }: { from?: string; to?: strin
       <div className="mt-1">
         <span className="hidden text-foreground print:inline">{periodText(from, to)}</span>
         <DateRangeFilter key={`${from}|${to}`} fromDate={from} toDate={to} onChoose={apply} presets="until today" anyText={ALL_DATES} fromAriaLabel="Period from" toAriaLabel="Period to" className="print:hidden" />
+        <input ref={fromInput} type="hidden" name="dateFrom" defaultValue={from} />
+        <input ref={toInput} type="hidden" name="dateTo" defaultValue={to} />
       </div>
-      <input ref={fromInput} type="hidden" name="dateFrom" defaultValue={from} />
-      <input ref={toInput} type="hidden" name="dateTo" defaultValue={to} />
     </ReportFilter>
   );
 }
