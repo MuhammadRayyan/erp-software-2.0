@@ -1,6 +1,17 @@
 /** An edited document's earlier posting and its reversal: `<type>_superseded` / `<type>_amendment`, with `<documentId>:<revision>` as source id. */
 const AMENDMENT_SUFFIX = /_(superseded|amendment)$/;
 
+/**
+ * The Journal page opens on the entries people made themselves; `?type=all`
+ * lists everything the documents posted too.
+ */
+export const ALL_ENTRIES = "all";
+export const journalListQuery = <T extends { type: string }>(query: T): T => ({ ...query, type: query.type === ALL_ENTRIES ? "" : query.type || "manual_journal" });
+
+/** Tools that are opened from the chart of accounts and the journal, not from the menu. */
+export const BULK_ACCOUNT_CHANGE = "Change accounts in bulk";
+export const MONTH_END_RATES = "Exchange rates at month end";
+
 export function journalSourceLabel(sourceType: string): string {
   const amended = AMENDMENT_SUFFIX.exec(sourceType);
   if (amended) return `${journalSourceLabel(sourceType.slice(0, amended.index))}${amended[1] === "superseded" ? " (earlier version)" : " amendment reversal"}`;

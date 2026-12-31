@@ -11,7 +11,6 @@ import {
   Lock,
   Percent,
   Search,
-  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -260,11 +259,6 @@ export function FindAndRecodeView({
         onSubmit={handleSearch}
         className="rounded-xl border border-border bg-surface p-4 shadow-2xs space-y-4"
       >
-        <div className="flex items-center gap-2">
-          <SlidersHorizontal className="size-4 text-muted-foreground" />
-          <h2 className="text-sm font-semibold text-foreground">Find transactions to recode</h2>
-        </div>
-
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {/* Source Type Filter */}
           <div className="space-y-1">

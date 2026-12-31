@@ -1,3 +1,4 @@
+import { BULK_ACCOUNT_CHANGE } from "@/modules/accounting/journal-source";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -405,7 +406,7 @@ export function recodeManualJournalLines(
     ? { sql: "UPDATE manual_journal_lines SET account_id = ? WHERE id = ? AND manual_journal_id = ?", value: change.accountId }
     : { sql: "UPDATE manual_journal_lines SET project_id = ? WHERE id = ? AND manual_journal_id = ?", value: change.projectId };
   const keptIds = readLines(sqlite, journalId).map((line) => line.account_id);
-  keepVersion(sqlite, { type: "manual_journal", id: journalId, action: "edited", reason: "Find & recode" });
+  keepVersion(sqlite, { type: "manual_journal", id: journalId, action: "edited", reason: BULK_ACCOUNT_CHANGE });
   let changed = 0;
   for (const lineId of lineIds) changed += sqlite.prepare(update.sql).run(update.value, lineId, journalId).changes;
   if (changed) markPosted(sqlite, journalId, new Date().toISOString(), keptIds);

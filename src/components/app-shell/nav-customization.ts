@@ -51,7 +51,7 @@ function navGroupKey(label: string | undefined) {
 }
 
 const DEFAULT_GROUPS = primaryNav.map((group) => ({
-  key: navGroupKey(group.label),
+  key: group.key ?? navGroupKey(group.label),
   label: group.label,
   items: group.items.map((item) => item.path),
 }));
