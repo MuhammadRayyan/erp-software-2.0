@@ -7,6 +7,9 @@
 export const REFUND_OR_CANCEL = "Refund or cancel";
 /** Menu entry and button on everything else that was posted. */
 export const VOID = "Void";
+/** Menu entry of a receipt or payment the bank took back: a bounced cheque, a returned transfer. */
+export const CAME_BACK = "Came back from the bank";
+export const cameBackTitle = (number: string) => `${number} came back from the bank`;
 /** The button that leaves a window which cancels, voids or deletes something. */
 export const KEEP_IT = "Keep it";
 /** The same beside "Cancel quote", where "Cancel" alone could mean either: "Keep quote". */

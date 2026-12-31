@@ -5,7 +5,7 @@ import type { DocumentLink } from "@/lib/document-links";
 import { keepWord } from "@/lib/undo-words";
 import { useState } from "react";
 import Link from "@/components/ui/link";
-import { Ban, CheckCircle2, ChevronDown, Copy, Download, FileEdit, FileText, Mail, MoreHorizontal, Trash2 } from "lucide-react";
+import { Ban, CheckCircle2, ChevronDown, Copy, Download, FileEdit, FileText, Mail, MoreHorizontal, Trash2, Undo2 } from "lucide-react";
 import { useOpenedBy } from "@/hooks/use-opened-by";
 import { COMPOSE_EMAIL } from "@/lib/open-window";
 import { toast } from "@/lib/toast";
@@ -35,6 +35,10 @@ export type TakeBack = {
   tone?: "primary" | "danger";
   /** Why it can't be done now, said instead of `description` and without the button. */
   held?: React.ReactNode;
+  /** Of the window, when it isn't the label and the number. */
+  title?: string;
+  /** In the place of `description`, with a field the action reads (the day it leaves the books). */
+  content?: React.ReactNode;
 };
 
 type DocumentViewActionsProps = {
@@ -46,6 +50,8 @@ type DocumentViewActionsProps = {
   onEmail?: () => void;
   onDuplicate?: () => Promise<void | { error?: string }>;
   onVoid?: TakeBack;
+  /** The bank took the money of a receipt or payment back. */
+  onCameBack?: TakeBack;
   onDelete?: TakeBack;
   onClose?: {
     label: string;
@@ -75,6 +81,7 @@ export function DocumentViewActions({
   onEmail: onEmailProp,
   onDuplicate,
   onVoid,
+  onCameBack,
   onDelete,
   onClose,
   copyToActions,
@@ -97,7 +104,7 @@ export function DocumentViewActions({
   const onEmail = useAccountFeature("email.send_documents") ? onEmailProp : undefined;
 
   const hasDesktopUpperItems = Boolean((xmlHref && canExport) || (onDuplicate && canCreate) || hasMenuEntries(extraActions));
-  const hasDesktopLowerItems = Boolean(hasMenuEntries(moreEndings) || (onClose && canEdit) || (onVoid && canDelete) || (onDelete && canDelete));
+  const hasDesktopLowerItems = Boolean(hasMenuEntries(moreEndings) || (onClose && canEdit) || (onVoid && canDelete) || ((onCameBack || onDelete) && canDelete));
   const hasAnyDesktopMoreItems = hasDesktopUpperItems || hasDesktopLowerItems;
   // On a phone the menu also holds Email and PDF.
   const hasMoreMenu = hasAnyDesktopMoreItems || (canExport && Boolean(onEmail || pdfHref));
@@ -282,6 +289,11 @@ export function DocumentViewActions({
                 </DropdownMenuItem>
               )}
 
+              {onCameBack && (
+                <DropdownMenuItem permission="delete" onSelect={() => ask({ ...onCameBack, keep: "Cancel" })}>
+                  <Undo2 className="size-4 text-muted-foreground" /> {onCameBack.label}
+                </DropdownMenuItem>
+              )}
               {onDelete && (
                 <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => ask({ ...onDelete, keep: onDelete.action ? keepWord(onDelete.label) : "Close" })}>
                   <Trash2 className="size-4" /> {onDelete.label}
@@ -300,15 +312,17 @@ export function DocumentViewActions({
         onOpenChange={(open) => {
           if (!open && !pending) setAsking(false);
         }}
-        title={asked && (asked.held ? `${documentNumber} can't be voided now` : `${asked.label}${askedNumber(documentNumber)}${asked.action ? "?" : ""}`)}
-        description={asked && (asked.held ?? <LinkedText text={asked.description} links={asked.links} />)}
+        title={asked && (asked.held ? `${documentNumber} can't be voided now` : asked.title ?? `${asked.label}${askedNumber(documentNumber)}${asked.action ? "?" : ""}`)}
+        description={asked && (asked.held ?? (asked.content ? undefined : <LinkedText text={asked.description} links={asked.links} />))}
         confirmLabel={asked?.action ? asked.confirmLabel ?? asked.label : null}
         cancelLabel={asked?.held ? undefined : asked?.keep}
         tone={asked && (asked.held || !asked.action) ? "warning" : asked?.tone ?? "danger"}
         pending={pending}
         error={error}
         onConfirm={asked?.held ? undefined : handleConfirm}
-      />
+      >
+        {asking && !asked?.held && asked?.content}
+      </ConfirmDialog>
     </>
   );
 }

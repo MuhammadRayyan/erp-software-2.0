@@ -146,6 +146,7 @@ export default async function ReceiptViewPage({ params }: {
           reopensDocuments={record.allocations.map((allocation) => allocation.invoice_number)}
           bankNote={voidMatchText(getBankMatch(businessId, user.id, "receipt", receiptId))}
           deleteLock={moneyDeleteLock(getBusinessDb(businessId, user.id).sqlite, "receipt", { id: receiptId, number, date: receipt.date, documentStatus: status, currencyCode: receipt.currency_code })}
+          cameBackLock={status === "posted" ? moneyDeleteLock(getBusinessDb(businessId, user.id).sqlite, "receipt", { id: receiptId, number, date: receipt.date, documentStatus: status, currencyCode: receipt.currency_code }, true) : null}
           emailDefaults={emailDefaults}
         />
       </PageHeader>

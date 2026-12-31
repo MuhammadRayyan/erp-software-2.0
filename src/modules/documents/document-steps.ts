@@ -1,10 +1,11 @@
+import type { EditAnswers, EditQuestion } from "@/modules/documents/edit-question";
+import type { VoidDayType } from "@/modules/history/void-day-types";
 import type { ComponentType } from "react";
 import {
   Ban, CheckCircle2, CircleDollarSign, Copy, Download, FileClock, FileEdit, GitBranch, History, Mail,
-  PackageCheck, ReceiptText, RotateCcw, Send, ShoppingCart, ThumbsDown, Trash2, Truck,
-} from "lucide-react";
+  PackageCheck, ReceiptText, RotateCcw, Send, ShoppingCart, ThumbsDown, Trash2, Truck, Undo2 } from "lucide-react";
 import type { ActionKey, PermissionScope } from "@/core/permissions/module-access";
-import { REFUND_OR_CANCEL, MARK_AS_COMPLETED, NO_LONGER_COUNTS, VOID } from "@/lib/undo-words";
+import { CAME_BACK, REFUND_OR_CANCEL, MARK_AS_COMPLETED, NO_LONGER_COUNTS, VOID } from "@/lib/undo-words";
 import { deleteDraftBankTransactionAction, postDraftBankTransactionAction } from "@/modules/banking/actions";
 import { deletePostedDocumentAction } from "@/modules/history/actions";
 import { DELETE_POSTED_TEXT, type DeletableType } from "@/modules/history/deletable";
@@ -58,13 +59,14 @@ export const CONVERSIONS = ["order", "invoice", "proforma", "deliver"] as const;
 const ORDER = [
   ["edit", "issue", "pay", "email", "pdf"],
   ["order", "invoice", "proforma", "deliver", "revise", "duplicate"],
-  ["accept", "complete", "decline", "current", "reopen", "correct", "cancel", "void", "deleteDraft", "delete"],
+  ["accept", "complete", "decline", "current", "reopen", "correct", "cancel", "void", "cameBack", "deleteDraft", "delete"],
 ] as const;
 export type StepName = (typeof ORDER)[number][number];
 export const STEP_GROUPS: readonly (readonly StepName[])[] = ORDER;
 
-/** `said`: what else happened, after the step's own message. */
-export type StepAnswer = { error?: string; said?: string; made?: { number: string; href: string }; status?: string; documentStatus?: string; [key: string]: unknown };
+export type StepDay = { type: VoidDayType; /** It is gone for good on its own day. */ deletes?: boolean; cameBack?: boolean };
+/** `said`: what else happened, after the step's own message; `done`: instead of it. */
+export type StepAnswer = { error?: string; /** Nothing is done yet: this has to be answered first. */ question?: EditQuestion; said?: string; done?: string; made?: { number: string; href: string }; status?: string; documentStatus?: string; [key: string]: unknown };
 export type Step = {
   label: string;
   icon: ComponentType<{ className?: string }>;
@@ -72,8 +74,8 @@ export type Step = {
   /** When it isn't the document's own module that has to allow it. */
   module?: PermissionScope;
   /** Asked first, with this text. */
-  asks?: { description: string; tone?: "primary" | "danger" };
-  run?: (businessId: string, id: string, submit: boolean) => Promise<StepAnswer | undefined>;
+  asks?: { description: string; tone?: "primary" | "danger"; /** The button, when it isn't the label. */ confirm?: string; /** Its window shows the day it leaves the books. */ day?: StepDay };
+  run?: (businessId: string, id: string, submit: boolean, day?: string, answers?: EditAnswers) => Promise<StepAnswer | undefined>;
   success?: string;
   /** Opens a page instead: a form that comes back here on Cancel. */
   form?: (id: string) => string;
@@ -99,11 +101,13 @@ const decline = (noun: string, run: Step["run"]): Step => ({ label: "Decline", i
 const accept = (noun: string, run: Step["run"]): Step => ({ label: "Accept quote", icon: CheckCircle2, permission: "edit", run, success: `${capital(noun)} accepted`, asks: { description: "The quote is marked as accepted.", tone: "primary" } });
 const complete = (noun: string, stays: string, run: Step["run"]): Step => ({ label: MARK_AS_COMPLETED, icon: CheckCircle2, permission: "edit", run, success: `${capital(noun)} completed`, asks: { description: `Nothing more is expected on this order. ${stays} stay.`, tone: "primary" } });
 const cancel = (label: string, noun: string, run: Step["run"]): Step => ({ label, icon: Ban, permission: "delete", run, success: `${capital(noun)} cancelled`, asks: { description: NO_LONGER_COUNTS } });
-const takeBack = (noun: string, run: Step["run"], description = NO_LONGER_COUNTS): Step => ({ label: VOID, icon: Ban, permission: "delete", run, success: `${capital(noun)} voided`, asks: { description } });
+const takeBack = (noun: string, type: VoidDayType, action: (businessId: string, id: string, day?: string) => Promise<StepAnswer>, description = NO_LONGER_COUNTS): Step => ({ label: VOID, icon: Ban, permission: "delete", run: (businessId, id, _submit, day) => action(businessId, id, day), success: `${capital(noun)} voided`, asks: { description, day: { type } } });
 const deleteDraft = (noun: string, run: Step["run"]): Step => ({ label: "Delete draft", icon: Trash2, permission: "delete", run, success: `Draft ${noun} deleted`, asks: { description: "This permanently removes the draft." } });
 const remove = (noun: string, run: Step["run"], versions = false): Step => ({ label: "Delete", icon: Trash2, permission: "delete", run, success: `Cancelled ${noun} deleted`, asks: { description: `This permanently removes the cancelled ${noun}${versions ? " and its earlier versions" : ""}.` } });
 /** Money goes for good, also when it was posted: nobody else holds its number. */
-const deletePosted = (noun: string, type: DeletableType): Step => ({ label: "Delete", icon: Trash2, permission: "delete", run: (businessId, id) => deletePostedDocumentAction(businessId, type, id), success: `${capital(noun)} deleted`, asks: { description: DELETE_POSTED_TEXT } });
+const deletePosted = (noun: string, type: DeletableType): Step => ({ label: "Delete", icon: Trash2, permission: "delete", run: (businessId, id, _submit, day) => deletePostedDocumentAction(businessId, type, id, { day }), success: `${capital(noun)} deleted`, asks: { description: DELETE_POSTED_TEXT, day: { type, deletes: true } } });
+/** A bounced payment: it was right on its day, and the bank took it back on another. */
+const cameBack = (type: "receipt" | "supplier_payment"): Step => ({ label: CAME_BACK, icon: Undo2, permission: "delete", run: (businessId, id, _submit, day) => deletePostedDocumentAction(businessId, type, id, { day, cameBack: true }), success: "It came back", asks: { description: "What it paid is open again. It stays in the list as void.", tone: "primary", confirm: "Save", day: { type, cameBack: true } } });
 const deliver = (key: string): Step => ({ label: convertTo("delivery note"), icon: Truck, permission: "create", module: "delivery-notes", form: (id) => `/sales/delivery-notes/new?${key}=${id}` });
 const receive = (key: string): Step => ({ label: convertTo("goods receipt"), icon: PackageCheck, permission: "create", module: "goods-receipts", form: (id) => `/purchases/goods-receipts/new?${key}=${id}` });
 const proforma = (key: string): Step => ({ label: convertTo("pro forma"), icon: FileClock, permission: "create", form: (id) => `/sales/proformas/new?${key}=${id}` });
@@ -146,7 +150,8 @@ const PROFORMA_OFFERS = {
   cancelled: ["pdf", "duplicate", "reopen", "delete"],
 } satisfies Record<string, readonly StepName[]>;
 const NOTE_OFFERS = { draft: ["edit", "issue", "pdf", "deleteDraft"], posted: ["edit", "email", "pdf", "void"], void: ["pdf"] } satisfies Record<string, readonly StepName[]>;
-const MONEY_OFFERS = { draft: ["edit", "issue", "pdf", "deleteDraft"], posted: ["edit", "email", "pdf", "delete"], void: ["pdf", "delete"] } satisfies Record<string, readonly StepName[]>;
+const MONEY_OFFERS = { draft: ["edit", "issue", "pdf", "deleteDraft"], posted: ["edit", "email", "pdf", "cameBack", "delete"], void: ["pdf", "delete"] } satisfies Record<string, readonly StepName[]>;
+const REFUND_OFFERS = { ...MONEY_OFFERS, posted: ["edit", "email", "pdf", "delete"] } satisfies Record<string, readonly StepName[]>;
 /** Other money can be copied, also when it is void: its form opens filled in. */
 const OTHER_MONEY_OFFERS = { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], posted: ["edit", "pdf", "duplicate", "delete"], void: ["pdf", "duplicate"] } satisfies Record<string, readonly StepName[]>;
 const otherMoney = (noun: string, copy: string): Kind => ({
@@ -256,18 +261,18 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
     offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "pdf", "duplicate", "correct"], void: ["pdf", "duplicate"] },
     steps: {
       edit, pdf, correct,
-      issue: post("purchase invoice", (businessId, id, submit) => postPurchaseInvoiceAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }),
+      issue: post("purchase invoice", (businessId, id, submit, _day, answers) => postPurchaseInvoiceAction(businessId, id, submit ? "submit_approval" : "post", answers), { approvable: true }),
       pay: { label: "Record payment", icon: CircleDollarSign, permission: "create" },
       duplicate: duplicate(duplicatePurchaseInvoiceAction), deleteDraft: deleteDraft("purchase invoice", deletePurchaseInvoiceAction),
     },
   },
   "sales-credit-note": {
     path: "/sales/credit-notes", module: "sales", offers: NOTE_OFFERS,
-    steps: { edit, email, pdf, issue: post("credit note", postDraftCreditNoteAction), void: takeBack("credit note", voidCreditNoteAction), deleteDraft: deleteDraft("credit note", deleteCreditNoteAction) },
+    steps: { edit, email, pdf, issue: post("credit note", postDraftCreditNoteAction), void: takeBack("credit note", "sales_credit_note", voidCreditNoteAction), deleteDraft: deleteDraft("credit note", deleteCreditNoteAction) },
   },
   "debit-note": {
     path: "/purchases/debit-notes", module: "purchases", offers: NOTE_OFFERS,
-    steps: { edit, email, pdf, issue: post("debit note", postDraftDebitNoteAction), void: takeBack("debit note", voidDebitNoteAction), deleteDraft: deleteDraft("debit note", deleteDebitNoteAction) },
+    steps: { edit, email, pdf, issue: post("debit note", postDraftDebitNoteAction), void: takeBack("debit note", "debit_note", voidDebitNoteAction), deleteDraft: deleteDraft("debit note", deleteDebitNoteAction) },
   },
   "delivery-note": {
     path: "/sales/delivery-notes", module: "delivery-notes", offers: stockOffers(["email", "pdf"]),
@@ -275,7 +280,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
       edit, email, pdf,
       issue: post("delivery note", postDeliveryNoteAction),
       invoice: salesInvoice("deliveryId"),
-      void: takeBack("delivery note", voidDeliveryNoteAction, `${NO_LONGER_COUNTS} Stock it moved comes back.`), deleteDraft: deleteDraft("delivery note", deleteDeliveryNoteAction),
+      void: takeBack("delivery note", "delivery_note", voidDeliveryNoteAction, `${NO_LONGER_COUNTS} Stock it moved comes back.`), deleteDraft: deleteDraft("delivery note", deleteDeliveryNoteAction),
     },
   },
   "goods-receipt": {
@@ -284,30 +289,30 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
       edit, pdf,
       issue: post("goods receipt", postGoodsReceiptAction),
       invoice: purchaseInvoice("receiptId"),
-      void: takeBack("goods receipt", voidGoodsReceiptAction, `${NO_LONGER_COUNTS} Stock it brought goes out again.`), deleteDraft: deleteDraft("goods receipt", deleteGoodsReceiptAction),
+      void: takeBack("goods receipt", "goods_receipt", voidGoodsReceiptAction, `${NO_LONGER_COUNTS} Stock it brought goes out again.`), deleteDraft: deleteDraft("goods receipt", deleteGoodsReceiptAction),
     },
   },
   "sales-receipt": {
     path: "/sales/receipts", module: "sales", offers: MONEY_OFFERS,
-    steps: { edit, email, pdf, issue: post("receipt", (businessId, id, submit) => submitOrPostDraftReceiptAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }), deleteDraft: deleteDraft("receipt", deleteDraftReceiptAction), delete: deletePosted("receipt", "receipt") },
+    steps: { edit, email, pdf, issue: post("receipt", (businessId, id, submit) => submitOrPostDraftReceiptAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }), deleteDraft: deleteDraft("receipt", deleteDraftReceiptAction), cameBack: cameBack("receipt"), delete: deletePosted("receipt", "receipt") },
   },
   "supplier-payment": {
     path: "/purchases/payments", module: "purchases", offers: MONEY_OFFERS,
-    steps: { edit, email, pdf, issue: post("payment", (businessId, id, submit) => submitOrPostDraftSupplierPaymentAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }), deleteDraft: deleteDraft("payment", deleteDraftSupplierPaymentAction), delete: deletePosted("payment", "supplier_payment") },
+    steps: { edit, email, pdf, issue: post("payment", (businessId, id, submit) => submitOrPostDraftSupplierPaymentAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }), deleteDraft: deleteDraft("payment", deleteDraftSupplierPaymentAction), cameBack: cameBack("supplier_payment"), delete: deletePosted("payment", "supplier_payment") },
   },
   "customer-refund": {
-    path: "/sales/refunds", module: "sales", offers: MONEY_OFFERS,
+    path: "/sales/refunds", module: "sales", offers: REFUND_OFFERS,
     steps: { edit, email, pdf, issue: post("refund", (businessId, id, submit) => submitOrPostDraftRefundAction(businessId, "customer", id, submit ? "submit_approval" : "post"), { approvable: true }), deleteDraft: deleteDraft("refund", (businessId, id) => deleteDraftRefundAction(businessId, "customer", id)), delete: deletePosted("refund", "customer_refund") },
   },
   "supplier-refund": {
-    path: "/purchases/refunds", module: "purchases", offers: MONEY_OFFERS,
+    path: "/purchases/refunds", module: "purchases", offers: REFUND_OFFERS,
     steps: { edit, email, pdf, issue: post("refund", (businessId, id, submit) => submitOrPostDraftRefundAction(businessId, "supplier", id, submit ? "submit_approval" : "post"), { approvable: true }), deleteDraft: deleteDraft("refund", (businessId, id) => deleteDraftRefundAction(businessId, "supplier", id)), delete: deletePosted("refund", "supplier_refund") },
   },
   "money-in": otherMoney("receipt", "/sales/receipts/new?from=other"),
   "money-out": otherMoney("payment", "/purchases/payments/new?to=other"),
   "stock-adjustment": {
     path: "/inventory/adjustments", module: "inventory", offers: { draft: ["edit", "issue", "deleteDraft"], posted: ["edit", "void"], void: [] },
-    steps: { edit, issue: post("stock adjustment", postStockAdjustmentAction), void: takeBack("stock adjustment", voidStockAdjustmentAction, `${NO_LONGER_COUNTS} Its stock and its journal are taken back.`), deleteDraft: deleteDraft("stock adjustment", deleteStockAdjustmentAction) },
+    steps: { edit, issue: post("stock adjustment", postStockAdjustmentAction), void: takeBack("stock adjustment", "stock_adjustment", voidStockAdjustmentAction, `${NO_LONGER_COUNTS} Its stock and its journal are taken back.`), deleteDraft: deleteDraft("stock adjustment", deleteStockAdjustmentAction) },
   },
 };
 

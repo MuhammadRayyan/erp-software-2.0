@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { cameBackTitle } from "@/lib/undo-words";
+import { VoidDayText } from "@/modules/history/void-day-text";
+import { useRef, useState } from "react";
 import { BookOpenText } from "lucide-react";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { MONEY_DOCUMENTS, type MoneyDocumentKind } from "@/components/documents/settlement-document-config";
@@ -20,7 +22,7 @@ import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email
  * entry. What stands in the way of deleting it is said before one clicks.
  */
 export function SettlementDocumentViewActions({
-  kind, businessId, documentId, documentNumber, status, journalEntryId, listHref, reopensDocuments = [], bankNote, deleteLock, emailDefaults,
+  kind, businessId, documentId, documentNumber, status, journalEntryId, listHref, reopensDocuments = [], bankNote, deleteLock, cameBackLock = null, emailDefaults,
 }: {
   kind: MoneyDocumentKind;
   businessId: string;
@@ -36,6 +38,8 @@ export function SettlementDocumentViewActions({
   bankNote?: string;
   /** Why it can't be deleted (`moneyDeleteLock`). */
   deleteLock: { text: string; links?: readonly DocumentLink[] } | null;
+  /** Why it can't be taken out on the day the bank took it back. */
+  cameBackLock?: { text: string; links?: readonly DocumentLink[] } | null;
   /** Without defaults (not posted) there is no email action. */
   emailDefaults?: DocumentEmailDefaults;
 }) {
@@ -43,11 +47,25 @@ export function SettlementDocumentViewActions({
   const canViewAccounting = useActionPermission("view", "accounting");
   const [emailOpen, setEmailOpen] = useState(false);
   const has = (name: StepName) => offered(name, status);
-  const remove = (name: "delete" | "deleteDraft") => ({
-    label: stepOf(name).label,
-    description: status === "void" ? DELETE_VOID_TEXT : [name === "delete" && reopensDocuments.length > 0 && `${MONEY_DOCUMENTS[kind].deleteEffect}: ${reopensDocuments.join(", ")}.`, bankNote, stepOf(name).asks!.description].filter(Boolean).join(" "),
-    action: async () => run(name, documentId, { quiet: true, after: listHref }),
-  });
+  const day = useRef<string | undefined>(undefined);
+  const reopens = reopensDocuments.length > 0 && `${MONEY_DOCUMENTS[kind].deleteEffect}: ${reopensDocuments.join(", ")}.`;
+  const remove = (name: "delete" | "deleteDraft") => {
+    const description = status === "void" ? DELETE_VOID_TEXT : [name === "delete" && reopens, bankNote, stepOf(name).asks!.description].filter(Boolean).join(" ");
+    return {
+      label: stepOf(name).label,
+      description,
+      content: name === "delete" && status === "posted" && <VoidDayText businessId={businessId} id={documentId} text={description} dayRef={day} {...stepOf(name).asks!.day!} />,
+      action: async () => run(name, documentId, { quiet: true, after: listHref, day: day.current }),
+    };
+  };
+  const cameBack = () => {
+    const description = [reopens, reopens ? "It stays in the list as void." : stepOf("cameBack").asks!.description].filter(Boolean).join(" ");
+    return {
+      label: stepOf("cameBack").label, title: cameBackTitle(documentNumber), description, tone: "primary" as const, confirmLabel: "Save",
+      content: <VoidDayText businessId={businessId} id={documentId} text={description} dayRef={day} {...stepOf("cameBack").asks!.day!} />,
+      action: async () => run("cameBack", documentId, { quiet: true, day: day.current }),
+    };
+  };
 
   return (
     <>
@@ -58,6 +76,7 @@ export function SettlementDocumentViewActions({
         onEmail={emailDefaults && has("email") ? () => setEmailOpen(true) : undefined}
         hint={hintOf(status)}
         extraPrimaryActions={has("issue") ? <PostDocumentButton label={stepOf("issue").label} permission={stepOf("issue").permission} action={() => run("issue", documentId, { quiet: true })} /> : undefined}
+        onCameBack={has("cameBack") ? (cameBackLock ? { label: stepOf("cameBack").label, description: cameBackLock.text, links: cameBackLock.links, action: null } : cameBack()) : undefined}
         onDelete={has("delete") ? (deleteLock ? { label: stepOf("delete").label, description: deleteLock.text, links: deleteLock.links, action: null } : remove("delete")) : has("deleteDraft") ? remove("deleteDraft") : undefined}
         extraActions={
           journalEntryId && canViewAccounting ? (
