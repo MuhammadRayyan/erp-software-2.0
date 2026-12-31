@@ -119,6 +119,9 @@ type CreditRow = {
   allocated_base_minor: number;
   refunded_minor: number;
   refunded_base_minor: number;
+  /** Of a closed rest: it is in what is allocated, and never came. */
+  closed_minor: number;
+  base_closed_minor: number;
 };
 
 export type CreditState = {
@@ -146,6 +149,7 @@ function creditRows(sqlite: Database.Database, side: PartySide, kind: CreditSour
   const rows = `
     SELECT n.id, n.${s.numberColumn} AS number, n.${t.partyColumn} AS party_id, n.${s.dateColumn} AS date,
       n.document_status, n.currency_code, n.${s.totalColumn} AS total_minor, n.${s.baseTotalColumn} AS base_total_minor,
+      ${kind === "payment" ? "n.closed_minor AS closed_minor, n.base_closed_minor" : "0 AS closed_minor, 0"} AS base_closed_minor,
       COALESCE((SELECT SUM(${s.allocationForeignExpr}) FROM ${s.allocationTable} a WHERE a.${s.allocationColumn} = n.id), 0) AS allocated_minor,
       COALESCE((SELECT SUM(${s.allocationBaseExpr}) FROM ${s.allocationTable} a WHERE a.${s.allocationColumn} = n.id), 0) AS allocated_base_minor,
       COALESCE((SELECT SUM(r.amount_minor) FROM ${REFUND_LINES[side]} r WHERE r.${s.refundColumn} = n.id AND r.document_status = 'posted'), 0) AS refunded_minor,
@@ -153,7 +157,7 @@ function creditRows(sqlite: Database.Database, side: PartySide, kind: CreditSour
     FROM ${s.table} n
     WHERE ${where}
     ORDER BY n.${s.dateColumn}, n.created_at`;
-  return sqlite.prepare(onlyOpen ? `SELECT * FROM (${rows}) WHERE total_minor > allocated_minor + refunded_minor` : rows).all(...params) as CreditRow[];
+  return sqlite.prepare(onlyOpen ? `SELECT * FROM (${rows}) WHERE total_minor + closed_minor > allocated_minor + refunded_minor` : rows).all(...params) as CreditRow[];
 }
 
 function toState(kind: CreditSourceKind, row: CreditRow): CreditState {
@@ -169,8 +173,8 @@ function toState(kind: CreditSourceKind, row: CreditRow): CreditState {
     baseTotalMinor: row.base_total_minor,
     allocatedMinor: row.allocated_minor,
     refundedMinor: row.refunded_minor,
-    unallocatedMinor: Math.max(0, row.total_minor - row.allocated_minor - row.refunded_minor),
-    unallocatedBaseMinor: Math.max(0, row.base_total_minor - row.allocated_base_minor - row.refunded_base_minor),
+    unallocatedMinor: Math.max(0, row.total_minor + row.closed_minor - row.allocated_minor - row.refunded_minor),
+    unallocatedBaseMinor: Math.max(0, row.base_total_minor + row.base_closed_minor - row.allocated_base_minor - row.refunded_base_minor),
   };
 }
 

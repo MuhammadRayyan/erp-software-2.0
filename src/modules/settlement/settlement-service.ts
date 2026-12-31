@@ -76,6 +76,8 @@ type SettlementData = {
   closeAs?: CloseAs | "";
   /** At most this much of the rest is closed (closed-rest-service.ts); what is above it stays open. */
   closeMostMinor?: number;
+  /** The bank charge it had before it was taken off to go to somebody else with its invoice (paid-document-edit.ts). */
+  keptCharge?: KeptCharge;
   invoiceId?: string;
   purchaseInvoiceId?: string;
   allocations?: Array<{ invoiceId: string; amount: string }>;
@@ -160,13 +162,22 @@ function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, c
 
 type Share = { invoice: { id: string; invoice_date: string; doc_number: string }; open: ReturnType<typeof getOpenState>; amountMinor: number };
 
+/** A bank charge that was closed before: the customer paid it, so it may stay, but not grow, beside money that is unused since its invoice was lowered. */
+type KeptCharge = { documentId: string; minor: number };
+
 /** The rest of the one invoice paid less than it asks; null when nothing is left to close. */
-function restToClose(shares: readonly Share[], totalAmountMinor: number) {
+function restToClose(shares: readonly Share[], totalAmountMinor: number, mostMinor: number, kept: KeptCharge | null) {
   const short = shares.filter((share) => share.amountMinor < share.open.foreign_open_minor);
   if (!short.length) return null;
+  const unused = shares.reduce((sum, share) => sum + share.amountMinor, 0) < totalAmountMinor;
+  const at = (unused && short.find((share) => share.invoice.id === kept?.documentId)) || short[0];
+  const openMinor = at.open.foreign_open_minor - at.amountMinor;
+  const minor = Math.min(openMinor, mostMinor);
+  // It was paid, so a note on the invoice has nothing to cover there.
+  if (unused && kept?.documentId === at.invoice.id && minor <= kept.minor) return { documentId: at.invoice.id, minor, openMinor: Infinity };
   if (short.length > 1) throw new Error("The rest of only one invoice can be closed at a time.");
-  if (shares.reduce((sum, share) => sum + share.amountMinor, 0) < totalAmountMinor) throw new Error(`Some of the money is still unused. Use it on ${short[0].invoice.doc_number} before you close the rest.`);
-  return { documentId: short[0].invoice.id, minor: short[0].open.foreign_open_minor - short[0].amountMinor };
+  if (unused) throw new Error(`Some of the money is still unused. Use it on ${at.invoice.doc_number} before you close the rest.`);
+  return { documentId: at.invoice.id, minor, openMinor };
 }
 
 /** Puts what rounding left over on the last share, so that the shares add up to what the account shows. */
@@ -180,7 +191,7 @@ function giveToLast(allocations: { settlementBaseAmount: number; realizedFxAmoun
  * What the settlement does to the open documents and the ledger, from their balances now.
  * `paidBack`: what refunds took of it keeps the value they gave it, or a fraction would stay behind.
  */
-function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementData, terms: ReturnType<typeof readSettlementTerms>, paidBack: { amountMinor: number; baseMinor: number } = { amountMinor: 0, baseMinor: 0 }) {
+function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementData, terms: ReturnType<typeof readSettlementTerms>, paidBack: { amountMinor: number; baseMinor: number } = { amountMinor: 0, baseMinor: 0 }, kept: KeptCharge | null = null) {
   const { partyId, rawAllocations, baseCur, rate, totalAmountMinor, baseTotalMinor } = terms;
   const inBase = (minor: number) => convertToBase(minor, rate.currencyMinorUnit, baseCur.minor_unit, rate.exchangeRateToBase);
   let sumAllocatedForeign = 0;
@@ -226,9 +237,9 @@ function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementD
     shares.push({ invoice, open, amountMinor: allocAmountMinor });
   }
 
-  const rest = data.closeAs && !paidBack.amountMinor ? restToClose(shares, totalAmountMinor) : null;
+  const rest = data.closeAs && (!paidBack.amountMinor || kept) ? restToClose(shares, totalAmountMinor, data.closeMostMinor ?? Infinity, kept) : null;
   // What a note on the invoice has left covers it before anything is closed.
-  const closableMinor = rest ? Math.min(rest.minor - ownNoteCreditMinor(sqlite, config.partyType, rest.documentId), data.closeMostMinor ?? rest.minor) : 0;
+  const closableMinor = rest ? Math.min(rest.minor, rest.openMinor - ownNoteCreditMinor(sqlite, config.partyType, rest.documentId)) : 0;
   const closing = rest && closableMinor > 0 ? { ...rest, minor: closableMinor } : null;
   const closedBaseMinor = closing ? inBase(closing.minor) : 0;
 
@@ -270,7 +281,7 @@ function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementD
 
   const unallocatedForeign = totalAmountMinor - sumAllocatedForeign;
   if (unallocatedForeign > 0) {
-    const unallocatedBase = baseTotalMinor === null ? paidBack.baseMinor + inBase(unallocatedForeign - paidBack.amountMinor) : baseTotalMinor - sumSettlementBase;
+    const unallocatedBase = baseTotalMinor === null ? paidBack.baseMinor + inBase(unallocatedForeign - paidBack.amountMinor) : baseTotalMinor + closedBaseMinor - sumSettlementBase;
     sumSettlementBase += unallocatedBase;
     sumBaseCarryingReleased += unallocatedBase;
   }
@@ -764,7 +775,9 @@ export function updateSettlement(
   if (posted) releaseStatementMatchesForChange(sqlite, sourceType, paymentId, { accountOrAmount: bankSees, from: current.date, to: data.date });
 
   sqlite.prepare(`DELETE FROM ${config.allocationTable} WHERE ${config.allocationPaymentIdColumn} = ?`).run(paymentId);
-  const plan = planSettlement(sqlite, config, { ...data, closeAs: closeAs ?? "" }, terms, paidBack ?? undefined);
+  const kept = closeAs !== "bank_charge" ? null
+    : data.keptCharge ?? (current.closed_as === "bank_charge" && current.closed_document_id ? { documentId: current.closed_document_id, minor: current.closed_minor } : null);
+  const plan = planSettlement(sqlite, config, { ...data, closeAs: closeAs ?? "" }, terms, paidBack ?? undefined, kept);
   const closed = plan.closing && { ...plan.closing, accountId: plan.closing.as === current.closed_as && current.closed_account_id ? current.closed_account_id : closingAccount(sqlite, plan.closing.as) };
   if (posted && moneyChanged) options?.assertMayChangePosted?.(Math.max(plan.baseAmountMinor, current.base_amount_minor));
 
@@ -977,7 +990,7 @@ export function applySettlementCredit(
   const execute = () => {
     const payment = sqlite.prepare(`
       SELECT id, ${config.paymentNumberColumn} AS payment_number, ${config.partyIdColumn} AS party_id,
-        amount_minor, base_amount_minor, currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
+        amount_minor, base_amount_minor, closed_minor, base_closed_minor, currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
         document_status, date
       FROM ${config.paymentTable}
       WHERE id = ?
@@ -996,7 +1009,7 @@ export function applySettlementCredit(
       WHERE ${config.allocationPaymentIdColumn} = ?
     `).get(data.paymentId, data.paymentId, data.paymentId) as { total_allocated: number; base_allocated: number; total_refunded: number; base_refunded: number };
 
-    const availableCredit = payment.amount_minor - currentAllocated.total_allocated - currentAllocated.total_refunded;
+    const availableCredit = payment.amount_minor + payment.closed_minor - currentAllocated.total_allocated - currentAllocated.total_refunded;
     if (availableCredit <= 0) throw new Error(`Nothing of ${payment.payment_number} is unused.`);
 
     const rate = storedRateSnapshot(sqlite, {
@@ -1048,7 +1061,7 @@ export function applySettlementCredit(
     // The credit is consumed in proportion to what is left of it (in base), not
     // re-converted at the payment rate: after refunds or removed allocations the
     // re-converted pieces would no longer add up to the credit's base value.
-    const availableBase = Number(payment.base_amount_minor) - currentAllocated.base_allocated - currentAllocated.base_refunded;
+    const availableBase = Number(payment.base_amount_minor) + Number(payment.base_closed_minor) - currentAllocated.base_allocated - currentAllocated.base_refunded;
     const settlementBaseAmount = availableBase > 0
       ? proportionalCarryingRelease(allocAmountMinor, availableCredit, availableBase)
       : documentSide.settlementBaseAmount;

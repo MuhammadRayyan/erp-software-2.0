@@ -9,6 +9,7 @@ import test from "node:test";
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { getBusinessTodayIso } = await import("../../src/core/format");
+const { addDaysIso } = await import("../../src/core/dates");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
@@ -33,6 +34,7 @@ const [ar, ap, bank, income, expense] = ["accounts_receivable_account_id", "acco
 const idOf = (value: unknown) => (typeof value === "string" ? value : (value as { id: string }).id);
 const TODAY = getBusinessTodayIso();
 const DAY = TODAY;
+const DAY_BEFORE = addDaysIso(TODAY, -1);
 
 const customer = () => idOf(createCustomer(b, u, { name: `Client ${randomUUID().slice(0, 6)}`, isActive: true } as never));
 const supplier = () => idOf(createSupplier(b, u, { name: `Vendor ${randomUUID().slice(0, 6)}`, isActive: true } as never));
@@ -150,13 +152,22 @@ test("a lowered invoice needs less of the rest, and can go down to what was paid
   assert.equal(invoices.getInvoice(b, u, id)!.balanceMinor, 10_001);
 });
 
-test("of a bank charge only what is too much goes back", () => {
+test("a bank charge stays on a lowered invoice, as the customer paid it; only one that is more than the invoice asks goes back", () => {
   const c = customer();
   const id = invoice(c, "1000.00");
   const receipt = receive(c, id, "985.00", "bank_charge");
   invoices.updateInvoice(b, u, id, saleInput(c, "990.00") as never, "post");
-  assert.deepEqual([invoices.getInvoice(b, u, id)!.balanceMinor, credit("customer", c)], [0, 0]);
-  assert.equal(sqlite.prepare("SELECT closed_minor FROM receipts WHERE id = ?").pluck().get(receipt), 500);
+  const closed = () => sqlite.prepare("SELECT closed_minor FROM receipts WHERE id = ?").pluck().get(receipt);
+  assert.deepEqual([invoices.getInvoice(b, u, id)!.balanceMinor, credit("customer", c), closed(), onEntry(receipt, "Bank charges")], [0, 1_000, 1_500, 1_500]);
+  invoices.updateInvoice(b, u, id, saleInput(c, "900.00") as never, "post");
+  assert.deepEqual([invoices.getInvoice(b, u, id)!.balanceMinor, credit("customer", c), closed()], [0, 10_000, 1_500]);
+  // The receipt can still be changed: its charge stays, but doesn't grow while money is unused.
+  const input = { customerId: c, bankAccountId: bank, currencyCode: "AED", amount: "985.00", closeAs: "bank_charge", reference: "Later" };
+  receipts.updateReceipt(b, u, receipt, { ...input, date: DAY_BEFORE, allocations: [{ invoiceId: id, amount: "885.00" }] } as never);
+  assert.deepEqual([invoices.getInvoice(b, u, id)!.balanceMinor, credit("customer", c), closed(), onEntry(receipt, "Bank charges")], [0, 10_000, 1_500, 1_500]);
+  assert.throws(() => receipts.updateReceipt(b, u, receipt, { ...input, date: DAY_BEFORE, allocations: [{ invoiceId: id, amount: "800.00" }] } as never), /still unused/);
+  invoices.updateInvoice(b, u, id, saleInput(c, "10.00") as never, "post");
+  assert.deepEqual([invoices.getInvoice(b, u, id)!.balanceMinor, credit("customer", c), closed(), onEntry(receipt, "Bank charges")], [0, 97_500, 0, 0]);
 });
 
 test("the receipt deleted, before and after cancelling", () => {

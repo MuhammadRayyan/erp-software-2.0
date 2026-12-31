@@ -203,7 +203,7 @@ export function getReceipt(businessId: string, userId: string, receiptId: string
   const refunded = sqlite.prepare(`
     SELECT COALESCE(SUM(amount_minor), 0) AS total FROM ${REFUND_LINES.customer} WHERE receipt_id = ? AND document_status = 'posted'
   `).get(receiptId) as { total: number };
-  const unallocatedAmountMinor = Math.max(0, Number(rawReceipt.amount_minor) - totalAllocatedMinor - refunded.total);
+  const unallocatedAmountMinor = Math.max(0, Number(rawReceipt.amount_minor) + rawReceipt.closed_minor - totalAllocatedMinor - refunded.total);
 
   const receipt: ReceiptDetailRecord = {
     ...rawReceipt,
@@ -237,7 +237,7 @@ export function getCustomerUnallocatedCredit(
 ): CustomerUnallocatedCredit[] {
   const { sqlite } = getBusinessDb(businessId, userId);
   const rows = sqlite.prepare(`
-    SELECT r.id, r.receipt_number, r.date, r.amount_minor, r.currency_code,
+    SELECT r.id, r.receipt_number, r.date, r.amount_minor, r.closed_minor, r.currency_code,
       c.minor_unit AS currency_minor_unit, r.reference, r.description,
       COALESCE((
         SELECT SUM(ra.foreign_amount_allocated)
@@ -257,6 +257,7 @@ export function getCustomerUnallocatedCredit(
     receipt_number: string;
     date: string;
     amount_minor: number;
+    closed_minor: number;
     currency_code: string;
     currency_minor_unit: number;
     reference: string | null;
@@ -265,7 +266,7 @@ export function getCustomerUnallocatedCredit(
   }>;
 
   return rows
-    .filter((r) => r.amount_minor > r.allocated_minor)
+    .filter((r) => r.amount_minor + r.closed_minor > r.allocated_minor)
     .map((r) => ({
       receiptId: r.id,
       receiptNumber: r.receipt_number,
@@ -274,7 +275,7 @@ export function getCustomerUnallocatedCredit(
       currencyMinorUnit: r.currency_minor_unit,
       totalAmountMinor: r.amount_minor,
       allocatedAmountMinor: r.allocated_minor,
-      unallocatedAmountMinor: r.amount_minor - r.allocated_minor,
+      unallocatedAmountMinor: r.amount_minor + r.closed_minor - r.allocated_minor,
       reference: r.reference,
       description: r.description,
     }));

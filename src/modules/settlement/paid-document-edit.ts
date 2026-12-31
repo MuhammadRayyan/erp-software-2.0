@@ -4,11 +4,11 @@ import type Database from "better-sqlite3";
 import { moneyText } from "@/core/format";
 import { andList } from "@/lib/and-list";
 import { LinkedError } from "@/lib/document-links";
-import { isDateLocked } from "@/modules/accounting/services/financial-lock-service";
+import { assertDateNotLocked, isDateLocked } from "@/modules/accounting/services/financial-lock-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrency } from "@/modules/currency/currency";
-import { closedRestsOn, restElsewhere, takeBackClosedRests } from "./closed-rest-service";
+import { closedRestsOn, restElsewhere, takeBackClosedRests, writeRestAgain } from "./closed-rest-service";
 import { listDocumentShares, sideSql, type CreditSourceKind, type PartySide } from "./credit-sources";
 import { applyPartyCredit, removeCreditAllocation } from "./party-credit-service";
 import { chequeLock, paidBackOf } from "./settlement-edit-lock";
@@ -17,7 +17,9 @@ import { getOpenState, updateSettlement, type SettlementConfig } from "./settlem
 /**
  * A paid invoice or purchase invoice that is edited: its money makes room.
  *  - Lower than what is paid: the newest payment's part gets shorter, then the
- *    one before; the rest stays unused with the customer or supplier.
+ *    one before; the rest stays unused with the customer or supplier. A bank
+ *    charge stays on the invoice, as when it is cancelled: the customer paid
+ *    it. Only an invoice that asks for no more than the charge lets it go.
  *  - For somebody else: a payment that was only for this invoice may move
  *    along; any other comes off and stays unused where it is.
  * The money comes off before the invoice changes, so that every share keeps the
@@ -27,8 +29,8 @@ import { getOpenState, updateSettlement, type SettlementConfig } from "./settlem
 
 type Sqlite = Database.Database;
 type Put = { kind: CreditSourceKind; sourceId: string; amountMinor: number };
-type Moved = { paymentId: string; number: string; row: PaymentRow; shareMinor: number };
-type PaymentRow = { date: string; bankAccountId: string; amountMinor: number; reference: string | null; description: string | null; closeAs: "" | "bank_charge" | "write_off" };
+type Moved = { paymentId: string; number: string; row: PaymentRow; /** Of its own money. */ shareMinor: number };
+type PaymentRow = { date: string; bankAccountId: string; amountMinor: number; reference: string | null; description: string | null; closeAs: "" | "bank_charge" | "write_off"; closedMinor: number };
 export type RoomMade = { back: Put[]; moved: Moved[]; /** What was on it, in money. */ settledMinor: number };
 
 /** Receipts or payments that paid this document and nothing else, and can go to somebody else with it. */
@@ -45,14 +47,17 @@ export function paymentsOnlyFor(sqlite: Sqlite, side: PartySide, documentId: str
 }
 
 const paymentRow = (sqlite: Sqlite, side: PartySide, id: string) =>
-  sqlite.prepare(`SELECT date, bank_account_id AS bankAccountId, amount_minor AS amountMinor, reference, description, COALESCE(closed_as, '') AS closeAs FROM ${sideSql[side].paymentTable} WHERE id = ?`).get(id) as PaymentRow;
+  sqlite.prepare(`SELECT date, bank_account_id AS bankAccountId, amount_minor AS amountMinor, reference, description, COALESCE(closed_as, '') AS closeAs, closed_minor AS closedMinor FROM ${sideSql[side].paymentTable} WHERE id = ?`).get(id) as PaymentRow;
 
 function writeAgain(sqlite: Sqlite, config: SettlementConfig, paymentId: string, row: PaymentRow, to: { partyId: string; currencyCode: string; shares: { invoiceId: string; amount: string }[]; closeAs: PaymentRow["closeAs"] }) {
+  const [share] = to.shares;
   const minorUnit = getCurrency(sqlite, to.currencyCode, false).minor_unit;
   updateSettlement(sqlite, config, paymentId, {
     [config.partyType === "customer" ? "customerId" : "supplierId"]: to.partyId,
     date: row.date, bankAccountId: row.bankAccountId, amount: minorToCurrencyInput(row.amountMinor, minorUnit), currencyCode: to.currencyCode,
     reference: row.reference ?? "", description: row.description ?? "", allocations: to.shares, closeAs: to.closeAs,
+    // No more than was closed before, also when the invoice asks for more now.
+    ...(share && to.closeAs ? { closeMostMinor: row.closedMinor, ...(to.closeAs === "bank_charge" ? { keptCharge: { documentId: share.invoiceId, minor: row.closedMinor } } : {}) } : {}),
   });
 }
 
@@ -64,24 +69,44 @@ export function makeRoom(businessId: string, userId: string, sqlite: Sqlite, con
   const settledMinor = settled();
   if (settledMinor <= wantedMinor) return null;
 
-  // A closed rest never reached the bank: it goes first, after the save (takeBackClosedRests), when no more than that is too much.
+  // A small difference was never paid: it goes first, after the save (takeBackClosedRests), when no more than that is too much.
   const rests = closedRestsOn(sqlite, side, document.id);
-  const closedMinor = rests.reduce((sum, rest) => sum + rest.minor, 0);
-  if (!change.partyChanged && settledMinor - wantedMinor <= closedMinor) return null;
+  const neverPaid = rests.filter((rest) => rest.as === "write_off");
+  const neverPaidMinor = neverPaid.reduce((sum, rest) => sum + rest.minor, 0);
+  if (!change.partyChanged && settledMinor - wantedMinor <= neverPaidMinor) return null;
 
   const moved = change.partyChanged && change.move ? paymentsOnlyFor(sqlite, side, document.id).map(({ id, number }): Moved => {
     const row = paymentRow(sqlite, side, id);
-    const shareMinor = listDocumentShares(sqlite, side, document.id).filter((share) => share.kind === "payment" && share.sourceId === id).reduce((sum, share) => sum + share.amountMinor, 0);
+    const shareMinor = listDocumentShares(sqlite, side, document.id).filter((share) => share.kind === "payment" && share.sourceId === id).reduce((sum, share) => sum + share.amountMinor, 0) - row.closedMinor;
     writeAgain(sqlite, config, id, row, { partyId: document.partyId, currencyCode: document.currencyCode, shares: [], closeAs: "" });
     return { paymentId: id, number, row, shareMinor };
   }) : [];
-  if (rests.length) takeBackClosedRests(businessId, userId, sqlite, config, document.id, { all: true });
+  // A bank charge stays while some of the money it came with does; else that one goes back too.
+  let tooMuchMinor = settledMinor - wantedMinor - neverPaidMinor;
+  const charged = new Map(rests.filter((rest) => rest.as === "bank_charge" && !change.partyChanged).map((rest) => [rest.paymentId, rest]));
+  for (const share of listDocumentShares(sqlite, side, document.id)) {
+    if (tooMuchMinor <= 0) break;
+    if (share.own || share.held) continue;
+    const charge = share.kind === "payment" ? charged.get(share.sourceId) : undefined;
+    if (charge && tooMuchMinor >= share.amountMinor - charge.minor) charged.delete(share.sourceId);
+    tooMuchMinor -= share.amountMinor - (neverPaid.find((rest) => share.kind === "payment" && rest.paymentId === share.sourceId)?.minor ?? 0);
+  }
+  const goBack = closedRestsOn(sqlite, side, document.id).filter((rest) => !charged.has(rest.paymentId));
+  if (goBack.length) takeBackClosedRests(businessId, userId, sqlite, config, document.id, { all: goBack.map((rest) => rest.paymentId) });
+  // What nobody paid, or only counts as paid while it stands on an invoice.
+  const lostMinor = neverPaidMinor + goBack.reduce((sum, rest) => sum + (rest.as === "bank_charge" ? rest.minor : 0), 0);
 
   const back: Put[] = [];
   let elsewhere: ReturnType<typeof restElsewhere> = null;
   for (const share of listDocumentShares(sqlite, side, document.id)) {
     if (settled() <= wantedMinor) break;
     if (share.own) continue;
+    const charge = share.kind === "payment" ? charged.get(share.sourceId) : undefined;
+    if (charge) {
+      assertDateNotLocked(sqlite, charge.date, "Removing an allocation");
+      writeRestAgain(sqlite, config, document.id, charge, { closedMinor: charge.minor, offMinor: settled() - wantedMinor });
+      continue;
+    }
     if (share.held) { elsewhere ??= restElsewhere(sqlite, side, document.id, document.currencyCode); continue; }
     removeCreditAllocation(businessId, userId, side, share.kind, share.allocationId);
     if (!change.partyChanged) back.push({ kind: share.kind, sourceId: share.sourceId, amountMinor: Math.min(share.amountMinor, Math.max(0, wantedMinor - settled())) });
@@ -90,7 +115,7 @@ export function makeRoom(businessId: string, userId: string, sqlite: Sqlite, con
     if (elsewhere) throw new LinkedError(elsewhere.message, elsewhere.links);
     throw new Error(`The total can't be lower than ${moneyText(settled(), document.currencyCode, getCurrency(sqlite, document.currencyCode, false).minor_unit)}: that much is credited.`);
   }
-  return { back: back.filter((put) => put.amountMinor > 0), moved, settledMinor: settledMinor - closedMinor };
+  return { back: back.filter((put) => put.amountMinor > 0), moved, settledMinor: settledMinor - lostMinor };
 }
 
 /** After the document is saved: puts back what fits, and says what became of the money. */
@@ -106,12 +131,13 @@ export function putBack(businessId: string, userId: string, sqlite: Sqlite, conf
   }
   const nameOf = sqlite.prepare(`SELECT name FROM ${side === "customer" ? "customers" : "suppliers"} WHERE id = ?`).pluck();
   for (const { paymentId, number, row, shareMinor } of room.moved) {
-    // The money it brought, and as much of a closed rest as the invoice still asks for.
-    const shareOfMoney = Math.min(row.amountMinor, shareMinor, openMinor());
+    // The money it brought, and as much of a closed rest as the invoice still asks for. A bank charge comes first: the customer paid it.
+    const chargeMinor = row.closeAs === "bank_charge" && openMinor() > row.closedMinor ? row.closedMinor : 0;
+    const shareOfMoney = Math.min(row.amountMinor, shareMinor, openMinor() - chargeMinor);
     writeAgain(sqlite, config, paymentId, row, {
       partyId: document.partyId, currencyCode: document.currencyCode,
       shares: shareOfMoney > 0 ? [{ invoiceId: document.id, amount: minorToCurrencyInput(shareOfMoney, minorUnit) }] : [],
-      closeAs: shareOfMoney === row.amountMinor && openMinor() > shareOfMoney ? row.closeAs : "",
+      closeAs: chargeMinor || (shareOfMoney === row.amountMinor && openMinor() > shareOfMoney) ? row.closeAs : "",
     });
     recordActivity(businessId, {
       userId, action: "updated", entityType: t.paymentEntityType, entityId: paymentId, entityNumber: number,

@@ -450,10 +450,12 @@ export function SettlementAllocationForm({
     for (const field of ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] as const) setValue(field, rate[field], { shouldDirty: true });
   }, [setValue]);
 
+  // A bank charge stays beside money that is unused since its invoice was lowered.
+  const keepsCharge = initial.closeAs === "bank_charge" && Object.values(initial.allocations).reduce((sum, amount) => sum + safeParseMinorAmount(amount, minorUnit), 0) < safeParseMinorAmount(initial.amount, minorUnit);
   // Everything received is used, and one invoice is still short of it: what becomes of the rest?
   const paid = filteredDocuments.map((doc) => ({ doc, minor: safeParseMinorAmount(watchedAllocations[doc.id], doc.minorUnit) })).filter((row) => row.minor > 0);
   const shortOnes = paid.filter((row) => row.minor < row.doc.balanceMinor);
-  const short = !refund && !heldLines && refundedMinor === 0 && totalAmountMinor > 0 && totalAllocatedMinor === totalAmountMinor && shortOnes.length === 1 ? shortOnes[0] : null;
+  const short = !refund && !heldLines && totalAmountMinor > 0 && (keepsCharge || (refundedMinor === 0 && totalAllocatedMinor === totalAmountMinor)) && shortOnes.length === 1 ? shortOnes[0] : null;
   const restMinor = short ? short.doc.balanceMinor - short.minor : 0;
 
   /** An amount as the chosen account pays it; null until there is a rate for it. */

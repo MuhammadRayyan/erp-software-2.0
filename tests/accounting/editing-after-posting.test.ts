@@ -16,7 +16,7 @@ const { createSupplier } = await import("../../src/modules/suppliers/supplier-se
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
-const { createReceipt, voidReceipt } = await import("../../src/modules/receipts/receipt-service");
+const { createReceipt, updateReceipt, voidReceipt } = await import("../../src/modules/receipts/receipt-service");
 const { createSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const { getCreditState } = await import("../../src/modules/settlement/credit-sources");
 const { getPayablesAging, getReceivablesAging } = await import("../../src/modules/reports/aging-service");
@@ -30,7 +30,7 @@ const { editQuestionOf } = await import("../../src/modules/documents/edit-questi
 const { correctWithCreditNote, withCreditNote } = await import("../../src/modules/sales-invoices/correct-emailed");
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
 const { suggestMatchesForLines } = await import("../../src/modules/banking/matching-service");
-const { applyPartyCredit } = await import("../../src/modules/settlement/party-credit-service");
+const { applyPartyCredit, refundUnusedMoney } = await import("../../src/modules/settlement/party-credit-service");
 const vatPeriods = await import("../../src/modules/tax/vat-period-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
@@ -162,16 +162,16 @@ test("lowered below what two receipts paid: the newest gives way first", () => {
   assert.deepEqual([unused(first), unused(second)], [68_950, 35_000]);
 });
 
-test("a closed rest goes back first, a bank charge with it", () => {
-  for (const closeAs of ["write_off", "bank_charge"]) {
+test("a small difference goes back first; a bank charge stays, as the customer paid it", () => {
+  for (const [closeAs, unusedMinor, closedMinor] of [["write_off", 9_500, 0], ["bank_charge", 10_500, 1_000]] as const) {
     const c = customer();
     const id = invoice(c, "1000");
     const receipt = receive(c, id, "1040", { closeAs });
     assert.equal(invoices.getInvoice(b, u, id)!.balanceMinor, 0);
     const { money } = edit(id, sale(c, "900"));
-    assert.equal(money, "AED 95.00 is unused now", closeAs);
-    assert.equal(unused(receipt), 9_500, "what came less 945.00, not what was closed");
-    assert.equal(pluck("SELECT closed_minor FROM receipts WHERE id = ?", receipt), 0);
+    assert.equal(money, `AED ${unusedMinor / 100}.00 is unused now`, closeAs);
+    assert.equal(unused(receipt), unusedMinor, closeAs);
+    assert.equal(pluck("SELECT closed_minor FROM receipts WHERE id = ?", receipt), closedMinor);
   }
   // Only the rest is too much: the money stays where it is.
   const c = customer();
@@ -179,6 +179,39 @@ test("a closed rest goes back first, a bank charge with it", () => {
   const receipt = receive(c, id, "1040", { closeAs: "write_off" });
   assert.equal(edit(id, sale(c, "995")).money, null);
   assert.deepEqual([unused(receipt), pluck("SELECT closed_minor FROM receipts WHERE id = ?", receipt)], [0, 475]);
+});
+
+test("a bank charge beside unused money: moved along, refunded, on two invoices, in dollars", () => {
+  const closed = (id: string) => pluck<number>("SELECT closed_minor FROM receipts WHERE id = ?", id);
+  const balance = (id: string) => invoices.getInvoice(b, u, id)!.balanceMinor;
+  const [c, d] = [customer(), customer("Other")];
+  // 1,050.00 due, 1,040.00 came: 105.00 is unused at 945.00, also with another customer.
+  const moves = invoice(c, "1000");
+  const along = receive(c, moves, "1040", { closeAs: "bank_charge" });
+  assert.match(edit(moves, sale(d, "900"), { move: true }).money!, /moved along. AED 105\.00 is unused now/);
+  assert.deepEqual([balance(moves), unused(along), closed(along)], [0, 10_500, 1_000]);
+  assert.doesNotMatch(String(edit(moves, sale(c, "1200"), { move: true }).money), /unused/);
+  assert.deepEqual([balance(moves), unused(along), closed(along)], [31_500, 10_500, 1_000]);
+
+  // Paid back, then the receipt gets another day: the charge is still there.
+  const back = invoice(c, "1000");
+  const refunded = receive(c, back, "1040", { closeAs: "bank_charge", date: day(-3) });
+  edit(back, sale(c, "900"));
+  refundUnusedMoney(b, u, "customer", { partyId: c, currencyCode: "AED", source: { kind: "payment", sourceId: refunded } } as never, { amount: "105.00", date: today, bankAccountId: BANK });
+  assert.equal(unused(refunded), 0);
+  updateReceipt(b, u, refunded, { customerId: c, date: day(-2), bankAccountId: BANK, currencyCode: "AED", amount: "1040", closeAs: "bank_charge", allocations: [{ invoiceId: back, amount: "935.00" }] } as never);
+  assert.deepEqual([balance(back), unused(refunded), closed(refunded)], [0, 0, 1_000]);
+
+  // Two invoices on one receipt: only the lowered one gives money back, then the other one.
+  const [one, two] = [invoice(c, "100"), invoice(c, "1000")];
+  const both = receive(c, one, "1145", { closeAs: "bank_charge", allocations: [{ invoiceId: one, amount: "105" }, { invoiceId: two, amount: "1040" }] });
+  edit(two, sale(c, "900"));
+  assert.deepEqual([balance(one), balance(two), unused(both), closed(both)], [0, 0, 10_500, 1_000]);
+
+  const dollars = invoice(c, "100", { currencyCode: "USD", invoiceDate: day(-20), dueDate: today, lines: priced([{ unitPrice: "100" }], { salesAccountId: INCOME, taxCodeId: "tax-out-of-scope" }) });
+  const inDollars = receive(c, dollars, "98", { currencyCode: "USD", closeAs: "bank_charge" });
+  edit(dollars, sale(c, "80", { currencyCode: "USD", invoiceDate: day(-20), dueDate: today, lines: priced([{ unitPrice: "80" }], { salesAccountId: INCOME, taxCodeId: "tax-out-of-scope" }) }));
+  assert.deepEqual([balance(dollars), unused(inDollars), closed(inDollars)], [0, 2_000, 200]);
 });
 
 test("a receipt in dollars: the exchange difference of what comes off is taken back", () => {
