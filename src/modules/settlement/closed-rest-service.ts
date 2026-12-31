@@ -58,20 +58,23 @@ export function restElsewhere(sqlite: Database.Database, side: PartySide, docume
  * Takes back what is closed of an invoice beyond what it still asks for, after
  * a note, a lower total: until neither the invoice is paid too much nor one of
  * its own notes holds a credit for money that never came. `all`: every closed
- * rest, for an invoice that is voided. Runs in the caller's transaction, once
+ * rest, for an invoice that is voided. `charges`: of a lowered invoice, a bank
+ * charge as well, after the small differences and only as far as it is too much. Runs in the caller's transaction, once
  * the change is in.
  */
-export function takeBackClosedRests(businessId: string, userId: string, sqlite: Database.Database, config: SettlementConfig, documentId: string, options: { all?: boolean } = {}) {
+export function takeBackClosedRests(businessId: string, userId: string, sqlite: Database.Database, config: SettlementConfig, documentId: string, options: { all?: boolean; charges?: boolean } = {}) {
   const side = config.partyType;
-  const rests = closedRestsOn(sqlite, side, documentId).filter((rest) => options.all || rest.as === "write_off");
+  const rests = closedRestsOn(sqlite, side, documentId).filter((rest) => options.all || options.charges || rest.as === "write_off").sort((a, b) => Number(a.as === "bank_charge") - Number(b.as === "bank_charge"));
   if (!rests.length) return;
   const t = sideSql[side];
   const share = sourceSql(side, "payment");
   const { number, currencyCode } = sqlite.prepare(`SELECT ${t.documentNumberColumn} AS number, currency_code AS currencyCode FROM ${t.documentTable} WHERE id = ?`).get(documentId) as { number: string; currencyCode: string };
-  let left = options.all ? Infinity : Math.max(0, -getOpenState(sqlite, config, documentId).foreign_open_minor) + ownNoteCreditMinor(sqlite, side, documentId);
+  let tooMuch = options.all ? Infinity : Math.max(0, -getOpenState(sqlite, config, documentId).foreign_open_minor);
+  let left = options.all ? Infinity : tooMuch + ownNoteCreditMinor(sqlite, side, documentId);
   const taken = rests.flatMap((rest) => {
-    const minor = Math.min(left, rest.minor);
+    const minor = Math.min(options.all || rest.as === "write_off" ? left : tooMuch, rest.minor);
     left -= minor;
+    tooMuch = Math.max(0, tooMuch - minor);
     return minor > 0 ? [{ ...rest, takenMinor: minor }] : [];
   });
   if (!taken.length) return;

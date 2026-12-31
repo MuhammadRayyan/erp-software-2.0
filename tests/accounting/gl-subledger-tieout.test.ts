@@ -304,14 +304,6 @@ test("editing a posted sales invoice overwrites its entry, keeping AR and VAT ti
   assert.match(log.summary, /1050\.00 → AED 1365\.00/);
   assert.equal(details.amendment.journalEntry, original.entry_number);
 
-  assert.throws(
-    () => updateInvoice(businessId, adminId, invoiceId, {
-      ...invoiceInput,
-      lines: [{ description: "Consulting", quantity: "1", unitPrice: "100.00", salesAccountId: settings.sales, taxCodeId: "tax-uae-vat-5-sales" }],
-    }, "post"),
-    /already paid AED 300\.00/,
-  );
-
   // A notes-only edit leaves the ledger alone.
   const journalsBefore = countJournals();
   updateInvoice(businessId, adminId, invoiceId, { ...invoiceInput, notes: "Thank you", lines: twoLines }, "post");
@@ -377,13 +369,6 @@ test("editing a posted purchase invoice overwrites its entry, keeping AP and inp
   assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id LIKE ? || '%'").pluck().get(billId), 1, "one entry, however often it is edited");
   assert.equal(sqlite.prepare("SELECT COUNT(*) FROM document_history WHERE document_id = ?").pluck().get(billId), 1);
 
-  assert.throws(
-    () => savePurchaseInvoice(businessId, adminId, {
-      ...billInput,
-      lines: [{ description: "Supplies", quantity: "1", unitPrice: "50.00", expenseAccountId: vatAccounts.expense, taxCodeId: "tax-uae-vat-5-purchases" }],
-    }, "post", billId),
-    /already paid AED 100\.00/,
-  );
   const details = JSON.parse(lastActivity(billId).details_json);
   assert.deepEqual([details.before.netMinor, details.after.netMinor], [40_000, 80_000]);
 });

@@ -1,4 +1,6 @@
-import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { makeRoom, paymentsOnlyFor, putBack } from "@/modules/settlement/paid-document-edit";
+import { EditQuestionError, type EditAnswers } from "@/modules/documents/edit-question";
+import { chosenVoidDay, earliestInvoiceVoid, laterOf, onDayText, takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import { payCopyFromOriginal } from "@/modules/settlement/copy-credit";
@@ -22,7 +24,7 @@ import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engi
 import { invoiceLineProjects, moveNotesWithInvoice } from "@/modules/documents/engine/note-project";
 import { assertEditBillsOnce, assertKnowsJob, invoiceJob, salesInvoiceLinks } from "@/modules/documents/engine/job-documents";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { assertNoteNotNeeded, assertSettledStillFits, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
@@ -1043,7 +1045,7 @@ export function updateInvoice(
   input: InvoiceInput,
   intent: InvoiceSaveIntent,
   customFieldValues?: Record<string, string>,
-  options?: { bypassApprovalPolicy?: boolean; /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean },
+  options?: { /** A person saves a form: what only that person can say is asked (`EditQuestionError`). */ ask?: { answers: EditAnswers }; bypassApprovalPolicy?: boolean; /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean },
 ) {
   if (options?.bypassApprovalPolicy || options?.asSaved) {
     assertMutationPermission(businessId, userId, "sales", "post");
@@ -1158,7 +1160,15 @@ export function updateInvoice(
   const periodHolds = isPostedAmendment && assertInvoiceEditable(context.sqlite, SALES_FULFILMENT, current, {
     posting: postingChange, before: previousLines, after: lines, orderChanged: (current.salesOrderId ?? null) !== effectiveSalesOrderId,
   });
-  assertSettledStillFits(context.sqlite, SALES_NOTES, invoiceId, { partyChanged: current.customerId !== data.customerId, totalMinor: totals.totalMinor, currencyCode: rate.currencyCode, minorUnit: rate.currencyMinorUnit });
+  const partyChanged = current.customerId !== data.customerId;
+  assertNotesStillFit(context.sqlite, SALES_NOTES, invoiceId, { partyChanged, totalMinor: totals.totalMinor, currencyCode: rate.currencyCode, minorUnit: rate.currencyMinorUnit });
+  if (isPostedAmendment && options?.ask) {
+    const { answers } = options.ask;
+    const changed = partyChanged || totals.totalMinor !== current.totalMinor || totals.taxMinor !== current.taxMinor || data.invoiceDate !== current.invoiceDate;
+    const emailed = changed && !answers.emailed && wasEmailed(context.sqlite, invoiceId);
+    const move = partyChanged && answers.move === undefined ? paymentsOnlyFor(context.sqlite, "customer", invoiceId).map((entry) => entry.number) : [];
+    if (emailed || move.length) throw new EditQuestionError({ emailed: emailed ? { totalText: moneyText(current.totalMinor, current.currencyCode, rate.currencyMinorUnit) } : null, move: move.length ? { numbers: move, to: customer.name } : null });
+  }
   if (!figuresPosted) keepLineIds(lines, postingBefore, postingAfter);
   let amendment: ReturnType<typeof takeBackPosting> | null = null;
   let repostedEntryNumber: string | null = null;
@@ -1188,6 +1198,7 @@ export function updateInvoice(
   // the next fiscal number when the invoice is posted (D1).
   let documentNumber = current.invoiceNumber;
   let returnedDeliveries: Delivery[] = [];
+  let money: string | null = null;
   runImmediateTransaction(context.sqlite, () => {
     assertUnchanged(context.sqlite, "sales_invoices", invoiceId, data.version, "invoice");
     keepVersion(context.sqlite, { type: "sales_invoice", id: invoiceId, action: "edited", userId });
@@ -1198,6 +1209,8 @@ export function updateInvoice(
       assertDateNotLocked(context.sqlite, current.invoiceDate, "Sales invoice");
       if (figuresPosted) assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, current.taxDate);
     }
+    if (isPostedAmendment && figuresPosted) assertMutationPermission(businessId, userId, "sales", "post");
+    const room = isPostedAmendment && figuresPosted ? makeRoom(businessId, userId, context.sqlite, receiptConfig, { id: invoiceId, partyId: current.customerId, currencyCode: current.currencyCode, totalMinor: current.totalMinor }, { totalMinor: totals.totalMinor, partyChanged, move: Boolean(options?.ask?.answers.move) }) : null;
     if (shouldPost) assertMutationPermission(businessId, userId, "sales", "post");
     if (shouldPost && figuresPosted) {
       assertDateNotLocked(context.sqlite, data.invoiceDate, "Sales invoice");
@@ -1370,7 +1383,8 @@ export function updateInvoice(
         // A higher total is covered by what its own credit notes have left.
         coverWithSourceNotes(businessId, userId, context.sqlite, receiptConfig, [invoiceId]);
         // A lower one no longer needs all of what was closed without money.
-        takeBackClosedRests(businessId, userId, context.sqlite, receiptConfig, invoiceId);
+        takeBackClosedRests(businessId, userId, context.sqlite, receiptConfig, invoiceId, { charges: true });
+        money = putBack(businessId, userId, context.sqlite, receiptConfig, room, { id: invoiceId, number: documentNumber, partyId: data.customerId, currencyCode: rate.currencyCode, totalMinor: totals.totalMinor });
       }
       if (!isPostedAmendment) payCopyFromOriginal(businessId, userId, context.sqlite, "customer", invoiceId);
     }
@@ -1430,7 +1444,7 @@ export function updateInvoice(
         ...change,
       },
     });
-    return;
+    return { money };
   }
   const action = shouldPost && current.documentStatus !== "posted" ? "posted" : "updated";
   const finalStatus = shouldPost ? "posted" : shouldSubmitApproval ? "pending_approval" : current.documentStatus;
@@ -1444,6 +1458,7 @@ export function updateInvoice(
     details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: finalStatus },
   });
   logDeliveries(businessId, userId, SALES_FULFILMENT, returnedDeliveries, (note, returnedTo) => `Moved ${note} back to sales invoice ${returnedTo}: its corrected copy ${documentNumber} is for another customer or order`);
+  return { money };
 }
 
 export function deleteInvoice(businessId: string, userId: string, invoiceId: string) {
@@ -1555,7 +1570,7 @@ export const wasEmailed = (sqlite: ReturnType<typeof getBusinessDb>["sqlite"], i
   Boolean(sqlite.prepare("SELECT 1 FROM sent_emails WHERE related_entity_type = 'sales_invoice' AND related_entity_id = ? AND status IN ('sent', 'delivered') LIMIT 1").get(invoiceId));
 
 /** `keepDeliveries`: a corrected copy takes the delivery notes over. */
-export function voidInvoice(businessId: string, userId: string, invoiceId: string, options: { reason?: string; keepDeliveries?: boolean } = {}) {
+export function voidInvoice(businessId: string, userId: string, invoiceId: string, options: { reason?: string; keepDeliveries?: boolean; /** When it leaves the books (void-day-service.ts); on its own day by itself, which must be open. */ day?: string } = {}) {
   assertMutationPermission(businessId, userId, "sales", "delete");
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
@@ -1570,14 +1585,16 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   if (deliveryBlock) throw new Error(deliveryBlock.message);
   const now = new Date().toISOString();
   let released: Delivery[] = [];
+  let takenOut = "";
   context.sqlite.transaction(() => {
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "void", { businessId, userId });
-    assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void");
-    assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate);
+    const source = { type: "sales_invoice", id: invoiceId, date: invoice.invoiceDate, taxDate: invoice.taxDate };
+    const day = chosenVoidDay(context.sqlite, source, laterOf(options.day, earliestInvoiceVoid(context.sqlite, "sales", source)));
     const due = overdueVatReturn(context.sqlite, invoice.taxDate, getBusinessTodayIso());
     if (due) throw new Error(`The VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed. Use ${REFUND_OR_CANCEL} on ${invoice.invoiceNumber} for a credit note.`);
     keepVersion(context.sqlite, { type: "sales_invoice", id: invoiceId, action: "voided", reason: options.reason });
-    removePosting(context.sqlite, "sales_invoice", invoiceId);
+    takeOutOfBooks(context.sqlite, source, day);
+    takenOut = onDayText(day);
     context.sqlite
       .prepare("UPDATE sales_invoices SET document_status = 'void', voided_at = ?, void_reason = ?, updated_at = ? WHERE id = ?")
       .run(now, options.reason?.trim() || null, now, invoiceId);
@@ -1596,7 +1613,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     entityType: "sales_invoice",
     entityId: invoiceId,
     entityNumber: invoice.invoiceNumber,
-    summary: `Voided sales invoice ${invoice.invoiceNumber}${options.reason?.trim() ? ` (${options.reason.trim()})` : ""}`,
+    summary: `Voided sales invoice ${invoice.invoiceNumber}${takenOut}${options.reason?.trim() ? ` (${options.reason.trim()})` : ""}`,
     details: { customerId: invoice.customerId },
   });
   logDeliveries(businessId, userId, SALES_FULFILMENT, released, (note, returnedTo) => (returnedTo ? `Moved ${note} back to sales invoice ${returnedTo} from its voided corrected copy ${invoice.invoiceNumber}` : `Took ${note} off voided sales invoice ${invoice.invoiceNumber}`));
@@ -1702,7 +1719,7 @@ export function revertSalesInvoiceToDraft(businessId: string, userId: string, in
 
 export type { BatchActionResult } from "@/modules/shared/batch";
 import type { BatchActionResult } from "@/modules/shared/batch";
-import { getBusinessTodayIso, minorToDecimalString, formatDate } from "@/core/format";
+import { moneyText, getBusinessTodayIso, minorToDecimalString, formatDate } from "@/core/format";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { linePartInput } from "@/modules/documents/line-part";
