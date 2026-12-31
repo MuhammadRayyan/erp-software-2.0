@@ -9,7 +9,7 @@ import test, { afterEach } from "node:test";
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { getBusinessTodayIso } = await import("../../src/core/format");
+const { formatDate, getBusinessTodayIso } = await import("../../src/core/format");
 const { addDaysIso } = await import("../../src/core/dates");
 const { reconcileBusinessDatabase } = await import("../../src/core/db/reconciliation");
 const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
@@ -31,6 +31,7 @@ const { editQuestionOf } = await import("../../src/modules/documents/edit-questi
 const { correctWithCreditNote, withCreditNote } = await import("../../src/modules/sales-invoices/correct-emailed");
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
 const { suggestMatchesForLines } = await import("../../src/modules/banking/matching-service");
+const { searchBusiness } = await import("../../src/modules/search/search-service");
 const { applyPartyCredit, refundUnusedMoney } = await import("../../src/modules/settlement/party-credit-service");
 const vatPeriods = await import("../../src/modules/tax/vat-period-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
@@ -408,6 +409,8 @@ test("a purchase invoice of a closed month keeps its date and counts on the firs
   pay(s, id, "420", { date: day(-19) });
   // The list has the date on the paper.
   assert.equal(bills.listPurchaseInvoices(b, u, { from: day(-30), to: day(-30) } as never).find((row) => row.id === id)?.invoice_date, day(-30));
+  // The search says the same day as the list.
+  assert.ok(searchBusiness(b, u, String(input.supplierInvoiceNumber)).find((hit) => hit.id === id)?.detail.includes(formatDate(day(-30))));
   // Words and amounts: the day it is booked on stays, also once the month is open again.
   setFinancialLockDate(b, u, null, "test");
   bill({ ...input, reference: "Other", lines: purchase(s, "500").lines }, id, {});
