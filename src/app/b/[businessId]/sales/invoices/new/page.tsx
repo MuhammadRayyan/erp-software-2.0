@@ -1,4 +1,4 @@
-import { startsWithVatInPrices } from "@/modules/tax/tax-settings-service";
+import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { SetupMissing } from "@/components/documents/setup-missing";
 
 
@@ -195,7 +195,7 @@ export default async function NewInvoicePage({
             invoiceDate: today,
             dueDate: due,
             reference: "",
-            amountsIncludeTax: startsWithVatInPrices(businessId, user.id, formDefaults),
+            amountsIncludeTax: pricesIncludeVatByDefault(businessId, user.id, formDefaults),
             ...documentDiscountInputOf(undefined),
             contentSections: [],
             termsSections: defaultTermsSections(termsOptions),
