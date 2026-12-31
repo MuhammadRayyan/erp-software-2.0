@@ -16,6 +16,9 @@ export interface LineColumnsMenuProps {
   onShowLineNumberChange: (show: boolean) => void;
   showDescription: boolean;
   onShowDescriptionChange: (show: boolean) => void;
+  /** Sales documents with accounts on their lines; elsewhere the account always shows. */
+  showAccounts?: boolean;
+  onShowAccountsChange?: (show: boolean) => void;
   /** Left out on documents without discounts. */
   showDiscounts?: boolean;
   onShowDiscountsChange?: (show: boolean) => void;
@@ -34,6 +37,8 @@ export function LineColumnsMenu({
   onShowLineNumberChange,
   showDescription,
   onShowDescriptionChange,
+  showAccounts,
+  onShowAccountsChange,
   showDiscounts,
   onShowDiscountsChange,
   showPrices,
@@ -60,6 +65,7 @@ export function LineColumnsMenu({
           {option("Description", showDescription, onShowDescriptionChange)}
           {onShowPricesChange && showPrices !== undefined ? option("Prices", showPrices, onShowPricesChange) : null}
           {onShowDiscountsChange && showDiscounts !== undefined ? option("Discount", showDiscounts, onShowDiscountsChange) : null}
+          {onShowAccountsChange && showAccounts !== undefined ? option("Account", showAccounts, onShowAccountsChange) : null}
           {onShowLineTaxCodesChange && showLineTaxCodes !== undefined ? option("Tax code", showLineTaxCodes, onShowLineTaxCodesChange) : null}
           {option("Project", showLineProjects, onShowLineProjectsChange)}
         </div>

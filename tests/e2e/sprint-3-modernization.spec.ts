@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { login } from "./helpers/session";
 import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
-import { saveDraftThen } from "./helpers/document-actions";
+import { saveDraftThen, showLineColumn } from "./helpers/document-actions";
 
 type Fixture = {
   businessId: string;
@@ -38,6 +38,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await page.getByLabel("Line 1 description", { exact: true }).fill("Sprint 3 Ergonomics Service");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("2");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("100.00");
+    await showLineColumn(page, "Account");
     await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
     await selectComboboxByIndex(page, page.getByLabel("Default tax", { exact: true }), 2);
 
@@ -60,6 +61,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await expect(taxIncl).toHaveAttribute("aria-checked", "true");
 
     // 3. Combobox Tab inside line grid closes popover and advances focus to next column
+    await showLineColumn(page, "Account");
     const lineAccountTrigger = page.getByLabel("Line 1 sales account", { exact: true });
     await lineAccountTrigger.click();
     await expect(page.locator("[cmdk-root]:visible")).toHaveCount(1);
@@ -118,6 +120,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
       await page.getByLabel("Line 1 description", { exact: true }).fill(desc);
       await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
       await page.getByLabel("Line 1 unit price", { exact: true }).fill(rate);
+      await showLineColumn(page, "Account");
       await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
       await saveDraftThen(page, "Post Invoice");
       await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/sales/invoices/[a-f0-9-]{36}(?:\\?.*)?$`));
@@ -311,6 +314,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await expect(page.getByText("Tax Exempt Line")).toBeVisible();
 
     await page.goto(`/b/${f.secondaryBusinessId}/sales/invoices/new`);
+    await showLineColumn(page, "Account");
     const virtualAccountTrigger = page.getByLabel("Line 1 sales account", { exact: true });
     await virtualAccountTrigger.click();
     const virtualOptionCount = await page.locator("[cmdk-item][data-option-value]").count();
@@ -472,6 +476,7 @@ test.describe("Phase 3 UX Unification", () => {
     await page.getByLabel("Line 1 description", { exact: true }).fill("Phase 3 Split Action Line");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("150.00");
+    await showLineColumn(page, "Account");
     await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
     await selectComboboxByIndex(page, page.getByLabel("Default tax", { exact: true }), 2);
 

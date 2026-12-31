@@ -224,9 +224,14 @@ export function plainAmountMinor(quantity: unknown, price: unknown, minorUnit: n
   return Number.isFinite(amount) ? new Decimal(String(quantity || 0)).times(String(price || 0)).times(10 ** minorUnit).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber() : 0;
 }
 
-/** The optional columns the lines need shown: a line discount, a line project, or lines with different tax codes. */
-export function columnsTheLinesNeed(lines: any[] | null | undefined) {
+/**
+ * The optional columns the lines need shown: a line discount, a line project,
+ * lines with different tax codes, or a sales account that is not the default.
+ * An item posts to its own account, so its line never asks for the column.
+ */
+export function columnsTheLinesNeed(lines: any[] | null | undefined, defaultSalesAccountId?: string) {
   return {
+    accounts: defaultSalesAccountId !== undefined && (lines ?? []).some((l) => l && !l.itemId && (!l.salesAccountId || l.salesAccountId !== defaultSalesAccountId)),
     discounts: (lines ?? []).some((l) => l?.discountType && l?.discountType !== "none"),
     projects: (lines ?? []).some((l) => Boolean(l?.projectId)),
     lineTaxCodes: lineTaxCodeIds(lines).length > 1,
@@ -245,17 +250,27 @@ function PriceHeading({ control }: { control: any }) {
  */
 function LineColumnsAutoReveal({
   control,
+  defaultSalesAccountId,
+  accountRefused,
+  onShowAccountsChange,
   onShowDiscountsChange,
   onShowLineProjectsChange,
   onShowLineTaxCodesChange,
 }: {
   control: any;
+  defaultSalesAccountId?: string;
+  /** A line's account was refused on saving: the message stands in its cell. */
+  accountRefused: boolean;
+  onShowAccountsChange?: (show: boolean) => void;
   onShowDiscountsChange?: (show: boolean) => void;
   onShowLineProjectsChange?: (show: boolean) => void;
   onShowLineTaxCodesChange?: (show: boolean) => void;
 }) {
   const lines = useWatch({ control, name: "lines" }) as any[] | undefined;
-  const needs = columnsTheLinesNeed(lines);
+  const needs = columnsTheLinesNeed(lines, defaultSalesAccountId);
+  useEffect(() => {
+    if (needs.accounts || accountRefused) onShowAccountsChange?.(true);
+  }, [needs.accounts, accountRefused, onShowAccountsChange]);
   useEffect(() => {
     if (needs.discounts) onShowDiscountsChange?.(true);
   }, [needs.discounts, onShowDiscountsChange]);
@@ -271,7 +286,9 @@ function LineColumnsAutoReveal({
 /**
  * Which optional columns the line table shows. Discount and Project start shown
  * when a line uses them; Tax code starts as `lineTaxCodes` (default shown), and
- * shown anyway when the lines' tax codes differ.
+ * shown anyway when the lines' tax codes differ. Account is a choice only on
+ * sales documents (`defaultSalesAccountId` given), where it starts hidden while
+ * every line posts to the default.
  */
 export function useDocumentColumnVisibility(initial?: {
   lineNumber?: boolean;
@@ -279,11 +296,15 @@ export function useDocumentColumnVisibility(initial?: {
   discounts?: boolean;
   projects?: boolean;
   lineTaxCodes?: boolean;
+  defaultSalesAccountId?: string;
   lines?: any[];
 }) {
+  const defaultSalesAccountId = initial?.defaultSalesAccountId;
   const [showLineNumber, setShowLineNumber] = useState(initial?.lineNumber ?? true);
   const [showDescription, setShowDescription] = useState(initial?.description ?? true);
-  const [initialNeeds] = useState(() => columnsTheLinesNeed(initial?.lines));
+  const [initialNeeds] = useState(() => columnsTheLinesNeed(initial?.lines, defaultSalesAccountId));
+  const [showAccounts, setShowAccounts] = useState(initialNeeds.accounts);
+  const accounts = defaultSalesAccountId === undefined ? {} : { showAccounts, onShowAccountsChange: setShowAccounts };
   const [showDiscounts, setShowDiscounts] = useState(() => initial?.discounts ?? initialNeeds.discounts);
   const [showLineProjects, setShowLineProjects] = useState(() => initial?.projects ?? initialNeeds.projects);
   const [showLineTaxCodes, setShowLineTaxCodes] = useState(() => (initial?.lineTaxCodes ?? true) || initialNeeds.lineTaxCodes);
@@ -300,6 +321,8 @@ export function useDocumentColumnVisibility(initial?: {
     showLineTaxCodes,
     setShowLineTaxCodes,
     tableProps: {
+      ...accounts,
+      defaultSalesAccountId,
       showLineNumber,
       onShowLineNumberChange: setShowLineNumber,
       showDescription,
@@ -312,6 +335,7 @@ export function useDocumentColumnVisibility(initial?: {
       onShowLineTaxCodesChange: setShowLineTaxCodes,
     },
     togglesProps: {
+      ...accounts,
       showLineNumber,
       onShowLineNumberChange: setShowLineNumber,
       showDescription,
@@ -375,6 +399,10 @@ export interface DocumentLineTableProps {
   onShowLineNumberChange?: (show: boolean) => void;
   showDescription?: boolean;
   onShowDescriptionChange?: (show: boolean) => void;
+  /** Left out where the account always shows (purchases). */
+  showAccounts?: boolean;
+  onShowAccountsChange?: (show: boolean) => void;
+  defaultSalesAccountId?: string;
   showDiscounts?: boolean;
   onShowDiscountsChange?: (show: boolean) => void;
   showLineProjects?: boolean;
@@ -430,6 +458,9 @@ export function DocumentLineTable({
   held,
   showLineNumber: controlledShowLineNumber,
   showDescription: controlledShowDescription,
+  showAccounts = true,
+  onShowAccountsChange,
+  defaultSalesAccountId,
   showDiscounts: controlledShowDiscounts,
   onShowDiscountsChange,
   showLineProjects: controlledShowLineProjects,
@@ -576,7 +607,7 @@ export function DocumentLineTable({
       cols.push({
         id: "item",
         header: "Item",
-        width: 162,
+        width: 150,
         flex: !showDescription,
         resizable: true,
         isEditable: true,
@@ -760,7 +791,7 @@ export function DocumentLineTable({
       header: accountColumnLabel,
       width: 96,
       resizable: true,
-      isVisible: Boolean(accountFieldName),
+      isVisible: Boolean(accountFieldName) && showAccounts,
       isEditable: true,
       renderCell: ({ index, line, errors: rowErrors, handleKeyDown }) => {
         const lineError = (rowErrors?.lines as any)?.[index];
@@ -1152,6 +1183,7 @@ export function DocumentLineTable({
     plainPrice,
     showDescription,
     showDiscounts,
+    showAccounts,
     accountColumnLabel,
     accountFieldName,
     accountField,
@@ -1181,6 +1213,9 @@ export function DocumentLineTable({
       {control ? (
         <LineColumnsAutoReveal
           control={control}
+          defaultSalesAccountId={defaultSalesAccountId}
+          accountRefused={Array.isArray(errors?.lines) && errors.lines.some((line: any) => line?.[accountField])}
+          onShowAccountsChange={onShowAccountsChange}
           onShowDiscountsChange={onShowDiscountsChange}
           onShowLineProjectsChange={onShowLineProjectsChange}
           onShowLineTaxCodesChange={onShowLineTaxCodesChange}

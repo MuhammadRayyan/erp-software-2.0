@@ -154,6 +154,7 @@ export default async function NewInvoicePage({
           taxDefaults={taxDefaults}
           paymentTerms={paymentTerms}
           salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
+          defaultSalesAccountId={defaultSalesAccount}
           taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
           projects={projects}
           items={items.map(({ id, sku, name, description, salesPriceMinor, salesAccountId }) => ({

@@ -5,7 +5,7 @@ import Database from "better-sqlite3";
 import { generateUaeTrnWithChecksum } from "../../src/modules/tax/trn-validation";
 import { login } from "./helpers/session";
 import { selectComboboxOption, selectComboboxByIndex } from "./helpers/combobox";
-import { saveDraftThen } from "./helpers/document-actions";
+import { saveDraftThen, showLineColumn } from "./helpers/document-actions";
 
 type Fixture = {
   businessId: string;
@@ -154,6 +154,7 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await page.getByLabel("Line 1 description", { exact: true }).fill("Line CF Equipment");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("300.00");
+  await showLineColumn(page, "Account");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
   await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
   await page.getByLabel("Line 1 Serial E2E", { exact: true }).fill("SN-E2E-777");
