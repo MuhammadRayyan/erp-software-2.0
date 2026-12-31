@@ -1,3 +1,4 @@
+import { documentTitle, isDraftNumber, shownNumber } from "@/lib/document-name";
 import { sellerTrnOn } from "@/modules/shared/document-party-snapshot";
 import { canPrint, canonicalDocumentType, isPurchase, type DocumentCapability } from "./document-capabilities";
 import { paidPart } from "@/modules/settlement/closed-rest";
@@ -223,7 +224,10 @@ export function buildDocumentTemplateData(
   const formatDate = documentDates(getBusinessDb(businessId, userId).sqlite);
   let currency = baseCurrency;
   let title = "";
+  /** Our number, by which the file is saved. */
   let number = "";
+  /** What stands on the paper: the supplier's number on his papers. */
+  let printedNumber: string | undefined;
   let partyLabel = "BILL TO";
   let partyName = "";
   let partyAddress: string | undefined = undefined;
@@ -367,6 +371,12 @@ export function buildDocumentTemplateData(
   let customFields: { name: string; value: string }[] = [];
   // The customer's own numbers and our linked documents, printed under the dates.
   const references: NonNullable<DocumentTemplateData["references"]> = [];
+  /** A paper the supplier numbered: his number stands on top, ours below. */
+  const supplierPaper = (theirNumber: unknown) => {
+    if (typeof theirNumber !== "string" || !theirNumber.trim()) return;
+    printedNumber = theirNumber.trim();
+    addReference("Our no.", number);
+  };
   const addReference = (label: string, value: unknown, own = false) => {
     const text = typeof value === "string" ? value.trim() : "";
     if (text) references.push({ label, value: text, ...(own ? { own } : {}) });
@@ -440,8 +450,9 @@ export function buildDocumentTemplateData(
     supplyDateLabel = "Tax date";
     dueLabel = "Due date";
     dueValue = formatDate(record.invoice.dueDate);
-    // The supplier's numbers and our order, under the dates.
-    addReference("Supplier invoice no.", record.invoice.supplierInvoiceNumber);
+    // Our number and our order, under the dates.
+    printedNumber = purchaseDocumentName(record.invoice);
+    addReference("Our no.", ownPurchaseNumber(record.invoice));
     addReference("PO no.", record.order?.orderNumber);
     addReference("Reference", record.invoice.reference);
     foreignDetail = inBase({ rate: record.invoice.exchangeRateToBase, rateSource: { source: record.invoice.exchangeRateSource, date: formatDate(record.invoice.exchangeRateDate) }, baseTotalMinor: record.invoice.baseTotalMinor, baseTaxMinor: record.invoice.baseTotalMinor - record.invoice.baseSubtotalMinor });
@@ -619,7 +630,8 @@ export function buildDocumentTemplateData(
       dueLabel = "Valid until";
       dueValue = formatDate(proforma.expiryDate);
     }
-    addReference(sales ? "Your PO no." : "Supplier pro forma no.", proforma.reference);
+    if (sales) addReference("Your PO no.", proforma.reference);
+    else supplierPaper(proforma.reference);
     if (sales) addOwnReferences(record.links.quote?.number, record.links.order?.number);
     else {
       addReference("Our PO no.", record.links.order?.number);
@@ -680,7 +692,7 @@ export function buildDocumentTemplateData(
     currency = record.quote.currencyCode;
     title = "PURCHASE QUOTE";
     number = record.quote.quoteNumber;
-    addReference("Supplier quote no.", record.quote.reference);
+    supplierPaper(record.quote.reference);
     docSubject = record.quote.subject || undefined;
     status = (record.quote as any).documentStatus;
     partyLabel = "SUPPLIER";
@@ -722,10 +734,11 @@ export function buildDocumentTemplateData(
     partyEmail = party?.email || undefined;
     partyPhone = party?.phone || undefined;
     dateLabel = formatDate(String(header.date));
-    addReference(sales ? "PO no." : "Delivery note no.", header.reference);
+    if (sales) addReference("PO no.", header.reference);
+    else supplierPaper(header.reference);
     if (sales) addOwnReferences(header.quote_number, header.order_number);
     else {
-      addReference("Quote no.", header.quote_number);
+      addReference("Quote no.", header.quote_name);
       addReference("PO no.", header.order_number);
     }
     // It can be on an invoice that is still a draft: a draft number is not printed.
@@ -1075,7 +1088,7 @@ export function buildDocumentTemplateData(
   const data: DocumentTemplateData = {
     ...company,
     invoiceTitle: title,
-    invoiceNumber: number,
+    invoiceNumber: printedNumber ?? shownNumber(number),
     customerLabel: partyLabel,
     customerName: partyName,
     customerAddress: partyAddress,
@@ -1131,7 +1144,7 @@ export function buildDocumentTemplateData(
 
   return {
     data,
-    filename: `${number}.pdf`,
+    filename: `${isDraftNumber(number) ? documentTitle(number, title.toLowerCase()) : number}.pdf`,
     number,
     currency,
     title,

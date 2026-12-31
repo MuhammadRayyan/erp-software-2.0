@@ -1,3 +1,4 @@
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import { getBusinessDb } from "@/core/db/business";
 import { addDaysIso, validIsoDate } from "@/core/dates";
 import { getBusinessTodayIso } from "@/core/format";
@@ -37,13 +38,13 @@ export type TradeFilters = {
 const SIDES = {
   sales: {
     parties: "customers", partyColumn: "customer_id", account: "sales_account_id", profitType: "income",
-    invoice: { source: "sales_invoice", table: "sales_invoices", lines: "sales_invoice_lines", parent: "invoice_id", number: "invoice_number" },
-    note: { source: "sales_credit_note", table: "sales_credit_notes", lines: "sales_credit_note_lines", parent: "credit_note_id", number: "credit_note_number" },
+    invoice: { source: "sales_invoice", table: "sales_invoices", lines: "sales_invoice_lines", parent: "invoice_id", number: "d.invoice_number" },
+    note: { source: "sales_credit_note", table: "sales_credit_notes", lines: "sales_credit_note_lines", parent: "credit_note_id", number: "d.credit_note_number" },
   },
   purchases: {
     parties: "suppliers", partyColumn: "supplier_id", account: "expense_account_id", profitType: "expense",
-    invoice: { source: "purchase_invoice", table: "purchase_invoices", lines: "purchase_invoice_lines", parent: "purchase_invoice_id", number: "internal_number" },
-    note: { source: "debit_note", table: "debit_notes", lines: "debit_note_lines", parent: "debit_note_id", number: "debit_note_number" },
+    invoice: { source: "purchase_invoice", table: "purchase_invoices", lines: "purchase_invoice_lines", parent: "purchase_invoice_id", number: purchaseDocumentNameSql("d") },
+    note: { source: "debit_note", table: "debit_notes", lines: "debit_note_lines", parent: "debit_note_id", number: "d.debit_note_number" },
   },
 } as const;
 
@@ -81,7 +82,7 @@ export function listTradeLines(businessId: string, userId: string, side: TradeSi
   const lines = (["invoice", "note"] as const).flatMap((kind) => {
     const doc = config[kind];
     const rows = sqlite.prepare(`
-      SELECT je.id AS entryId, je.entry_number AS entryNumber, je.date, je.source_type AS sourceType, d.id AS documentId, d.${doc.number} AS number, l.id AS lineId,
+      SELECT je.id AS entryId, je.entry_number AS entryNumber, je.date, je.source_type AS sourceType, d.id AS documentId, ${doc.number} AS number, l.id AS lineId,
         ${doc.source === "sales_invoice" ? "d.sales_order_id" : "NULL"} AS orderId,
         p.id AS partyId, p.name AS partyName, i.id AS itemId, i.name AS itemName, i.sku,
         (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unitName,

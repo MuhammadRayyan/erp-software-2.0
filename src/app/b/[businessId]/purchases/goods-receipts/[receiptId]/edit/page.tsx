@@ -1,3 +1,4 @@
+import { supplierPaperName } from "@/modules/documents/record-names";
 import { TOLD_NOTHING } from "@/modules/documents/engine/job-documents";
 import { recordVersion } from "@/modules/shared/record-version";
 import { notFound } from "next/navigation";
@@ -15,7 +16,7 @@ export default async function EditGoodsReceiptPage({ params }: { params: Promise
   const record = getGoodsReceipt(businessId, user.id, receiptId);
   if (!record || record.receipt.document_status === "void") notFound();
   const initial = { ...goodsReceiptToInput(record), version: recordVersion(businessId, user.id, "goods_receipts", receiptId), known: TOLD_NOTHING };
-  const number = String(record.receipt.receipt_number);
+  const number = supplierPaperName({ reference: record.receipt.reference as string | null, number: String(record.receipt.receipt_number) });
   return (
     <div className="page-container">
       <Breadcrumbs

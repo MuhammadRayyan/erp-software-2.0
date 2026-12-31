@@ -1,3 +1,4 @@
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import Link from "@/components/ui/link";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney } from "@/core/format";
@@ -14,15 +15,14 @@ export function RelatedPurchaseInvoices({ businessId, rows, showOrder = false }:
   return (
     <DetailsSection title={showOrder ? "Invoices" : "Related purchase invoices"} hidden={!rows.length}>
       <DetailsTable className="data-table min-w-table-lg">
-        <thead><tr><th>Invoice</th>{showOrder ? <th>Order</th> : null}<th>Supplier invoice no.</th><th>Date</th><th>Status</th>{showOrder ? null : <th className="text-right!">Excl. VAT</th>}<th className="text-right!">Total</th><th className="text-right!">Balance due</th></tr></thead>
+        <thead><tr><th>Invoice</th>{showOrder ? <th>Order</th> : null}<th>Date</th><th>Status</th>{showOrder ? null : <th className="text-right!">Excl. VAT</th>}<th className="text-right!">Total</th><th className="text-right!">Balance due</th></tr></thead>
         <tbody>
           {rows.map((invoice) => (
             <tr key={invoice.id}>
-              <td><Link href={`/b/${businessId}/purchases/invoices/${invoice.id}`} className="tabular font-medium text-primary hover:underline">{invoice.internal_number}</Link></td>
+              <td><Link href={`/b/${businessId}/purchases/invoices/${invoice.id}`} className="tabular font-medium text-primary hover:underline">{purchaseDocumentName({ supplierInvoiceNumber: invoice.supplier_invoice_number, internalNumber: invoice.internal_number })}</Link></td>
               {showOrder ? (
                 <td>{invoice.order_id && invoice.order_number ? <Link href={`/b/${businessId}/purchases/orders/${invoice.order_id}`} className="tabular text-primary hover:underline">{invoice.order_number}</Link> : "—"}</td>
               ) : null}
-              <td className="tabular">{invoice.supplier_invoice_number}</td>
               <td>{formatDate(invoice.invoice_date)}</td>
               <td><StatusBadge status={invoice.payment_status ?? invoice.document_status} /></td>
               {showOrder ? null : <td className="money text-right">{formatMoney(invoice.subtotal_minor, invoice.currency_code)}</td>}

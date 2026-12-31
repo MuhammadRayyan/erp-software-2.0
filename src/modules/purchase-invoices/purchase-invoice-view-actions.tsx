@@ -18,9 +18,10 @@ import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 
 export function PurchaseInvoiceViewActions({
-  businessId, invoiceId, internalNumber, documentStatus, balanceMinor, journalEntryId, reversalJournalEntryId, cancelledState, canAddDeliveries, goodsToReceive
+  businessId, invoiceId, name, documentStatus, balanceMinor, journalEntryId, reversalJournalEntryId, cancelledState, canAddDeliveries, goodsToReceive
 }: {
-  businessId: string; invoiceId: string; internalNumber: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; journalEntryId: string | null; reversalJournalEntryId?: string | null;
+  businessId: string; invoiceId: string; /** What it is called: the supplier's number, or ours. */
+  name: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; journalEntryId: string | null; reversalJournalEntryId?: string | null;
   /** Whether debit notes cancel it in full already, and whether it has its corrected copy. */
   cancelledState: "live" | "cancelled" | "corrected";
   /** Goods receipts can be put on it. */
@@ -52,7 +53,7 @@ export function PurchaseInvoiceViewActions({
   return (
     <>
     <DocumentViewActions
-      documentNumber={internalNumber}
+      documentNumber={name}
       // A paid bill can still be corrected (as a sales invoice can); the service refuses lowering it below what was paid.
       editHref={has("edit") && live ? `${page(invoiceId)}/edit` : undefined}
       pdfHref={`/api/businesses/${businessId}/documents/purchase-invoice/${invoiceId}/pdf`}
@@ -104,7 +105,7 @@ export function PurchaseInvoiceViewActions({
       }
       moreEndings={showCancel ? <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> {CANCEL_OR_CORRECT}</DropdownMenuItem> : undefined}
     />
-    {cancelOpen && <CancelOrCorrectDialog businessId={businessId} side="purchases" invoiceId={invoiceId} invoiceNumber={internalNumber} onClose={() => setCancelOpen(false)} />}
+    {cancelOpen && <CancelOrCorrectDialog businessId={businessId} side="purchases" invoiceId={invoiceId} invoiceNumber={name} onClose={() => setCancelOpen(false)} />}
     {addDeliveriesOpen && <AddDeliveriesDialog businessId={businessId} kind="goods-receipt" invoiceId={invoiceId} onClose={() => setAddDeliveriesOpen(false)} />}
     {showRecordPayment ? (
       <RecordPaymentSheet businessId={businessId} kind="payment" documentId={invoiceId} open={paymentOpen} onOpenChange={setPaymentOpen} />

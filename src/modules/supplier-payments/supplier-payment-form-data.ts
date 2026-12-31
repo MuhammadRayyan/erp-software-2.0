@@ -1,4 +1,5 @@
 import "server-only";
+import { ownPurchaseNumber, purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { paidPart } from "@/modules/settlement/closed-rest";
 import { listHeldCheques } from "@/modules/banking/invoice-cheques";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
@@ -26,7 +27,7 @@ export function getSupplierPaymentFormData(businessId: string, userId: string, b
     suppliers: listAllSuppliers(businessId, userId).map(({ id, name, isActive }) => ({ id, name, isActive })),
     invoices: invoices.map((invoice) => ({
       id: invoice.id,
-      internalNumber: invoice.internal_number,
+      name: purchaseDocumentName({ supplierInvoiceNumber: invoice.supplier_invoice_number, internalNumber: invoice.internal_number }),
       supplierId: invoice.supplier_id,
       invoiceDate: invoice.invoice_date,
       dueDate: invoice.due_date,
@@ -34,7 +35,7 @@ export function getSupplierPaymentFormData(businessId: string, userId: string, b
       balanceMinor: invoice.balanceMinor,
       currencyCode: invoice.currency_code,
       minorUnit: minorUnitOf(invoice.currency_code),
-      note: [invoice.supplier_invoice_number ? `Supplier inv. ${invoice.supplier_invoice_number}` : "", invoice.order_number ?? ""].filter(Boolean).join(" · ") || undefined,
+      note: [ownPurchaseNumber({ supplierInvoiceNumber: invoice.supplier_invoice_number, internalNumber: invoice.internal_number }) ?? "", invoice.order_number ?? ""].filter(Boolean).join(" · ") || undefined,
       cheques: cheques.get(invoice.id),
     })),
     formExtras: getDocumentFormExtras(businessId, userId, "supplier-payment", payment?.id),

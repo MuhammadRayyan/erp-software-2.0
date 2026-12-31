@@ -1,3 +1,4 @@
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import type Database from "better-sqlite3";
 import { validIsoDate } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
@@ -61,7 +62,7 @@ const REFERENCE = `COALESCE(${typed("r.reference", "sp.reference", "cr.reference
 const DESCRIPTION = `CASE
   WHEN ${IS_PAYROLL} OR e.doc_type = 'opening_balance' THEN NULL
   WHEN r.id IS NOT NULL THEN COALESCE(${typed("r.description")}, (SELECT GROUP_CONCAT(i.invoice_number, ', ') FROM receipt_allocations a INNER JOIN sales_invoices i ON i.id = a.sales_invoice_id WHERE a.receipt_id = r.id))
-  WHEN sp.id IS NOT NULL THEN COALESCE(${typed("sp.description")}, (SELECT GROUP_CONCAT(i.internal_number, ', ') FROM supplier_payment_allocations a INNER JOIN purchase_invoices i ON i.id = a.purchase_invoice_id WHERE a.payment_id = sp.id))
+  WHEN sp.id IS NOT NULL THEN COALESCE(${typed("sp.description")}, (SELECT GROUP_CONCAT(${purchaseDocumentNameSql("i")}, ', ') FROM supplier_payment_allocations a INNER JOIN purchase_invoices i ON i.id = a.purchase_invoice_id WHERE a.payment_id = sp.id))
   WHEN cr.id IS NOT NULL THEN ${typed("cr.description")}
   WHEN sr.id IS NOT NULL THEN ${typed("sr.description")}
   WHEN bt.id IS NOT NULL THEN ${typed("bt.description")}

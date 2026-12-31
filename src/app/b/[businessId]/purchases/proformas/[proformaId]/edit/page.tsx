@@ -1,3 +1,4 @@
+import { supplierPaperName } from "@/modules/documents/record-names";
 import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { notFound } from "next/navigation";
@@ -37,7 +38,7 @@ export default async function EditPurchaseProformaPage({ params }: { params: Pro
   const minorUnit = currencySettings.currencies.find((entry) => entry.code === proforma.currencyCode)?.minor_unit ?? 2;
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: "Supplier pro formas", href: `/b/${businessId}/purchases/proformas` }, { label: proforma.proformaNumber, href }, { label: "Edit" }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: "Supplier pro formas", href: `/b/${businessId}/purchases/proformas` }, { label: supplierPaperName({ reference: proforma.reference, number: proforma.proformaNumber }), href }, { label: "Edit" }]} />
       <PageHeader title="Edit supplier pro forma" />
       <PurchaseProformaForm
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-proforma", proformaId)}

@@ -13,7 +13,8 @@ const CONFIG: StockDocumentTableConfig = {
   partyParam: "supplierId",
   plural: "goods receipts",
   dateLabel: "Receipt",
-  referenceLabel: "Supplier delivery note no.",
+  referenceLabel: "Our no.",
+  referenceHidden: true,
 };
 
 export function GoodsReceiptTable(props: StockDocumentTableProps) {

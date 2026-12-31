@@ -1,3 +1,6 @@
+import { supplierPaperTab } from "@/modules/attachments/supplier-paper-tab";
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
+import { supplierPaperName } from "@/modules/documents/record-names";
 import { RelatedDocuments } from "@/components/documents/related-documents";
 import { listQuoteDeliveries } from "@/modules/documents/quote-deliveries";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
@@ -71,11 +74,12 @@ export default async function PurchaseQuoteViewPage({ params }: {
     : [];
   const invoiceRows = listPurchaseQuoteInvoices(businessId, user.id, quoteId);
   const deliveries = listQuoteDeliveries(businessId, user.id, "purchases", quoteId);
+  const name = supplierPaperName({ reference: quote.reference, number: quote.quoteNumber });
   const flowSteps: (FlowStep | null)[] = [
     {
       key: "quote",
       label: "Purchase quote",
-      documentNumber: quote.quoteNumber,
+      documentNumber: name,
       state: "current",
     },
     linkedDocumentsFlowStep(
@@ -85,7 +89,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
     proformaFlowStep(proformas, "purchases", businessId, formatMoney),
     goodsFlowStep(deliveries.map((note) => ({ ...note, href: `/b/${businessId}/purchases/goods-receipts/${note.id}` })), { kind: "receipt", complete: null }),
     linkedDocumentsFlowStep(
-      invoiceRows.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, href: `/b/${businessId}/purchases/invoices/${invoice.id}`, status: invoice.payment_status ?? invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+      invoiceRows.map((invoice) => ({ id: invoice.id, number: purchaseDocumentName({ supplierInvoiceNumber: invoice.supplier_invoice_number, internalNumber: invoice.internal_number }), href: `/b/${businessId}/purchases/invoices/${invoice.id}`, status: invoice.payment_status ?? invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
       { key: "invoice", label: "Purchase invoice", many: "invoices" },
     ),
   ];
@@ -96,7 +100,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
         businessId={businessId}
         items={[
           { label: "Purchase quotes", href: `/b/${businessId}/purchases/quotes` },
-          { label: quote.quoteNumber },
+          { label: name },
         ]}
       />
 
@@ -104,7 +108,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
 
       <PageHeader
         stacked
-        title={quote.quoteNumber}
+        title={name}
         titleClassName="tabular"
         badges={<>
           <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/purchases/quotes`} revisions={revisions} />
@@ -129,7 +133,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
         <PurchaseQuoteViewActions
           businessId={businessId}
           quoteId={quote.id}
-          quoteNumber={quote.quoteNumber}
+          quoteNumber={name}
           documentStatus={quote.documentStatus}
           emailDefaults={emailDefaults}
           hasOrders={record.linkedOrders.length > 0}
@@ -143,7 +147,8 @@ export default async function PurchaseQuoteViewPage({ params }: {
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
-        documentNumber={quote.quoteNumber}
+        documentNumber={name}
+        leadTab={supplierPaperTab(businessId, user.id, "purchase_quote", quoteId)}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_quote", quoteId)}
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>

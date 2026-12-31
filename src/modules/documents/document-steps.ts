@@ -210,9 +210,9 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
     },
   },
   "purchase-proforma": {
-    path: "/purchases/proformas", module: "purchases", offers: PROFORMA_OFFERS,
+    path: "/purchases/proformas", module: "purchases", offers: { ...PROFORMA_OFFERS, sent: ["edit", "pdf", "invoice", "duplicate", "cancel"] },
     steps: {
-      edit, email, pdf,
+      edit, pdf,
       issue: issue("Record pro forma", "Supplier pro forma recorded", issuePurchaseProformaAction),
       invoice: purchaseInvoice("proformaId"), duplicate: duplicate(duplicatePurchaseProformaAction),
       reopen: reopen("supplier pro forma", reopenPurchaseProformaAction), cancel: cancel("Cancel pro forma", "supplier pro forma", cancelPurchaseProformaAction),

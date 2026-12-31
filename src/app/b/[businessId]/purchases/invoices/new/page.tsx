@@ -213,7 +213,7 @@ export default async function NewPurchaseInvoicePage({
                 exchangeRateToBase: billIsBase ? "1" : "",
                 exchangeRateDate: billIsBase ? bill.invoiceDate : "",
                 exchangeRateSource: (billIsBase ? "Base" : "") as never,
-                reference: bill.reference,
+                reference: "",
                 purchaseOrderId: bill.purchaseOrderId,
                 amountsIncludeTax: bill.amountsIncludeTax,
                 documentDiscountType: bill.documentDiscountType,

@@ -1,3 +1,5 @@
+import { supplierPaperNameSql } from "@/modules/documents/record-names";
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import { carryLineFields, lineFieldsOf } from "@/modules/custom-fields/carry-custom-fields";
 import "server-only";
 
@@ -42,9 +44,9 @@ const SOURCES: Record<StockDocumentKind, { party: string; quote: SourceTable; or
   },
   "goods-receipt": {
     party: "supplier_id",
-    quote: { table: "purchase_quotes", number: "quote_number", date: "quote_date", status: "document_status", linkable: ["draft", "sent", "accepted"], revised: true },
+    quote: { table: "purchase_quotes", number: supplierPaperNameSql("purchase_quotes", "quote_number"), date: "quote_date", status: "document_status", linkable: ["draft", "sent", "accepted"], revised: true },
     order: { table: "purchase_orders", number: "order_number", date: "date", status: "status", linkable: ["issued", "closed"] },
-    invoice: { table: "purchase_invoices", number: "internal_number", date: "invoice_date", status: "document_status", linkable: ["posted"] },
+    invoice: { table: "purchase_invoices", number: purchaseDocumentNameSql("purchase_invoices"), date: "invoice_date", status: "document_status", linkable: ["posted"] },
   },
 };
 

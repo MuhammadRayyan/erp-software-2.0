@@ -1,4 +1,5 @@
 import "server-only";
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { getBusinessDb } from "@/core/db/business";
 import { moneyAccounts, startingAccount } from "./money-accounts";
 import { listCustomers } from "@/modules/customers/customer-service";
@@ -19,7 +20,7 @@ export function loadChequeFormOptions(businessId: string, userId: string, kept?:
       .map((i) => ({ id: i.id, number: i.invoiceNumber, direction: "receivable" as const, partyId: i.customerId, currencyCode: i.currencyCode, balanceMinor: i.balanceMinor })),
     ...listPurchaseInvoices(businessId, userId, { status: "payment:open" })
       .filter((i) => i.document_status === "posted" && i.balanceMinor > 0)
-      .map((i) => ({ id: i.id, number: i.internal_number, direction: "payable" as const, partyId: i.supplier_id, currencyCode: i.currency_code, balanceMinor: i.balanceMinor })),
+      .map((i) => ({ id: i.id, number: purchaseDocumentName({ supplierInvoiceNumber: i.supplier_invoice_number, internalNumber: i.internal_number }), direction: "payable" as const, partyId: i.supplier_id, currencyCode: i.currency_code, balanceMinor: i.balanceMinor })),
   ];
   return {
     bankAccounts,

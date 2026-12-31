@@ -11,7 +11,7 @@ const CONFIG: TradeDocumentTableConfig = {
   noun: "quote",
   listName: "purchase quotes",
   expectedDateLabel: "Valid until",
-  referenceLabel: "Supplier quote no.",
+  referenceLabel: "Our no.",
   statusColumnId: "documentStatus",
   statusOptions: [
     { value: "draft", label: "Draft" },

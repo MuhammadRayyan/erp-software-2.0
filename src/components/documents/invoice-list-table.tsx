@@ -1,5 +1,6 @@
 "use client";
 
+import { shownNumber } from "@/lib/document-name";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { PartyLink } from "@/components/documents/party-link";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
@@ -53,7 +54,7 @@ export type InvoiceListRow = {
   partyId: string;
   partyName: string;
   partyEmail?: string | null;
-  /** The supplier's own invoice number (purchase bills only). */
+  /** Our own number (purchase bills only, which are named by the supplier's). */
   reference?: string;
   /** The sales or purchase order the invoice is part of. */
   orderId?: string | null;
@@ -214,7 +215,7 @@ export function InvoiceListTable({
   const csvColumns = useMemo((): CsvColumn<InvoiceListRow>[] => {
     const { reference, order } = config.columns;
     return [
-      { header: `${config.noun.title} Number`, accessorKey: "number" },
+      { header: `${config.noun.title} Number`, accessorFn: (r) => shownNumber(r.number) },
       { header: PartyLabel, accessorKey: "partyName" },
       ...(reference ? [{ header: reference.csvHeader, accessorKey: "reference" }] : []),
       ...(order ? [{ header: order.csvHeader, accessorFn: (r: InvoiceListRow) => r.orderNumber ?? "" }] : []),
@@ -257,7 +258,7 @@ export function InvoiceListTable({
         enableHiding: false,
         cell: ({ row }: any) => (
           <Link href={`${listHref}/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
-            {row.original.number}
+            {shownNumber(row.original.number)}
           </Link>
         ),
       },

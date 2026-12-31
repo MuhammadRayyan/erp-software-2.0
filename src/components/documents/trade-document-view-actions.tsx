@@ -32,7 +32,8 @@ export function TradeDocumentViewActions({
   status: string;
   without?: readonly (StepName | false)[];
   also?: readonly (StepName | false)[];
-  emailDefaults: DocumentEmailDefaults;
+  /** Without it nothing is sent: the supplier's own paper. */
+  emailDefaults?: DocumentEmailDefaults;
   /** Said when cancelling, before what cancelling means: what was delivered on it. */
   cancelText?: string;
   /** Orders: what was made from it holds it, so it is completed instead, or a draft goes first. */
@@ -124,7 +125,7 @@ export function TradeDocumentViewActions({
         extraPrimaryActions={buttons.length ? <>{buttons}</> : undefined}
         hint={hintOf(status)}
       />
-      <DocumentEmailDialog
+      {emailDefaults && <DocumentEmailDialog
         open={emailOpen}
         onOpenChange={setEmailOpen}
         businessId={businessId}
@@ -133,7 +134,7 @@ export function TradeDocumentViewActions({
         documentNumber={documentNumber}
         defaults={emailDefaults}
         pdfAvailable
-      />
+      />}
     </>
   );
 }
