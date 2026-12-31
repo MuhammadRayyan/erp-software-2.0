@@ -65,7 +65,7 @@ test.describe("Refund or cancel", () => {
     await shot(page, "cancel-unpaid");
     const question = dialog.getByRole("radiogroup", { name: "Does the customer have this invoice?" }).or(dialog.getByRole("group", { name: "Does the customer have this invoice?" }));
     await question.getByText("Yes", { exact: true }).click();
-    await expect(dialog).toContainText("A credit note for the full AED 1,050.00 is issued today.");
+    await expect(dialog).toContainText("A credit note for the full AED 1,050.00 is issued.");
     await dialog.getByLabel("Reason").fill("");
     await dialog.getByRole("button", { name: "Issue credit note" }).click();
     await expect(dialog.getByText("Enter a reason.")).toBeVisible();

@@ -126,8 +126,8 @@ test("sales, both ways open: asked whether the customer has it; emailed says yes
   const n = nr(id);
   assert.deepEqual(plan("sales", id).question, { yes: false });
   assert.deepEqual(offered("sales", id), ["cancel:void", "cancel:note", "copy:void", "copy:note"]);
-  assert.deepEqual(outcome("sales", id, "cancel", "void"), { choice: "cancel", way: "void", lines: [`${n} is voided. It stays in the list and no longer counts.`], blocked: null, freedMinor: 0, reasonRequired: false });
-  assert.deepEqual(outcome("sales", id, "cancel", "note"), { choice: "cancel", way: "note", lines: ["A credit note for the full AED 105.00 is issued today."], blocked: null, freedMinor: 0, reasonRequired: true });
+  assert.deepEqual(outcome("sales", id, "cancel", "void"), { choice: "cancel", way: "void", lines: [`${n} is voided. It stays in the list and no longer counts.`], blocked: null, freedMinor: 0, day: { day: today, earliest: today, latest: today }, reasonRequired: false });
+  assert.deepEqual(outcome("sales", id, "cancel", "note"), { choice: "cancel", way: "note", lines: ["A credit note for the full AED 105.00 is issued."], blocked: null, freedMinor: 0, day: { day: today, earliest: today, latest: today }, reasonRequired: true });
   assert.deepEqual(outcome("sales", id, "copy", "void")!.lines, [`${n} is voided. It stays in the list and no longer counts.`, "A draft copy with a new number opens for you to correct and post."]);
 
   const mail = sqlite.prepare("INSERT INTO sent_emails (id, message_id, from_address, to_addresses, subject, body_html, body_text, status, related_entity_type, related_entity_id, created_by, created_at) VALUES (?, 'm', 'a@b.c', 'd@e.f', 's', '', '', ?, 'sales_invoice', ?, ?, ?)");
@@ -149,7 +149,7 @@ test("sales, paid in part: credit note only, the money becomes customer credit a
   const receiptId = receipt(id, "40.00");
   assert.equal(plan("sales", id).question, null, "one way only, so nothing is asked");
   const full = `AED ${(total / 100).toFixed(2)}`;
-  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full ${full} is issued today. ${nr(id)} can't be voided, because receipts or credit are applied to it.`]);
+  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full ${full} is issued. ${nr(id)} can't be voided, because receipts or credit are applied to it.`]);
   assert.equal(outcome("sales", id, "cancel", "note")!.freedMinor, 4_000);
   assert.equal(outcome("sales", id, "copy", "note")!.lines.at(-1), "The AED 40.00 already paid moves to it when you post it.");
 
@@ -221,7 +221,7 @@ test("notes on it already: a draft goes first, and after a part credit the rest 
   creditNotes.deleteCreditNote(b, u, draft);
   const part = credit("10", "post");
   assert.deepEqual([plan("sales", id).question, offered("sales", id)], [null, ["cancel:note", "copy:note"]], "the customer has the first note, so nothing is voided");
-  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the rest, AED 94.50, is issued today. Credit note ${nr(part)} for AED 10.50 stays.`]);
+  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the rest, AED 94.50, is issued. Credit note ${nr(part)} for AED 10.50 stays.`]);
   assert.deepEqual(outcome("sales", id, "cancel", "note")!.links, [{ number: nr(part), path: `sales/credit-notes/${part}` }]);
   const { noteId } = run("sales", id, "cancel", "note", "Not needed");
   assert.equal(pluck("SELECT total_minor FROM sales_credit_notes WHERE id = ?", noteId), 9_450);
@@ -362,7 +362,7 @@ approvalTest("settled by credit alone: nobody says money was received; receipts 
   const credited = creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: other, date: today, taxDate: today, currencyCode: "AED", lines: priced([{ ...work, unitPrice: "50" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
   const id = invoice();
   applyPartyCredit(b, u, "customer", { sourceKind: "note", sourceId: credited, documentId: id, amount: "52.50" });
-  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full AED 105.00 is issued today. ${nr(id)} can't be voided, because receipts or credit are applied to it.`]);
+  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full AED 105.00 is issued. ${nr(id)} can't be voided, because receipts or credit are applied to it.`]);
   assert.equal(outcome("sales", id, "cancel", "note")!.freedMinor, 5_250);
 
   const bound = (await createAndAddBusinessUser(b, u, { name: "Cashier", email: "cashier@cancel.test", password: "password123", role: "standard", capabilities: { sales: ["view", "create", "edit", "post"], purchases: ["view", "create", "edit", "post"] }, requiresApproval: true } as never)).userId;

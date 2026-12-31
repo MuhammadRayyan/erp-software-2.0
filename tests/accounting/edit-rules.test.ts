@@ -132,7 +132,7 @@ test("one that moved stock in the closed month stays as it is, and its form says
   assert.deepEqual([pluck("SELECT reference FROM goods_receipts WHERE id = ?", receipt), ledger()], ["R-7", before], "its wording is in no ledger");
   assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), date: today }, "post", receipt), /Books are closed/);
   assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), updatesStock: false }, "post", receipt), /Books are closed/, "nor is its stock taken back");
-  assert.throws(() => goods.voidGoodsReceipt(b, u, receipt), /Books are closed/);
+  assert.throws(() => goods.voidGoodsReceipt(b, u, receipt, { day: old }), /Books are closed/);
   assert.throws(() => deliveries.saveDeliveryNote(b, u, { customerId, date: old, locationId: location, updatesStock: true, lines: [{ itemId: item, description: "Valve", quantity: "1" }] } as never, "post"), /Books are closed/);
 });
 

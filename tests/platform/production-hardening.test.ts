@@ -83,7 +83,10 @@ test("Production hardening: permissions, financial state, recovery and startup",
   await suite.test("create-only users can save drafts but cannot edit, duplicate-post or post", () => {
     const id = createInvoice(businessId, creator, invoiceInput, "draft");
     assert.throws(() => createInvoice(businessId, creator, invoiceInput, "post"), /PERMISSION_DENIED/);
-    assert.throws(() => updateInvoice(businessId, creator, id, invoiceInput, "draft"), /PERMISSION_DENIED/);
+    // A draft of his own is his to change; anybody else's is not.
+    updateInvoice(businessId, creator, id, invoiceInput, "draft");
+    const other = createInvoice(businessId, admin, invoiceInput, "draft");
+    assert.throws(() => updateInvoice(businessId, creator, other, invoiceInput, "draft"), /PERMISSION_DENIED/);
     assert.throws(() => postInvoice(businessId, creator, id), /PERMISSION_DENIED/);
     assert.ok(duplicateInvoice(businessId, creator, id));
     assert.throws(() => assertSavePermission(businessId, admin, "sales", undefined, "posted"), /Invalid/);
