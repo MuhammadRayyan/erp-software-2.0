@@ -1,6 +1,7 @@
 import { versionInput } from "@/modules/shared/record-version-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
+import { documentLines } from "@/modules/documents/document-lines";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
   itemIdField,
@@ -39,7 +40,7 @@ export const purchaseOrderInputSchema = z.object({
   purchaseQuoteId: z.string().optional().default(""),
   notes: z.string().trim().max(1_000).optional().default(""),
   terms: z.string().trim().max(10_000).optional().default(""),
-  lines: z.array(purchaseOrderLineSchema).min(1, "Add at least one line").max(100),
+  lines: documentLines(purchaseOrderLineSchema),
 });
 
 export type PurchaseOrderInput = z.input<typeof purchaseOrderInputSchema>;

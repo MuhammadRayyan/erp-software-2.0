@@ -1,3 +1,4 @@
+import { assertHasLines } from "@/modules/documents/document-lines";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
@@ -265,6 +266,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   const context = getBusinessDb(businessId, userId);
   const existingNote = noteId ? context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get() : undefined;
   const posted = existingNote?.documentStatus === "posted";
+  if (posted || intent === "post") assertHasLines(data.lines);
   if (posted && existingNote.sourceInvoiceId !== data.sourceInvoiceId) assertNoteEditable(context.sqlite, SALES_NOTES, editedNote(existingNote), { posting: "none", invoiceId: data.sourceInvoiceId, partyChanged: false, dateChanged: false, totalMinor: existingNote.totalMinor });
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, data.sourceInvoiceId)).get();
   if (!invoice || invoice.documentStatus !== "posted" || invoice.customerId !== data.customerId) throw new Error("Choose a posted invoice belonging to this customer.");

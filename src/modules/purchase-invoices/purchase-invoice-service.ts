@@ -1,3 +1,4 @@
+import { assertHasLines } from "@/modules/documents/document-lines";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { LinkedError } from "@/lib/document-links";
@@ -582,6 +583,7 @@ export function savePurchaseInvoice(
   const currentHeader = invoiceId
     ? context.db.select().from(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).get()
     : undefined;
+  if (intent !== "draft" || currentHeader?.documentStatus === "posted") assertHasLines(data.lines);
   // The posted bill itself, or for a corrected copy the one it replaces: what that uses may be inactive since.
   const posted = postedVersionOf(context.sqlite, currentHeader?.documentStatus === "posted" ? invoiceId : currentHeader ? currentHeader.replacesInvoiceId : options?.replacesInvoiceId);
   const kept = keptRecords(context.sqlite, [

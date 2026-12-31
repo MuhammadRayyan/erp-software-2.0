@@ -1,3 +1,4 @@
+import { assertHasLines } from "@/modules/documents/document-lines";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
@@ -779,6 +780,7 @@ export function createInvoice(
 ) {
   assertSavePermission(businessId, userId, "sales", undefined, "draft");
   const data = invoiceInputSchema.parse(input);
+  if (intent !== "draft") assertHasLines(data.lines);
   const context = getBusinessDb(businessId, userId);
   const customer = context.db.select().from(customers).where(eq(customers.id, data.customerId)).get();
   if (!customer) throw new Error("Customer not found.");
@@ -1181,6 +1183,7 @@ export function updateInvoice(
   const shouldSubmitApproval =
     !shouldPost &&
     (intent === "submit_approval" || (intent === "post" && approvalEval.requiresApproval));
+  if (shouldPost || shouldSubmitApproval) assertHasLines(data.lines);
 
   // The invoice keeps its number, except that a draft reference is replaced by
   // the next fiscal number when the invoice is posted (D1).
