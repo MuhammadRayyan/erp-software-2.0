@@ -65,7 +65,7 @@ import {
   type InvoiceListSummary,
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
-import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, getCurrency, partyStartCurrency } from "@/modules/currency/currency";
 import { typedRateNote } from "@/modules/currency/rates";
 import { correctedCopyRate, moveToRate, rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
@@ -741,8 +741,8 @@ function postedVersionOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], inv
 }
 
 /** What the saved invoice, and the documents it is made from, use already. */
-const keptOf = (sqlite: ReturnType<typeof getBusinessDb>["sqlite"], data: { salesOrderId?: string; quoteId?: string; deliveryNoteId?: string; salesProformaId?: string }, invoiceId?: string) =>
-  keptRecords(sqlite, [["sales_invoices", invoiceId], ["sales_orders", data.salesOrderId], ["sales_quotes", data.quoteId], ["delivery_notes", data.deliveryNoteId], ["sales_proformas", data.salesProformaId]]);
+const keptOf = (sqlite: ReturnType<typeof getBusinessDb>["sqlite"], data: { salesOrderId?: string; quoteId?: string; deliveryNoteId?: string; salesProformaId?: string }, invoiceId?: string, copiedFrom?: KeptFrom) =>
+  keptRecords(sqlite, [...(copiedFrom ? [copiedFrom] : []), ["sales_invoices", invoiceId], ["sales_orders", data.salesOrderId], ["sales_quotes", data.quoteId], ["delivery_notes", data.deliveryNoteId], ["sales_proformas", data.salesProformaId]]);
 
 /**
  * Checks a new link from an invoice to a sales order: the customer's own,
@@ -786,8 +786,10 @@ export function createInvoice(
   const customer = context.db.select().from(customers).where(eq(customers.id, data.customerId)).get();
   if (!customer) throw new Error("Customer not found.");
   const taxDate = data.taxDate || data.invoiceDate;
+  const kept = keptOf(context.sqlite, data, options.replacesInvoiceId, options.copiedFrom);
   const rateInput = {
-    currencyCode: input.currencyCode ?? customer.defaultCurrencyCode ?? data.currencyCode,
+    currencyCode: input.currencyCode ?? partyStartCurrency(context.sqlite, customer.defaultCurrencyCode),
+    follows: kept.currencyCodes,
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,
@@ -798,7 +800,7 @@ export function createInvoice(
   };
   const rate = resolveRateSnapshot(context.sqlite, rateInput);
   const { postedLines, keptProjectIds } = postedVersionOf(context.sqlite, options.replacesInvoiceId);
-  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data).projectIds, ...keptRecords(context.sqlite, options.copiedFrom ? [options.copiedFrom] : []).projectIds] });
+  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...keptProjectIds, ...kept.projectIds] });
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), postedLines });
   const totals = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
@@ -1066,8 +1068,10 @@ export function updateInvoice(
   const taxDate = data.taxDate || ownTaxDate || data.invoiceDate;
   // The posted invoice itself, or for a corrected copy the one it replaces.
   const { postedLines, keptProjectIds } = postedVersionOf(context.sqlite, current.documentStatus === "posted" ? invoiceId : current.replacesInvoiceId);
+  const kept = keptOf(context.sqlite, data, invoiceId);
   const rateInput = {
     currencyCode: data.currencyCode,
+    follows: kept.currencyCodes,
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,
@@ -1093,7 +1097,7 @@ export function updateInvoice(
     || current.exchangeRateDate !== rate.exchangeRateDate
     || current.exchangeRateSource !== rate.exchangeRateSource
   )) throw new Error(`The currency and exchange rate of a posted invoice stay. Use ${CANCEL_OR_CORRECT} for another one.`);
-  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data, invoiceId).projectIds] });
+  validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...keptProjectIds, ...kept.projectIds] });
   // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.
   const calculationVersion = calculationVersionFor(current);
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion, postedLines });

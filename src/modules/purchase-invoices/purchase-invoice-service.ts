@@ -61,7 +61,7 @@ import {
   type InvoiceListSummary,
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
-import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, getCurrency, partyStartCurrency } from "@/modules/currency/currency";
 import { typedRateNote } from "@/modules/currency/rates";
 import { correctedCopyRate, moveToRate, rateOfPostedEdit, rememberTypedRate, resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, postedLinesOf, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
@@ -603,7 +603,7 @@ export function savePurchaseInvoice(
   // The posted bill itself, or for a corrected copy the one it replaces: what that uses may be inactive since.
   const posted = postedVersionOf(context.sqlite, currentHeader?.documentStatus === "posted" ? invoiceId : currentHeader ? currentHeader.replacesInvoiceId : options?.replacesInvoiceId);
   const kept = keptRecords(context.sqlite, [
-    ["purchase_invoices", invoiceId], ["purchase_invoices", options?.copiedFrom], ["purchase_orders", data.purchaseOrderId],
+    ["purchase_invoices", invoiceId], ["purchase_invoices", options?.copiedFrom ?? options?.replacesInvoiceId], ["purchase_orders", data.purchaseOrderId],
     ["purchase_proformas", data.purchaseProformaId], ["goods_receipts", data.goodsReceiptId],
   ]);
   if (!supplier || (!supplier.isActive && ![posted.supplierId, ...kept.partyIds].includes(supplier.id))) throw new Error("Choose an active supplier.");
@@ -611,7 +611,8 @@ export function savePurchaseInvoice(
   const calculationVersion = calculationVersionFor(currentHeader);
   const taxDate = data.taxDate || data.invoiceDate;
   const rateInput = {
-    currencyCode: input.currencyCode ?? supplier.defaultCurrencyCode ?? data.currencyCode,
+    currencyCode: input.currencyCode ?? partyStartCurrency(context.sqlite, supplier.defaultCurrencyCode),
+    follows: kept.currencyCodes,
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,

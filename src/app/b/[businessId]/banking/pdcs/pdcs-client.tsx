@@ -1,5 +1,6 @@
 "use client";
 
+import { useOnlyOwnCurrency } from "@/components/other-currencies-provider";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useMemo } from "react";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
@@ -37,6 +38,7 @@ export function PdcsClient({
   serverSnapshot,
 }: PdcsClientProps) {
   const { density } = useTableDensity();
+  const onlyOwnCurrency = useOnlyOwnCurrency();
   const {
     query,
     direction: directionFilter,
@@ -269,7 +271,7 @@ export function PdcsClient({
               { header: "Direction", accessorFn: (r) => (r.direction === "receivable" ? "Received" : "Issued") },
               { header: "Bank Account", accessorKey: "bankAccountName" },
               { header: "Amount", accessorFn: (r) => minorToDecimalString(r.amountMinor, r.currencyCode) },
-              { header: "Currency", accessorFn: (r) => r.currencyCode },
+              { header: "Currency", accessorKey: "currencyCode", omit: onlyOwnCurrency },
               { header: "Status", accessorFn: (r) => statusLabel(chequeStatus(r)) },
             ]}
           />

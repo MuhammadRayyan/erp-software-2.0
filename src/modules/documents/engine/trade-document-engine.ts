@@ -1,4 +1,5 @@
 import { withoutEmptyLines } from "@/modules/documents/empty-lines";
+import { partyStartCurrency } from "@/modules/currency/currency";
 import { FieldInputError } from "@/lib/action-result";
 import { LinkedError } from "@/lib/document-links";
 import type { CancelBlock } from "@/modules/documents/engine/order-cancel";
@@ -93,6 +94,8 @@ export type TradeSaveOptions = {
    * (`SourceAlreadyUsedError`).
    */
   ordersKnown?: readonly string[];
+  /** The currency of the document this new one is a duplicate of: its prices are in it. */
+  copiedCurrency?: string;
 };
 
 /** The quote got another order since this one was started; `orders`: all it has now. */
@@ -556,7 +559,8 @@ export function saveTradeDocument(
   ]);
   if (!party || (!party.is_active && !kept.partyIds.includes(partyId))) throw new Error(config.party.inactiveMessage);
   const rate = resolveRateSnapshot(sqlite, {
-    currencyCode: (input.currencyCode as string | undefined) ?? party.default_currency_code ?? data.currencyCode!,
+    currencyCode: (input.currencyCode as string | undefined) ?? partyStartCurrency(sqlite, party.default_currency_code),
+    follows: [...kept.currencyCodes, options?.copiedCurrency],
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,

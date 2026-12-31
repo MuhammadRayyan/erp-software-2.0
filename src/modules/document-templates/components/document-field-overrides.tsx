@@ -1,5 +1,6 @@
 "use client";
 
+import { useOtherCurrencies } from "@/components/other-currencies-provider";
 import { useMemo, useState, useTransition } from "react";
 import { ListChecks, LoaderCircle, X } from "lucide-react";
 import Link from "@/components/ui/link";
@@ -10,6 +11,7 @@ import { toast } from "@/lib/toast";
 import { setDocumentFieldOverridesAction } from "../actions";
 import type { FieldChoices } from "../field-overrides";
 import {
+  CURRENCY_PRINT_FIELD,
   PRINT_FIELDS,
   PRINT_FIELDS_VERSION,
   PRINT_OPTIONS,
@@ -89,6 +91,7 @@ export function useDocumentFieldOverrides(
   /** Shows the paper view with unsaved choices (null: as the server sent it). */
   onPreview: (settings: TemplateSettings | null) => void,
 ): DocumentFieldsModel | null {
+  const otherCurrencies = useOtherCurrencies();
   const canEdit = useActionPermission("edit", picker?.module ?? undefined);
   const template = picker?.templateFields ?? {};
   const templateOptions = picker?.templateOptions ?? {};
@@ -131,7 +134,7 @@ export function useDocumentFieldOverrides(
   const sections = useMemo(() => (isLayout ? pageSections(printing, { data, variant, settings: printing }) : []), [isLayout, printing, data, variant]);
 
   if (!picker || picker.templates.length === 0 || !isLayout) return null;
-  const list = PRINT_FIELDS.filter((field) => fieldForType(field, picker.documentType) && Object.hasOwn(template, field.key));
+  const list = PRINT_FIELDS.filter((field) => fieldForType(field, picker.documentType) && Object.hasOwn(template, field.key) && (otherCurrencies || field.key !== CURRENCY_PRINT_FIELD));
   if (!list.length) return null;
 
   const shown = (key: string) => (Object.hasOwn(choices.fields, key) ? choices.fields[key] : template[key]);

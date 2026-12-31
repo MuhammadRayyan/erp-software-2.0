@@ -46,9 +46,9 @@ export function StatementChoice({ side, partyId, currency, parties, currencies }
       <ReportFilter label={label}>
         <Select searchable ariaLabel={label} value={partyId} onValueChange={(value) => show(`${side}Id`, value)} className="mt-1 min-w-52 text-foreground" options={[{ value: "", label: `Choose a ${side}` }, ...parties]} />
       </ReportFilter>
-      <ReportFilter label="Currency">
+      {(currencies.length > 1 || currency) && <ReportFilter label="Currency">
         <Select searchable ariaLabel="Currency" value={currency} onValueChange={(value) => show("currency", value)} className="mt-1 text-foreground" options={[{ value: "", label: "All currencies" }, ...currencies]} />
-      </ReportFilter>
+      </ReportFilter>}
     </div>
   );
 }

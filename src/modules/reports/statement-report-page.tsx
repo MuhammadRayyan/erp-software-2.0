@@ -2,6 +2,7 @@ import { BackLink } from "@/components/back-link";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
+import { statementCurrencies } from "./party-statement-service";
 import { StatementChoice } from "./statement-actions";
 import { PartyStatementPanel } from "./party-statement-panel";
 
@@ -17,6 +18,7 @@ export function StatementReportPage({ business, userId, side, parties, partyId, 
   const label = side === "customer" ? "Customer" : "Supplier";
   const selected = parties.find((party) => party.id === partyId);
   const { currencies } = getCurrencySettings(business.id, userId);
+  const theirs = selected ? statementCurrencies(business.id, userId, side, selected.id) : [];
   return (
     <div className="page-container">
       <BackLink href={`/b/${business.id}/reports`}>Reports</BackLink>
@@ -27,7 +29,7 @@ export function StatementReportPage({ business, userId, side, parties, partyId, 
         partyId={selected?.id ?? ""}
         currency={filters.currency ?? ""}
         parties={parties.map((party) => ({ value: party.id, label: party.name }))}
-        currencies={currencies.map((currency) => ({ value: currency.code, label: `${currency.code} — ${currency.name}` }))}
+        currencies={currencies.filter((currency) => currency.is_active || theirs.includes(currency.code)).map((currency) => ({ value: currency.code, label: `${currency.code} — ${currency.name}` }))}
       />
       {selected
         ? <PartyStatementPanel key={selected.id} business={business} userId={userId} side={side} partyId={selected.id} filters={filters} />

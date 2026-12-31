@@ -1,3 +1,4 @@
+import { startCurrency } from "@/modules/currency/rates";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { withMade } from "@/lib/way-back";
@@ -39,7 +40,7 @@ export default async function NewPurchaseProformaPage({
   const supplierId = source?.supplierId ?? (form.suppliers.some((supplier) => supplier.isActive && supplier.id === query.supplierId) ? query.supplierId! : "");
   const defaultTax = defaultTaxCodeId(taxDefaults, today, form.suppliers.find((supplier) => supplier.id === supplierId));
   const projectId = source?.projectId ?? (form.projects.some((project) => project.id === query.projectId) ? query.projectId! : "");
-  const currencyCode = source?.currencyCode ?? form.suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode ?? access.business.currency;
+  const currencyCode = source?.currencyCode ?? startCurrency(currencySettings.currencies, form.suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode, access.business.currency);
   const minorUnit = currencySettings.currencies.find((currency) => currency.code === currencyCode)?.minor_unit ?? 2;
 
   return (

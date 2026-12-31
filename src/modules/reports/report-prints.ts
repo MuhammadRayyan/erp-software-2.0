@@ -15,7 +15,7 @@ import { listBankAccounts } from "@/modules/banking/bank-account-service";
 import { bankReportFilters } from "@/modules/banking/bank-entries";
 import { getAllBankTransactionsReport, getReconciliationSummary } from "@/modules/banking/banking-report-service";
 import { BANK_LINES_TO_CHECK, BANK_SAID, ENTRY_STATE, NOT_ON_STATEMENT } from "@/modules/banking/words";
-import { getCurrencySettings } from "@/modules/currency/exchange-rate";
+import { getCurrencySettings, showsOtherCurrencies } from "@/modules/currency/exchange-rate";
 import { getCustomer } from "@/modules/customers/customer-service";
 import { listInventoryItems } from "@/modules/inventory/inventory-item-service";
 import { listInventoryLocations, usesInventoryLocations } from "@/modules/inventory/inventory-location-service";
@@ -231,11 +231,13 @@ const documentNames = (row: AgingRow) => {
 function aging(side: "receivable" | "payable", report: AgingReport, context: Context): ReportPrint {
   const { currency, day } = context;
   const units = minorUnits(context);
+  const twoAmounts = showsOtherCurrencies(context.businessId, context.userId) || report.rows.some((row) => row.currency_code !== currency);
+  const second = (cell: string) => (twoAmounts ? [cell] : []);
   const { tieOut } = report;
   const amount = amounts(currency);
   const words = AGING_SIDES[side];
   const { parties, owedMinor, creditsMinor } = agingByParty(report.rows);
-  const totalRow = (label: string, minor: number, kind: Row["kind"]): Row => ({ kind, cells: [label, "", "", "", "", formatAmount(minor, currency)] });
+  const totalRow = (label: string, minor: number, kind: Row["kind"]): Row => ({ kind, cells: [label, "", "", "", ...second(""), formatAmount(minor, currency)] });
   return {
     title: side === "receivable" ? "ACCOUNTS RECEIVABLE" : "ACCOUNTS PAYABLE",
     details: [{ label: "As at", value: day(report.asOfDate) }, { label: "Currency", value: currency }],
@@ -245,10 +247,10 @@ function aging(side: "receivable" | "payable", report: AgingReport, context: Con
         rows: [{ cells: [...agingBucketOrder.map((bucket) => amount(report.bucketTotals[bucket])), amount(tieOut.subledgerMinor)] }],
       },
       {
-        columns: [text(words.party), text("Date", "13%"), text("Due", "13%"), text("Age", "10%"), number("Open amount", "18%"), number(`In ${currency}`, "16%")],
+        columns: [text(words.party), text("Date", "13%"), text("Due", "13%"), text("Age", "10%"), number("Open amount", "18%"), ...(twoAmounts ? [number(`In ${currency}`, "16%")] : [])],
         rows: [
           ...parties.flatMap(({ name, totalMinor, rows }): Row[] => [
-            { kind: "heading", cells: [name, "", "", "", "", formatAmount(totalMinor, currency)] },
+            { kind: "heading", cells: [name, "", "", "", ...second(""), formatAmount(totalMinor, currency)] },
             ...rows.map((row): Row => ({
               indent: 1,
               cells: [
@@ -256,7 +258,7 @@ function aging(side: "receivable" | "payable", report: AgingReport, context: Con
                 day(row.document_date),
                 row.document_kind === "invoice" ? day(row.due_date) : NONE,
                 row.age_bucket === "Credit" ? NONE : agingBucketLabel(row.age_bucket),
-                formatMoney(row.foreign_open_minor, row.currency_code, units.get(row.currency_code)),
+                ...second(formatMoney(row.foreign_open_minor, row.currency_code, units.get(row.currency_code))),
                 formatAmount(row.base_carrying_minor, currency),
               ],
             })),

@@ -123,7 +123,7 @@ export async function duplicatePurchaseProformaAction(businessId: string, profor
       terms: proforma.terms || "",
       ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, proforma, "Base"),
       lines: pricedLinesToInput(record.lines, proforma.currencyCode, { minorUnit, customFields: true }),
-    }, "draft");
+    }, "draft", undefined, { copiedCurrency: proforma.currencyCode });
   } catch (error) {
     return { error: actionErrorMessage(error, "The supplier pro forma could not be duplicated.") };
   }

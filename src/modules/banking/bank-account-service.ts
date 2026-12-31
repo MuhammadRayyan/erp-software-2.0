@@ -202,7 +202,6 @@ export function saveBankAccount(
   // One transaction: a ledger created or renamed here is rolled back if a later check fails.
   return context.sqlite.transaction(() => {
   const base = getBaseCurrency(context.sqlite);
-  if (data.currencyCode !== base.code) getCurrency(context.sqlite, data.currencyCode, true);
   const now = new Date().toISOString();
   const bankAccountId = editedId ?? (data.isCashAccount || data.currencyCode !== base.code ? undefined : untouchedReadyMadeBank(context.sqlite, data.ledgerAccountId)?.id);
   const id = bankAccountId ?? randomUUID();
@@ -210,6 +209,7 @@ export function saveBankAccount(
     ? context.sqlite.prepare("SELECT id, name, iban, ledger_account_id, currency_code, is_cash_account FROM bank_accounts WHERE id = ? AND is_owner = 0").get(bankAccountId) as { id: string; name: string; iban: string | null; ledger_account_id: string; currency_code: string; is_cash_account: number } | undefined
     : undefined;
   if (bankAccountId && !current) throw new Error("Bank account not found.");
+  if (data.currencyCode !== current?.currency_code) getCurrency(context.sqlite, data.currencyCode, true);
   if (editedId) assertUnchanged(context.sqlite, "bank_accounts", editedId, data.version, "account");
   // The type (bank or cash) is chosen when the account is created and never changes.
   if (current) data.isCashAccount = Boolean(current.is_cash_account);

@@ -1,3 +1,4 @@
+import { startCurrency } from "@/modules/currency/rates";
 import "server-only";
 
 import { matchUnit } from "@/modules/units-of-measure/unit-words";
@@ -170,8 +171,8 @@ export function buildBillPrefill(
 
   const code = (extraction.currency ?? "").toUpperCase();
   const currency = context.activeCurrencies.find((entry) => entry.code === code);
-  const currencyCode = currency?.code ?? supplier?.defaultCurrencyCode ?? context.baseCurrency;
-  if (code && !currency) warnings.push(`The bill is in ${code}, which isn't an active currency. Turn it on in Settings → Currencies, or check the amounts.`);
+  const currencyCode = currency?.code ?? startCurrency(context.activeCurrencies, supplier?.defaultCurrencyCode, context.baseCurrency);
+  if (code && !currency) warnings.push(`The bill is in ${code}, which isn't switched on in Settings → Currencies. Check the amounts.`);
   const minorUnit = context.activeCurrencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
 
   const invoiceDate = isIsoDate(extraction.invoiceDate) ? extraction.invoiceDate : context.today;

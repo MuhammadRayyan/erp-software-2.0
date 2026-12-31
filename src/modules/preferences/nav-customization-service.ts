@@ -7,9 +7,11 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { eInvoicingOn } from "@/modules/einvoicing/settings-service";
+import { showsOtherCurrencies } from "@/modules/currency/exchange-rate";
 import {
   APPROVAL_QUEUE_PATH,
   EINVOICING_PATH,
+  FX_REVALUATION_PATH,
   NAV_CUSTOMIZATION_FORM_TYPE,
   normalizeHiddenNavPaths,
   normalizeNavGroups,
@@ -39,7 +41,7 @@ const HAS_RECORDS: Record<string, string> = {
   "/inventory/locations": "SELECT 1 FROM inventory_locations LIMIT 1 OFFSET 1",
   "/inventory/adjustments": "SELECT 1 FROM stock_adjustments",
   "/accounting/journal": "SELECT 1 FROM manual_journals",
-  "/accounting/fx-revaluation": "SELECT 1 FROM bank_accounts WHERE currency_code <> (SELECT code FROM currencies WHERE is_base = 1)",
+  [FX_REVALUATION_PATH]: "SELECT 1 FROM bank_accounts WHERE currency_code <> (SELECT code FROM currencies WHERE is_base = 1)",
   "/payroll/payments": "SELECT 1 FROM salary_payments",
   "/payroll/advances": "SELECT 1 FROM employee_advances",
   "/payroll/end-of-service": "SELECT 1 FROM employees WHERE leaving_date IS NOT NULL",
@@ -102,6 +104,7 @@ export function switchedOffNavPaths(businessId: string, userId: string): string[
   return [
     ...(approvalsEnabled() ? [] : [APPROVAL_QUEUE_PATH]),
     ...(eInvoicingOn(businessId, userId) ? [] : [EINVOICING_PATH]),
+    ...(showsOtherCurrencies(businessId, userId) ? [] : [FX_REVALUATION_PATH]),
   ];
 }
 

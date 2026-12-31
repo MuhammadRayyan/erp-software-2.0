@@ -1,5 +1,6 @@
 "use client";
 
+import { useOnlyOwnCurrency } from "@/components/other-currencies-provider";
 import { nameDraft, shownNumber } from "@/lib/document-name";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { PartyLink } from "@/components/documents/party-link";
@@ -212,6 +213,7 @@ export function InvoiceListTable({
     open: boolean;
   } | null>(null);
 
+  const onlyOwnCurrency = useOnlyOwnCurrency();
   const csvColumns = useMemo((): CsvColumn<InvoiceListRow>[] => {
     const { reference, order } = config.columns;
     return [
@@ -221,13 +223,13 @@ export function InvoiceListTable({
       ...(order ? [{ header: order.csvHeader, accessorFn: (r: InvoiceListRow) => r.orderNumber ?? "" }] : []),
       { header: "Date", accessorKey: "date" },
       { header: "Due Date", accessorKey: "dueDate" },
-      { header: "Currency", accessorKey: "currencyCode" },
+      { header: "Currency", accessorKey: "currencyCode", omit: onlyOwnCurrency },
       { header: "Total", accessorFn: (r) => minorToDecimalString(r.totalMinor, r.currencyCode, r.currencyMinorUnit) },
       { header: "Balance", accessorFn: (r) => minorToDecimalString(r.balanceMinor, r.currencyCode, r.currencyMinorUnit) },
       { header: "Document Status", accessorKey: "documentStatus" },
       { header: "Payment Status", accessorFn: (r) => r.paymentStatus ?? "" },
     ];
-  }, [PartyLabel, config.columns, config.noun.title]);
+  }, [PartyLabel, config.columns, config.noun.title, onlyOwnCurrency]);
 
   const columns: any[] = useMemo(() => {
     const { number, party, reference, order, date, due, total, balance, payment, document } = config.columns;

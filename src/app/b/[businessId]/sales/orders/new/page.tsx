@@ -1,3 +1,4 @@
+import { startCurrency } from "@/modules/currency/rates";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { withMade } from "@/lib/way-back";
@@ -63,8 +64,7 @@ export default async function NewOrderPage({
   const customerId = sourceQuote?.quote.customerId ?? (customers.some((customer) => customer.isActive && customer.id === query.customerId) ? query.customerId! : "");
   const documentCurrency =
     sourceQuote?.quote.currencyCode ??
-    customers.find((customer) => customer.id === customerId)?.defaultCurrencyCode ??
-    access.business.currency;
+    startCurrency(currencySettings.currencies, customers.find((customer) => customer.id === customerId)?.defaultCurrencyCode, access.business.currency);
   const documentMinorUnit =
     currencySettings.currencies.find((c) => c.code === documentCurrency)?.minor_unit ?? 2;
 

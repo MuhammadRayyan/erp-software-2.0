@@ -1,3 +1,4 @@
+import type { TradeSaveOptions } from "@/modules/documents/engine/trade-document-engine";
 import { listRelatedPurchaseInvoices } from "@/modules/purchase-invoices/related-invoices";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
@@ -139,8 +140,8 @@ export function getPurchaseQuote(businessId: string, userId: string, quoteId: st
   };
 }
 
-export function savePurchaseQuote(businessId: string, userId: string, input: PurchaseQuoteInput, intent: PurchaseQuoteIntent, quoteId?: string) {
-  return saveTradeDocument(purchaseQuoteDocument, businessId, userId, input, intent, quoteId);
+export function savePurchaseQuote(businessId: string, userId: string, input: PurchaseQuoteInput, intent: PurchaseQuoteIntent, quoteId?: string, options?: Pick<TradeSaveOptions, "copiedCurrency">) {
+  return saveTradeDocument(purchaseQuoteDocument, businessId, userId, input, intent, quoteId, options);
 }
 
 export function issuePurchaseQuote(businessId: string, userId: string, quoteId: string) {

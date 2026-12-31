@@ -1,5 +1,6 @@
 import { getBusinessDb } from "@/core/db/business";
 import { resolveBaseCurrencyCode } from "./currency-fallback";
+import { partyStartCurrency } from "@/modules/currency/currency";
 import { getBusinessTodayIso } from "@/core/format";
 import { partyBalancesSql } from "@/modules/shared/party-balances";
 import { BROUGHT_FORWARD } from "./report-periods";
@@ -85,6 +86,12 @@ function getDaysDifference(asOfDateStr: string, dueDateStr: string): number {
   return Math.floor((asOf - due) / (1000 * 60 * 60 * 24));
 }
 
+/** The currencies the invoices and payments of a customer or supplier are in. */
+export function statementCurrencies(businessId: string, userId: string, side: "customer" | "supplier", partyId: string) {
+  const [party, ...tables] = side === "customer" ? ["customer_id", "sales_invoices", "receipts"] : ["supplier_id", "purchase_invoices", "supplier_payments"];
+  return getBusinessDb(businessId, userId).sqlite.prepare(tables.map((table) => `SELECT currency_code FROM ${table} WHERE ${party} = @partyId`).join(" UNION ")).pluck().all({ partyId }) as string[];
+}
+
 function openingRow(date: string, currencyCode: string, balanceMinor: number): PartyStatementRow {
   return {
     date,
@@ -149,7 +156,7 @@ export function getPartyStatement(
       const presentCurrencies = Array.from(new Set(filtered.map((r) => r.currency_code)));
       if (presentCurrencies.length === 0) {
         const party = sqlite.prepare(`SELECT default_currency_code FROM ${config.partyTable} WHERE id = ?`).get(partyId) as { default_currency_code?: string } | undefined;
-        openingRows.push(openingRow(fromDate, party?.default_currency_code || resolveBaseCurrencyCode(sqlite), 0));
+        openingRows.push(openingRow(fromDate, partyStartCurrency(sqlite, party?.default_currency_code), 0));
       } else {
         for (const cur of presentCurrencies) {
           openingRows.push(openingRow(fromDate, cur, openingBalances.get(cur) ?? 0));
@@ -207,10 +214,7 @@ export function getPartyAging(
     targetCurrency = recentDocument?.currency_code;
     if (!targetCurrency) {
       const partyRow = sqlite.prepare(`SELECT default_currency_code FROM ${config.partyTable} WHERE id = ?`).get(partyId) as { default_currency_code?: string } | undefined;
-      targetCurrency = partyRow?.default_currency_code;
-    }
-    if (!targetCurrency) {
-      targetCurrency = resolveBaseCurrencyCode(sqlite, business?.currency);
+      targetCurrency = partyStartCurrency(sqlite, partyRow?.default_currency_code);
     }
   }
 

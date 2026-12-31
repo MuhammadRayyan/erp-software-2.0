@@ -1,5 +1,6 @@
 "use client";
 
+import { startCurrency } from "@/modules/currency/rates";
 import { CreditLimitNote } from "@/modules/customers/credit-limit-note";
 import { NoneYet } from "@/components/none-yet";
 import { Held, holds } from "@/components/documents/held-fields";
@@ -228,7 +229,7 @@ export function InvoiceForm({
   function handleCustomerChange(newCustomerId: string, sourceCustomers = customerList) {
     if (documentStatus === "draft" && newCustomerId) {
       const customer = sourceCustomers.find((c) => c.id === newCustomerId);
-      const code = customer?.defaultCurrencyCode ?? currency;
+      const code = startCurrency(currencies, customer?.defaultCurrencyCode, currency);
       if (code !== getValues("currencyCode")) {
         setValue("currencyCode", code);
         setValue("exchangeRateToBase", code === currency ? "1" : "");

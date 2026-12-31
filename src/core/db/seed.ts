@@ -26,7 +26,7 @@ import { saveBankTransaction } from "@/modules/banking/bank-transaction-service"
 import { createBankTransfer } from "@/modules/banking/bank-transfer-service";
 import { importBankStatement } from "@/modules/banking/statement-service";
 import { updateTaxSettings } from "@/modules/tax/tax-settings-service";
-import { saveExchangeRate } from "@/modules/currency/exchange-rate";
+import { saveExchangeRate, setOtherCurrencies, showsOtherCurrencies } from "@/modules/currency/exchange-rate";
 import { memberships, users } from "./system-schema";
 import { getSystemDb } from "./system";
 
@@ -284,18 +284,22 @@ export async function seedDemoData() {
 
   // Phase 9 demo rates are deliberately labelled as static demo data. They are not live CBUAE rates.
   const fxDate = isoOffset(0);
-  saveExchangeRate(business.id, admin.id, {
-    currencyCode: "USD", rateDate: fxDate, rateToBase: "3.672500", source: "CBUAE",
-    sourceReference: "DEMO ONLY — manually labelled CBUAE rate; not live data",
-  });
-  saveExchangeRate(business.id, admin.id, {
-    currencyCode: "USD", rateDate: fxDate, rateToBase: "3.680000", source: "Manual",
-    sourceReference: "DEMO ONLY — settlement rate; not live data",
-  });
-  saveExchangeRate(business.id, admin.id, {
-    currencyCode: "EUR", rateDate: fxDate, rateToBase: "4.010000", source: "Manual",
-    sourceReference: "DEMO ONLY — illustrative manual rate",
-  });
+  // The demo has dollars from the start; whoever switches them off later keeps that.
+  if (!listCustomers(business.id, admin.id).some((customer) => customer.name === "Orion Export Services")) setOtherCurrencies(business.id, admin.id, true);
+  if (showsOtherCurrencies(business.id, admin.id)) {
+    saveExchangeRate(business.id, admin.id, {
+      currencyCode: "USD", rateDate: fxDate, rateToBase: "3.672500", source: "CBUAE",
+      sourceReference: "DEMO ONLY — manually labelled CBUAE rate; not live data",
+    });
+    saveExchangeRate(business.id, admin.id, {
+      currencyCode: "USD", rateDate: fxDate, rateToBase: "3.680000", source: "Manual",
+      sourceReference: "DEMO ONLY — settlement rate; not live data",
+    });
+    saveExchangeRate(business.id, admin.id, {
+      currencyCode: "EUR", rateDate: fxDate, rateToBase: "4.010000", source: "Manual",
+      sourceReference: "DEMO ONLY — illustrative manual rate",
+    });
+  }
 
   const foreignCustomerId = listCustomers(business.id, admin.id).find((customer) => customer.name === "Orion Export Services")?.id
     ?? createCustomer(business.id, admin.id, { name: "Orion Export Services", email: "finance@orion.example", phone: "+15550100", countryCode: "US", defaultCurrencyCode: "USD" });

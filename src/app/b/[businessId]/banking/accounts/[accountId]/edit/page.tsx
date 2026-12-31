@@ -15,7 +15,7 @@ export default async function EditBankAccountPage({ params }: { params: Promise<
   const { user, access } = await requireModule(businessId, "banking");
   const account = getBankAccount(businessId, user.id, accountId);
   if (!account) notFound();
-  const currencies = listCurrencies(getBusinessDb(businessId, user.id).sqlite, true).map((currency) => ({ code: currency.code, name: currency.name }));
+  const currencies = listCurrencies(getBusinessDb(businessId, user.id).sqlite).filter((currency) => currency.is_active || currency.code === account.currency_code).map((currency) => ({ code: currency.code, name: currency.name }));
   const starting = getStartingBalanceForForm(businessId, user.id, account.ledger_account_id);
   const title = account.is_cash_account ? "Edit cash account" : "Edit bank account";
   return (

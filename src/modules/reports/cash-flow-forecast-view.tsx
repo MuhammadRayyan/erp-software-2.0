@@ -1,5 +1,6 @@
 "use client";
 
+import { useOtherCurrencies } from "@/components/other-currencies-provider";
 import { useState } from "react";
 import { TabNav } from "@/components/ui/tab-indicator";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -41,6 +42,9 @@ export function CashFlowForecastView({ businessId, data, currency, open }: Props
   const [activeTab, setActiveTab] = useState<"timeline" | "inflows" | "outflows" | "accounts">("timeline");
 
   const { summary, accounts, dailyLedger, inflows, outflows } = data;
+  // All in the business's own currency: one amount says it.
+  const otherCurrencies = useOtherCurrencies();
+  const twoAmounts = otherCurrencies || [...inflows, ...outflows].some((item) => item.currencyCode !== currency) || accounts.some((account) => account.currency_code !== currency);
   const inflowsPage = useRowsPage(inflows);
   const outflowsPage = useRowsPage(outflows);
 
@@ -325,8 +329,8 @@ export function CashFlowForecastView({ businessId, data, currency, open }: Props
                   <th>Invoice date</th>
                   <th>Due</th>
                   <th />
-                  <th className="text-right!">Open amount</th>
-                  <th className="text-right!">In {currency}</th>
+                  {twoAmounts && <th className="text-right!">Open amount</th>}
+                  <th className="text-right!">{twoAmounts ? `In ${currency}` : "Open amount"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -345,9 +349,7 @@ export function CashFlowForecastView({ businessId, data, currency, open }: Props
                     <td className="whitespace-nowrap">{formatDate(item.invoiceDate)}</td>
                     <td className="whitespace-nowrap">{formatDate(item.dueDate)}</td>
                     <td className="whitespace-nowrap text-muted-foreground">{due(item)}</td>
-                    <td className="money text-right">
-                      {formatMoney(item.foreignOpenMinor, item.currencyCode)}
-                    </td>
+                    {twoAmounts && <td className="money text-right">{formatMoney(item.foreignOpenMinor, item.currencyCode)}</td>}
                     <td className="money text-right font-semibold text-success">
                       {formatMoney(item.baseCarryingMinor, currency)}
                     </td>
@@ -377,8 +379,8 @@ export function CashFlowForecastView({ businessId, data, currency, open }: Props
                   <th>Invoice</th>
                   <th>Due</th>
                   <th />
-                  <th className="text-right!">Open amount</th>
-                  <th className="text-right!">In {currency}</th>
+                  {twoAmounts && <th className="text-right!">Open amount</th>}
+                  <th className="text-right!">{twoAmounts ? `In ${currency}` : "Open amount"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -397,9 +399,7 @@ export function CashFlowForecastView({ businessId, data, currency, open }: Props
                     </td>
                     <td className="whitespace-nowrap">{formatDate(item.dueDate)}</td>
                     <td className="whitespace-nowrap text-muted-foreground">{due(item)}</td>
-                    <td className="money text-right">
-                      {formatMoney(item.foreignOpenMinor, item.currencyCode)}
-                    </td>
+                    {twoAmounts && <td className="money text-right">{formatMoney(item.foreignOpenMinor, item.currencyCode)}</td>}
                     <td className="money text-right font-semibold text-danger">
                       {formatMoney(item.baseCarryingMinor, currency)}
                     </td>
@@ -423,8 +423,8 @@ export function CashFlowForecastView({ businessId, data, currency, open }: Props
                 <th>Type</th>
                 <th>Bank</th>
                 <th>Account number</th>
-                <th>Currency</th>
-                <th className="text-right!">Balance in {currency}</th>
+                {twoAmounts && <th>Currency</th>}
+                <th className="text-right!">{twoAmounts ? `Balance in ${currency}` : "Balance"}</th>
               </tr>
             </thead>
             <tbody>
@@ -434,14 +434,14 @@ export function CashFlowForecastView({ businessId, data, currency, open }: Props
                   <td className="capitalize">{acc.subtype}</td>
                   <td>{acc.bank_name || "—"}</td>
                   <td className="tabular">{acc.account_number_masked || "—"}</td>
-                  <td>{acc.currency_code}</td>
+                  {twoAmounts && <td>{acc.currency_code}</td>}
                   <td className="money text-right">{formatMoney(acc.balance_minor, currency)}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr className="border-t border-border-strong bg-surface font-semibold">
-                <td colSpan={5} className="h-11 px-3">
+                <td colSpan={twoAmounts ? 5 : 4} className="h-11 px-3">
                   Total
                 </td>
                 <td className="money h-11 px-3 text-right font-bold text-foreground">

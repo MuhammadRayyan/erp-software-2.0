@@ -89,6 +89,12 @@ type RateRequest = {
   draft?: boolean;
   /** Money received or paid: without VAT on it, a rate is the bank's, not the Central Bank's. */
   bankRate?: boolean;
+  /**
+   * The currencies of what the document comes from: itself before the edit, its
+   * order, invoice or bank account. One of these is never refused, also when it
+   * is switched off, or all other currencies are.
+   */
+  follows?: readonly (string | null | undefined)[];
 };
 
 type StoredRate = { rate_to_base: string; rate_date: string; source: "Manual" | "CBUAE" };
@@ -195,7 +201,7 @@ export function resolveRateSnapshot(
   input: RateRequest,
 ): RateSnapshot {
   const base = getBaseCurrency(sqlite);
-  const currency = getCurrency(sqlite, input.currencyCode, true);
+  const currency = getCurrency(sqlite, input.currencyCode, !input.follows?.includes(input.currencyCode));
   const snapshot = (exchangeRateToBase: string, exchangeRateDate: string, exchangeRateSource: RateSnapshot["exchangeRateSource"]): RateSnapshot => ({
     currencyCode: currency.code,
     exchangeRateToBase,

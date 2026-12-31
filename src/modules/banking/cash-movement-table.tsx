@@ -7,20 +7,22 @@ import { StatusBadge, statusLabel } from "@/components/status-badge";
 import Link from "@/components/ui/link";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatDate, formatMoney, minorToDecimalString } from "@/core/format";
+import { useOnlyOwnCurrency } from "@/components/other-currencies-provider";
+import type { CsvColumn } from "@/lib/export-csv";
 import type { CashMovement } from "./cash-movement-service";
 
 const searchText = (row: CashMovement) => `${row.number} ${row.description} ${row.reference ?? ""} ${row.account} ${row.toAccount}`;
 const dateOf = (row: CashMovement) => row.date;
 const STATUSES = ["posted", "void"].map((value) => ({ value, label: statusLabel(value) }));
 
-const CSV = [
+const csvColumns = (onlyOwnCurrency: CsvColumn<CashMovement>["omit"]): CsvColumn<CashMovement>[] => [
   { header: "Number", accessorKey: "number" },
   { header: "Date", accessorKey: "date" },
   { header: "Paid from", accessorKey: "account" },
   { header: "Paid into", accessorKey: "toAccount" },
   { header: "Description", accessorKey: "description" },
   { header: "Reference", accessorFn: (row: CashMovement) => row.reference ?? "" },
-  { header: "Currency", accessorKey: "currency" },
+  { header: "Currency", accessorKey: "currency", omit: onlyOwnCurrency },
   { header: "Amount", accessorFn: (row: CashMovement) => minorToDecimalString(row.amountMinor, row.currency, row.currencyMinorUnit) },
   { header: "Status", accessorFn: (row: CashMovement) => statusLabel(row.status) },
 ];
@@ -28,6 +30,8 @@ const CSV = [
 /** The transfers of every bank and cash account. */
 export function CashMovementTable({ businessId, rows, accounts, serverSnapshot }: { businessId: string; rows: CashMovement[]; accounts: { id: string; name: string }[]; serverSnapshot?: ColumnVisibility }) {
   const statusOptions = useStatusOptions(STATUSES);
+  const onlyOwnCurrency = useOnlyOwnCurrency("currency");
+  const csv = useMemo(() => csvColumns(onlyOwnCurrency), [onlyOwnCurrency]);
   const filters = useMemo<SimpleListFilter<CashMovement>[]>(() => [
     { key: "accountId", label: "Account", all: "All accounts", options: accounts.map((account) => ({ value: account.id, label: account.name })), matches: (row, value) => row.accountId === value || row.toAccountId === value },
     { key: "status", label: "Status", all: "All statuses", options: statusOptions, matches: (row, value) => row.status === value },
@@ -59,7 +63,7 @@ export function CashMovementTable({ businessId, rows, accounts, serverSnapshot }
       dateOf={dateOf}
       defaultSort="date"
       defaultDir="desc"
-      csv={CSV}
+      csv={csv}
       rowHref={(row) => `/b/${businessId}/banking/transfers/${row.id}`}
       minWidth="min-w-table-xl"
     />

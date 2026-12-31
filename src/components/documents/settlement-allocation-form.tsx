@@ -34,6 +34,7 @@ import { useDocumentFormExtras } from "@/modules/documents/use-document-form-ext
 import { convertToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import {
   DocumentCurrencyFields,
+  offeredCurrencies,
   type DocumentCurrencyFieldsHandle,
   type DocumentCurrencyOption,
   type DocumentRateOption,
@@ -425,6 +426,10 @@ export function SettlementAllocationForm({
   const holds = (field: HeldMoneyField) => Boolean(editing?.lock?.held.includes(field));
   const heldAmount = holds("amount");
   const heldLines = holds("lines");
+  const currencyOptions = useMemo(
+    () => offeredCurrencies(currencies, [currencyCode, ...documents.filter((doc) => doc.counterpartyId === counterpartyId).map((doc) => doc.currencyCode)]),
+    [currencies, currencyCode, documents, counterpartyId],
+  );
   const filteredDocuments = useMemo(() => documentsOf(documents, counterpartyId, currencyCode), [counterpartyId, documents, currencyCode]);
 
   const { totalAmountMinor, totalAllocatedMinor, unallocatedMinor, isOverAllocated } = useMemo(
@@ -506,7 +511,7 @@ export function SettlementAllocationForm({
     // Their documents may be in another currency than the one chosen now.
     const targetCode = editing?.posted || accountCurrency(selectedBankAccountId) || openForCounterparty.some((doc) => doc.currencyCode === currencyCode)
       ? currencyCode
-      : openForCounterparty[0]?.currencyCode ?? currencyCode;
+      : openForCounterparty[0]?.currencyCode ?? (currencies.some((entry) => entry.code === currencyCode && entry.offered !== false) ? currencyCode : currency);
     rowsByHand.current = false;
     const amount = carryLine(targetCode);
     if (amountByHand.current) spread(amount, documentsOf(documents, newId, targetCode));
@@ -706,7 +711,7 @@ export function SettlementAllocationForm({
             ref={currencyFields}
             saved={Boolean(editing)}
             baseCurrencyCode={currency}
-            currencies={currencies}
+            currencies={currencyOptions}
             rates={rates}
             currencyCode={currencyCode}
             exchangeRateToBase={exchangeRateToBase}

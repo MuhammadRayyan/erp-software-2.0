@@ -10,6 +10,7 @@ import {
   saveCurrency,
   saveExchangeRate,
   saveRealizedFxAccounts,
+  setOtherCurrencies,
 } from "./exchange-rate";
 
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
@@ -37,6 +38,15 @@ async function administrator(businessId: string) {
     throw new Error("Only an administrator can change currencies.");
   }
   return context;
+}
+
+export async function setOtherCurrenciesAction(businessId: string, on: boolean): Promise<ActionResult> {
+  try {
+    const { user } = await administrator(businessId);
+    setOtherCurrencies(businessId, user.id, z.boolean().parse(on));
+    revalidatePath(`/b/${businessId}`, "layout");
+    return {};
+  } catch (error) { return { error: actionErrorMessage(error, "The setting could not be saved.") }; }
 }
 
 export async function saveCurrencyAction(businessId: string, input: unknown): Promise<ActionResult> {

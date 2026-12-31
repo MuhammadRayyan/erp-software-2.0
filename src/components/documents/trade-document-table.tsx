@@ -1,5 +1,6 @@
 "use client";
 
+import { useOnlyOwnCurrency } from "@/components/other-currencies-provider";
 import type { DocumentKind } from "@/modules/documents/document-steps";
 import { PartyLink } from "@/components/documents/party-link";
 import { useMemo, useState, type ReactNode } from "react";
@@ -140,6 +141,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
   const statusColumnId = config.statusColumnId;
   const invoicingFilter = config.invoicingColumn && (INVOICING_STATUSES as readonly string[]).includes(invoicingParam) ? invoicingParam : "";
 
+  const onlyOwnCurrency = useOnlyOwnCurrency();
   const csvColumns = useMemo(
     () => [
       { header: `${Noun} Number`, accessorKey: "number" },
@@ -147,7 +149,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
       { header: "Date", accessorKey: "date" },
       { header: config.expectedDateLabel, accessorKey: "expectedDate" },
       { header: config.referenceLabel, accessorKey: "reference" },
-      { header: "Currency", accessorKey: "currencyCode" },
+      { header: "Currency", accessorKey: "currencyCode", omit: onlyOwnCurrency },
       { header: "Total", accessorFn: (row: TradeDocumentRow) => minorToDecimalString(row.totalMinor, row.currencyCode, row.currencyMinorUnit) },
       ...(config.invoicingColumn
         ? [{ header: "Invoiced", accessorFn: (row: TradeDocumentRow) => (invoicingShown(row) ? minorToDecimalString(row.invoicedMinor ?? 0, row.currencyCode, row.currencyMinorUnit) : "") }]
@@ -156,7 +158,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
       ...(config.invoicingColumn ? [{ header: "Invoicing", accessorFn: (row: TradeDocumentRow) => (invoicingShown(row) ? statusLabel(row.invoicingStatus!) : "") }] : []),
       ...(config.extraColumns ?? []).map((column) => ({ header: column.header, accessorFn: column.csv })),
     ],
-    [Noun, PartyLabel, config.expectedDateLabel, config.referenceLabel, config.invoicingColumn, config.extraColumns],
+    [Noun, PartyLabel, config.expectedDateLabel, config.referenceLabel, config.invoicingColumn, config.extraColumns, onlyOwnCurrency],
   );
 
   const columns: any[] = useMemo(

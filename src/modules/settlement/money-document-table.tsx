@@ -1,5 +1,6 @@
 "use client";
 
+import { useOnlyOwnCurrency, useOtherCurrencies } from "@/components/other-currencies-provider";
 import { otherMoneyName } from "@/modules/documents/record-names";
 import { shownNumber } from "@/lib/document-name";
 import { useMemo, useState, type ReactNode } from "react";
@@ -74,6 +75,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
   // In one currency the amount in the base currency only repeats the amount.
   const foreign = [...rows, ...page.currencies].some((entry) => entry.currencyCode !== baseCurrency);
 
+  const otherCurrencies = useOtherCurrencies();
   const columns: any[] = useMemo(() => {
     const href = (row: MoneyDocumentRow) => `/b/${businessId}${config.pages[row.kind]}/${row.id}`;
     return [
@@ -110,13 +112,13 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         meta: { numeric: true },
         cell: ({ row: { original: row } }: Cell) => <span className="money">{formatMoney(row.amountMinor, row.currencyCode, row.currencyMinorUnit)}</span>,
       },
-      {
+      ...(foreign || otherCurrencies ? [{
         id: "base_amount_minor",
         accessorKey: "baseMinor",
         header: `In ${baseCurrency}`,
         meta: { numeric: true, defaultHidden: !foreign },
         cell: ({ row: { original: row } }: Cell) => <span className="money">{formatMoney(row.baseMinor, baseCurrency)}</span>,
-      },
+      }] : []),
       { id: "document_status", accessorKey: "status", header: "Status", cell: ({ row: { original: row } }: Cell) => <StatusBadge status={row.status} /> },
       ...customFieldColumns(page.customFields),
       {
@@ -128,8 +130,9 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
         cell: ({ row: { original: row } }: Cell) => <DocumentRowMenu row={row} />,
       },
     ];
-  }, [baseCurrency, businessId, config, foreign, kindOf, page.customFields]);
+  }, [baseCurrency, businessId, config, foreign, kindOf, otherCurrencies, page.customFields]);
 
+  const onlyOwnCurrency = useOnlyOwnCurrency();
   const csvColumns = useMemo(() => [
     { header: `${config.numberHeader} #`, accessorFn: (row: MoneyDocumentRow) => shownNumber(row.number) },
     { header: config.partyHeader, accessorFn: (row: MoneyDocumentRow) => row.partyName ?? "" },
@@ -139,10 +142,10 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
     { header: config.accountHeader, accessorKey: "bankAccountName" },
     { header: "Reference", accessorFn: (row: MoneyDocumentRow) => row.reference ?? "" },
     { header: "Amount", accessorFn: (row: MoneyDocumentRow) => minorToDecimalString(row.amountMinor, row.currencyCode, row.currencyMinorUnit) },
-    { header: "Currency", accessorKey: "currencyCode" },
-    { header: `In ${baseCurrency}`, accessorFn: (row: MoneyDocumentRow) => minorToDecimalString(row.baseMinor, baseCurrency) },
+    { header: "Currency", accessorKey: "currencyCode", omit: onlyOwnCurrency },
+    { header: `In ${baseCurrency}`, omit: onlyOwnCurrency, accessorFn: (row: MoneyDocumentRow) => minorToDecimalString(row.baseMinor, baseCurrency) },
     { header: "Status", accessorFn: (row: MoneyDocumentRow) => statusLabel(row.status) },
-  ], [baseCurrency, config, kindOf]);
+  ], [baseCurrency, config, kindOf, onlyOwnCurrency]);
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
   const table = useTable({

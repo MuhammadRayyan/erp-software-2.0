@@ -27,7 +27,6 @@ import {
 } from "./actions";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { fixedRateOf } from "./rates";
-import { Callout } from "@/components/ui/callout";
 import { SettingsTabs } from "@/components/settings-tabs";
 
 
@@ -77,8 +76,7 @@ export function CurrencySettingsForm({
     });
   }
 
-  return <div className="space-y-5 max-w-4xl">
-    {!isAdmin && <Callout tone="info">Only administrators can change currencies.</Callout>}
+  return <div className="space-y-5">
     {error && !editing && <FormError message={error} />}
 
     <SettingsTabs ariaLabel="Currency settings sections" tabs={[

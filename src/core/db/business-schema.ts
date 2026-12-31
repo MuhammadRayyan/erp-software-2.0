@@ -69,6 +69,8 @@ export const businessCurrencySettings = sqliteTable("business_currency_settings"
   }).notNull(),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
+  /** Off: only the base currency is on offer (`otherCurrenciesOn`). */
+  otherCurrencies: integer("other_currencies", { mode: "boolean" }).notNull().default(false),
 });
 
 export const exchangeRates = sqliteTable(

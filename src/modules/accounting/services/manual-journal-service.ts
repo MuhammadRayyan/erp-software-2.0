@@ -22,7 +22,7 @@ import {
   type ManualJournalIntent,
   type ManualJournalStatus,
 } from "../manual-journal-input";
-import { listAccounts } from "./account-service";
+import { offeredAccounts } from "./account-service";
 import { accountHint, accountRefusal, accountsForUse, type AccountForUse } from "./account-use-service";
 import { assertDateNotLocked, closedPeriodText, isDateLocked } from "./financial-lock-service";
 import { allocateNumber } from "./numbering-service";
@@ -100,7 +100,7 @@ export function listJournalAccountOptions(businessId: string, userId: string, us
   const { sqlite } = getBusinessDb(businessId, userId);
   const forUse = accountsForUse(sqlite);
   const banks = Map.groupBy(sqlite.prepare("SELECT ledger_account_id AS id, name FROM bank_accounts WHERE is_active = 1 AND is_owner = 0 ORDER BY name").all() as { id: string; name: string }[], (bank) => bank.id);
-  const listed = listAccounts(businessId, userId).filter((account) => account.isActive || usedIds.includes(account.id)).map((account) => forUse.get(account.id)!);
+  const listed = offeredAccounts(businessId, userId, usedIds).filter((account) => account.isActive || usedIds.includes(account.id)).map((account) => forUse.get(account.id)!);
   const fits = (account: AccountForUse) => !accountRefusal("manual_journal", account);
   return [
     ...listed.filter(fits).map(({ id, name }) => ({ id, name })),

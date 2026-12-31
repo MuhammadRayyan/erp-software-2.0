@@ -24,7 +24,7 @@ import {
   type AccountType,
   type ChartGroup,
 } from "../chart-layout";
-import { getBaseCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, idleExchangeAccounts } from "@/modules/currency/currency";
 import { nameKey } from "@/lib/same-name";
 import { accountNamed, insertAccountRow, isNameGivenFor, nextSortOrderInGroup, readAccountGroup, readAccountGroups } from "./account-group-service";
 import { accountFits, accountsForUse } from "./account-use-service";
@@ -286,11 +286,17 @@ function lineAccountOptions<T extends { id: string; isActive: boolean }>(account
   return [...defaultFirst(accounts.filter((account) => account.isActive), defaultId), ...accounts.filter((account) => !account.isActive && usedIds.includes(account.id))];
 }
 
+/** The accounts a form can offer, in chart order: all but the exchange accounts nobody needs while other currencies are off. */
+export function offeredAccounts(businessId: string, userId: string, usedIds: readonly string[] = []) {
+  const idle = idleExchangeAccounts(getBusinessDb(businessId, userId).sqlite);
+  return listAccounts(businessId, userId).filter((account) => !idle.has(account.id) || usedIds.includes(account.id));
+}
+
 export const getSalesAccountOptions = (businessId: string, userId: string, usedIds: readonly string[] = []) =>
-  lineAccountOptions(listAccounts(businessId, userId).filter((account) => account.type === "income"), defaultLineAccountIds(businessId, userId).sales, usedIds);
+  lineAccountOptions(offeredAccounts(businessId, userId, usedIds).filter((account) => account.type === "income"), defaultLineAccountIds(businessId, userId).sales, usedIds);
 
 export const getExpenseAccountOptions = (businessId: string, userId: string, usedIds: readonly string[] = []) =>
-  lineAccountOptions(listAccounts(businessId, userId).filter((account) => account.type === "expense"), defaultLineAccountIds(businessId, userId).purchase, usedIds);
+  lineAccountOptions(offeredAccounts(businessId, userId, usedIds).filter((account) => account.type === "expense"), defaultLineAccountIds(businessId, userId).purchase, usedIds);
 
 /**
  * What a line of a purchase invoice or debit note can be booked on: the costs,
@@ -323,6 +329,7 @@ export function getAssetAccountOptions(businessId: string, userId: string) {
 export function listAccountsWithBalances(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const inUse = accountsInUse(sqlite);
+  const idle = idleExchangeAccounts(sqlite);
   const rows = sqlite
     .prepare(`
       SELECT a.id, a.name, a.type, a.subtype, a.is_system as isSystem,
@@ -349,7 +356,7 @@ export function listAccountsWithBalances(businessId: string, userId: string) {
       later: number;
     }[];
 
-  return sortByChart(rows, readAccountGroups(sqlite)).map((r) => {
+  return sortByChart(rows.filter((row) => !idle.has(row.id)), readAccountGroups(sqlite)).map((r) => {
     const sign = r.type === "asset" || r.type === "expense" ? 1 : -1;
     return {
       id: r.id,

@@ -164,7 +164,7 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
   };
 }
 
-export function saveSalesOrder(businessId: string, userId: string, input: SalesOrderInput, intent: SalesOrderIntent, orderId?: string, options?: Pick<TradeSaveOptions, "ordersKnown">) {
+export function saveSalesOrder(businessId: string, userId: string, input: SalesOrderInput, intent: SalesOrderIntent, orderId?: string, options?: Pick<TradeSaveOptions, "ordersKnown" | "copiedCurrency">) {
   return saveTradeDocument(salesOrderDocument, businessId, userId, input, intent, orderId, options);
 }
 

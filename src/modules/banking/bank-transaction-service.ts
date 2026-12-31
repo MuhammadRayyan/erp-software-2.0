@@ -211,6 +211,7 @@ export function saveBankTransaction(
     // the rate (the Central Bank's when VAT applies, else the bank's) and base total.
     const rateInput = {
       currencyCode: bankCurrency.code,
+      follows: [bankCurrency.code],
       exchangeRateToBase: data.exchangeRateToBase,
       exchangeRateDate: data.exchangeRateDate,
       exchangeRateSource: data.exchangeRateSource,

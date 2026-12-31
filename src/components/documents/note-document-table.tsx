@@ -1,5 +1,6 @@
 "use client";
 
+import { useOnlyOwnCurrency } from "@/components/other-currencies-provider";
 import { shownNumber } from "@/lib/document-name";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { PartyLink } from "@/components/documents/party-link";
@@ -175,6 +176,7 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
     [businessId, config, eInvoiceStatuses, ids, list.customFields, listHref],
   );
 
+  const onlyOwnCurrency = useOnlyOwnCurrency();
   const csvColumns = useMemo(
     () => [
       { header: config.documentType, accessorFn: (row) => shownNumber(row.number) },
@@ -182,11 +184,11 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
       ...(config.invoice ? [{ header: config.invoice.label, accessorKey: "invoiceNumber" }] : []),
       { header: "Date", accessorKey: "date" },
       ...(config.reference ? [{ header: config.reference.label, accessorKey: "reference" }] : []),
-      { header: "Currency", accessorKey: "currencyCode" },
+      { header: "Currency", accessorKey: "currencyCode", omit: onlyOwnCurrency },
       { header: "Total", accessorFn: (row: NoteDocumentRow) => minorToDecimalString(row.totalMinor, row.currencyCode, row.currencyMinorUnit) },
       { header: "Status", accessorKey: "status" },
     ],
-    [config],
+    [config, onlyOwnCurrency],
   );
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });

@@ -1,3 +1,4 @@
+import { startCurrency } from "@/modules/currency/rates";
 import { nameDraft } from "@/lib/document-name";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { SetupMissing } from "@/components/documents/setup-missing";
@@ -117,7 +118,7 @@ export default async function NewInvoicePage({
     selectedProject?.customerId ??
     (customers.some((customer) => customer.isActive && customer.id === query.customerId) ? query.customerId! : "");
 
-  const documentCurrency = customers.find((customer) => customer.id === selectedCustomerId)?.defaultCurrencyCode ?? access.business.currency;
+  const documentCurrency = startCurrency(currencySettings.currencies, customers.find((customer) => customer.id === selectedCustomerId)?.defaultCurrencyCode, access.business.currency);
   const selectedCustomer = customers.find((customer) => customer.id === selectedCustomerId);
   const paymentTerms = getPaymentTermRules(businessId, user.id, "sales");
   const due = dueDateFor(today, selectedCustomer, paymentTerms);

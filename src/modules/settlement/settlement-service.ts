@@ -14,7 +14,7 @@ import { impliedRate, parseCurrencyAmountToMinor, convertToBase, proportionalCar
 import { closingAccount, type CloseAs, type ClosedRest } from "./closed-rest";
 import { calculateSettlementAllocation } from "@/modules/currency/settlement";
 import { resolveRateSnapshot, sameRate, storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
-import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, getCurrency, partyStartCurrency } from "@/modules/currency/currency";
 import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { assertBankAcceptsCurrency, ledgerBankCurrency } from "@/modules/banking/bank-currency";
 import { assertTakesMoney } from "@/modules/banking/money-accounts";
@@ -100,8 +100,8 @@ type PlannedAllocation = {
 const nounOf = (config: Pick<SettlementConfig, "partyType">) => (config.partyType === "customer" ? "receipt" : "payment");
 const ledgerTypeOf = (config: Pick<SettlementConfig, "partyType">) => (config.partyType === "customer" ? "receipt" as const : "supplier_payment" as const);
 
-/** Who, in which currency, how much and for which documents, as entered. `fixedRate`, `keptAccount`: the rate and the account a posted one keeps. */
-function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, fixedRate?: RateSnapshot, keptAccount?: string) {
+/** Who, in which currency, how much and for which documents, as entered. `current`: the saved one that is edited. `fixedRate`, `keptAccount`: the rate and the account a posted one keeps. */
+function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, current?: { currency_code: string }, fixedRate?: RateSnapshot, keptAccount?: string) {
   assertTakesMoney(sqlite, data.bankAccountId, keptAccount);
   const partyId = data.customerId || data.supplierId;
 
@@ -120,26 +120,26 @@ function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, f
 
   // Determine settlement currency
   let currencyCode = data.currencyCode ? String(data.currencyCode).toUpperCase() : "";
+  const documentCurrency = rawAllocations.length > 0
+    ? (sqlite.prepare(`SELECT currency_code FROM ${config.documentTable} WHERE id = ?`).pluck().get(rawAllocations[0].invoiceId) as string | undefined)
+    : undefined;
+  const bankCurrency = ledgerBankCurrency(sqlite, data.bankAccountId);
   if (!currencyCode && rawAllocations.length > 0) {
-    const firstDoc = sqlite.prepare(
-      `SELECT currency_code FROM ${config.documentTable} WHERE id = ?`
-    ).get(rawAllocations[0].invoiceId) as { currency_code: string } | undefined;
-    currencyCode = firstDoc ? firstDoc.currency_code : baseCur.code;
+    currencyCode = documentCurrency ?? baseCur.code;
   } else if (!currencyCode) {
-    const bankCurrency = ledgerBankCurrency(sqlite, data.bankAccountId);
-    currencyCode = bankCurrency.isBase ? party.default_currency_code || baseCur.code : bankCurrency.code;
+    currencyCode = bankCurrency.isBase ? partyStartCurrency(sqlite, party.default_currency_code) : bankCurrency.code;
   }
   // A foreign-currency bank only moves its own currency (the settlement amount
   // is then also the bank amount); a base bank may still settle any currency.
   assertBankAcceptsCurrency(sqlite, data.bankAccountId, currencyCode,
     config.partyType === "customer" ? "receive payments" : "make payments");
 
-  const totalAmountMinor = parseCurrencyAmountToMinor(data.amount, getCurrency(sqlite, currencyCode, !fixedRate).minor_unit);
+  const totalAmountMinor = parseCurrencyAmountToMinor(data.amount, getCurrency(sqlite, currencyCode).minor_unit);
   if (totalAmountMinor <= 0) {
     throw new Error("Settlement amount must be greater than zero.");
   }
   // Typed from the bank statement, the amount in the account is exact and the rate follows from it.
-  const inBaseAccount = currencyCode !== baseCur.code && ledgerBankCurrency(sqlite, data.bankAccountId).isBase;
+  const inBaseAccount = currencyCode !== baseCur.code && bankCurrency.isBase;
   let baseTotalMinor: number | null = null;
   if (data.bankAmount && inBaseAccount && !fixedRate) {
     baseTotalMinor = parseCurrencyAmountToMinor(data.bankAmount, baseCur.minor_unit, config.partyType === "customer" ? "What arrived in the bank" : "What the bank took");
@@ -147,6 +147,7 @@ function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, f
   }
   const rate = fixedRate ?? resolveRateSnapshot(sqlite, {
     currencyCode,
+    follows: [current?.currency_code, documentCurrency, bankCurrency.code],
     ...(baseTotalMinor === null
       ? { exchangeRateToBase: data.exchangeRateToBase, exchangeRateDate: data.exchangeRateDate, exchangeRateSource: data.exchangeRateSource }
       : { exchangeRateToBase: impliedRate(baseTotalMinor, baseCur.minor_unit, totalAmountMinor, getCurrency(sqlite, currencyCode).minor_unit), exchangeRateSource: "Typed" }),
@@ -709,7 +710,7 @@ export function updateSettlement(
   if (paidBack && current.currency_code !== base.code && ((sameAmount && !sameBankAmount) || !sameTypedRate)) {
     throw new LinkedError(`${paidBackText(sqlite, { number: current.number, currencyCode: current.currency_code }, paidBack)}, so its exchange rate stays.`, paidBack.links);
   }
-  const terms = readSettlementTerms(sqlite, config, posted ? { ...data, currencyCode: current.currency_code } : data, keepsRate ? {
+  const terms = readSettlementTerms(sqlite, config, posted ? { ...data, currencyCode: current.currency_code } : data, current, keepsRate ? {
     currencyCode: current.currency_code,
     exchangeRateToBase: current.exchange_rate_to_base,
     exchangeRateDate: current.exchange_rate_date,

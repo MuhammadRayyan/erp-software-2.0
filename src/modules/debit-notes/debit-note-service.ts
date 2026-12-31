@@ -252,6 +252,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   }
   const rateInput = {
     currencyCode: data.currencyCode ?? "AED",
+    follows: [existingNote?.currencyCode],
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,

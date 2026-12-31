@@ -38,3 +38,8 @@ export function farFromLastRate(rate: string, last: string, share = "0.02") {
 export function typedRateNote(rate: { currencyCode: string; exchangeRateToBase: string; exchangeRateSource: RateSource; baseCurrencyCode: string }) {
   return rate.exchangeRateSource === "Typed" ? ` (rate typed: 1 ${rate.currencyCode} = ${rate.exchangeRateToBase} ${rate.baseCurrencyCode})` : "";
 }
+
+/** The currency a new document starts in: its customer's or supplier's, if that is on offer, else the business's own. */
+export const startCurrency = (offered: readonly { code: string; is_active?: number }[], partyCurrency: string | null | undefined, baseCurrencyCode: string) => (
+  partyCurrency && offered.some(({ code, is_active }) => code === partyCurrency && is_active !== 0) ? partyCurrency : baseCurrencyCode
+);

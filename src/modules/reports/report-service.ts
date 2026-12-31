@@ -12,6 +12,7 @@ import { financialYearOf } from "@/core/financial-year";
 import { addDaysIso, addMonthsIso, validIsoDate } from "@/core/dates";
 import { endsToday, STANDING_ENTRIES_SQL } from "./later-entries";
 import { reportEnd, type ComparativePeriodSpec } from "./report-periods";
+import { otherCurrenciesOn } from "@/modules/currency/currency";
 import {
   appendSummaryLine,
   buildSummarySection,
@@ -734,7 +735,9 @@ export function getOverviewSummary(
   tie(ids(settings.pdc_receivable, settings.pdc_payable), exists("SELECT 1 FROM post_dated_cheques LIMIT 1"));
   // New businesses have USD, EUR and JPY switched on, so foreign currency is in
   // use once a bank account, customer or supplier works in one.
-  tie(ids(settings.fx_gain, settings.fx_loss, settings.fx_unrealized), exists(`
+  const otherCurrencies = otherCurrenciesOn(sqlite);
+  const exchangeAccounts = ids(settings.fx_gain, settings.fx_loss, settings.fx_unrealized);
+  tie(exchangeAccounts, otherCurrencies && exists(`
     SELECT 1 FROM currencies base WHERE base.is_base = 1 AND (
       EXISTS (SELECT 1 FROM bank_accounts WHERE currency_code <> base.code)
       OR EXISTS (SELECT 1 FROM customers WHERE default_currency_code <> base.code)
@@ -762,7 +765,7 @@ export function getOverviewSummary(
       role,
       isActive: Boolean(account.is_active),
       featureInUse: featureInUse.get(account.id) ?? false,
-      hasActivity: withActivity.has(account.id),
+      hasActivity: withActivity.has(account.id) && (otherCurrencies || !exchangeAccounts.includes(account.id)),
       amountMinor,
     })) continue;
     const link: SummaryLink = account.id === settings.ar ? { kind: "receivables" }

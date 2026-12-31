@@ -109,6 +109,7 @@ function readTerms(sqlite: Database.Database, side: PartySide, data: RefundData,
   if (!credit) throw new Error("Only posted credit can be refunded.");
   const rate = fixedRate ?? resolveRateSnapshot(sqlite, {
     currencyCode: data.currencyCode || credit.currencyCode,
+    follows: [credit.currencyCode],
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,

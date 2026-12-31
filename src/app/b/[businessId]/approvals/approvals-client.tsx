@@ -1,5 +1,6 @@
 "use client";
 
+import { useOnlyOwnCurrency } from "@/components/other-currencies-provider";
 import { askedNumber, shownNumber } from "@/lib/document-name";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useCallback, useMemo, useState } from "react";
@@ -66,6 +67,7 @@ export function ApprovalsClient({
     buildPagination,
   } = useUrlListState();
   const statusFilter = rawStatus || "pending";
+  const onlyOwnCurrency = useOnlyOwnCurrency();
   const [actingId, setActingId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<ApprovalRequestRecord | null>(null);
   const [rejectNote, setRejectNote] = useState("");
@@ -348,7 +350,7 @@ export function ApprovalsClient({
                   { header: "Submitted By", accessorKey: "requestedByName" },
                   { header: "Submitted At", accessorKey: "requestedAt" },
                   { header: "Amount", accessorFn: (r) => minorToDecimalString(r.amountMinor, r.currencyCode) },
-                  { header: "Currency", accessorKey: "currencyCode" },
+                  { header: "Currency", accessorKey: "currencyCode", omit: onlyOwnCurrency },
                   { header: "Status", accessorKey: "status" },
                 ]}
               />
