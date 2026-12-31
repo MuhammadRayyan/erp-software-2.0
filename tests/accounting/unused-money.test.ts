@@ -135,7 +135,7 @@ test("more of a receipt or payment on an invoice it paid in part: the exchange d
     tiesOut(`${side}: put on once more`);
     (side === "customer" ? voidReceipt : voidSupplierPayment)(b, u, id);
     assert.equal(owed(side, who), 410_000);
-    tiesOut(`${side}: voided`);
+    tiesOut(`${side}: cancelled`);
   }
 });
 
@@ -249,10 +249,10 @@ test("a refund that pays nothing back still holds its receipt or payment: the wi
     for (const refund of [gone, draft]) voidRefund(b, u, side, refund.id);
     // Only an approver's refusal makes one a draft.
     sqlite.prepare(`UPDATE ${refundTable} SET document_status = 'draft', voided_at = NULL WHERE id = ?`).run(draft.id);
-    assert.deepEqual(lockOf(first), { text: `${gone.number} (void) and ${draft.number} (draft) still name ${first.number}. Delete the refunds first.`, links: [`${path}/${gone.id}`, `${path}/${draft.id}`] });
+    assert.deepEqual(lockOf(first), { text: `${gone.number} (cancelled) and ${draft.number} (draft) still name ${first.number}. Delete the refunds first.`, links: [`${path}/${gone.id}`, `${path}/${draft.id}`] });
     deleteDraftRefund(b, u, side, draft.id);
     const real = payBack(first.id, "20.00");
-    assert.deepEqual(lockOf(first), { text: `EUR 20.00 of ${first.number} was paid back with ${real.number}. ${gone.number} (void) still names ${first.number}. Delete the refunds first.`, links: [`${path}/${real.id}`, `${path}/${gone.id}`] });
+    assert.deepEqual(lockOf(first), { text: `EUR 20.00 of ${first.number} was paid back with ${real.number}. ${gone.number} (cancelled) still names ${first.number}. Delete the refunds first.`, links: [`${path}/${real.id}`, `${path}/${gone.id}`] });
     deletePostedDocument(b, u, refundType, real.id);
     assert.equal(refundLock(gone.id, gone.number), null, "a void refund without entries can be deleted");
     // Out of the books already, it is held by no closed month; its receipt is.
@@ -271,7 +271,7 @@ test("a refund that pays nothing back still holds its receipt or payment: the wi
       reverseTransaction(sqlite, { originalSourceType: refundType, originalSourceId: old.id, reversalSourceType: `${refundType}_void`, reversalSourceId: old.id, date: "2036-06-10", description: "Void" } as never);
       sqlite.prepare(`UPDATE ${refundTable} SET document_status = 'void', voided_at = '2036-06-10' WHERE id = ?`).run(old.id);
     })();
-    const stays = `${old.number} was voided when a void was still an entry of its own. It stays, so that the months in between keep their figures`;
+    const stays = `${old.number} was cancelled when that was still an entry of its own. It stays, so that the months in between keep their figures`;
     assert.deepEqual(lockOf(second), { text: `${stays}, and ${second.number} stays with it.`, links: [`${path}/${old.id}`] });
     assert.equal(refundLock(old.id, old.number)!.text, `${stays}.`);
     assert.throws(() => deletePostedDocument(b, u, refundType, old.id), { message: `${stays}.` });

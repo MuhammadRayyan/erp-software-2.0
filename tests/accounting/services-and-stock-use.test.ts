@@ -183,7 +183,7 @@ test("billed as a service and goods by the time it comes: a cost already, so it 
   assert.equal(bills.getPurchaseInvoice(b, u, invoice)!.goodsReceived, null);
   const receipt = receive({ invoiceId: invoice });
   assert.deepEqual([movementsOf("goods_receipt", receipt), inStock(item), gap()], [[], 0, before]);
-  assert.match(notStockedNotice(sqlite, receipt)!, /^Site visit didn't go into stock, because purchase invoice \S+ has it as a cost\. To stock it, void this goods receipt, use Refund or cancel/);
+  assert.match(notStockedNotice(sqlite, receipt)!, /^Site visit didn't go into stock, because purchase invoice \S+ has it as a cost\. To stock it, cancel this goods receipt, use Refund or cancel/);
   // Saved again, or with another price on the bill, it stays that way.
   receipts.saveGoodsReceipt(b, u, { ...receipts.goodsReceiptToInput(receipts.getGoodsReceipt(b, u, receipt)!), reference: "GRN" }, "post", receipt);
   bills.savePurchaseInvoice(b, u, billInput([buy(item, "10", { unitPrice: "90.00" })]), "post", invoice);

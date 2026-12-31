@@ -202,13 +202,13 @@ test("Refund or cancel with a credit note in an earlier month's other tax code: 
 });
 
 for (const currency of ["AED", "USD"]) {
-  test(`a bill in ${currency} with an open debit note is voided together with it; the supplier's balance is back to the fil`, () => {
+  test(`a bill in ${currency} with an open debit note is cancelled together with it; the supplier's balance is back to the fil`, () => {
     const usd = currency === "USD" ? { currencyCode: "USD", exchangeRateToBase: "3.6725", exchangeRateDate: day(-40), exchangeRateSource: "CBUAE" } : {};
     const start = partyLedger("supplier_id", supplierId);
     const id = bill([{ description: "Fans", quantity: "3", unitPrice: "33.33" }], { ...usd, invoiceDate: currency === "USD" ? day(-40) : day(-5) });
     if (currency === "USD") createSupplierPayment(b, u, { supplierId, date: today, bankAccountId: BANK, amount: "50.00", currencyCode: "USD", exchangeRateToBase: "3.9", exchangeRateDate: today, exchangeRateSource: "CBUAE", allocations: [{ invoiceId: id, amount: "50.00" }] } as never);
     const note = debit(id, [{ description: "Fans", quantity: "1", unitPrice: "33.33" }], { currencyCode: currency, date: day(-2) });
-    assert.deepEqual(outcome("purchases", id).lines[0], `${nr(id)} and debit note ${nr(note)} are voided. They stay in the list and no longer count.`);
+    assert.deepEqual(outcome("purchases", id).lines[0], `${nr(id)} and debit note ${nr(note)} are cancelled. They stay in the list and no longer count.`);
     const paid = currency === "USD" ? 5_000 : 0;
     const { copyId } = run("purchases", id, "void", "copy");
     assert.deepEqual([statusOf(id), statusOf(note), statusOf(copyId!)], ["void", "void", "draft"]);
@@ -225,7 +225,7 @@ test("a bill whose debit note is used elsewhere, or whose VAT return is closed: 
   createSupplierPayment(b, u, { supplierId, date: today, bankAccountId: BANK, amount: "105.00", allocations: [{ invoiceId: id, amount: "105.00" }] } as never);
   const note = debit(id, [{ description: "Fans", unitPrice: "20" }]);
   applyPartyCredit(b, u, "supplier", { sourceKind: "note", sourceId: note, documentId: other, amount: "21.00" });
-  assert.deepEqual([outcome("purchases", id).way, outcome("purchases", id).lines[0]], ["note", `A debit note for the rest, AED 84.00, is issued today. Debit note ${nr(note)} for AED 21.00 stays. ${nr(id)} can't be voided, because the credit of ${nr(note)} is used.`]);
+  assert.deepEqual([outcome("purchases", id).way, outcome("purchases", id).lines[0]], ["note", `A debit note for the rest, AED 84.00, is issued today. Debit note ${nr(note)} for AED 21.00 stays. ${nr(id)} can't be cancelled, because the credit of ${nr(note)} is used.`]);
   const { noteId } = run("purchases", id, "note");
   assert.deepEqual([totalOf(noteId!), vatLeft("purchases", id)], [8_400, []]);
 
@@ -256,7 +256,7 @@ test("a credit note whose credit is used: words always, more, and down to what i
   assert.equal(totalOf(note), 40_000, "down to what is used");
   assert.deepEqual(refusal(() => credit(id, [{ description: "Work", unitPrice: "380.94" }], {}, note)), { text: `AED 400.00 of ${nr(note)} is used on ${nr(other)}, so the total can't be lower than that.`, links: [nr(other)] });
   assert.match(refusal(() => credit(id, [{ description: "Work", unitPrice: "380.95" }], { date: day(-1) }, note)).text, /so the customer and date stay\.$/);
-  assert.deepEqual(refusal(() => credit(other, [{ description: "Work", unitPrice: "380.95" }], {}, note)), { text: `This note belongs to ${nr(id)}. For another invoice, void it and make a new one.`, links: [nr(id)] });
+  assert.deepEqual(refusal(() => credit(other, [{ description: "Work", unitPrice: "380.95" }], {}, note)), { text: `This note belongs to ${nr(id)}. For another invoice, cancel it and make a new one.`, links: [nr(id)] });
 });
 
 test("the same in dollars: used credit keeps its value in dirhams to the fil", () => {

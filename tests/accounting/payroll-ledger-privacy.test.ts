@@ -261,7 +261,7 @@ function writeAsV95(sqlite: Sqlite) {
   }
   const setEntry = sqlite.prepare("UPDATE journal_entries SET description = ? WHERE id = ?");
   for (const entry of sqlite.prepare("SELECT id, description FROM journal_entries WHERE source_type LIKE 'payslip%'").all() as { id: string; description: string }[]) {
-    setEntry.run(entry.description.replace(/^Payslip (\S+), .*, voided$/, "Reverse Payslip $1").replace(/^Payslip /, "Payroll: "), entry.id);
+    setEntry.run(entry.description.replace(/^Payslip (\S+), .*, cancelled$/, "Reverse Payslip $1").replace(/^Payslip /, "Payroll: "), entry.id);
   }
 }
 

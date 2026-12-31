@@ -231,7 +231,7 @@ for (const currency of ["AED", "USD"] as const) {
   const rate = (value: string, date: string) => foreign ? spot(value, date) : {};
   const base = (minor: number) => foreign ? Math.round(minor * 3.6) : minor;
 
-  test(`receivables: an invoice settled again after a voided receipt ties out at every date (${currency})`, () => {
+  test(`receivables: an invoice settled again after a cancelled receipt ties out at every date (${currency})`, () => {
     const customerId = foreign ? usdCustomer.id : aedCustomer.id;
     const invoiceId = createInvoice(businessId, adminId, {
       ...rate("3.600000", daysAgo(50)),
@@ -266,7 +266,7 @@ for (const currency of ["AED", "USD"] as const) {
     assert.equal(getCashFlowForecast(businessId, adminId, { asOfDate: daysAgo(1) }).inflows.some((row) => row.documentId === invoiceId), false, "no money to come");
   });
 
-  test(`payables: a bill settled again after a voided payment ties out at every date (${currency})`, () => {
+  test(`payables: a bill settled again after a cancelled payment ties out at every date (${currency})`, () => {
     const supplierId = foreign ? usdSupplier.id : aedSupplier.id;
     const billId = savePurchaseInvoice(businessId, adminId, {
       ...rate("3.600000", daysAgo(50)),

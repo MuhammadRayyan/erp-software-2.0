@@ -319,7 +319,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
     );
     assert.throws(
       () => voidGoodsReceipt(businessId, adminId, oldReceipt.id),
-      /moved again on .+ Void .+ first/i,
+      /moved again on .+ Cancel .+ first/i,
     );
     assert.throws(
       () => saveGoodsReceipt(businessId, adminId, {

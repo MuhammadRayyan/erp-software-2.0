@@ -76,6 +76,15 @@ export function CurrencySettingsForm({
     });
   }
 
+  function removeRate(rate: (typeof rates)[number]) {
+    ask({
+      title: `Delete the ${rate.currency_code} rate of ${formatDate(rate.rate_date)}?`,
+      confirmLabel: "Delete rate",
+      tone: "danger",
+      onConfirm: async () => { await run(`delete-${rate.id}`, () => deleteExchangeRateAction(businessId, rate.id), "Exchange rate deleted"); },
+    });
+  }
+
   return <div className="space-y-5">
     {error && !editing && <FormError message={error} />}
 
@@ -103,7 +112,7 @@ export function CurrencySettingsForm({
         <Button permission={"save"} className="self-end" loading={pending === "rate"} disabled={(Boolean(pending) && pending !== "rate") || foreign.length === 0} onClick={() => run("rate", () => saveExchangeRateAction(businessId, rate), "Exchange rate saved")}>Save rate</Button>
       </div>}
       <div className="overflow-x-auto rounded-lg border border-border bg-surface-raised [contain:layout_paint]"><table className="data-table min-w-table-lg"><thead><tr><th>Date</th><th>Currency</th><th>Rate</th><th>Source</th><th>Reference</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
-        {rates.length === 0 ? <tr><td colSpan={6} className="text-center text-muted-foreground">No foreign-currency rates yet.</td></tr> : rates.map((entry) => <tr key={entry.id}><td>{formatDate(entry.rate_date)}</td><td>{entry.currency_code}</td><td className="money">1 {entry.currency_code} = {entry.rate_to_base} {baseCode}</td><td>{entry.source === "CBUAE" ? "Central Bank" : "By hand"}</td><td>{entry.source_reference ?? "—"}</td><td><ListRowActions name={`${entry.currency_code} rate for ${entry.rate_date}`} canDelete={isAdmin} disabled={Boolean(pending)} onDelete={() => run(`delete-${entry.id}`, () => deleteExchangeRateAction(businessId, entry.id), "Exchange rate deleted")} /></td></tr>)}
+        {rates.length === 0 ? <tr><td colSpan={6} className="text-center text-muted-foreground">No foreign-currency rates yet.</td></tr> : rates.map((entry) => <tr key={entry.id}><td>{formatDate(entry.rate_date)}</td><td>{entry.currency_code}</td><td className="money">1 {entry.currency_code} = {entry.rate_to_base} {baseCode}</td><td>{entry.source === "CBUAE" ? "Central Bank" : "By hand"}</td><td>{entry.source_reference ?? "—"}</td><td><ListRowActions name={`${entry.currency_code} rate for ${entry.rate_date}`} canDelete={isAdmin} disabled={Boolean(pending)} onDelete={() => removeRate(entry)} /></td></tr>)}
       </tbody></table></div>
       </div> },
       { value: "fx-accounts", label: "Exchange gain & loss", content: <div className="space-y-4">

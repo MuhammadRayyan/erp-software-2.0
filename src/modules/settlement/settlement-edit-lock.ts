@@ -1,3 +1,4 @@
+import { statusLabel } from "@/lib/status-label";
 import type Database from "better-sqlite3";
 import { shortList } from "@/lib/and-list";
 import type { DocumentLink } from "@/lib/document-links";
@@ -119,7 +120,7 @@ export function moneyDeleteLock(sqlite: Sqlite, type: MoneyType, document: Edite
   const refundLock = refunds.length ? {
     text: [
       paidBack && `${paidBackText(sqlite, document, paidBack)}.`,
-      idle.length && `${shortList(idle.map((refund) => `${refund.number} (${refund.status.replace("_", " ")})`))} still name${idle.length === 1 ? "s" : ""} ${number}.`,
+      idle.length && `${shortList(idle.map((refund) => `${refund.number} (${statusLabel(refund.status).toLowerCase()})`))} still name${idle.length === 1 ? "s" : ""} ${number}.`,
       `Delete the refund${refunds.length === 1 ? "" : "s"} first.`,
     ].filter(Boolean).join(" "),
     links: refunds,

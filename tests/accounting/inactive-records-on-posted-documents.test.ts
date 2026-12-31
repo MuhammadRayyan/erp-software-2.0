@@ -107,7 +107,7 @@ afterEach(() => {
 });
 
 for (const side of ["sales", "purchases"] as const) {
-  test(`${side}: void and note take the posting back to the fils, in the ledger and the VAT return`, () => {
+  test(`${side}: cancel and note take the posting back to the fils, in the ledger and the VAT return`, () => {
     const before = books();
     const voided = posted(side);
     run(side, voided, "cancel", "void");

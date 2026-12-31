@@ -209,7 +209,7 @@ approvalTest("a draft that waits is checked when it is sent for approval too, an
   assert.throws(() => receipts.submitOrPostDraftReceipt(b, maker, waiting), /no longer has enough open balance for this receipt\. Edit this receipt first\./);
   s.voidPayment(quick);
   s.voidInvoice(target);
-  assert.throws(() => receipts.submitOrPostDraftReceipt(b, maker, waiting), /is void now\. Edit this receipt/);
+  assert.throws(() => receipts.submitOrPostDraftReceipt(b, maker, waiting), /is cancelled now\. Edit this receipt/);
 });
 
 // ---------------------------------------------------------------- 2. a cancelled invoice stays settled
@@ -466,7 +466,7 @@ test("a void invoice says why, once; a cancelled one offers nothing more to make
     run(alone, "cancel", "void", "Entered twice");
     const voided = text(await html(u, await open(p.invoice, { invoiceId: alone })));
     assert.match(voided, /AED 100\.00 Entered twice/);
-    assert.ok(!/Voided|0\.00 balance|\(reversed\)/.test(voided), voided);
+    assert.ok(!/Cancelled|0\.00 balance|\(reversed\)/.test(voided), voided);
 
     const wrong = s.invoice(who, "100.00");
     const { copyId } = run(wrong, "copy", "void", "Wrong quantity");
