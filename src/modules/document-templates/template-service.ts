@@ -1,3 +1,4 @@
+import { isPriceRequest } from "@/modules/purchase-quotes/price-request";
 import { assertAccountWritable, assertBusinessAdministrator, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { assertAccountFeature, getBusinessAccess } from "@/core/permissions/permissions";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
@@ -10,7 +11,7 @@ import { canPrint, templateTypeOf } from "./document-capabilities";
 import { TYPE_LABELS } from "./template-labels";
 import { PAGE_MODEL, normalizeTemplateSettings, pageModelOf, presetPage, presetByKey } from "./layout/parts";
 import { logger } from "@/core/logger";
-import { BUILTIN_TYPE_FIELDS, PRINT_FIELDS_VERSION, PRINT_OPTIONS, applyTypeFields, fieldStates, printOptionValue, type PrintOptionChoices } from "./print-fields";
+import { BUILTIN_TYPE_FIELDS, PRINT_FIELDS_VERSION, PRINT_OPTIONS, applyFieldChoices, applyTypeFields, fieldStates, printOptionValue, type PrintOptionChoices } from "./print-fields";
 import { gapLabels, templateGaps, type GapChoices } from "./layout/spacing";
 import {
   applyOverrides,
@@ -262,6 +263,15 @@ function settingsOf(sqlite: Database.Database, templateId: string, documentType:
   return applyTypeFields(settingsForDocumentType(found ? storedSettings(found) : normalizeTemplateSettings(CURRENT_DEFAULTS), documentType), documentType);
 }
 
+/** What a request for prices leaves off its paper. */
+const WITHOUT_PRICES = { "lines.unit-price": false, "lines.discount": false, "lines.vat": false, "lines.amount": false, "totals.totals": false };
+
+function asksForPrices(sqlite: Database.Database, documentType: string, documentId: string) {
+  if (documentType !== "purchase-quote") return false;
+  const totalMinor = sqlite.prepare("SELECT total_minor FROM purchase_quotes WHERE id = ?").pluck().get(documentId) as number | undefined;
+  return totalMinor !== undefined && isPriceRequest({ totalMinor });
+}
+
 /**
  * Settings one document prints with: its template, then its own field
  * choices (field-overrides.ts). Every print path comes through here: the
@@ -272,7 +282,7 @@ export function getDocumentTemplateSettings(businessId: string, userId: string, 
   const documentType = templateTypeOf(requestedType);
   const choice = choiceRowOf(sqlite, documentType, documentId);
   const settings = settingsOf(sqlite, choice?.template_id ?? defaultTemplateId(sqlite, documentType), documentType);
-  return applyOverrides(settings, overridesOf(choice, { businessId, documentType, documentId }));
+  return applyOverrides(asksForPrices(sqlite, documentType, documentId) ? applyFieldChoices(settings, WITHOUT_PRICES) : settings, overridesOf(choice, { businessId, documentType, documentId }));
 }
 
 /** Settings a new document of a type would print with (its default template). */

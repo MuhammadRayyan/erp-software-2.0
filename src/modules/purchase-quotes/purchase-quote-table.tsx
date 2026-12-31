@@ -1,5 +1,6 @@
 "use client";
 
+import { isPriceRequest, purchaseQuoteStatusLabel } from "@/modules/purchase-quotes/price-request";
 import { statusLabel } from "@/lib/status-label";
 import { TradeDocumentTable, type TradeDocumentTableConfig, type TradeDocumentTableProps } from "@/components/documents/trade-document-table";
 
@@ -15,7 +16,7 @@ const CONFIG: TradeDocumentTableConfig = {
   statusColumnId: "documentStatus",
   statusOptions: [
     { value: "draft", label: "Draft" },
-    { value: "sent", label: "Issued / sent" },
+    { value: "sent", label: "Recorded" },
     { value: "accepted", label: "Accepted" },
     { value: "expired", label: "Expired" },
     { value: "rejected", label: statusLabel("rejected") },
@@ -24,6 +25,8 @@ const CONFIG: TradeDocumentTableConfig = {
   ],
   totalLabel: "Total quoted value",
   countMetric: { label: "Accepted", tone: "success" },
+  otherRows: { kind: "price-request", is: isPriceRequest },
+  statusText: (row) => purchaseQuoteStatusLabel(row.status, row),
 };
 
 export function PurchaseQuoteTable(props: TradeDocumentTableProps) {

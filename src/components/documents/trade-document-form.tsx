@@ -142,6 +142,7 @@ export function TradeDocumentForm({
   state,
   onSave,
   slots,
+  withoutPrices = false,
 }: {
   config: TradeDocumentFormConfig;
   schema: z.ZodType<any, any, any>;
@@ -179,6 +180,8 @@ export function TradeDocumentForm({
     pricing?: (slot: TradeDocumentFormSlot) => ReactNode;
     afterTotals?: (slot: TradeDocumentFormSlot) => ReactNode;
   };
+  /** A request for prices: nothing on the form speaks of money. */
+  withoutPrices?: boolean;
 }) {
   const isSales = config.direction === "sales";
   const partyField = isSales ? "customerId" : "supplierId";
@@ -433,11 +436,11 @@ export function TradeDocumentForm({
             />
           </div>}
 
-          <div className={quoteField ? "space-y-1.5" : "space-y-1.5 md:col-span-2"}>
+          {!withoutPrices && <div className={quoteField ? "space-y-1.5" : "space-y-1.5 md:col-span-2"}>
             <Label htmlFor="reference">{config.referenceLabel ?? "Reference"}</Label>
             <Input id="reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} />
             <FieldError name="reference" message={errors.reference?.message as string | undefined} />
-          </div>
+          </div>}
 
           {config.expectedDateOptional && (
             <FormRevealField control={control} setValue={setValue} names={["expectedDate"]} label={config.expectedDateLabel} className="md:col-span-3" contentClassName={FIELD_WIDTH.sm}>
@@ -501,15 +504,17 @@ export function TradeDocumentForm({
           currencyCode={currencyCode}
           minorUnit={minorUnit}
           itemRate={itemRate}
+          plainPrice={withoutPrices ? { field: "unitPrice", label: "", shown: false } : undefined}
           {...colVis.tableProps}
+          {...(withoutPrices ? { showDiscounts: false, showLineTaxCodes: false } : {})}
         />
       }
       bottomLeft={wordsOnly ? undefined :
         <DocumentPricingOptions
           control={control}
-          defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
-          showAmountsIncludeTaxToggle
-          showDocumentDiscount
+          defaultTax={withoutPrices ? undefined : { options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
+          showAmountsIncludeTaxToggle={!withoutPrices}
+          showDocumentDiscount={!withoutPrices}
           extra={slots?.pricing?.(slot)}
           currency={<>
             <DocumentCurrencyFields
@@ -531,7 +536,7 @@ export function TradeDocumentForm({
           </>}
         />
       }
-      bottomRight={wordsOnly ? undefined :
+      bottomRight={wordsOnly || withoutPrices ? undefined :
         <>
           <IsolatedDocumentTotals
             control={control}

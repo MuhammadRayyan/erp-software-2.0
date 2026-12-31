@@ -1,3 +1,4 @@
+import { isPriceRequest, purchaseQuoteStatusLabel } from "@/modules/purchase-quotes/price-request";
 import { supplierPaperTab } from "@/modules/attachments/supplier-paper-tab";
 import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { supplierPaperName } from "@/modules/documents/record-names";
@@ -74,6 +75,8 @@ export default async function PurchaseQuoteViewPage({ params }: {
     : [];
   const invoiceRows = listPurchaseQuoteInvoices(businessId, user.id, quoteId);
   const deliveries = listQuoteDeliveries(businessId, user.id, "purchases", quoteId);
+  const request = isPriceRequest(quote);
+  const shownStatus = quoteStatus(quote.documentStatus, quote.expiryDate);
   const name = supplierPaperName({ reference: quote.reference, number: quote.quoteNumber });
   const flowSteps: (FlowStep | null)[] = [
     {
@@ -112,7 +115,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
         titleClassName="tabular"
         badges={<>
           <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/purchases/quotes`} revisions={revisions} />
-          <StatusBadge status={quoteStatus(quote.documentStatus, quote.expiryDate)} />
+          <StatusBadge status={shownStatus} label={shownStatus === quote.documentStatus ? purchaseQuoteStatusLabel(quote.documentStatus, quote) : undefined} />
         </>}
         meta={<>
           <p className="mt-2 text-base font-medium">
@@ -124,9 +127,9 @@ export default async function PurchaseQuoteViewPage({ params }: {
             {`Quote date: ${formatDate(quote.quoteDate)}`}
             {quote.expiryDate && `Valid until: ${formatDate(quote.expiryDate)}`}
           </DocumentFactLine>
-          <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-            <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
-          </div>
+          {request
+            ? <p className="mt-3 text-sm font-medium">Request for prices</p>
+            : <p className="money mt-3 text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</p>}
           <AlreadyMade documents={carriedOn} rest={ALREADY_MADE.changesThere} className="mt-2 text-sm text-muted-foreground" />
         </>}
       >
@@ -135,6 +138,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
           quoteId={quote.id}
           quoteNumber={name}
           documentStatus={quote.documentStatus}
+          request={request}
           emailDefaults={emailDefaults}
           hasOrders={record.linkedOrders.length > 0}
           state={record.state}

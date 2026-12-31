@@ -48,7 +48,7 @@ import {
  */
 export type DocumentKind =
   | "sales-quote" | "sales-order" | "sales-proforma" | "sales-invoice" | "sales-credit-note" | "delivery-note"
-  | "purchase-quote" | "purchase-order" | "purchase-proforma" | "purchase-invoice" | "debit-note" | "goods-receipt" | "stock-adjustment"
+  | "purchase-quote" | "price-request" | "purchase-order" | "purchase-proforma" | "purchase-invoice" | "debit-note" | "goods-receipt" | "stock-adjustment"
   | "sales-receipt" | "supplier-payment" | "customer-refund" | "supplier-refund" | "money-in" | "money-out";
 
 /** What is made from a document (`convertTo`), in the order it is offered. */
@@ -84,7 +84,7 @@ export type Step = {
 };
 
 type Steps = Partial<Record<StepName, Step>>;
-type Kind = { path: string; module: PermissionScope; steps: Steps; offers: Record<string, readonly StepName[]> };
+type Kind = { /** The document it prints as, when that is not its own name. */ paper?: DocumentKind; path: string; module: PermissionScope; steps: Steps; offers: Record<string, readonly StepName[]> };
 
 const edit: Step = { label: "Edit", icon: FileEdit, permission: "edit" };
 const email: Step = { label: "Email", icon: Mail, permission: "export" };
@@ -131,6 +131,15 @@ const orderOffers = (open: string, done: string) => ({
   superseded: ["email", "pdf", "duplicate", "current"],
   cancelled: ["pdf", "duplicate", "reopen", "delete"],
 } satisfies Record<string, readonly StepName[]>);
+const purchaseQuoteSteps: Steps = {
+  edit, pdf,
+  order: order("purchases"),
+  deliver: receive("quoteId"), proforma: supplierProforma("quoteId"),
+  revise: revise(createPurchaseQuoteRevisionAction, "/purchases/quotes", "quoteId"), duplicate: duplicate(duplicatePurchaseQuoteAction),
+  accept: accept("purchase quote", closePurchaseQuoteAction), decline: decline("purchase quote", declinePurchaseQuoteAction), current: current(makePurchaseQuoteRevisionCurrentAction),
+  reopen: reopen("purchase quote", reopenPurchaseQuoteAction), cancel: cancel("Cancel quote", "purchase quote", cancelPurchaseQuoteAction),
+  deleteDraft: deleteDraft("purchase quote", deletePurchaseQuoteAction), delete: remove("purchase quote", deletePurchaseQuoteAction, true),
+};
 const PROFORMA_OFFERS = {
   draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"],
   sent: ["edit", "email", "pdf", "invoice", "duplicate", "cancel"],
@@ -162,18 +171,31 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
       deleteDraft: deleteDraft("sales quote", deleteSalesQuoteAction), delete: remove("sales quote", deleteSalesQuoteAction, true),
     },
   },
+  /** The offer a supplier made: his paper, so it is recorded and never sent. */
   "purchase-quote": {
-    path: "/purchases/quotes", module: "purchases", offers: quoteOffers([]),
-    steps: {
-      edit, email, pdf,
-      issue: issue("Issue quote", "Purchase quote issued", issuePurchaseQuoteAction),
-      order: order("purchases"),
-      deliver: receive("quoteId"), proforma: supplierProforma("quoteId"),
-      revise: revise(createPurchaseQuoteRevisionAction, "/purchases/quotes", "quoteId"), duplicate: duplicate(duplicatePurchaseQuoteAction),
-      accept: accept("purchase quote", closePurchaseQuoteAction), decline: decline("purchase quote", declinePurchaseQuoteAction), current: current(makePurchaseQuoteRevisionCurrentAction),
-      reopen: reopen("purchase quote", reopenPurchaseQuoteAction), cancel: cancel("Cancel quote", "purchase quote", cancelPurchaseQuoteAction),
-      deleteDraft: deleteDraft("purchase quote", deletePurchaseQuoteAction), delete: remove("purchase quote", deletePurchaseQuoteAction, true),
+    path: "/purchases/quotes", module: "purchases",
+    offers: {
+      draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"],
+      sent: ["edit", "pdf", "order", "deliver", "proforma", "duplicate", "accept", "decline", "cancel"],
+      accepted: ["edit", "pdf", "order", "deliver", "proforma", "duplicate", "reopen"],
+      rejected: ["pdf", "duplicate", "reopen"],
+      superseded: ["pdf", "duplicate", "current"],
+      cancelled: ["pdf", "duplicate", "reopen", "delete"],
     },
+    steps: { ...purchaseQuoteSteps, issue: issue("Record quote", "Purchase quote recorded", issuePurchaseQuoteAction) },
+  },
+  /** A purchase quote without prices (price-request.ts): it goes out, and nothing is made from it before he answers. */
+  "price-request": {
+    paper: "purchase-quote", path: "/purchases/quotes", module: "purchases",
+    offers: {
+      draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"],
+      sent: ["edit", "email", "pdf", "revise", "duplicate", "decline", "cancel"],
+      accepted: ["edit", "email", "pdf", "duplicate", "reopen"],
+      rejected: ["pdf", "duplicate", "reopen"],
+      superseded: ["pdf", "duplicate", "current"],
+      cancelled: ["pdf", "duplicate", "reopen", "delete"],
+    },
+    steps: { ...purchaseQuoteSteps, email, issue: issue("Issue request", "Request for prices issued", issuePurchaseQuoteAction) },
   },
   "sales-order": {
     path: "/sales/orders", module: "sales", offers: orderOffers("active", "completed"),

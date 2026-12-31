@@ -1,3 +1,4 @@
+import { isPriceRequest } from "@/modules/purchase-quotes/price-request";
 import { documentTitle, isDraftNumber, shownNumber } from "@/lib/document-name";
 import { sellerTrnOn } from "@/modules/shared/document-party-snapshot";
 import { canPrint, canonicalDocumentType, isPurchase, type DocumentCapability } from "./document-capabilities";
@@ -690,7 +691,7 @@ export function buildDocumentTemplateData(
     const record = getPurchaseQuote(businessId, userId, documentId);
     if (!record) throw new Error("Purchase quote not found");
     currency = record.quote.currencyCode;
-    title = "PURCHASE QUOTE";
+    title = isPriceRequest(record.quote) ? "REQUEST FOR QUOTATION" : "PURCHASE QUOTE";
     number = record.quote.quoteNumber;
     supplierPaper(record.quote.reference);
     docSubject = record.quote.subject || undefined;

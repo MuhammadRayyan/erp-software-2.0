@@ -1,5 +1,6 @@
 "use client";
 
+import type { DocumentKind } from "@/modules/documents/document-steps";
 import { PartyLink } from "@/components/documents/party-link";
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "@/components/ui/link";
@@ -93,6 +94,10 @@ export type TradeDocumentTableConfig = {
    */
   invoicingColumn?: boolean;
   extraColumns?: TradeDocumentExtraColumn[];
+  /** Rows with a menu of their own, e.g. purchase quotes that only ask for prices. */
+  otherRows?: { kind: DocumentKind; is: (row: TradeDocumentRow) => boolean };
+  /** The word on a row's badge when it is not the filter's. */
+  statusText?: (row: TradeDocumentRow) => string | undefined;
 };
 
 /** Left out of a list's total (document-list-sources), unless one of them is asked for: then it is just their total. */
@@ -230,7 +235,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
         header: "Status",
         cell: ({ row }: any) => {
           const shown = row.original.shownStatus ?? row.original.status;
-          return <StatusBadge status={shown} label={config.statusOptions.find((option) => option.value === shown)?.label} />;
+          return <StatusBadge status={shown} label={(shown === row.original.status && config.statusText?.(row.original)) || config.statusOptions.find((option) => option.value === shown)?.label} />;
         },
       },
       ...(config.invoicingColumn
@@ -276,10 +281,11 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
   const selected = Object.keys(rowSelection).filter((id) => rowSelection[id]);
   const fileBase = config.storageKey;
 
-  return (
+  const withMenus = (
     <DocumentRowMenus<TradeDocumentRow>
       businessId={businessId}
       kind={config.kind}
+      only={config.otherRows && ((row) => !config.otherRows!.is(row))}
       // Once it is invoiced in full, or ordered, a quote is not invoiced itself; it can always take a further order.
       without={(row) => (!isQuote || row.convertible ? [] : row.ordered ? ["invoice"] : ["order", "invoice"])}
     >
@@ -387,4 +393,5 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
       </BatchActionBar>
     </DocumentRowMenus>
   );
+  return config.otherRows ? <DocumentRowMenus<TradeDocumentRow> businessId={businessId} kind={config.otherRows.kind} only={config.otherRows.is}>{withMenus}</DocumentRowMenus> : withMenus;
 }
