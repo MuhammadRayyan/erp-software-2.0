@@ -21,7 +21,7 @@ test("a reconciliation starts without a bank file", async ({ page }) => {
   const base = `/b/${demoBusinessId()}/banking/accounts`;
   await page.goto(`${base}/new?type=bank`);
   await page.getByLabel(/^Account name/).fill(`Paper ${Date.now()}`);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: /^(Save|Create bank account)$/ }).click();
   await page.waitForURL(/\/banking\/accounts\/[0-9a-f-]{36}/);
   await page.getByRole("link", { name: "Reconcile" }).click();
   await expect(page.getByRole("heading", { name: "Start reconciliation" })).toBeVisible();
