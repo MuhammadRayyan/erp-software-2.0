@@ -56,8 +56,9 @@ for (const [name, path, open] of [
     if (path) await page.goto(`/b/${businessId}${path}`);
     else {
       await page.goto(`/b/${businessId}/payroll/employees`);
-      await page.locator("main tbody a").first().click();
-      await page.getByRole("button", { name: /Add leave|Record leave|leave/i }).first().click();
+      const employee = await page.locator("main tbody a").first().getAttribute("href");
+      await page.goto(`${employee}?tab=leave`);
+      await page.getByRole("button", { name: "Add leave" }).click();
     }
     const place = open ? page.getByRole("dialog") : page.locator("main");
     const date = place.locator("input[data-date]").first();
