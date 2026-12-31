@@ -31,7 +31,7 @@ const { goodsReceiptBillStart } = await import("../../src/modules/purchase-invoi
 const { saveDeliveryNote } = await import("../../src/modules/inventory/delivery-note-service");
 const { saveGoodsReceipt } = await import("../../src/modules/inventory/goods-receipt-service");
 const { newDeliveryNoteInput, newGoodsReceiptInput, stockDocumentMeanwhile } = await import("../../src/modules/inventory/stock-document-form-data");
-const { deliveryNoteLinks, goodsReceiptLinks } = await import("../../src/modules/documents/engine/job-documents");
+const { deliveryNoteLinks, goodsReceiptLinks, stoppedEdit } = await import("../../src/modules/documents/engine/job-documents");
 
 if (child) {
   // A second process with its form open already: it says so, waits for the start, and saves.
@@ -232,6 +232,61 @@ test("goods are not delivered or received twice by two forms, and can be on purp
   const last = stockDocumentMeanwhile("goods-receipt", b, u, goodsReceiptLinks(receipts[1]), refused(() => saveGoodsReceipt(b, u, receipts[1] as never, "post")))!;
   assert.match(last.error, /Nothing is left to receive\. Save again if you want this one all the same\.$/);
   assert.equal(last.meanwhile.fill, null);
+});
+
+test("raising a draft above the order beside another invoice is said once, whenever that was made; other edits never", () => {
+  const orderId = order();
+  const draft = save(part(open({ orderId }), { orderId }, "30"), "draft");
+  // As the edit form sends it: what it was told so far.
+  const edit = (invoiceId: string, value: string, known: object = {}, intent: "draft" | "post" = "draft", extra: object = {}) =>
+    si.updateInvoice(b, u, invoiceId, { ...part(open({ orderId }), { orderId }, value), known, ...extra } as never, intent);
+  edit(draft, "100");
+  edit(draft, "30");
+  const other = save(open({ orderId }));
+  edit(draft, "30", {}, "draft", { notes: "Only the wording" });
+  edit(draft, "20");
+  edit(draft, "30");
+  const error = refused(() => edit(draft, "100", {}, "post"));
+  const otherNumber = number("sales_invoices", "invoice_number", other);
+  const told = stoppedEdit(error)!;
+  assert.equal(told.error, `${otherNumber} is for this order too, and together that is more than was agreed. Save again to keep your lines.`);
+  assert.deepEqual([told.links[0].number, told.meanwhile.fill, number("sales_invoices", "document_status", draft)], [otherNumber, null, "draft"]);
+  edit(draft, "100", told.meanwhile.known, "post");
+  assert.equal(invoiced(orderId), 918_750 + 1_312_500, "on purpose");
+  // The same on a quote without an order.
+  const quoteId = quote();
+  const first = save(part(open({ quoteId }), { quoteId }, "30"), "draft");
+  save(open({ quoteId }));
+  assert.match(refused(() => si.updateInvoice(b, u, first, { ...part(open({ quoteId }), { quoteId }, "50"), known: {} } as never, "draft")).message, /is for this quote too, and together/);
+});
+
+test("the same for purchase invoices, delivery notes and goods receipts", () => {
+  const orderId = purchaseOrder();
+  const bill = (value: string, supplierInvoiceNumber: string, extra: object = {}) =>
+    ({ ...purchaseInvoiceStart(b, u, { orderId })!.initial, supplierInvoiceNumber, lines: purchaseInvoicePart(b, u, { orderId }, { mode: "percentage", value, amountIncludesVat: false }).lines, ...extra }) as never;
+  const draft = id(pi.savePurchaseInvoice(b, u, bill("30", "EDIT-1"), "draft"));
+  pi.savePurchaseInvoice(b, u, { ...purchaseInvoiceStart(b, u, { orderId })!.initial, supplierInvoiceNumber: "EDIT-2" } as never, "post");
+  pi.savePurchaseInvoice(b, u, bill("25", "EDIT-1", { known: {} }), "draft", draft);
+  const stopped = refused(() => pi.savePurchaseInvoice(b, u, bill("100", "EDIT-1", { known: {} }), "post", draft));
+  assert.match(stopped.message, /is for this order too, and together that is more than was agreed\.$/);
+  pi.savePurchaseInvoice(b, u, bill("100", "EDIT-1", { known: stoppedEdit(stopped)!.meanwhile.known }), "post", draft);
+
+  const sold = order();
+  const note = (quantity: string, known: object | undefined, noteId?: string) => id(saveDeliveryNote(b, u, { customerId, date: today, salesOrderId: sold, updatesStock: false, known, lines: [{ description: "Generator", quantity }, { description: "Free sample", quantity: "9" }] } as never, "draft", noteId));
+  const one = note("2", undefined);
+  note("3", undefined);
+  note("1", {}, one);
+  note("2", {}, one);
+  const tooMany = refused(() => note("5", {}, one));
+  assert.match(tooMany.message, /^\S+ is for this order too, and together/);
+  note("5", stoppedEdit(tooMany)!.meanwhile.known, one);
+
+  const bought = purchaseOrder();
+  const receipt = (quantity: string, known: object | undefined, receiptId?: string) => id(saveGoodsReceipt(b, u, { supplierId, date: today, purchaseOrderId: bought, updatesStock: false, known, lines: [{ description: "Generator", quantity, unitCost: "2500" }] } as never, "draft", receiptId));
+  const received = receipt("2", undefined);
+  receipt("3", undefined);
+  receipt("2", {}, received);
+  assert.match(refused(() => receipt("3", {}, received)).message, /for this order too/);
 });
 
 test("two processes saving at the same moment: one invoice, the other is told", async () => {

@@ -1,6 +1,8 @@
 "use client";
 
-import { Controller, useWatch, type Control, type FieldValues, type Path } from "react-hook-form";
+import { useState } from "react";
+import { useController, useWatch, type Control, type FieldValues, type Path } from "react-hook-form";
+import { useVatRegistered } from "@/components/vat-registered-provider";
 import { Columns3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
@@ -102,6 +104,16 @@ function DefaultTaxSelect({ defaultTax, value, placeholder }: { defaultTax: Defa
 
 const optionLabel = "flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none";
 
+/** Not there while the business isn't registered for VAT, except on a document whose prices include it already. */
+function PricesIncludeVat({ control }: { control: Control<FieldValues> }) {
+  const registered = useVatRegistered();
+  const { field } = useController({ control, name: "amountsIncludeTax" });
+  const [used, setUsed] = useState(Boolean(field.value));
+  if (field.value && !used) setUsed(true);
+  if (!registered && !used) return null;
+  return <CheckboxField className="text-xs" checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} label="Prices include VAT" />;
+}
+
 /**
  * How the document is priced, below the line items: currency, default tax,
  * whether amounts include tax, and the discount on the total.
@@ -128,13 +140,7 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
         </div>
       ) : null}
       {formControl && showAmountsIncludeTaxToggle ? (
-        <Controller
-          control={formControl}
-          name={"amountsIncludeTax" as Path<FieldValues>}
-          render={({ field }) => (
-            <CheckboxField className="text-xs" checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} label="Prices include VAT" />
-          )}
-        />
+        <PricesIncludeVat control={formControl} />
       ) : null}
       {showDocumentDiscount && formControl ? <DocumentDiscountField control={formControl} /> : null}
       {extra}

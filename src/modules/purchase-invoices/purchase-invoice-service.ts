@@ -17,7 +17,7 @@ import { revalueReceiptsFromBill, type ReceiptRevaluation } from "@/modules/inve
 import { keptRecords } from "@/modules/documents/engine/kept-records";
 import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { invoiceLineProjects, moveNotesWithInvoice } from "@/modules/documents/engine/note-project";
-import { assertKnowsJob, invoiceJob, purchaseInvoiceLinks } from "@/modules/documents/engine/job-documents";
+import { assertEditBillsOnce, assertKnowsJob, invoiceJob, purchaseInvoiceLinks } from "@/modules/documents/engine/job-documents";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { cancelledWithNotes, notFullyCredited, PURCHASE_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { assertNoteNotNeeded, assertSettledStillFits, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
@@ -930,6 +930,7 @@ export function savePurchaseInvoice(
         copiedProforma = { id: data.purchaseProformaId, number: proforma.proforma_number };
       }
     }
+    if (currentHeader) assertEditBillsOnce(context.sqlite, PURCHASE_FULFILMENT, id, data.known, { net: currentHeader.subtotalMinor, orderId: currentHeader.purchaseOrderId });
   });
 
   if (copiedProforma) {

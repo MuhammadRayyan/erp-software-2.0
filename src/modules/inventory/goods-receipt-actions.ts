@@ -2,7 +2,7 @@
 
 import { goodsReceiptInputSchema } from "./goods-receipt-input";
 import { deleteGoodsReceipt, saveGoodsReceipt, postDraftGoodsReceipt, voidGoodsReceipt, type InventoryDocumentIntent } from "./goods-receipt-service";
-import { goodsReceiptLinks } from "@/modules/documents/engine/job-documents";
+import { goodsReceiptLinks, stoppedEdit } from "@/modules/documents/engine/job-documents";
 import { stockDocumentMeanwhile } from "./stock-document-form-data";
 import { saveStockDocumentAction, stockDocumentCommandAction } from "@/modules/documents/engine/document-action-helpers";
 
@@ -20,7 +20,7 @@ export async function saveGoodsReceiptAction(
   intent: InventoryDocumentIntent
 ) {
   return saveStockDocumentAction(target(businessId), businessId, receiptId, input, intent, (userId, data, id) => saveGoodsReceipt(businessId, userId, data, intent, id),
-    (userId, data, error) => stockDocumentMeanwhile("goods-receipt", businessId, userId, goodsReceiptLinks(data), error));
+    (userId, data, error) => receiptId ? stoppedEdit(error) : stockDocumentMeanwhile("goods-receipt", businessId, userId, goodsReceiptLinks(data), error));
 }
 
 /** Posts a draft from its page or its list. */

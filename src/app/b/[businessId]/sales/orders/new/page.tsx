@@ -1,3 +1,4 @@
+import { startsWithVatInPrices } from "@/modules/tax/tax-settings-service";
 import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { withMade } from "@/lib/way-back";
 import { getBusinessDb } from "@/core/db/business";
@@ -135,7 +136,7 @@ export default async function NewOrderPage({
           // Notes from before there were sections still print.
           notes: sourceQuote?.quote.notes ?? "",
           terms: sourceQuote?.quote.terms ?? "",
-          amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
+          amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : startsWithVatInPrices(businessId, user.id, formDefaults),
           ...documentDiscountInputOf(sourceQuote?.quote),
           ...(sourceQuote ? documentSectionsInputOf(sourceQuote.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),
           lines,
