@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { usePathname } from "next/navigation";
+import { useOtherCurrencies } from "@/components/other-currencies-provider";
 import { DetourLink } from "@/components/detour-link";
 import { businessOfPath } from "@/lib/way-back";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
@@ -17,7 +18,13 @@ export type DocumentCurrencyOption = {
   code: string;
   name: string;
   minorUnit: number;
+  /** False: only for what is in it already (`offeredCurrencies`). */
+  offered?: boolean;
 };
+
+/** The currencies to choose from, with those that what is on the form has already. */
+export const offeredCurrencies = (currencies: DocumentCurrencyOption[], inUse: readonly string[]) =>
+  currencies.filter((currency) => currency.offered !== false || inUse.includes(currency.code));
 
 export type DocumentRateOption = {
   id: string;
@@ -115,7 +122,10 @@ export function DocumentCurrencyFields({
   onChange: (field: "currencyCode" | "exchangeRateToBase" | "exchangeRateDate" | "exchangeRateSource", value: string, byHand: boolean) => void;
 }) {
   const businessId = businessOfPath(usePathname());
+  const otherCurrencies = useOtherCurrencies();
   const foreign = currencyCode !== baseCurrencyCode;
+  // Nothing to choose, and nothing to say: everything is in the business's own currency.
+  const onlyBase = !foreign && currencies.length < 2;
   const pickedFor = useRef({ relevantDate, bankRate });
   const typed = exchangeRateSource === "Typed";
   const [opened] = useState({ currencyCode, relevantDate, exchangeRateToBase, exchangeRateDate, exchangeRateSource });
@@ -228,8 +238,8 @@ export function DocumentCurrencyFields({
   );
 
   return (
-    <div className={compact ? "space-y-1" : "space-y-1.5"}>
-      {hide?.what === "all" ? null : rateOnly ? <Label htmlFor="exchangeRateToBase">Rate</Label> : compact ? (
+    <div className={onlyBase ? "hidden" : compact ? "space-y-1" : "space-y-1.5"}>
+      {hide?.what === "all" || onlyBase ? null : rateOnly ? <Label htmlFor="exchangeRateToBase">Rate</Label> : compact ? (
         <div className="flex items-center gap-3 text-xs font-medium text-foreground">
           <Label htmlFor="currencyCode" className="w-20 shrink-0 text-xs">Currency</Label>
           <div className="w-44">{picker}</div>
@@ -265,7 +275,7 @@ export function DocumentCurrencyFields({
       )}
       {missing && !locked && !hide && (
         <p className="text-xs text-danger">
-          No rate for {currencyCode} on this date yet. Type it here, or add it in <DetourLink back="resume" href={`/b/${businessId}/settings/currencies?tab=rates`} className="font-medium underline underline-offset-2">Currencies</DetourLink>.
+          No rate for {currencyCode} on this date yet. Type it here{otherCurrencies && <>, or add it in <DetourLink back="resume" href={`/b/${businessId}/settings/currencies?tab=rates`} className="font-medium underline underline-offset-2">Currencies</DetourLink></>}.
         </p>
       )}
       {question && (

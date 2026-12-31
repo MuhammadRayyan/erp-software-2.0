@@ -228,7 +228,7 @@ test("credit-note credit applied to another invoice can be removed; its own invo
   const applications = getCreditActivity(businessId, adminId, "customer", "note", noteId).applications;
   const source = applications.find((row) => row.isSource);
   if (source) {
-    assert.throws(() => removeCreditAllocation(businessId, adminId, "customer", "note", source.allocationId), /Edit or void the note/);
+    assert.throws(() => removeCreditAllocation(businessId, adminId, "customer", "note", source.allocationId), /Edit or cancel the note/);
   }
   const applied = applications.find((row) => row.documentId === other)!;
   removeCreditAllocation(businessId, adminId, "customer", "note", applied.allocationId);

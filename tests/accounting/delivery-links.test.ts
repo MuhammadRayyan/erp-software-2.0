@@ -51,6 +51,7 @@ const supplierId = idOf(createSupplier(b, u, { name: "Link Supplier" } as never)
 const projectId = idOf(createProject(b, u, { name: "Marina Tower", code: "MAR", customerId, status: "active" } as never));
 
 const newItem = (name: string) => idOf(saveInventoryItem(b, u, {
+  trackStock: true,
   sku: `LNK-${randomUUID().slice(0, 6)}`, name, unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: INCOME, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));
@@ -132,7 +133,7 @@ test("the list: this customer's posted notes on no invoice, newest first, with o
 
   // The server refuses what the list leaves out, and then links none of them.
   for (const [id, message] of [
-    [draft, /^Post delivery note .+ first\.$/], [voided, /is void\.$/], [foreign, /is from another customer\.$/], [taken, /is already on sales invoice/], [randomUUID(), /not found/],
+    [draft, /^Post delivery note .+ first\.$/], [voided, /is cancelled\.$/], [foreign, /is from another customer\.$/], [taken, /is already on sales invoice/], [randomUUID(), /not found/],
     [elsewhere, new RegExp(`^Delivery note ${nr(elsewhere)} belongs to order .+, and this sales invoice to order .+\\.$`)],
   ] as [string, RegExp][]) {
     assert.throws(() => sales.add(invoiceId, [ordered, id]), { message });
@@ -179,7 +180,7 @@ test("four notes on one posted invoice that is paid and sent as an e-invoice: on
   }
   assert.deepEqual([on(stocked), untouched("sales", invoiceId), stockValue(item)], [null, ...before]);
   assert.throws(() => sales.remove(invoiceId, stocked), /no longer on this sales invoice/);
-  assert.throws(() => sales.remove(invoiceId, proofs[2]), /is void/);
+  assert.throws(() => sales.remove(invoiceId, proofs[2]), /is cancelled/);
 });
 
 test("order: a note without one counts on the invoice's while it is on it; taken off, it is as before", () => {
@@ -217,7 +218,7 @@ test("a draft: notes made after it are not made from it, so posting, voiding and
   const again = invoice([{ itemId: item, description: "Lamp", quantity: "2" }]);
   assert.ok(sales.offered(again).includes(later));
   sales.add(again, [later]);
-  assert.throws(() => sales.add(invoiceId, [note([work])]), /This sales invoice is void/);
+  assert.throws(() => sales.add(invoiceId, [note([work])]), /This sales invoice is cancelled/);
 });
 
 test("voiding: a note without stock made from the invoice comes off, drafts too; one that moved stock blocks it and stays", () => {
@@ -230,14 +231,14 @@ test("voiding: a note without stock made from the invoice comes off, drafts too;
   assert.deepEqual([removable(invoiceId, proof), removable(invoiceId, draft), reissue.canVoidInvoice(b, u, invoiceId)], [true, true, true]);
   invoices.voidInvoice(b, u, invoiceId);
   assert.deepEqual([on(proof), on(draft), pluck("SELECT document_status FROM delivery_notes WHERE id = ?", proof)], [null, null, "posted"]);
-  assert.equal(activity(proof), `Took delivery note ${nr(proof)} off voided sales invoice ${nr(invoiceId)}`);
+  assert.equal(activity(proof), `Took delivery note ${nr(proof)} off cancelled sales invoice ${nr(invoiceId)}`);
 
   const second = invoice(lines);
   sales.add(second, [proof]);
   const moved = deliverFrom(second, { updatesStock: true, lines });
-  const message = `Delivery note ${nr(moved)} moved stock for this sales invoice. Void the delivery note first.`;
+  const message = `Delivery note ${nr(moved)} moved stock for this sales invoice. Cancel the delivery note first.`;
   assert.equal(removable(second, moved), false);
-  assert.throws(() => sales.remove(second, moved), { message: `Delivery note ${nr(moved)} moved stock for this sales invoice, so it stays on it. Void the delivery note instead.` });
+  assert.throws(() => sales.remove(second, moved), { message: `Delivery note ${nr(moved)} moved stock for this sales invoice, so it stays on it. Cancel the delivery note instead.` });
   assert.throws(() => invoices.voidInvoice(b, u, second), { message });
   assert.equal(reissue.getReissuePlan(b, u, second).method, "credit_note");
   deliveries.voidDeliveryNote(b, u, moved);

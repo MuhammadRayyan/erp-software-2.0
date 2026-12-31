@@ -179,7 +179,7 @@ test.describe("Manager-style UI", () => {
     await page.getByLabel("Account name").fill(accountName);
     await page.getByLabel("IBAN").fill(freshIban());
     await shot(page, "04-bank-form");
-    await page.getByRole("button", { name: "Create bank account" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("heading", { name: accountName })).toBeVisible();
 
     // Editing it: the filled detail opens ticked; the empty ones stay closed.
@@ -199,7 +199,7 @@ test.describe("Manager-style UI", () => {
     const customerName = `Reveal Customer ${Date.now()}`;
     await page.getByLabel("Customer name").fill(customerName);
     await shot(page, "05-customer-form");
-    await page.getByRole("button", { name: "Save customer" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("heading", { name: customerName })).toBeVisible();
     await expect(page.getByRole("region", { name: "Details" }).getByText("Net 45", { exact: true })).toBeVisible();
 
@@ -256,6 +256,7 @@ test.describe("Manager-style UI", () => {
     }
     for (const [path, boxes] of forms) {
       await page.goto(`/b/${businessId}${path}`);
+      if (path === "/inventory/items/new") await page.getByRole("checkbox", { name: "Track stock", exact: true }).click();
       for (const name of boxes) {
         const box = page.locator("main").getByRole("checkbox", { name, exact: true });
         await expect(box, `${path}: ${name}`).toBeVisible();

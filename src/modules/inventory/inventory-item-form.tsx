@@ -17,6 +17,7 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { cn } from "@/lib/cn";
 import { Textarea } from "@/components/ui/textarea";
 import { FormSelect } from "@/components/ui/select";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { saveInventoryItemAction } from "./actions";
 import { inventoryItemInputSchema, type InventoryItemInput } from "./inventory-item-input";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -37,7 +38,7 @@ const ITEM_TYPE_OPTIONS = [
   { value: "B", label: "Goods and services" },
 ];
 
-export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAccounts, expenseAccounts, units, openingLocations, offersOpeningStock = false, stock, eInvoicing, initial }: { businessId: string; itemId?: string; salesAccounts: AccountOption[]; assetAccounts: AccountOption[]; expenseAccounts: AccountOption[]; units: UnitOption[]; /** The active locations, default first; empty while the business has only one. */ openingLocations?: LocationOption[]; /** Inventory is in the business's menu. */ offersOpeningStock?: boolean; /** What an item that has moved has in stock, "4 pcs": a new unit is asked about. */ stock?: { quantity: string; unit: string }; /** Shows the codes that only e-invoices carry. */ eInvoicing: boolean; initial: InventoryItemInput }) {
+export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAccounts, expenseAccounts, units, openingLocations, offersStock = false, stock, eInvoicing, initial }: { businessId: string; itemId?: string; salesAccounts: AccountOption[]; assetAccounts: AccountOption[]; expenseAccounts: AccountOption[]; units: UnitOption[]; /** The active locations, default first; empty while the business has only one. */ openingLocations?: LocationOption[]; /** Inventory is in the business's menu. */ offersStock?: boolean; /** What an item that has moved has in stock, "4 pcs": a new unit is asked about. */ stock?: { quantity: string; unit: string }; /** Shows the codes that only e-invoices carry. */ eInvoicing: boolean; initial: InventoryItemInput }) {
   const [serverError, setServerError] = useState("");
   const form = useSaveForm<InventoryItemInput>({
     resolver: zodResolver(inventoryItemInputSchema),
@@ -50,8 +51,11 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
   const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
   // HS code applies to goods, the service accounting code to services; both show for mixed items.
   const itemType = useWatch({ control, name: "itemType" });
+  const ticked = Boolean(useWatch({ control, name: "trackStock" }));
+  const tracked = ticked && itemType !== "S";
+  const noOpeningStock = () => { for (const name of ["openingQuantity", "openingUnitCost"] as const) setValue(name, ""); };
   const [unitQuestion, setUnitQuestion] = useState<{ next: string; answer: (agreed: boolean) => void } | null>(null);
-  // Opening stock is posted with the new item; an existing item takes a stock adjustment.
+  // Opening stock is posted with the item when its stock begins to be tracked; later it takes a stock adjustment.
   const canPost = useActionPermission("post");
   const mayPrice = useActionPermission("view", "costs");
   async function save(values: InventoryItemInput) {
@@ -83,14 +87,18 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
         <div className={cn("min-w-0 flex-1 space-y-1.5", FIELD_WIDTH.lg)}><Label htmlFor="name" required>Item name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
       </div>
       <div className="flex flex-wrap gap-5">
-        <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="itemType">Item type</Label><FormSelect control={control} name="itemType" id="itemType" ariaLabel="Item type" ariaDescribedBy={errors.itemType ? fieldErrorId("itemType") : undefined} options={ITEM_TYPE_OPTIONS} onValueChange={(value) => { if (value === "S") for (const name of ["openingQuantity", "openingUnitCost"] as const) setValue(name, ""); }} /><FieldError name="itemType" message={errors.itemType?.message} /></div>
+        <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="itemType">Item type</Label><FormSelect control={control} name="itemType" id="itemType" ariaLabel="Item type" ariaDescribedBy={errors.itemType ? fieldErrorId("itemType") : undefined} options={ITEM_TYPE_OPTIONS} onValueChange={(value) => { if (value === "S") noOpeningStock(); }} /><FieldError name="itemType" message={errors.itemType?.message} /></div>
         <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="unitId" required>Unit</Label><FormSelect searchable control={control} name="unitId" id="unitId" ariaLabel="Unit" ariaDescribedBy={errors.unitId ? fieldErrorId("unitId") : undefined} options={[{ value: "", label: "Choose unit" }, ...units.map((unit) => ({ value: unit.id, label: `${unit.code} — ${unit.name}` }))]} /><FieldError name="unitId" message={errors.unitId?.message} /></div>
       </div>
       <div className="flex flex-wrap gap-5">
         <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="salesPrice">Sales price</Label><Input id="salesPrice" inputMode="decimal" className="money text-right" {...register("salesPrice")} {...fieldErrorProps("salesPrice", errors.salesPrice)} /><FieldError name="salesPrice" message={errors.salesPrice?.message} /></div>
         {mayPrice && <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="purchasePrice">Purchase price</Label><Input id="purchasePrice" inputMode="decimal" className="money text-right" {...register("purchasePrice")} {...fieldErrorProps("purchasePrice", errors.purchasePrice)} /><FieldError name="purchasePrice" message={errors.purchasePrice?.message} /></div>}
       </div>
-      {!itemId && canPost && offersOpeningStock && itemType !== "S" && <FormRevealField control={control} setValue={setValue} names={["openingQuantity", "openingUnitCost", "openingDate", "openingLocationId"]} emptyValues={{ openingDate: initial.openingDate, openingLocationId: initial.openingLocationId }} label="Opening stock" contentClassName="flex flex-wrap gap-5">
+      {offersStock && itemType !== "S" && <div className="space-y-1.5">
+        <Controller control={control} name="trackStock" render={({ field }) => <CheckboxField ref={field.ref} id="trackStock" checked={ticked} onCheckedChange={(checked) => { field.onChange(checked === true); if (checked !== true) noOpeningStock(); }} label="Track stock" aria-describedby={errors.trackStock ? fieldErrorId("trackStock") : undefined} />} />
+        <FieldError name="trackStock" message={errors.trackStock?.message} />
+      </div>}
+      {!initial.trackStock && canPost && offersStock && tracked && <FormRevealField control={control} setValue={setValue} names={["openingQuantity", "openingUnitCost", "openingDate", "openingLocationId"]} emptyValues={{ openingDate: initial.openingDate, openingLocationId: initial.openingLocationId }} label="Opening stock" contentClassName="flex flex-wrap gap-5">
         <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="openingQuantity">Quantity</Label><Input id="openingQuantity" inputMode="decimal" {...register("openingQuantity")} {...fieldErrorProps("openingQuantity", errors.openingQuantity)} /><FieldError name="openingQuantity" message={errors.openingQuantity?.message} /></div>
         <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="openingUnitCost">Unit cost</Label><Input id="openingUnitCost" inputMode="decimal" {...register("openingUnitCost")} {...fieldErrorProps("openingUnitCost", errors.openingUnitCost)} /><FieldError name="openingUnitCost" message={errors.openingUnitCost?.message} /></div>
         <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="openingDate">Date</Label><Input id="openingDate" type="date" {...register("openingDate")} {...fieldErrorProps("openingDate", errors.openingDate)} /><FieldError name="openingDate" message={errors.openingDate?.message} /></div>
@@ -126,7 +134,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
         />
         <FieldError name="salesAccountId" message={errors.salesAccountId?.message} />
       </div>
-      {itemType !== "S" && <div className="space-y-1.5">
+      {tracked && <div className="space-y-1.5">
         <Label htmlFor="inventoryAssetAccountId" required>Inventory asset</Label>
         <Controller
           control={control}
@@ -165,6 +173,6 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
         <FieldError name="costOfSalesAccountId" message={errors.costOfSalesAccountId?.message} />
       </div>
     </div></section>
-    <DocumentFormFooter cancelHref={itemId ? `/b/${businessId}/inventory/items/${itemId}` : `/b/${businessId}/inventory/items`}><Button permission={"save"} type="submit" loading={isSubmitting}>{itemId ? "Save changes" : "Create item"}</Button></DocumentFormFooter>
+    <DocumentFormFooter cancelHref={itemId ? `/b/${businessId}/inventory/items/${itemId}` : `/b/${businessId}/inventory/items`}><Button permission={"save"} type="submit" loading={isSubmitting}>{itemId ? "Save changes" : "Save"}</Button></DocumentFormFooter>
   </form>;
 }

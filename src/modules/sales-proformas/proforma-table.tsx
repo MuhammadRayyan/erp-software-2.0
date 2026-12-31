@@ -19,7 +19,7 @@ const CONFIG: TradeDocumentTableConfig = {
   statusColumnId: "documentStatus",
   statusOptions: [
     { value: "draft", label: "Draft" },
-    { value: "sent", label: "Sent" },
+    { value: "sent", label: "Issued" },
     { value: "cancelled", label: "Cancelled" },
   ],
   totalLabel: "Amount asked",

@@ -373,7 +373,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
       )}
 
       <DocumentFormFooter cancelHref={cancelHref}>
-        <Button permission="save" type="submit" loading={isSubmitting}>{employeeId ? "Save changes" : "Save employee"}</Button>
+        <Button permission="save" type="submit" loading={isSubmitting}>{employeeId ? "Save changes" : "Save"}</Button>
       </DocumentFormFooter>
     </form>
   );

@@ -92,8 +92,8 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
         <Button permission="edit" asChild><DetourLink back="pass" href={`/b/${businessId}/inventory/items/${itemId}/edit`}><Pencil className="size-4" /> Edit</DetourLink></Button>
         {inStock && (
           <>
-            {item.item_type !== "S" && <Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`/b/${businessId}/purchases/goods-receipts/new?itemId=${itemId}`}><ArrowDownToLine className="size-4" /> Receive stock</DetourLink></Button>}
-            {item.item_type !== "S" && <Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`/b/${businessId}/sales/delivery-notes/new?itemId=${itemId}`}><ArrowUpFromLine className="size-4" /> Deliver stock</DetourLink></Button>}
+            {Boolean(item.track_stock) && <Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`/b/${businessId}/purchases/goods-receipts/new?itemId=${itemId}`}><ArrowDownToLine className="size-4" /> Receive stock</DetourLink></Button>}
+            {Boolean(item.track_stock) && <Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`/b/${businessId}/sales/delivery-notes/new?itemId=${itemId}`}><ArrowUpFromLine className="size-4" /> Deliver stock</DetourLink></Button>}
             <Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`/b/${businessId}/inventory/adjustments/new?itemId=${itemId}`}><SlidersHorizontal className="size-4" /> Adjust stock</DetourLink></Button>
             <TransferStockButton businessId={businessId} item={transferItem} locations={transferLocations} />
           </>
@@ -114,7 +114,7 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
             <p className="whitespace-pre-line text-muted-foreground">{String(item.description ?? "No description")}</p>
             <dl className="grid grid-cols-2 gap-2">
               <dt className="text-muted-foreground">Sales account</dt><dd className="text-right">{String(item.sales_account_name)}</dd>
-              {item.item_type !== "S" && <><dt className="text-muted-foreground">Inventory asset</dt><dd className="text-right">{String(item.asset_account_name)}</dd></>}
+              {Boolean(item.track_stock) && <><dt className="text-muted-foreground">Inventory asset</dt><dd className="text-right">{String(item.asset_account_name)}</dd></>}
               <dt className="text-muted-foreground">Cost of sales</dt><dd className="text-right">{String(item.cogs_account_name)}</dd>
             </dl>
           </div>
@@ -178,7 +178,7 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
               path="purchases/orders"
               headings={{ document: "Purchase order", party: "Supplier", quantity: "Ordered", done: "Received" }}
               rows={record.purchases.map((row) => ({ lineId: row.line_id, id: row.id, number: row.order_number, party: row.supplier_name, status: row.status, quantityMicros: row.ordered_micros, doneMicros: row.received_micros, counts: row.status === "issued" || row.status === "closed" }))}
-              inStock={inStock && item.item_type !== "S"}
+              inStock={inStock && Boolean(item.track_stock)}
             />
           ) : <p className="mt-2 text-sm text-muted-foreground">No purchase orders reference this item.</p>}
         </section>
@@ -190,7 +190,7 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
               path="sales/invoices"
               headings={{ document: "Sales invoice", party: "Customer", quantity: "Required", done: "Delivered" }}
               rows={record.sales.map((row) => ({ lineId: row.line_id, id: row.id, number: row.invoice_number, party: row.customer_name, status: row.document_status, quantityMicros: row.required_micros, doneMicros: row.delivered_micros, counts: row.document_status === "posted" }))}
-              inStock={inStock && item.item_type !== "S"}
+              inStock={inStock && Boolean(item.track_stock)}
             />
           ) : <p className="mt-2 text-sm text-muted-foreground">No sales invoices reference this item.</p>}
         </section>

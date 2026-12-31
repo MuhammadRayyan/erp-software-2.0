@@ -15,7 +15,7 @@ const CONFIG: TradeDocumentTableConfig = {
   statusColumnId: "documentStatus",
   statusOptions: [
     { value: "draft", label: "Draft" },
-    { value: "sent", label: "Sent" },
+    { value: "sent", label: "Issued" },
     { value: "accepted", label: "Accepted" },
     { value: "expired", label: "Expired" },
     { value: "rejected", label: statusLabel("rejected") },

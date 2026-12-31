@@ -153,7 +153,7 @@ test("Production hardening: permissions, financial state, recovery and startup",
     voidPayslip(businessId, admin, id);
     assert.equal(getPayslipWithLines(businessId, admin, id)?.payslip.documentStatus, "void");
     assert.deepEqual(net(), { off: 0, expense: 0 });
-    assert.throws(() => savePayslip(businessId, admin, raised), /voided/);
+    assert.throws(() => savePayslip(businessId, admin, raised), /cancelled/);
     reconcileBusinessDatabase(sqlite);
     const amounts: [number, RegExp][] = [[-1, /non-negative/], [Number.MAX_SAFE_INTEGER + 1, /safe integer/], [0.5, /expected int/]];
     for (const [amountMinor, message] of amounts) assert.throws(() => savePayslip(businessId, admin, { ...input, lines: [{ ...input.lines[0], amountMinor }] }), message);

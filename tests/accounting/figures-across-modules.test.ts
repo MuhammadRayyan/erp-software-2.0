@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-figures-")),
@@ -59,6 +60,7 @@ const RATE_CHANGE = ago(30);
 function setUp(name: string) {
   const b = createBusiness({ name, country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, user).id;
   const { sqlite } = getBusinessDb(b, user);
+  setOtherCurrencies(sqlite);
   sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 1, default_supply_emirate = 'dubai'").run();
   try { saveCurrency(b, user, { code: "USD", name: "US Dollar", symbol: "$", minorUnit: 2, isActive: true } as never); } catch { /* there already */ }
   for (let date = ago(130); date <= ahead(5); date = addDaysIso(date, 1)) {
@@ -269,23 +271,23 @@ test("FX revaluation sees the open documents of the ageing: notes count, and wha
   assert.equal(netAdjustmentMinor, -7_000);
 });
 
-test("Overview: Posted sales is less credit notes, and a cancelled invoice is not counted", () => {
+test("Overview: Sales is less credit notes, before VAT, and a cancelled invoice is not counted", () => {
   const books = setUp("Posted sales");
   const invoiceId = books.invoice("1000", ago(20));
   books.receipt("1050", ago(19), { invoiceId });
   const { copyId } = cancelOrCorrectInvoice(books.b, user, "sales", invoiceId, { choice: "copy", way: "note", reason: "Wrong text" });
-  const posted = (from?: string, to?: string) => { const { postedSalesBaseMinor, postedSalesCount } = getOverviewInvoiceMetrics(books.b, user, { from, to }); return [postedSalesBaseMinor, postedSalesCount]; };
+  const posted = (from?: string, to?: string) => { const { salesBaseMinor, salesCount } = getOverviewInvoiceMetrics(books.b, user, { from, to }); return [salesBaseMinor, salesCount]; };
   assert.deepEqual(posted(), [0, 0]);
   postInvoice(books.b, user, copyId!);
-  assert.deepEqual(posted(), [105_000, 1]);
-  assert.deepEqual(posted(ago(25), ago(15)), [105_000, 0], "the note is dated today, so the old month keeps the sale it had");
+  assert.deepEqual(posted(), [100_000, 1]);
+  assert.deepEqual(posted(ago(25), ago(15)), [100_000, 0], "the note is dated today, so the old month keeps the sale it had");
   assert.deepEqual(posted(today, today), [0, 1]);
   // A credit note for a part leaves the invoice in the count; a void one takes nothing off.
   const partly = books.invoice("200", ago(10));
   const note = saveCreditNote(books.b, user, { customerId: books.customer, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: partly, date: ago(9), taxDate: ago(9), reason: "Discount", lines: books.line("50", { salesAccountId: SALES, taxCodeId: "tax-uae-vat-5" }) } as never, "post") as unknown;
-  assert.deepEqual(posted(), [120_750, 2]);
+  assert.deepEqual(posted(), [115_000, 2]);
   voidCreditNote(books.b, user, typeof note === "string" ? note : (note as { id: string }).id);
-  assert.deepEqual(posted(), [126_000, 2]);
+  assert.deepEqual(posted(), [120_000, 2]);
 });
 
 test("Overview: Bank & cash is the balance today, as in the Financial summary beside it", () => {
@@ -336,8 +338,8 @@ test("the name on other money, and the supplier's TRN on a debit note, reach the
 });
 
 for (const [label, paidOn, applied] of [["an advance used on it", 85, true], ["a payment made for it", 5, false]] as const) {
-  test(`payables ageing equals the ledger on every day after a foreign bill is corrected whose payment was voided: ${label}`, () => {
-    const books = setUp(`Corrected after a void ${paidOn}`);
+  test(`payables ageing equals the ledger on every day after a foreign bill is corrected whose payment was cancelled: ${label}`, () => {
+    const books = setUp(`Corrected after a cancelled ${paidOn}`);
     const dollars = books.account("Dollar", "USD");
     const billId = applied ? books.bill("1000", ago(23), { currencyCode: "USD" }) : books.bill("1000", ago(40), { currencyCode: "USD" });
     const paymentId = books.payment("1000", ago(paidOn), { currencyCode: "USD", bankLedger: dollars.ledger, ...(applied ? {} : { billId }) });

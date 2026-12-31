@@ -262,7 +262,7 @@ export function NavCustomizationForm({
               </FormField>
               <div className="flex justify-end gap-2">
                 <Button type="button" press variant="ghost" onClick={() => setGroupDraft(null)}>Cancel</Button>
-                <Button type="submit">{groupDraft.key ? "Rename group" : "Add group"}</Button>
+                <Button type="submit">Save</Button>
               </div>
             </form>
           ) : null}

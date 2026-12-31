@@ -99,6 +99,23 @@ export const goodsMicrosSql = (line: string) =>
 export const namesAllPiecesSql = (line: string) =>
   `COALESCE(${line}.unit_price_minor <> ${line}.part_unit_price_minor AND ${line}.part_quantity_micros % 10000 = 0, 0)`;
 
+/** The columns `goodsWorth` reads of an invoice line (`line`) of the document `head`. */
+export const goodsWorthSql = (line: string, head: string) => `${namesAllPiecesSql(line)} AS all_pieces, ${line}.quantity_micros AS line_micros, ${line}.unit_price_minor AS line_price, ${line}.part_quantity_micros AS part_micros, ${line}.part_unit_price_minor AS part_price, ${line}.already_invoiced_minor AS already_minor,
+  CASE WHEN ${head}.amounts_include_tax THEN ${line}.gross_amount_minor + ${line}.document_discount_gross_minor ELSE ${line}.net_amount_minor + ${line}.document_discount_net_minor END AS line_base`;
+export type GoodsWorthRow = { all_pieces: number; line_micros: number; line_price: number; part_micros: number | null; part_price: number | null; already_minor: number; line_base: number };
+
+/**
+ * What a line's goods cost in all, of which the line asks `minor`: 30% of 5
+ * pieces is still about 5 whole ones, and so is what is left after an advance.
+ * Stock takes that; the other invoices bring the rest.
+ */
+export function goodsWorth(minor: number, line: GoodsWorthRow): number {
+  const [whole, asked] = line.all_pieces ? [BigInt(line.part_micros!) * BigInt(line.part_price!), BigInt(line.line_micros) * BigInt(line.line_price)]
+    : [BigInt(line.line_base) + BigInt(line.already_minor), BigInt(line.line_base)];
+  if (whole === asked) return minor;
+  return asked > 0n ? roundMinorRatio(BigInt(minor) * whole, asked) : line.already_minor;
+}
+
 /**
  * How many of the same goods the invoices of one order, quote or pro forma are
  * about together: the parts of the same pieces count once. `micros`:

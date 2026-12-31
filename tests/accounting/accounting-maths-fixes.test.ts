@@ -192,7 +192,7 @@ test("tax code changes are recorded in the activity log, with what changed", () 
   assert.deepEqual(rows.map((row) => [row.action, row.summary]), [
     ["created", 'Created tax code "Logged VAT 5%"'],
     ["updated", 'Deactivated tax code "Logged VAT 5%"'],
-    ["updated", 'Updated tax code "Logged VAT 5%" (activated): Rate: 5% → 0%; Sales tax account: VAT Payable → empty; Purchase tax account: VAT Recoverable / Input VAT → empty'],
+    ["updated", 'Updated tax code "Logged VAT 5%" (activated): Rate: 5% → 0%; Sales tax account: VAT charged on sales → empty; Purchase tax account: VAT paid on purchases → empty'],
   ]);
   const last = JSON.parse(rows[2].details_json ?? "{}");
   assert.equal(last.rateBasisPoints, 0);
@@ -345,7 +345,7 @@ test("cash P&L in foreign currency uses the invoice's base amounts; FX differenc
 test("cash P&L on the purchase side: non-recoverable VAT is a cost, stock lines count as cost of sales, debit-note refunds reduce the cost", () => {
   createTaxCode(businessId, userId, { name: "VAT 5% blocked", rate: "5", direction: "purchases", vatCategory: "standard", isRecoverable: false, salesTaxAccountId: "", purchaseTaxAccountId: "", isActive: true, exemptionReasonCode: "" } as never);
   const blocked = sqlite.prepare("SELECT id FROM tax_codes WHERE name = 'VAT 5% blocked'").pluck().get() as string;
-  saveInventoryItem(businessId, userId, { sku: "CASH-STOCK", name: "Cash stock", unitId: sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get() as string, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never);
+  saveInventoryItem(businessId, userId, { trackStock: true, sku: "CASH-STOCK", name: "Cash stock", unitId: sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get() as string, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never);
   const itemId = sqlite.prepare("SELECT id FROM inventory_items WHERE sku = 'CASH-STOCK'").pluck().get() as string;
   const supplierId = supplier("Cash Basis Supplier");
   const billId = id(savePurchaseInvoice(businessId, userId, {

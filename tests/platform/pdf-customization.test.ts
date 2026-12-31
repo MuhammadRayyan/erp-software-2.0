@@ -485,7 +485,7 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     // On screen: one sheet with the header at the top, the footer at the bottom, the background repeating.
     const screen = renderLayoutDocument({ content } as never, { data: { companyName: "S", invoiceTitle: "I", invoiceNumber: "1", invoiceDate: "1", customerName: "C", lines: [], subtotal: "1", tax: "0", total: "1", status: "void" }, variant, settings: { ...defaultSettings, templateType: "layout", ...modes.images } as never }, { pagePadding: true });
     assert.ok(screen.includes('class="l-sheet-head"') && screen.includes('class="l-sheet-foot"') && !screen.includes("@page"));
-    assert.match(screen, /data-watermark[^>]*>.*VOID/s);
+    assert.match(screen, /data-watermark[^>]*>.*CANCELLED/s);
     const screenBg = renderLayoutDocument({ content } as never, { data: { companyName: "S", invoiceTitle: "I", invoiceNumber: "1", invoiceDate: "1", customerName: "C", lines: [], subtotal: "1", tax: "0", total: "1" }, variant, settings: { ...defaultSettings, templateType: "layout", ...modes.background } as never }, { pagePadding: true });
     assert.match(screenBg, /background:url\("data:image\/png;base64,[^"]+"\) center top\/100% 297mm repeat-y/);
 

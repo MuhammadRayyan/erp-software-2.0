@@ -1,3 +1,4 @@
+import { chosenVoidDay, takeOutBeside, takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { refuseChanged } from "@/modules/shared/record-version";
 import type Database from "better-sqlite3";
@@ -14,7 +15,7 @@ import { impliedRate, parseCurrencyAmountToMinor, convertToBase, proportionalCar
 import { closingAccount, type CloseAs, type ClosedRest } from "./closed-rest";
 import { calculateSettlementAllocation } from "@/modules/currency/settlement";
 import { resolveRateSnapshot, sameRate, storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
-import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, getCurrency, partyStartCurrency } from "@/modules/currency/currency";
 import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { assertBankAcceptsCurrency, ledgerBankCurrency } from "@/modules/banking/bank-currency";
 import { assertTakesMoney } from "@/modules/banking/money-accounts";
@@ -75,6 +76,8 @@ type SettlementData = {
   closeAs?: CloseAs | "";
   /** At most this much of the rest is closed (closed-rest-service.ts); what is above it stays open. */
   closeMostMinor?: number;
+  /** The bank charge it had before it was taken off to go to somebody else with its invoice (paid-document-edit.ts). */
+  keptCharge?: KeptCharge;
   invoiceId?: string;
   purchaseInvoiceId?: string;
   allocations?: Array<{ invoiceId: string; amount: string }>;
@@ -100,8 +103,8 @@ type PlannedAllocation = {
 const nounOf = (config: Pick<SettlementConfig, "partyType">) => (config.partyType === "customer" ? "receipt" : "payment");
 const ledgerTypeOf = (config: Pick<SettlementConfig, "partyType">) => (config.partyType === "customer" ? "receipt" as const : "supplier_payment" as const);
 
-/** Who, in which currency, how much and for which documents, as entered. `fixedRate`, `keptAccount`: the rate and the account a posted one keeps. */
-function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, fixedRate?: RateSnapshot, keptAccount?: string) {
+/** Who, in which currency, how much and for which documents, as entered. `current`: the saved one that is edited. `fixedRate`, `keptAccount`: the rate and the account a posted one keeps. */
+function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, current?: { currency_code: string }, fixedRate?: RateSnapshot, keptAccount?: string) {
   assertTakesMoney(sqlite, data.bankAccountId, keptAccount);
   const partyId = data.customerId || data.supplierId;
 
@@ -120,26 +123,26 @@ function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, f
 
   // Determine settlement currency
   let currencyCode = data.currencyCode ? String(data.currencyCode).toUpperCase() : "";
+  const documentCurrency = rawAllocations.length > 0
+    ? (sqlite.prepare(`SELECT currency_code FROM ${config.documentTable} WHERE id = ?`).pluck().get(rawAllocations[0].invoiceId) as string | undefined)
+    : undefined;
+  const bankCurrency = ledgerBankCurrency(sqlite, data.bankAccountId);
   if (!currencyCode && rawAllocations.length > 0) {
-    const firstDoc = sqlite.prepare(
-      `SELECT currency_code FROM ${config.documentTable} WHERE id = ?`
-    ).get(rawAllocations[0].invoiceId) as { currency_code: string } | undefined;
-    currencyCode = firstDoc ? firstDoc.currency_code : baseCur.code;
+    currencyCode = documentCurrency ?? baseCur.code;
   } else if (!currencyCode) {
-    const bankCurrency = ledgerBankCurrency(sqlite, data.bankAccountId);
-    currencyCode = bankCurrency.isBase ? party.default_currency_code || baseCur.code : bankCurrency.code;
+    currencyCode = bankCurrency.isBase ? partyStartCurrency(sqlite, party.default_currency_code) : bankCurrency.code;
   }
   // A foreign-currency bank only moves its own currency (the settlement amount
   // is then also the bank amount); a base bank may still settle any currency.
   assertBankAcceptsCurrency(sqlite, data.bankAccountId, currencyCode,
     config.partyType === "customer" ? "receive payments" : "make payments");
 
-  const totalAmountMinor = parseCurrencyAmountToMinor(data.amount, getCurrency(sqlite, currencyCode, !fixedRate).minor_unit);
+  const totalAmountMinor = parseCurrencyAmountToMinor(data.amount, getCurrency(sqlite, currencyCode).minor_unit);
   if (totalAmountMinor <= 0) {
     throw new Error("Settlement amount must be greater than zero.");
   }
   // Typed from the bank statement, the amount in the account is exact and the rate follows from it.
-  const inBaseAccount = currencyCode !== baseCur.code && ledgerBankCurrency(sqlite, data.bankAccountId).isBase;
+  const inBaseAccount = currencyCode !== baseCur.code && bankCurrency.isBase;
   let baseTotalMinor: number | null = null;
   if (data.bankAmount && inBaseAccount && !fixedRate) {
     baseTotalMinor = parseCurrencyAmountToMinor(data.bankAmount, baseCur.minor_unit, config.partyType === "customer" ? "What arrived in the bank" : "What the bank took");
@@ -147,6 +150,7 @@ function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, f
   }
   const rate = fixedRate ?? resolveRateSnapshot(sqlite, {
     currencyCode,
+    follows: [current?.currency_code, documentCurrency, bankCurrency.code],
     ...(baseTotalMinor === null
       ? { exchangeRateToBase: data.exchangeRateToBase, exchangeRateDate: data.exchangeRateDate, exchangeRateSource: data.exchangeRateSource }
       : { exchangeRateToBase: impliedRate(baseTotalMinor, baseCur.minor_unit, totalAmountMinor, getCurrency(sqlite, currencyCode).minor_unit), exchangeRateSource: "Typed" }),
@@ -158,13 +162,22 @@ function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, f
 
 type Share = { invoice: { id: string; invoice_date: string; doc_number: string }; open: ReturnType<typeof getOpenState>; amountMinor: number };
 
+/** A bank charge that was closed before: the customer paid it, so it may stay, but not grow, beside money that is unused since its invoice was lowered. */
+type KeptCharge = { documentId: string; minor: number };
+
 /** The rest of the one invoice paid less than it asks; null when nothing is left to close. */
-function restToClose(shares: readonly Share[], totalAmountMinor: number) {
+function restToClose(shares: readonly Share[], totalAmountMinor: number, mostMinor: number, kept: KeptCharge | null) {
   const short = shares.filter((share) => share.amountMinor < share.open.foreign_open_minor);
   if (!short.length) return null;
+  const unused = shares.reduce((sum, share) => sum + share.amountMinor, 0) < totalAmountMinor;
+  const at = (unused && short.find((share) => share.invoice.id === kept?.documentId)) || short[0];
+  const openMinor = at.open.foreign_open_minor - at.amountMinor;
+  const minor = Math.min(openMinor, mostMinor);
+  // It was paid, so a note on the invoice has nothing to cover there.
+  if (unused && kept?.documentId === at.invoice.id && minor <= kept.minor) return { documentId: at.invoice.id, minor, openMinor: Infinity };
   if (short.length > 1) throw new Error("The rest of only one invoice can be closed at a time.");
-  if (shares.reduce((sum, share) => sum + share.amountMinor, 0) < totalAmountMinor) throw new Error(`Some of the money is still unused. Use it on ${short[0].invoice.doc_number} before you close the rest.`);
-  return { documentId: short[0].invoice.id, minor: short[0].open.foreign_open_minor - short[0].amountMinor };
+  if (unused) throw new Error(`Some of the money is still unused. Use it on ${at.invoice.doc_number} before you close the rest.`);
+  return { documentId: at.invoice.id, minor, openMinor };
 }
 
 /** Puts what rounding left over on the last share, so that the shares add up to what the account shows. */
@@ -178,7 +191,7 @@ function giveToLast(allocations: { settlementBaseAmount: number; realizedFxAmoun
  * What the settlement does to the open documents and the ledger, from their balances now.
  * `paidBack`: what refunds took of it keeps the value they gave it, or a fraction would stay behind.
  */
-function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementData, terms: ReturnType<typeof readSettlementTerms>, paidBack: { amountMinor: number; baseMinor: number } = { amountMinor: 0, baseMinor: 0 }) {
+function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementData, terms: ReturnType<typeof readSettlementTerms>, paidBack: { amountMinor: number; baseMinor: number } = { amountMinor: 0, baseMinor: 0 }, kept: KeptCharge | null = null) {
   const { partyId, rawAllocations, baseCur, rate, totalAmountMinor, baseTotalMinor } = terms;
   const inBase = (minor: number) => convertToBase(minor, rate.currencyMinorUnit, baseCur.minor_unit, rate.exchangeRateToBase);
   let sumAllocatedForeign = 0;
@@ -224,9 +237,9 @@ function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementD
     shares.push({ invoice, open, amountMinor: allocAmountMinor });
   }
 
-  const rest = data.closeAs && !paidBack.amountMinor ? restToClose(shares, totalAmountMinor) : null;
+  const rest = data.closeAs && (!paidBack.amountMinor || kept) ? restToClose(shares, totalAmountMinor, data.closeMostMinor ?? Infinity, kept) : null;
   // What a note on the invoice has left covers it before anything is closed.
-  const closableMinor = rest ? Math.min(rest.minor - ownNoteCreditMinor(sqlite, config.partyType, rest.documentId), data.closeMostMinor ?? rest.minor) : 0;
+  const closableMinor = rest ? Math.min(rest.minor, rest.openMinor - ownNoteCreditMinor(sqlite, config.partyType, rest.documentId)) : 0;
   const closing = rest && closableMinor > 0 ? { ...rest, minor: closableMinor } : null;
   const closedBaseMinor = closing ? inBase(closing.minor) : 0;
 
@@ -268,7 +281,7 @@ function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementD
 
   const unallocatedForeign = totalAmountMinor - sumAllocatedForeign;
   if (unallocatedForeign > 0) {
-    const unallocatedBase = baseTotalMinor === null ? paidBack.baseMinor + inBase(unallocatedForeign - paidBack.amountMinor) : baseTotalMinor - sumSettlementBase;
+    const unallocatedBase = baseTotalMinor === null ? paidBack.baseMinor + inBase(unallocatedForeign - paidBack.amountMinor) : baseTotalMinor + closedBaseMinor - sumSettlementBase;
     sumSettlementBase += unallocatedBase;
     sumBaseCarryingReleased += unallocatedBase;
   }
@@ -443,7 +456,7 @@ function checkPlannedAllocations(sqlite: any, config: SettlementConfig, payment:
   // Only a draft can be edited; one that waits for approval becomes a draft when it is rejected.
   const edit = (then: string) => (payment.document_status === "draft" ? `Edit this ${noun}${then || " first"}.` : `Reject this ${noun}, then edit it${then}.`);
   return planned.map((share) => {
-    const changed = share.document_status !== "posted" ? `is ${share.document_status === "void" ? "void" : "not posted"} now`
+    const changed = share.document_status !== "posted" ? `is ${share.document_status === "void" ? "cancelled" : "not posted"} now`
       : share.party_id !== payment.party_id ? `belongs to another ${config.partyType} now` : null;
     if (changed) throw new Error(`${share.document_number} ${changed}. ${edit(" and take the invoice off")}`);
     const open = getOpenState(sqlite, config, share.document_id);
@@ -689,7 +702,7 @@ export function updateSettlement(
     document_status: string;
   } | undefined;
   if (!current) throw new Error(`${label} not found.`);
-  if (current.document_status === "void") throw new Error(`A void ${noun} cannot be edited.`);
+  if (current.document_status === "void") throw new Error(`A cancelled ${noun} cannot be edited.`);
   if (current.document_status === "pending_approval") throw new Error(`This ${noun} is waiting for approval. Withdraw or reject it to draft before editing.`);
   if (data.version && data.version !== settlementVersion(sqlite, config, paymentId)) refuseChanged(sqlite, paymentId, noun);
   const posted = current.document_status === "posted";
@@ -709,7 +722,7 @@ export function updateSettlement(
   if (paidBack && current.currency_code !== base.code && ((sameAmount && !sameBankAmount) || !sameTypedRate)) {
     throw new LinkedError(`${paidBackText(sqlite, { number: current.number, currencyCode: current.currency_code }, paidBack)}, so its exchange rate stays.`, paidBack.links);
   }
-  const terms = readSettlementTerms(sqlite, config, posted ? { ...data, currencyCode: current.currency_code } : data, keepsRate ? {
+  const terms = readSettlementTerms(sqlite, config, posted ? { ...data, currencyCode: current.currency_code } : data, current, keepsRate ? {
     currencyCode: current.currency_code,
     exchangeRateToBase: current.exchange_rate_to_base,
     exchangeRateDate: current.exchange_rate_date,
@@ -762,7 +775,9 @@ export function updateSettlement(
   if (posted) releaseStatementMatchesForChange(sqlite, sourceType, paymentId, { accountOrAmount: bankSees, from: current.date, to: data.date });
 
   sqlite.prepare(`DELETE FROM ${config.allocationTable} WHERE ${config.allocationPaymentIdColumn} = ?`).run(paymentId);
-  const plan = planSettlement(sqlite, config, { ...data, closeAs: closeAs ?? "" }, terms, paidBack ?? undefined);
+  const kept = closeAs !== "bank_charge" ? null
+    : data.keptCharge ?? (current.closed_as === "bank_charge" && current.closed_document_id ? { documentId: current.closed_document_id, minor: current.closed_minor } : null);
+  const plan = planSettlement(sqlite, config, { ...data, closeAs: closeAs ?? "" }, terms, paidBack ?? undefined, kept);
   const closed = plan.closing && { ...plan.closing, accountId: plan.closing.as === current.closed_as && current.closed_account_id ? current.closed_account_id : closingAccount(sqlite, plan.closing.as) };
   if (posted && moneyChanged) options?.assertMayChangePosted?.(Math.max(plan.baseAmountMinor, current.base_amount_minor));
 
@@ -975,7 +990,7 @@ export function applySettlementCredit(
   const execute = () => {
     const payment = sqlite.prepare(`
       SELECT id, ${config.paymentNumberColumn} AS payment_number, ${config.partyIdColumn} AS party_id,
-        amount_minor, base_amount_minor, currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
+        amount_minor, base_amount_minor, closed_minor, base_closed_minor, currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
         document_status, date
       FROM ${config.paymentTable}
       WHERE id = ?
@@ -994,7 +1009,7 @@ export function applySettlementCredit(
       WHERE ${config.allocationPaymentIdColumn} = ?
     `).get(data.paymentId, data.paymentId, data.paymentId) as { total_allocated: number; base_allocated: number; total_refunded: number; base_refunded: number };
 
-    const availableCredit = payment.amount_minor - currentAllocated.total_allocated - currentAllocated.total_refunded;
+    const availableCredit = payment.amount_minor + payment.closed_minor - currentAllocated.total_allocated - currentAllocated.total_refunded;
     if (availableCredit <= 0) throw new Error(`Nothing of ${payment.payment_number} is unused.`);
 
     const rate = storedRateSnapshot(sqlite, {
@@ -1046,7 +1061,7 @@ export function applySettlementCredit(
     // The credit is consumed in proportion to what is left of it (in base), not
     // re-converted at the payment rate: after refunds or removed allocations the
     // re-converted pieces would no longer add up to the credit's base value.
-    const availableBase = Number(payment.base_amount_minor) - currentAllocated.base_allocated - currentAllocated.base_refunded;
+    const availableBase = Number(payment.base_amount_minor) + Number(payment.base_closed_minor) - currentAllocated.base_allocated - currentAllocated.base_refunded;
     const settlementBaseAmount = availableBase > 0
       ? proportionalCarryingRelease(allocAmountMinor, availableCredit, availableBase)
       : documentSide.settlementBaseAmount;
@@ -1103,10 +1118,16 @@ export function applySettlementCredit(
   return sqlite.transaction(execute)();
 }
 
+/** What History says of a receipt or payment the bank took back. */
+const CAME_BACK = "It came back from the bank";
+export type VoidOptions = { day?: string; cameBack?: boolean };
+
+/** `options.day`: when it leaves the books (void-day-service.ts). `cameBack`: the bank took the money back, so its cheque bounced. */
 export function voidSettlement(
   sqlite: any,
   config: SettlementConfig,
-  paymentId: string
+  paymentId: string,
+  options: VoidOptions = {},
 ) {
   const execute = () => {
     const now = new Date().toISOString();
@@ -1118,18 +1139,21 @@ export function voidSettlement(
     `).get(paymentId) as any;
     if (!payment) throw new Error("Payment not found.");
     if (payment.document_status !== "posted") {
-      throw new Error("Only a posted payment can be voided.");
+      throw new Error("Only a posted payment can be cancelled.");
     }
-    assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt void" : "Payment void");
+    const type = config.partyType === "customer" ? "receipt" : "supplier_payment";
+    const source = { type, id: paymentId, date: String(payment.date) };
+    const day = chosenVoidDay(sqlite, source, options.day, options.cameBack);
 
     const refunds = refundSql(config);
     const paidBack = paidBackOf(sqlite, config.partyType, paymentId);
     if (paidBack) throw new LinkedError(`${paidBackText(sqlite, { number: payment.payment_number, currencyCode: payment.currency_code }, paidBack)}. Delete the refund${paidBack.links.length === 1 ? "" : "s"} first.`, paidBack.links);
 
-    releaseStatementMatchesForSource(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", paymentId);
+    // On another day the bank keeps what it showed on its own.
+    if (!day.stays) releaseStatementMatchesForSource(sqlite, type, paymentId);
 
-    keepVersion(sqlite, { type: config.partyType === "customer" ? "receipt" : "supplier_payment", id: paymentId, action: "voided" });
-    removePosting(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", paymentId);
+    keepVersion(sqlite, { type, id: paymentId, action: "voided", ...(options.cameBack ? { reason: CAME_BACK } : {}) });
+    takeOutOfBooks(sqlite, source, day);
 
     // Reverse realized FX booked when this payment's credit was later applied.
     const creditFxEntries = sqlite.prepare(`
@@ -1138,7 +1162,7 @@ export function voidSettlement(
       WHERE je.source_type = ? AND a.${config.allocationPaymentIdColumn} = ?
     `).all(creditAllocationSourceType(config), paymentId) as { source_id: string }[];
     for (const entry of creditFxEntries) {
-      removePosting(sqlite, creditAllocationSourceType(config), entry.source_id, { kept: true });
+      takeOutBeside(sqlite, creditAllocationSourceType(config), entry.source_id, day);
     }
 
     // Undo the FX counter-entries posted when allocations were removed from it.
@@ -1148,7 +1172,7 @@ export function voidSettlement(
       WHERE r.side = ? AND r.source_kind = 'payment' AND r.source_id = ?
     `).all(refunds.removalSourceType, config.partyType, paymentId) as { id: string }[];
     for (const entry of removalEntries) {
-      removePosting(sqlite, refunds.removalSourceType, entry.id, { kept: true });
+      takeOutBeside(sqlite, refunds.removalSourceType, entry.id, day);
     }
 
     sqlite.prepare(`
@@ -1157,14 +1181,16 @@ export function voidSettlement(
       WHERE id = ?
     `).run(now, paymentId);
 
-    // A cheque cleared into this payment is no longer cleared: it goes back to
-    // deposited (to be cleared again or recorded as bounced).
+    // A cheque cleared into this payment is no longer cleared: it bounced, or it
+    // goes back to deposited (to be cleared again or recorded as bounced).
     const chequeColumn = config.partyType === "customer" ? "receipt_id" : "supplier_payment_id";
     sqlite.prepare(`
       UPDATE post_dated_cheques
-      SET status = CASE direction WHEN 'payable' THEN 'held' ELSE 'deposited' END, cleared_at = NULL, ${chequeColumn} = NULL, updated_at = ?
+      SET status = CASE WHEN ? THEN 'bounced' WHEN direction = 'payable' THEN 'held' ELSE 'deposited' END, cleared_at = NULL, ${chequeColumn} = NULL, updated_at = ?,
+        bounced_at = COALESCE(?, bounced_at), bounce_reason = COALESCE(?, bounce_reason)
       WHERE ${chequeColumn} = ? AND status = 'cleared'
-    `).run(now, paymentId);
+    `).run(options.cameBack ? 1 : 0, now, options.cameBack ? day.day : null, options.cameBack ? CAME_BACK : null, paymentId);
+    return day;
   };
 
   if (sqlite.inTransaction) {

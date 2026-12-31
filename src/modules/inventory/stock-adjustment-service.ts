@@ -1,5 +1,5 @@
+import { chosenVoidDay, onDayText, takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { maySeeCosts } from "./item-costs";
-import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -16,6 +16,7 @@ import { postTransaction } from "@/modules/accounting/services/posting-service";
 import { ensureOpeningBalanceEquityAccount, hasOpeningBalance } from "@/modules/accounting/services/opening-balances-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { stockItemSql } from "./stock-items";
+import { settleStock } from "./stock-settling";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
 import {
   assertInventoryPostingOrder,
@@ -272,9 +273,9 @@ export function saveStockAdjustment(
   context.sqlite.transaction(() => {
     const posted = adjustmentId ? postedAdjustment(context.sqlite, adjustmentId) : undefined;
     // What the posted one has already stays, although it was made inactive since.
-    const item = context.sqlite.prepare(`SELECT i.name, i.is_active, ${stockItemSql("i")} AS in_stock FROM inventory_items i WHERE i.id = ?`).get(data.itemId) as { name: string; is_active: number; in_stock: number } | undefined;
+    const item = context.sqlite.prepare(`SELECT i.name, i.is_active, i.item_type, ${stockItemSql("i")} AS in_stock FROM inventory_items i WHERE i.id = ?`).get(data.itemId) as { name: string; is_active: number; item_type: string; in_stock: number } | undefined;
     if (!item || (!item.is_active && posted?.item_id !== data.itemId)) throw new Error("Choose an active inventory item.");
-    if (!item.in_stock) throw new Error(`${item.name} is a service, so it has no stock. Make it goods first.`);
+    if (!item.in_stock && posted?.item_id !== data.itemId) throw new Error(item.item_type === "S" ? `${item.name} is a service, so it has no stock. Make it goods first.` : `The stock of ${item.name} isn't tracked. Tick "Track stock" on the item first.`);
     const accountId = isOpeningBalance(data.reason) ? null : data.accountId || null;
     if (accountId && accountId !== posted?.account_id && !context.sqlite.prepare("SELECT 1 FROM accounts WHERE id = ? AND is_active = 1 AND type = 'expense'").get(accountId)) {
       throw new Error("Choose an active expense account.");
@@ -310,7 +311,7 @@ export function saveStockAdjustment(
       } | undefined;
       if (!current) throw new Error("Stock adjustment not found.");
       if (current.document_status === "void") {
-        throw new Error("A void stock adjustment cannot be edited.");
+        throw new Error("A cancelled stock adjustment cannot be edited.");
       }
       assertUnchanged(context.sqlite, "stock_adjustments", adjustmentId, data.version, "stock adjustment");
       keepVersion(context.sqlite, { type: "stock_adjustment", id: adjustmentId, action: "edited", userId });
@@ -424,6 +425,7 @@ export function saveStockAdjustment(
         SET document_status = 'posted', posted_at = COALESCE(posted_at, ?)
         WHERE id = ?
       `).run(now, id);
+      settleStock(context.sqlite, { businessId, userId }, { itemIds: [data.itemId, posted?.item_id] });
     }
 
     recordActivity(businessId, {
@@ -450,10 +452,12 @@ export function postDraftStockAdjustment(businessId: string, userId: string, adj
   return saveStockAdjustment(businessId, userId, stockAdjustmentToInput(record), "post", adjustmentId, true);
 }
 
+/** `day`: when it leaves stock and books (void-day-service.ts). */
 export function voidStockAdjustment(
   businessId: string,
   userId: string,
   adjustmentId: string,
+  options: { day?: string } = {},
 ) {
   assertMutationPermission(businessId, userId, "inventory", "delete");
   const context = getBusinessDb(businessId, userId);
@@ -474,9 +478,10 @@ export function voidStockAdjustment(
     } | undefined;
     if (!adjustment) throw new Error("Stock adjustment not found.");
     if (adjustment.document_status !== "posted") {
-      throw new Error("Only a posted stock adjustment can be voided.");
+      throw new Error("Only a posted stock adjustment can be cancelled.");
     }
-    assertDateNotLocked(context.sqlite, adjustment.date, "Stock adjustment");
+    const source = { type: "stock_adjustment", id: adjustmentId, date: adjustment.date };
+    const day = chosenVoidDay(context.sqlite, source, options.day);
     assertInventorySourceIsLatest(context.sqlite, "stock_adjustment", adjustmentId, "void");
 
     const movement = context.sqlite.prepare(`
@@ -496,10 +501,10 @@ export function voidStockAdjustment(
       && getStockBalance(context.sqlite, adjustment.item_id, adjustment.location_id).quantityMicros
         < -reverseQuantity
     ) {
-      throw new Error("Cannot void this stock adjustment because the stock has already been consumed.");
+      throw new Error("Cannot cancel this stock adjustment because the stock has already been consumed.");
     }
     insertInventoryMovement(context.sqlite, {
-      date: adjustment.date,
+      date: day.day,
       itemId: adjustment.item_id,
       locationId: adjustment.location_id,
       movementType: reverseQuantity > 0 ? "adjustment_in" : "adjustment_out",
@@ -509,16 +514,17 @@ export function voidStockAdjustment(
       sourceType: "stock_adjustment_void",
       sourceId: adjustmentId,
       projectId: adjustment.project_id,
-      description: `Void ${adjustment.adjustment_number}`,
+      description: `Cancel ${adjustment.adjustment_number}`,
       createdAt: now,
     });
     keepVersion(context.sqlite, { type: "stock_adjustment", id: adjustmentId, action: "voided" });
-    removePosting(context.sqlite, "stock_adjustment", adjustmentId);
+    takeOutOfBooks(context.sqlite, source, day);
     context.sqlite.prepare(`
       UPDATE stock_adjustments
       SET document_status = 'void', voided_at = ?, updated_at = ?
       WHERE id = ?
     `).run(now, now, adjustmentId);
+    settleStock(context.sqlite, { businessId, userId }, { itemIds: [adjustment.item_id] });
 
     recordActivity(businessId, {
       userId,
@@ -526,7 +532,7 @@ export function voidStockAdjustment(
       entityType: "stock_adjustment",
       entityId: adjustmentId,
       entityNumber: adjustment.adjustment_number,
-      summary: `Voided stock adjustment ${adjustment.adjustment_number}`,
+      summary: `Cancelled stock adjustment ${adjustment.adjustment_number}${onDayText(day)}`,
       details: { adjustmentNumber: adjustment.adjustment_number, itemId: adjustment.item_id },
       sqlite: context.sqlite,
     });

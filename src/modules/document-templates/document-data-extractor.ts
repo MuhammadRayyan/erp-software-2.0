@@ -451,8 +451,10 @@ export function buildDocumentTemplateData(
     partyPhone = record.supplier.phone || undefined;
     docNotes = (record.invoice as any).notes || undefined;
     docTerms = (record.invoice as any).terms || undefined;
-    dateLabel = formatDate(record.invoice.invoiceDate);
-    if ((record.invoice as any).taxDate && (record.invoice as any).taxDate !== record.invoice.invoiceDate) supplyDate = formatDate((record.invoice as any).taxDate);
+    // The date on the paper, also when the books have it on a later day.
+    const paperDate = (record.invoice as { supplierInvoiceDate?: string | null }).supplierInvoiceDate;
+    dateLabel = formatDate(paperDate || record.invoice.invoiceDate);
+    if (!paperDate && (record.invoice as any).taxDate && (record.invoice as any).taxDate !== record.invoice.invoiceDate) supplyDate = formatDate((record.invoice as any).taxDate);
     supplyDateLabel = "Tax date";
     dueLabel = "Due date";
     dueValue = formatDate(record.invoice.dueDate);

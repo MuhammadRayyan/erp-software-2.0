@@ -1,5 +1,6 @@
 "use client";
 
+import { startCurrency } from "@/modules/currency/rates";
 import { CreditLimitNote } from "@/modules/customers/credit-limit-note";
 import { NoneYet } from "@/components/none-yet";
 import { Held, holds } from "@/components/documents/held-fields";
@@ -38,6 +39,8 @@ import {
 } from "@/modules/custom-fields/custom-field-display";
 import { useFillFrom } from "@/hooks/use-fill-from";
 import { InvoicePartBar } from "@/components/documents/invoice-part-bar";
+import { useEditQuestion } from "@/components/documents/edit-question-dialog";
+import type { EditAnswers } from "@/modules/documents/edit-question";
 import { useMadeMeanwhile } from "@/components/documents/use-made-meanwhile";
 import type { InvoicePartOf } from "@/modules/documents/invoice-part";
 import { createInvoiceAction, salesInvoicePartAction, updateInvoiceAction, type InvoiceActionResult } from "./actions";
@@ -168,6 +171,7 @@ export function InvoiceForm({
   const fillFrom = useFillFrom(form, initial, !invoiceId && !onDefaultSave && !initial.deliveryNoteId);
   // Why the lines don't fit the part chosen on top yet.
   const partBusy = useRef("");
+  const editQuestion = useEditQuestion();
   const meanwhile = useMadeMeanwhile<InvoicePartOf | null>({ setValue, orderField: "salesOrderId", setLines: replace, onFilled: () => { partBusy.current = ""; setServerError(""); } });
   const part = meanwhile.partOf ?? partOf;
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
@@ -228,7 +232,7 @@ export function InvoiceForm({
   function handleCustomerChange(newCustomerId: string, sourceCustomers = customerList) {
     if (documentStatus === "draft" && newCustomerId) {
       const customer = sourceCustomers.find((c) => c.id === newCustomerId);
-      const code = customer?.defaultCurrencyCode ?? currency;
+      const code = startCurrency(currencies, customer?.defaultCurrencyCode, currency);
       if (code !== getValues("currencyCode")) {
         setValue("currencyCode", code);
         setValue("exchangeRateToBase", code === currency ? "1" : "");
@@ -303,9 +307,17 @@ export function InvoiceForm({
       return;
     }
 
-    const result: InvoiceActionResult = await saveAnswer(invoiceId
-      ? updateInvoiceAction(businessId, invoiceId, values, intent, customValues)
-      : createInvoiceAction(businessId, values, intent, customValues, afterSave));
+    let answers: EditAnswers = {};
+    let result: InvoiceActionResult;
+    do {
+      result = await saveAnswer(invoiceId
+        ? updateInvoiceAction(businessId, invoiceId, values, intent, customValues, answers)
+        : createInvoiceAction(businessId, values, intent, customValues, afterSave));
+      if (!result.question) break;
+      const answer = await editQuestion.ask(result.question);
+      if (!answer) return;
+      answers = { ...answers, ...answer };
+    } while (true);
     if (result.fieldErrors) {
       applyServerFieldErrors(setError, result.fieldErrors);
       const sectionError = sectionServerError(result.fieldErrors);
@@ -328,6 +340,7 @@ export function InvoiceForm({
 
   return (
     <>
+    {editQuestion.dialog}
     <DocumentWorkspaceLayout
       banner={<>
         <UnfinishedBanner unfinished={form.unfinished} />

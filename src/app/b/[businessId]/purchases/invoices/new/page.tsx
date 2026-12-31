@@ -1,3 +1,4 @@
+import { startCurrency } from "@/modules/currency/rates";
 import { nameDraft } from "@/lib/document-name";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { ATTACHMENT_ACCEPT } from "@/modules/attachments/document-attachment-service";
@@ -117,7 +118,7 @@ export default async function NewPurchaseInvoicePage({
   const billIsBase = bill?.currencyCode === access.business.currency;
 
   const projectId = projects.some((project) => project.id === query.projectId) ? query.projectId! : "";
-  const documentCurrency = suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode ?? access.business.currency;
+  const documentCurrency = startCurrency(currencySettings.currencies, suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode, access.business.currency);
   const blankLine = { itemId: "", description: "", quantity: "1", unitPrice: "0.00", expenseAccountId: defaultExpenseAccount, taxCodeId: defaultTax, projectId: "" };
 
   return (

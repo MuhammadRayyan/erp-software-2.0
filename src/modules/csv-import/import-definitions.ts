@@ -88,6 +88,7 @@ export const IMPORT_DEFINITIONS: Record<ImportType, ImportDefinition> = {
       { key: "salesAccountId", label: "Sales account", kind: "salesAccount", headings: ["income account", "account"] },
       { key: "costOfSalesAccountId", label: "Cost of sales account", kind: "expenseAccount", headings: ["cost of sales", "cogs account", "cost of goods sold account", "purchase account", "expense account"] },
       { key: "inventoryAssetAccountId", label: "Inventory account", kind: "assetAccount", headings: ["inventory asset", "inventory asset account", "asset account"] },
+      { key: "trackStock", label: "Track stock", kind: "yesNo", headings: ["track inventory", "stock tracked", "inventory tracked", "track quantity"] },
       { key: "openingQuantity", label: "Opening quantity", kind: "quantity", headings: ["opening stock", "opening qty", "quantity on hand", "qty on hand", "stock on hand", "on hand", "quantity", "qty"] },
       { key: "openingUnitCost", label: "Opening unit cost", kind: "amount", headings: ["unit cost", "average cost", "avg cost", "opening cost", "opening rate"] },
       { key: "openingDate", label: "Opening date", kind: "date", headings: ["opening stock date", "as of date"] },

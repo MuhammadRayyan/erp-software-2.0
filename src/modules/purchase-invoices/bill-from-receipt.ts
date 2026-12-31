@@ -11,7 +11,7 @@ import { invoiceLinesFromDelivery } from "@/modules/documents/engine/invoice-fro
 import { invoiceJob, knownOf, purchaseInvoiceLinks } from "@/modules/documents/engine/job-documents";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { liveOrderOfQuote, PURCHASE_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
-import { getBaseCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, partyStartCurrency } from "@/modules/currency/currency";
 import { getGoodsReceipt } from "@/modules/inventory/goods-receipt-service";
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
 import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
@@ -52,7 +52,7 @@ export function goodsReceiptBillInput(businessId: string, userId: string, receip
   const quote = !order && quoteId ? getPurchaseQuote(businessId, userId, quoteId) : null;
   const header = order?.order ?? quote?.quote ?? null;
   const base = getBaseCurrency(sqlite);
-  const currencyCode = header?.currencyCode ?? supplier.currencyCode ?? base.code;
+  const currencyCode = header?.currencyCode ?? partyStartCurrency(sqlite, supplier.currencyCode);
   const projectId = String(receipt.project_id ?? "");
 
   // The receipt's cost is a net amount in the base currency: only then is it also the line's price.

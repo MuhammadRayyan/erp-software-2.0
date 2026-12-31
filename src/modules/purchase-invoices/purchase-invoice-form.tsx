@@ -1,5 +1,6 @@
 "use client";
 
+import { startCurrency } from "@/modules/currency/rates";
 import { NoneYet } from "@/components/none-yet";
 import { Held, holds } from "@/components/documents/held-fields";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
@@ -26,7 +27,7 @@ import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-c
 import { itemLineText } from "@/modules/inventory/item-line-text";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { useFilesToAttach } from "@/modules/attachments/files-to-attach";
-import { purchaseInvoicePartAction, savePurchaseInvoiceAction } from "./actions";
+import { purchaseInvoicePartAction, savePurchaseInvoiceAction, type PurchaseInvoiceActionResult } from "./actions";
 import {
   purchaseInvoiceInputSchema,
   type PurchaseInvoiceInput,
@@ -59,6 +60,8 @@ import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvali
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import { useFillFrom } from "@/hooks/use-fill-from";
 import { InvoicePartBar } from "@/components/documents/invoice-part-bar";
+import { useEditQuestion } from "@/components/documents/edit-question-dialog";
+import type { EditAnswers } from "@/modules/documents/edit-question";
 import { useMadeMeanwhile } from "@/components/documents/use-made-meanwhile";
 import type { InvoicePartOf } from "@/modules/documents/invoice-part";
 import { isDateOnly } from "@/core/dates";
@@ -182,6 +185,7 @@ export function PurchaseInvoiceForm({
   const fillFrom = useFillFrom(form, initial, !invoiceId && !initial.goodsReceiptId && !initial.billScanId);
   // Why the lines don't fit the part chosen on top yet.
   const partBusy = useRef("");
+  const editQuestion = useEditQuestion();
   const meanwhile = useMadeMeanwhile<InvoicePartOf | null>({ setValue, orderField: "purchaseOrderId", setLines: replace, onFilled: () => { partBusy.current = ""; setServerError(""); } });
   const part = meanwhile.partOf ?? partOf;
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions, behindMore: true });
@@ -289,13 +293,22 @@ export function PurchaseInvoiceForm({
       return;
     }
     if (await currencyFields.current?.confirmRate() === false) return;
-    const result = await saveAnswer(savePurchaseInvoiceAction(
-      businessId,
-      invoiceId ?? null,
-      { ...values, ...extras.payload() },
-      intent,
-      attach.waiting ? "answer" : "view",
-    ));
+    let answers: EditAnswers = {};
+    let result: PurchaseInvoiceActionResult;
+    do {
+      result = await saveAnswer(savePurchaseInvoiceAction(
+        businessId,
+        invoiceId ?? null,
+        { ...values, ...extras.payload() },
+        intent,
+        attach.waiting ? "answer" : "view",
+        answers,
+      ));
+      if (!result.question) break;
+      const answer = await editQuestion.ask(result.question);
+      if (!answer) return;
+      answers = { ...answers, ...answer };
+    } while (true);
     if (result.saved) return attach.finish(result.saved);
     applyServerFieldErrors(setError, result.fieldErrors);
     const sectionError = sectionServerError(result.fieldErrors);
@@ -321,6 +334,7 @@ export function PurchaseInvoiceForm({
 
   return (
     <>
+    {editQuestion.dialog}
     <DocumentWorkspaceLayout
       banner={<>
         <UnfinishedBanner unfinished={form.unfinished} />
@@ -363,7 +377,7 @@ export function PurchaseInvoiceForm({
                       setValue("purchaseOrderId", "");
                       if (documentStatus === "draft" && next) {
                         const supplier = supplierList.find((s) => s.id === next);
-                        const code = supplier?.defaultCurrencyCode ?? currency;
+                        const code = startCurrency(currencies, supplier?.defaultCurrencyCode, currency);
                         if (code !== getValues("currencyCode")) {
                           setValue("currencyCode", code);
                           setValue("exchangeRateToBase", code === currency ? "1" : "");

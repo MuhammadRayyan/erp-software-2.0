@@ -1,3 +1,4 @@
+import { showsOtherCurrencies } from "@/modules/currency/exchange-rate";
 import { Fragment } from "react";
 import { ReportDate, ReportFilterBar } from "@/components/reports/report-filter-bar";
 import { EmptyState } from "@/components/empty-state";
@@ -49,10 +50,12 @@ export function AgingReportView({
   const { parties, owedMinor, creditsMinor } = agingByParty(report.rows);
   const { groups, info, searchParams: pageParams } = pageGroups(parties, (party) => party.rows, query);
   const money = (minor: number) => formatMoney(minor, baseCurrency);
+  // All in the base currency: one amount says it.
+  const twoAmounts = showsOtherCurrencies(businessId, userId) || report.rows.some((row) => row.currency_code !== baseCurrency);
   const total = (label: string, minor: number, className = "") => (
     <tr className={`bg-surface font-semibold ${className}`}>
       <td className="h-11 px-3" colSpan={2}>{label}</td>
-      <td className="max-sm:hidden" colSpan={2} />
+      <td className="max-sm:hidden" colSpan={twoAmounts ? 2 : 1} />
       <td className="money h-11 px-3 text-right">{money(minor)}</td>
     </tr>
   );
@@ -81,8 +84,8 @@ export function AgingReportView({
                 <th>{words.party}</th>
                 <th>Due</th>
                 <th className="max-sm:hidden">Age</th>
-                <th className="text-right! max-sm:hidden">Open amount</th>
-                <th className="text-right!">In {baseCurrency}</th>
+                {twoAmounts && <th className="text-right! max-sm:hidden">Balance due</th>}
+                <th className="text-right!">{twoAmounts ? `In ${baseCurrency}` : "Balance due"}</th>
               </tr>
             </thead>
             <tbody>
@@ -93,7 +96,7 @@ export function AgingReportView({
                       <OpenableLink href={links.page(`${partyPath}/${party.id}`)}>{party.name}</OpenableLink>
                       <Link href={`/b/${businessId}/reports/${statementPath}${party.id}`} className="ml-2 text-xs font-normal text-muted-foreground hover:text-foreground hover:underline">Statement</Link>
                     </td>
-                    <td className="max-sm:hidden" colSpan={2} />
+                    <td className="max-sm:hidden" colSpan={twoAmounts ? 2 : 1} />
                     <td className="money text-right">{money(party.totalMinor)}</td>
                   </tr>
                   {rows.map((row) => {
@@ -109,7 +112,7 @@ export function AgingReportView({
                         </td>
                         <td>{invoice ? formatDate(row.due_date) : "—"}</td>
                         <td className="max-sm:hidden">{row.age_bucket === "Credit" ? "—" : agingBucketLabel(row.age_bucket)}</td>
-                        <td className="money text-right max-sm:hidden">{formatMoney(row.foreign_open_minor, row.currency_code, minorUnits.get(row.currency_code) ?? 2)}</td>
+                        {twoAmounts && <td className="money text-right max-sm:hidden">{formatMoney(row.foreign_open_minor, row.currency_code, minorUnits.get(row.currency_code) ?? 2)}</td>}
                         <td className="money text-right">{money(row.base_carrying_minor)}</td>
                       </tr>
                     );

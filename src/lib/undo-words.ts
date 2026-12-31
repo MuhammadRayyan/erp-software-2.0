@@ -6,12 +6,15 @@
 /** The one way to credit, refund, cancel or correct a posted invoice: its menu entry, its window and every message that sends somebody there. */
 export const REFUND_OR_CANCEL = "Refund or cancel";
 /** Menu entry and button on everything else that was posted. */
-export const VOID = "Void";
-/** The button that leaves a window which cancels, voids or deletes something. */
+export const VOID = "Cancel";
+/** Menu entry of a receipt or payment the bank took back: a bounced cheque, a returned transfer. */
+export const CAME_BACK = "Came back from the bank";
+export const cameBackTitle = (number: string) => `${number} came back from the bank`;
+/** The button that leaves a window which cancels or deletes something. */
 export const KEEP_IT = "Keep it";
 /** The same beside "Cancel quote", where "Cancel" alone could mean either: "Keep quote". */
 export const keepWord = (label: string) => (label.startsWith("Cancel ") ? label.replace("Cancel", "Keep") : KEEP_IT);
-/** What a voided document is afterwards. */
+/** What a cancelled document (stored as `void`) is afterwards. */
 export const NO_LONGER_COUNTS = "It stays in the list and no longer counts.";
 /** The way to end an order of which something was received, delivered or invoiced. */
 export const MARK_AS_COMPLETED = "Mark as completed";

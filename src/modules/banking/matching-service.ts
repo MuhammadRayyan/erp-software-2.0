@@ -40,6 +40,10 @@ const MOVEMENT_UNMATCHED = `NOT EXISTS (
 const referenceOnStatement = (payrollTable: string) => `CASE WHEN (${payrollTable}.bank_account_id, lower(trim(${payrollTable}.reference))) IN
   (SELECT bank_account_id, lower(trim(reference)) FROM bank_statement_lines) THEN ${payrollTable}.reference END`;
 
+/** A bounced payment: its entry and the one that takes it back both stand, and both are on the bank's statement. Voids from before v97 have a pair too, and no history: no statement shows those. */
+const takenBackLater = (type: "receipt" | "supplier_payment", alias: string) =>
+  `(${alias}.document_status = 'void' AND EXISTS (SELECT 1 FROM document_history h WHERE h.document_type = '${type}' AND h.document_id = ${alias}.id AND h.action = 'voided'))`;
+
 function movementSql() {
   return `
     SELECT 'receipt' AS source_type, r.id AS source_id, r.receipt_number AS source_number,
@@ -50,7 +54,7 @@ function movementSql() {
     INNER JOIN customers c ON c.id = r.customer_id
     INNER JOIN bank_accounts ba ON ba.ledger_account_id = r.bank_account_id
     INNER JOIN journal_entries je ON je.source_type = 'receipt' AND je.source_id = r.id
-    WHERE r.document_status = 'posted'
+    WHERE (r.document_status = 'posted' OR ${takenBackLater("receipt", "r")})
     UNION ALL
     SELECT 'supplier_payment', sp.id, sp.payment_number, sp.date,
       -(CASE WHEN sp.currency_code = ba.currency_code THEN sp.amount_minor ELSE sp.base_amount_minor END),
@@ -59,7 +63,26 @@ function movementSql() {
     INNER JOIN suppliers s ON s.id = sp.supplier_id
     INNER JOIN bank_accounts ba ON ba.ledger_account_id = sp.bank_account_id
     INNER JOIN journal_entries je ON je.source_type = 'supplier_payment' AND je.source_id = sp.id
-    WHERE sp.document_status = 'posted'
+    WHERE (sp.document_status = 'posted' OR ${takenBackLater("supplier_payment", "sp")})
+    UNION ALL
+    -- Taken back on a later day, as a bounced payment is: the bank shows that too.
+    SELECT 'receipt_void', r.id, r.receipt_number, je.date,
+      -(CASE WHEN r.currency_code = ba.currency_code THEN r.amount_minor ELSE r.base_amount_minor END),
+      c.name, r.description, r.reference, je.id, ba.id
+    FROM receipts r
+    INNER JOIN customers c ON c.id = r.customer_id
+    INNER JOIN bank_accounts ba ON ba.ledger_account_id = r.bank_account_id
+    INNER JOIN journal_entries je ON je.source_type = 'receipt_void' AND je.source_id = r.id
+    WHERE ${takenBackLater("receipt", "r")}
+    UNION ALL
+    SELECT 'supplier_payment_void', sp.id, sp.payment_number, je.date,
+      CASE WHEN sp.currency_code = ba.currency_code THEN sp.amount_minor ELSE sp.base_amount_minor END,
+      s.name, sp.description, sp.reference, je.id, ba.id
+    FROM supplier_payments sp
+    INNER JOIN suppliers s ON s.id = sp.supplier_id
+    INNER JOIN bank_accounts ba ON ba.ledger_account_id = sp.bank_account_id
+    INNER JOIN journal_entries je ON je.source_type = 'supplier_payment_void' AND je.source_id = sp.id
+    WHERE ${takenBackLater("supplier_payment", "sp")}
     UNION ALL
     SELECT 'customer_refund', cr.id, cr.refund_number, cr.date,
       -(CASE WHEN cr.currency_code = ba.currency_code THEN cr.amount_minor ELSE cr.base_amount_minor END),
@@ -282,7 +305,7 @@ export function confirmStatementMatches(
     const numbers: string[] = [];
     for (const source of unique) {
       const movement = getMovement(context.sqlite, source.sourceType, source.sourceId, line.bank_account_id);
-      if (!movement) throw new Error("A selected transaction no longer exists, is void, or uses another bank account.");
+      if (!movement) throw new Error("A selected transaction no longer exists, is cancelled, or uses another bank account.");
       const taken = context.sqlite.prepare(`
         SELECT 1 FROM bank_statement_match_items
         WHERE bank_account_id = ? AND source_type = ? AND source_id = ? LIMIT 1
@@ -560,7 +583,7 @@ export function resetStatementLine(businessId: string, userId: string, statement
     ensureNotReconciled(sqlite, statementLineId);
     const line = sqlite.prepare("SELECT match_status FROM bank_statement_lines WHERE id = ?").get(statementLineId) as { match_status: string } | undefined;
     if (!line) throw new Error("Statement line not found.");
-    if (line.match_status === "created") throw new Error("Void the bank transaction created from this line before resetting it.");
+    if (line.match_status === "created") throw new Error("Cancel the bank transaction created from this line before resetting it.");
     unmatchLine(sqlite, statementLineId);
     if (line.match_status !== "unmatched") logStatementLine(businessId, userId, sqlite, statementLineId, line.match_status === "ignored" ? "Took back" : "Unmatched");
   }).immediate();

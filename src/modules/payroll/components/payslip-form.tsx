@@ -302,7 +302,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
         {(leavingDate ?? lastDay) && (
           <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <span className="text-muted-foreground">Last working day</span> <span className="font-medium">{formatDate(leavingDate ?? lastDay)}</span>
-            {payslipId ? <InfoTip label="About the last working day">To change it, {posted ? "void this payslip" : "delete this draft"} and make it again under End of service.</InfoTip>
+            {payslipId ? <InfoTip label="About the last working day">To change it, {posted ? "cancel this payslip" : "delete this draft"} and make it again under End of service.</InfoTip>
               : <Link href={back?.href ?? `/b/${businessId}/payroll/end-of-service/${employeeId}?lastDay=${leavingDate}`} className="text-primary hover:underline">Change</Link>}
           </div>
         )}

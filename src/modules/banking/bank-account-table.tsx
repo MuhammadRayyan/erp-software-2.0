@@ -1,5 +1,6 @@
 "use client";
 
+import { useOnlyOwnCurrency } from "@/components/other-currencies-provider";
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
 import { useTable } from "@tanstack/react-table";
@@ -9,7 +10,7 @@ import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { ActiveFiltersRow, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { StatusBadge } from "@/components/status-badge";
+import { ActiveBadge } from "@/components/status-badge";
 import { TableTotalsBar } from "@/components/table-totals-bar";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
@@ -76,6 +77,7 @@ export function BankAccountTable({
     });
   }, [accounts, query, kindFilter, statusFilter]);
 
+  const onlyOwnCurrency = useOnlyOwnCurrency("currency_code");
   const columns: any[] = useMemo(
     () => [
       {
@@ -100,7 +102,7 @@ export function BankAccountTable({
         accessorFn: (row: BankAccountRow) => (row.is_cash_account ? "Cash" : "Bank"),
         header: "Account type",
       },
-      { accessorKey: "currency_code", header: "Currency", meta: { className: "tabular" } },
+      ...(onlyOwnCurrency?.(accounts) ? [] : [{ accessorKey: "currency_code", header: "Currency", meta: { className: "tabular" } }]),
       {
         accessorKey: "book_balance_minor",
         header: "Balance",
@@ -137,7 +139,7 @@ export function BankAccountTable({
         accessorKey: "is_active",
         header: "Status",
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
-          <StatusBadge status={row.original.is_active ? "active" : "inactive"} />
+          <ActiveBadge active={Boolean(row.original.is_active)} />
         ),
       },
       {
@@ -158,7 +160,7 @@ export function BankAccountTable({
         ),
       },
     ],
-    [businessId, baseCurrency],
+    [businessId, baseCurrency, accounts, onlyOwnCurrency],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
@@ -212,7 +214,7 @@ export function BankAccountTable({
               { header: "Account", accessorKey: "name" },
               { header: "Bank", accessorKey: "bank_name" },
               { header: "Account Type", accessorFn: (r: BankAccountRow) => (r.is_cash_account ? "Cash" : "Bank") },
-              { header: "Currency", accessorKey: "currency_code" },
+              { header: "Currency", accessorKey: "currency_code", omit: onlyOwnCurrency },
               { header: "Balance", accessorFn: (r: BankAccountRow) => minorToDecimalString(r.book_balance_minor, r.currency_code || baseCurrency) },
               { header: "Balance With Later Entries", accessorFn: (r: BankAccountRow) => minorToDecimalString(r.book_balance_minor + r.later_balance_minor, r.currency_code || baseCurrency) },
               { header: "Status", accessorFn: (r: BankAccountRow) => (r.is_active ? "Active" : "Inactive") },

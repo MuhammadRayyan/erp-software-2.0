@@ -181,8 +181,8 @@ export function EInvoiceSettingsForm({
             {noPayment && <p className="text-xs text-warning">Missing</p>}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="einv-bank">Pay into</Label>
-            <Select searchable id="einv-bank" ariaLabel="Pay into" disabled={!canConfigure} value={values.defaultPaymentBankAccountId} onValueChange={(value) => set("defaultPaymentBankAccountId", value)} options={[{ value: "", label: "None" }, ...bankAccounts.map((bank) => ({ value: bank.id, label: `${bank.name}${bank.iban ? ` · ${bank.iban}` : " · no IBAN"}` }))]} />
+            <Label htmlFor="einv-bank">Paid into</Label>
+            <Select searchable id="einv-bank" ariaLabel="Paid into" disabled={!canConfigure} value={values.defaultPaymentBankAccountId} onValueChange={(value) => set("defaultPaymentBankAccountId", value)} options={[{ value: "", label: "None" }, ...bankAccounts.map((bank) => ({ value: bank.id, label: `${bank.name}${bank.iban ? ` · ${bank.iban}` : " · no IBAN"}` }))]} />
           </div>
         </div>
       </Step>

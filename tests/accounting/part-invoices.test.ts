@@ -158,7 +158,7 @@ test("parts of an order come to the order to the fils: VAT on top or inside, dis
 });
 
 test("goods after an advance keep their price, and what was invoiced before is a line of its own", () => {
-  const item = id(saveInventoryItem(b, u, { sku: "GEN-5", name: "Generator 5 kVA", unitId: sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get(), salesPrice: "2750", purchasePrice: "2000", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
+  const item = id(saveInventoryItem(b, u, { trackStock: true, sku: "GEN-5", name: "Generator 5 kVA", unitId: sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get(), salesPrice: "2750", purchasePrice: "2000", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
   const orderId = order([{ itemId: item, discountType: "percentage", discountValue: "4" }]);
   const advance = invoicePart(orderId, percent("30"));
   const deliver = (quantity: string) => {
@@ -253,11 +253,11 @@ const sq = await import("../../src/modules/sales-quotes/quote-service");
 const spf = await import("../../src/modules/sales-proformas/proforma-service");
 const ppf = await import("../../src/modules/purchase-proformas/proforma-service");
 const { outstandingByItem, PURCHASE_FULFILMENT, SALES_FULFILMENT } = await import("../../src/modules/documents/engine/order-fulfilment");
-const { billedNotReceived } = await import("../../src/modules/inventory/billed-goods");
+const { openStock } = await import("../../src/modules/inventory/stock-settling");
 const { newGoodsReceiptInput } = await import("../../src/modules/inventory/stock-document-form-data");
 const { saveGoodsReceipt } = await import("../../src/modules/inventory/goods-receipt-service");
 
-const valve = (name: string) => id(saveInventoryItem(b, u, { itemType: "G", name, sku: name, description: "", unitId: "", isActive: true, salesPrice: "100", purchasePrice: "80" } as never));
+const valve = (name: string) => id(saveInventoryItem(b, u, { trackStock: true, itemType: "G", name, sku: name, description: "", unitId: "", isActive: true, salesPrice: "100", purchasePrice: "80" } as never));
 const invoicedFrom = (ids: { quoteId?: string; proformaId?: string }, choice: Choice) => {
   const start = salesInvoiceStart(b, u, ids)!;
   const { lines, documentDiscountType, documentDiscountValue } = salesInvoicePart(b, u, ids, choice);
@@ -317,10 +317,10 @@ test("a supplier's pro forma billed in parts: the goods come once", () => {
   };
   const [first, second] = [billOf(percent("30")), billOf(rest)];
   const toReceive = () => outstandingByItem(sqlite, PURCHASE_FULFILMENT, itemId).get(itemId) ?? 0;
-  const stocked = billedNotReceived(sqlite, itemId);
-  assert.equal(toReceive(), stocked ? 50_000 : 0);
-  if (stocked) assert.equal(stocked.leftMicros, 50_000);
+  const open = () => openStock(sqlite, itemId, { name: "Valve bought", unit: "pcs" });
+  assert.equal(toReceive(), 50_000);
+  assert.match(open()!, /^5 pcs of Valve bought on purchase invoice PF-\d+ are still to receive\./);
   saveGoodsReceipt(b, u, { ...newGoodsReceiptInput(b, u, { invoiceId: first }) } as never, "post");
-  assert.deepEqual([toReceive(), billedNotReceived(sqlite, itemId)], [0, null]);
+  assert.deepEqual([toReceive(), open()], [0, null]);
   assert.deepEqual(newGoodsReceiptInput(b, u, { invoiceId: second }).lines.filter((entry) => entry.itemId).length, 0);
 });

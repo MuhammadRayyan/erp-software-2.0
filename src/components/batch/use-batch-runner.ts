@@ -32,7 +32,7 @@ export function useBatchRunner() {
       const title = result.successCount > 0
         ? `${done} ${label(result.successCount)}; could not ${verb} ${label(result.failedCount)}.`
         : `Could not ${verb} ${label(result.failedCount)}.`;
-      toast.error(title, lines.length > 0 ? { description: shown + more } : undefined);
+      toast.error(title, lines.length > 0 ? { description: shown + more, duration: 60_000 } : undefined);
     } else if (result.successCount > 0) {
       toast.success(`${done} ${label(result.successCount)}`);
     }

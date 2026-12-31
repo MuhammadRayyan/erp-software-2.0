@@ -66,6 +66,8 @@ export function RefundOrCancelDialog({ businessId, side, invoiceId, invoiceNumbe
   const [moneyTo, setMoneyTo] = useState<MoneyChoice["to"] | null>(null);
   const [documentId, setDocumentId] = useState("");
   const [payBack, setPayBack] = useState<PayBack>({ date: "", bankAccountId: "" });
+  /** Null until it is changed: then it follows what happened. */
+  const [typedDay, setTypedDay] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<{ message: string; links?: readonly DocumentLink[] } | null>(null);
 
@@ -98,6 +100,8 @@ export function RefundOrCancelDialog({ businessId, side, invoiceId, invoiceNumbe
   const ready = preview ? preview.noteMinor > 0 && !preview.error : Boolean(outcome && !outcome.blocked);
   const freedMinor = !ready || answer === "wrong" ? 0 : preview?.freedMinor ?? outcome?.freedMinor ?? 0;
   const reason = typedReason ?? (answer ? text.reasons[answer] : "");
+  const days = isPart ? plan?.partDay : outcome?.day;
+  const day = days && (typedDay ?? days.day);
   const issues = isPart || outcome?.way === "note";
 
   const money = (minor: number) => formatMoney(minor, plan!.money.currencyCode, plan!.money.minorUnit);
@@ -122,7 +126,7 @@ export function RefundOrCancelDialog({ businessId, side, invoiceId, invoiceNumbe
     try {
       const result = await refundOrCancelInvoiceAction(businessId, side, invoiceId, {
         answer, way: outcome?.way ?? "note", quantities, amounts, startKey: plan?.part?.startKey ?? "", reason, reference,
-        noteMinor: preview?.noteMinor ?? 0, freedMinor, money: choice,
+        noteMinor: preview?.noteMinor ?? 0, freedMinor, money: choice, day,
       });
       if (result.error) return setRefusal({ message: result.error, links: result.links });
       toast.success(result.done || "Done");
@@ -159,14 +163,14 @@ export function RefundOrCancelDialog({ businessId, side, invoiceId, invoiceNumbe
             <div className="space-y-1.5">
               <p className="text-sm font-medium">What happened?</p>
               <ChoiceCardGroup ariaLabel="What happened?" className="grid-cols-2 sm:grid-cols-2">
-                {answers.map((entry) => <ChoiceCard key={entry} selected={answer === entry} onSelect={() => { setChosen(entry); setRefusal(null); }} title={text.answers[entry]} />)}
+                {answers.map((entry) => <ChoiceCard key={entry} selected={answer === entry} onSelect={() => { setChosen(entry); setTypedDay(null); setRefusal(null); }} title={text.answers[entry]} />)}
               </ChoiceCardGroup>
             </div>
           )}
           {asks && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-medium">Does the customer have this invoice?</span>
-              <SegmentedControl ariaLabel="Does the customer have this invoice?" size="md" value={customerHasIt ? "yes" : "no"} onValueChange={(value) => setCustomerHasIt(value === "yes")} options={[{ value: "yes", label: "Yes" }, { value: "no", label: "No" }]} />
+              <SegmentedControl ariaLabel="Does the customer have this invoice?" size="md" value={customerHasIt ? "yes" : "no"} onValueChange={(value) => { setCustomerHasIt(value === "yes"); setTypedDay(null); }} options={[{ value: "yes", label: "Yes" }, { value: "no", label: "No" }]} />
             </div>
           )}
           {outcome && (
@@ -204,7 +208,12 @@ export function RefundOrCancelDialog({ businessId, side, invoiceId, invoiceNumbe
           {byPieces && ready && <p role="status" className="text-right text-sm">{text.note.charAt(0).toUpperCase() + text.note.slice(1)} <span className="money font-semibold">{money(preview!.noteMinor)}</span></p>}
 
           {(isPart ? !partBlocked : outcome && !outcome.blocked) && (
-            <div className={issues && side === "purchases" ? "grid gap-4 sm:grid-cols-2" : ""}>
+            <div className={days ? "grid gap-4 sm:grid-cols-2" : ""}>
+              {days && (
+                <FormField label="Day" htmlFor="cancel-day" required>
+                  <Input id="cancel-day" type="date" min={days.earliest} max={days.latest} value={day} onChange={(event) => setTypedDay(event.target.value)} />
+                </FormField>
+              )}
               <FormField label="Reason" htmlFor="cancel-reason" required={isPart || outcome?.reasonRequired}>
                 <Input id="cancel-reason" maxLength={300} value={reason} onChange={(event) => setTypedReason(event.target.value)} />
               </FormField>

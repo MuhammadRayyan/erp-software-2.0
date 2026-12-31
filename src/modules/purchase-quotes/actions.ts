@@ -154,7 +154,7 @@ export async function duplicatePurchaseQuoteAction(businessId: string, quoteId: 
       terms: quote.terms || "",
       ...exchangeRateToInput(getBusinessDb(businessId, user.id).sqlite, quote, "Base"),
       lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, { minorUnit, customFields: true }),
-    }, "draft");
+    }, "draft", undefined, { copiedCurrency: quote.currencyCode });
   } catch (error) {
     return { error: actionErrorMessage(error, "The purchase quote could not be duplicated.") };
   }

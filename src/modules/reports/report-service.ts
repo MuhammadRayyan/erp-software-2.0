@@ -1,4 +1,5 @@
 import { DOCUMENT_NUMBER_SQL } from "@/modules/accounting/services/document-number-sql";
+import { accountUses } from "@/modules/accounting/services/account-visibility";
 import { LINE_WORDS_SQL } from "@/modules/accounting/services/journal-words-sql";
 import { maySeePay, onePayrollRow, PAYROLL_DAY } from "@/modules/accounting/services/payroll-privacy";
 import { addMinor, sumMinorRatios } from "@/modules/accounting/calculations/money";
@@ -30,15 +31,17 @@ export type LedgerFilters = {
   customerId?: string;
   supplierId?: string;
   projectId?: string;
+  /** "1": also what documents posted before they were changed (books from before v97; since then a change overwrites). */
+  earlier?: string;
 };
 
-/** The filters in the ledger's address: one field for customers and suppliers (`party=customer:<id>`); older links and saved views have `customerId`. */
+/** The filters in the ledger's address: one field for customers and suppliers (`party=customer:<id>`); older links have `customerId`. */
 export function ledgerFilters(query: LedgerFilters & { party?: string }): LedgerFilters & { party: string } {
   const [kind, id] = (query.party ?? "").split(/:(.*)/s);
   const customerId = kind === "customer" ? id : query.party ? undefined : query.customerId;
   const supplierId = kind === "supplier" ? id : query.party ? undefined : query.supplierId;
   return {
-    dateFrom: query.dateFrom, dateTo: query.dateTo, accountId: query.accountId, projectId: query.projectId, customerId, supplierId,
+    dateFrom: query.dateFrom, dateTo: query.dateTo, accountId: query.accountId, projectId: query.projectId, earlier: query.earlier, customerId, supplierId,
     party: customerId ? `customer:${customerId}` : supplierId ? `supplier:${supplierId}` : "",
   };
 }
@@ -117,6 +120,20 @@ const payrollOfADay = (rows: LedgerRow[]): LedgerRow => ({
   debit_minor: addMinor(rows.map((row) => row.debit_minor)), credit_minor: addMinor(rows.map((row) => row.credit_minor)),
 });
 
+const isEarlierVersion = (row: Pick<LedgerRow, "source_type">) => /_(superseded|amendment)$/.test(row.source_type);
+
+/** What a document posted before a change and the entry that took it back cancel out; where they don't, on an account, they stay. */
+function withoutEarlierVersions(rows: LedgerRow[]): LedgerRow[] {
+  const earlier = Map.groupBy(rows.filter(isEarlierVersion), (row) => row.account_id);
+  if (!earlier.size) return rows;
+  const cancel = new Set([...earlier].filter(([, own]) => addMinor(own.map((row) => row.debit_minor - row.credit_minor)) === 0).map(([accountId]) => accountId));
+  return rows.filter((row) => !isEarlierVersion(row) || !cancel.has(row.account_id));
+}
+
+/** Whether the books hold any: only then is there something to show with the tick. */
+export const hasEarlierVersions = (businessId: string, userId: string) =>
+  getBusinessDb(businessId, userId).sqlite.prepare("SELECT EXISTS (SELECT 1 FROM journal_entries WHERE source_type GLOB '*_superseded')").pluck().get() === 1;
+
 /** The lines of the ledger by date, up to today without an end date; `only`: of these entries. */
 export function getGeneralLedger(businessId: string, userId: string, filters: LedgerFilters, only?: ReadonlySet<string>) {
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -137,7 +154,7 @@ export function getGeneralLedger(businessId: string, userId: string, filters: Le
       ORDER BY je.date, je.entry_number, jl.position
     `)
     .all({ ...params, dateFrom: validIsoDate(filters.dateFrom) ?? "0000-01-01", dateTo: reportEnd(filters.dateTo, filters.dateFrom) }) as LedgerRow[];
-  const asked = only ? all.filter((row) => only.has(row.journal_entry_id)) : all;
+  const asked = only ? all.filter((row) => only.has(row.journal_entry_id)) : filters.earlier ? all : withoutEarlierVersions(all);
   // Put together before the balances are worked out: a balance in between would tell the amounts.
   const rows = maySeePay(businessId, userId) ? asked
     : onePayrollRow(asked, (row) => ({ sourceType: row.source_type, key: `${row.date}:${row.account_id}` }), payrollOfADay);
@@ -721,45 +738,8 @@ export function getOverviewSummary(
   const balances = new Map(balanceSheet.accounts.map((row) => [row.id, row.amountsMinor[0]]));
   const movements = new Map(getProfitAndLoss(businessId, userId, from, asOf, "accrual").map((row) => [row.id, row.net_minor]));
 
-  const settings = (sqlite.prepare(`
-    SELECT accounts_receivable_account_id AS ar, accounts_payable_account_id AS ap,
-      vat_output_account_id AS vat_output, input_vat_account_id AS input_vat,
-      default_sales_account_id AS sales, default_cost_of_sales_account_id AS cost_of_sales,
-      default_purchase_expense_account_id AS purchases, default_bank_account_id AS bank,
-      default_inventory_asset_account_id AS inventory, inventory_adjustment_account_id AS inventory_adjustment,
-      pdc_receivable_account_id AS pdc_receivable, pdc_payable_account_id AS pdc_payable,
-      realized_fx_gain_account_id AS fx_gain, realized_fx_loss_account_id AS fx_loss,
-      unrealized_fx_account_id AS fx_unrealized
-    FROM business_accounting_settings WHERE id = 'default'
-  `).get() ?? {}) as Record<string, string | null>;
-  const exists = (sql: string) => Boolean(sqlite.prepare(sql).get());
-  const ids = (...values: Array<string | null | undefined>) => values.filter((value): value is string => Boolean(value));
-
-  const core = new Set(ids(settings.ar, settings.ap, settings.vat_output, settings.input_vat, settings.sales,
-    settings.cost_of_sales, settings.purchases, settings.bank));
-  // System accounts that belong to a feature, and whether that feature is set up.
-  const featureInUse = new Map<string, boolean>();
-  const tie = (accountIds: string[], inUse: boolean) => accountIds.forEach((id) => featureInUse.set(id, inUse));
-  tie(ids(settings.inventory, settings.inventory_adjustment,
-    ...(sqlite.prepare("SELECT DISTINCT inventory_asset_account_id AS id FROM inventory_items").all() as { id: string }[]).map((row) => row.id)),
-  exists("SELECT 1 FROM inventory_items LIMIT 1"));
-  tie(ids(settings.pdc_receivable, settings.pdc_payable), exists("SELECT 1 FROM post_dated_cheques LIMIT 1"));
-  // New businesses have USD, EUR and JPY switched on, so foreign currency is in
-  // use once a bank account, customer or supplier works in one.
-  tie(ids(settings.fx_gain, settings.fx_loss, settings.fx_unrealized), exists(`
-    SELECT 1 FROM currencies base WHERE base.is_base = 1 AND (
-      EXISTS (SELECT 1 FROM bank_accounts WHERE currency_code <> base.code)
-      OR EXISTS (SELECT 1 FROM customers WHERE default_currency_code <> base.code)
-      OR EXISTS (SELECT 1 FROM suppliers WHERE default_currency_code <> base.code))
-  `));
-  tie(ids("acct-payroll-payable-2200",
-    ...(sqlite.prepare("SELECT DISTINCT account_id AS id FROM payslip_items").all() as { id: string }[]).map((row) => row.id)),
-  exists("SELECT 1 FROM employees LIMIT 1"));
-  const withActivity = new Set((sqlite.prepare(`
-    SELECT DISTINCT jl.account_id AS id FROM journal_lines jl
-    INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
-  `).all() as { id: string }[]).map((row) => row.id));
-
+  const visibilityOf = accountUses(sqlite);
+  const settings = sqlite.prepare("SELECT accounts_receivable_account_id AS ar, accounts_payable_account_id AS ap, vat_output_account_id AS vat_output FROM business_accounting_settings WHERE id = 'default'").get() as Record<"ar" | "ap" | "vat_output", string | null> | undefined;
   const accounts = sqlite.prepare("SELECT id, name, type, subtype, is_system, is_active FROM accounts").all() as {
     id: string; name: string; type: SummaryAccountType; subtype: string; is_system: number; is_active: number;
   }[];
@@ -767,19 +747,10 @@ export function getOverviewSummary(
   for (const account of accounts) {
     const onBalanceSheet = account.type === "asset" || account.type === "liability" || account.type === "equity";
     const amountMinor = (onBalanceSheet ? balances.get(account.id) : movements.get(account.id)) ?? 0;
-    const role = core.has(account.id) || account.subtype === "bank" || account.subtype === "cash"
-      ? "core"
-      : account.is_system ? "feature" : "user";
-    if (!isSummaryAccountVisible({
-      role,
-      isActive: Boolean(account.is_active),
-      featureInUse: featureInUse.get(account.id) ?? false,
-      hasActivity: withActivity.has(account.id),
-      amountMinor,
-    })) continue;
-    const link: SummaryLink = account.id === settings.ar ? { kind: "receivables" }
-      : account.id === settings.ap ? { kind: "payables" }
-      : account.id === settings.vat_output ? { kind: "vat" }
+    if (!isSummaryAccountVisible({ ...visibilityOf(account), isActive: Boolean(account.is_active), amountMinor })) continue;
+    const link: SummaryLink = account.id === settings?.ar ? { kind: "receivables" }
+      : account.id === settings?.ap ? { kind: "payables" }
+      : account.id === settings?.vat_output ? { kind: "vat" }
       : { kind: "account", accountId: account.id, scope: onBalanceSheet ? "balance" : "period" };
     rows.push({ key: account.id, name: account.name, type: account.type, subtype: account.subtype, amountMinor, link });
   }

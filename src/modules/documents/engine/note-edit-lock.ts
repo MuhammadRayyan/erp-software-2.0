@@ -1,7 +1,7 @@
 import "server-only";
 
 import type Database from "better-sqlite3";
-import { getBusinessTodayIso, moneyText } from "@/core/format";
+import { moneyText } from "@/core/format";
 import { shortList } from "@/lib/and-list";
 import { LinkedError } from "@/lib/document-links";
 import { closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
@@ -31,9 +31,9 @@ const notePeriodLock = (sqlite: Sqlite, side: NoteSide, note: EditedNote) =>
   });
 
 function belongsTo(sqlite: Sqlite, side: NoteSide, invoiceId: string | null) {
-  if (!invoiceId) return { text: `This note belongs to no ${side.invoiceLabel}. To put it on one, void it and make a new one.`, links: [] };
+  if (!invoiceId) return { text: `This note belongs to no ${side.invoiceLabel}. To put it on one, cancel it and make a new one.`, links: [] };
   const number = sqlite.prepare(`SELECT ${side.order.invoiceNumber} FROM ${side.order.invoices} WHERE id = ?`).pluck().get(invoiceId) as string;
-  return { text: `This note belongs to ${number}. For another invoice, void it and make a new one.`, links: [{ number, path: `${side.party === "customer" ? "sales" : "purchases"}/invoices/${invoiceId}` }] };
+  return { text: `This note belongs to ${number}. For another invoice, cancel it and make a new one.`, links: [{ number, path: `${side.party === "customer" ? "sales" : "purchases"}/invoices/${invoiceId}` }] };
 }
 
 const minorUnitOf = (sqlite: Sqlite, currencyCode: string) => sqlite.prepare("SELECT minor_unit FROM currencies WHERE code = ?").pluck().get(currencyCode) as number;
@@ -79,19 +79,23 @@ export function assertNoteEditable(
 /** For its page; the reason inside another sentence is for Refund or cancel alone. */
 export type NoteVoidLock = Pick<EditLock, "text" | "links"> | null;
 
-/** Why a posted note can't be voided and what to do first, or null. Its page asks before it offers the button. */
-export function noteVoidLock(sqlite: Sqlite, side: NoteSide, note: EditedNote): (Pick<EditLock, "text" | "links"> & { /** Ends "… can't be voided, because …". */ because: string }) | null {
+/**
+ * Why a posted note can't be voided and what to do first, or null. Its page asks before it offers the button.
+ * A closed month is no reason: it is taken out on an open day then (void-day-service.ts), but not `onItsDay`,
+ * with a bill that leaves its own month.
+ */
+export function noteVoidLock(sqlite: Sqlite, side: NoteSide, note: EditedNote, onItsDay = false): (Pick<EditLock, "text" | "links"> & { /** Ends "… can't be voided, because …". */ because: string }) | null {
   const uses = noteCreditUses(sqlite, side.party, note.id, note.invoiceId);
   if (uses.length) {
     const first = [uses.some((use) => use.kind === "document") && "take it off there", uses.some((use) => use.kind === "refund") && "delete the refund"].filter(Boolean).join(" and ");
     return { text: `${creditUsedText(sqlite, note, uses)}. ${first.charAt(0).toUpperCase()}${first.slice(1)} first.`, links: uses.map((use) => use.link), because: `the credit of ${note.number} is used` };
   }
-  const closed = closedPeriodText(sqlite, note.date) ?? closedPeriodText(sqlite, getBusinessTodayIso());
-  if (closed) return { text: closed, because: closedPeriodText(sqlite, note.date) ? `${note.number} is in a closed period` : "today is in a closed period" };
-  if (isVatSourceLocked(sqlite, sourceOf(side), note.id, note.taxDate)) return { text: "Its VAT return is finalized. Reopen the VAT period first.", because: `the VAT return of ${note.number} is finalized` };
+  const closed = onItsDay ? closedPeriodText(sqlite, note.date) : null;
+  if (closed) return { text: closed, because: `${note.number} is in a closed period` };
+  if (onItsDay && isVatSourceLocked(sqlite, sourceOf(side), note.id, note.taxDate)) return { text: "Its VAT return is finalized. Reopen the VAT period first.", because: `the VAT return of ${note.number} is finalized` };
   const copy = note.invoiceId && liveCopyOf(sqlite, side.order, note.invoiceId);
   if (!copy) return null;
   const { number, left } = sqlite.prepare(`SELECT i.${side.order.invoiceNumber} AS number, i.total_minor - COALESCE((SELECT SUM(n.total_minor) FROM ${side.notes} n WHERE n.${side.invoiceColumn} = i.id AND n.document_status = 'posted' AND n.id <> ?), 0) AS left
     FROM ${side.order.invoices} i WHERE i.id = ?`).get(note.id, note.invoiceId) as { number: string; left: number };
-  return left > 0 ? { text: `${number} has a corrected copy, ${copy.number}. Void or delete ${copy.number} first.`, links: [{ number: copy.number, path: `${side.party === "customer" ? "sales" : "purchases"}/invoices/${copy.id}` }], because: `${number} has a corrected copy` } : null;
+  return left > 0 ? { text: `${number} has a corrected copy, ${copy.number}. Cancel or delete ${copy.number} first.`, links: [{ number: copy.number, path: `${side.party === "customer" ? "sales" : "purchases"}/invoices/${copy.id}` }], because: `${number} has a corrected copy` } : null;
 }

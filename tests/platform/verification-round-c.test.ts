@@ -222,7 +222,7 @@ test("status words, source labels, counts and unit costs read as plain sentence-
 test("a debit note from a bill with a stock line: the stock line starts on stock adjustments, never on the inventory account; saved on an expense account, it posts", () => {
   const supplierId = createSupplier(businessId, userId, { name: "Stock Bill Supplier LLC" } as never) as unknown as string;
   const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get() as string;
-  const itemId = saveInventoryItem(businessId, userId, { sku: "DN-STOCK", name: "Debit stock", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
+  const itemId = saveInventoryItem(businessId, userId, { trackStock: true, sku: "DN-STOCK", name: "Debit stock", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
   const billId = id(bills.savePurchaseInvoice(businessId, userId, {
     supplierId, supplierInvoiceNumber: "DN-STK-1", invoiceDate: today, dueDate: today, currencyCode: "AED",
     lines: [

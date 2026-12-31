@@ -33,6 +33,7 @@ const customerId = createCustomer(b, u, { name: "Stock Customer", isActive: true
 const supplierId = idOf(createSupplier(b, u, { name: "Stock Supplier" } as never));
 const projectId = idOf(createProject(b, u, { code: "SP-1", name: "Stock Project", customerId, status: "active", startDate: "", endDate: "" } as never));
 const newItem = (name: string) => idOf(saveInventoryItem(b, u, {
+  trackStock: true,
   sku: `SC-${randomUUID().slice(0, 6)}`, name, unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));
@@ -53,7 +54,7 @@ test("a voided later note and its void don't hold the earlier one", () => {
   receive(item, "10", "100", day(20));
   const first = deliver(item, "1", day(10));
   const second = deliver(item, "2", day(5));
-  assert.throws(() => deliveries.voidDeliveryNote(b, u, first), { message: new RegExp(`^AC unit moved again on ${numberOf(second)} \\(.+\\)\\. Void ${numberOf(second)} first, or put the stock right with a stock adjustment\\.$`) });
+  assert.throws(() => deliveries.voidDeliveryNote(b, u, first), { message: new RegExp(`^AC unit moved again on ${numberOf(second)} \\(.+\\)\\. Cancel ${numberOf(second)} first, or put the stock right with a stock adjustment\\.$`) });
   assert.match(deliveries.getDeliveryNote(b, u, first)!.editLock!.text, /^AC unit moved again on DEL-.+ Date, items, quantities and location stay/);
   deliveries.voidDeliveryNote(b, u, second);
   assert.equal(deliveries.getDeliveryNote(b, u, first)!.editLock, null);
@@ -130,6 +131,6 @@ test("a delivered invoice: price, discount, account, project, date and free text
   assert.deepEqual([after.invoice.invoiceDate, after.invoice.projectId, costOfSales(delivery)], [day(5), projectId, cost]);
   assert.equal(pluck("SELECT sales_invoice_line_id FROM delivery_note_lines WHERE delivery_note_id = ?", delivery), after.lines[0].id, "the note follows the invoice's line");
   assert.equal(pluck("SELECT SUM(jl.debit_minor) - SUM(jl.credit_minor) FROM journal_lines jl"), 0);
-  assert.throws(() => invoices.updateInvoice(b, u, id, input([{ ...line, quantity: "5" }], { projectId }), "post"), /so its items, their quantities and the sales order stay\. To change those, void the delivery note first\./);
+  assert.throws(() => invoices.updateInvoice(b, u, id, input([{ ...line, quantity: "5" }], { projectId }), "post"), /so its items, their quantities and the sales order stay\. To change those, cancel the delivery note first\./);
   assert.throws(() => invoices.updateInvoice(b, u, id, input([{ ...line, itemId: "" }], { projectId }), "post"), /stay/);
 });

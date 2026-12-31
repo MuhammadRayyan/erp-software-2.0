@@ -53,6 +53,7 @@ const otherCustomer = createCustomer(b, u, { name: "Another Customer", isActive:
 const supplierId = idOf(createSupplier(b, u, { name: "Rules Supplier" } as never));
 const projectId = idOf(createProject(b, u, { name: "Villa works", code: "VILLA", customerId, status: "active" } as never));
 const item = idOf(saveInventoryItem(b, u, {
+  trackStock: true,
   sku: "RUL-1", name: "Valve", unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: INCOME, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));
@@ -132,8 +133,23 @@ test("one that moved stock in the closed month stays as it is, and its form says
   assert.deepEqual([pluck("SELECT reference FROM goods_receipts WHERE id = ?", receipt), ledger()], ["R-7", before], "its wording is in no ledger");
   assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), date: today }, "post", receipt), /Books are closed/);
   assert.throws(() => goods.saveGoodsReceipt(b, u, { ...input(), updatesStock: false }, "post", receipt), /Books are closed/, "nor is its stock taken back");
-  assert.throws(() => goods.voidGoodsReceipt(b, u, receipt), /Books are closed/);
+  assert.throws(() => goods.voidGoodsReceipt(b, u, receipt, { day: old }), /Books are closed/);
   assert.throws(() => deliveries.saveDeliveryNote(b, u, { customerId, date: old, locationId: location, updatesStock: true, lines: [{ itemId: item, description: "Valve", quantity: "1" }] } as never, "post"), /Books are closed/);
+
+  // Sold in the open month and taken back: stock and its cost on one day, the note's own, or the one that is chosen.
+  const sold = (date: string) => idOf(deliveries.saveDeliveryNote(b, u, { customerId, date, locationId: location, updatesStock: true, lines: [{ itemId: item, description: "Valve", quantity: "2" }] } as never, "post"));
+  const days = (id: string) => [rows("SELECT date, value_delta_minor AS value FROM inventory_movements WHERE source_type = 'delivery_note_void' AND source_id = ?", id), rows("SELECT source_type AS type, date FROM journal_entries WHERE source_id = ? ORDER BY source_type", id)];
+  const own = sold(today);
+  deliveries.voidDeliveryNote(b, u, own);
+  assert.deepEqual(days(own), [[{ date: today, value: 2_000 }], []]);
+  setFinancialLockDate(b, u, null);
+  const closed = sold(old);
+  setFinancialLockDate(b, u, lockedTo);
+  deliveries.voidDeliveryNote(b, u, closed);
+  assert.deepEqual(days(closed), [[{ date: today, value: 2_000 }], [{ type: "delivery_note", date: old }, { type: "delivery_note_void", date: today }]]);
+  // The goods themselves came in the closed month: they go out today.
+  goods.voidGoodsReceipt(b, u, receipt);
+  assert.deepEqual(rows("SELECT date, quantity_delta_micros AS quantity FROM inventory_movements WHERE source_type = 'goods_receipt_void' AND source_id = ?", receipt), [{ date: today, quantity: -100_000 }]);
 });
 
 for (const side of ["sales", "purchases"] as const) {
@@ -244,7 +260,7 @@ test("a bill whose goods are in stock: due date, reference and wording can chang
   const id = post("purchases", lines, { invoiceDate: today, dueDate: today });
   const receipt = idOf(goods.saveGoodsReceipt(b, u, { supplierId, purchaseInvoiceId: id, date: today, locationId: location, lines: get("purchases", id).lines.map((row, index) => ({ itemId: item, description: row.description, quantity: index ? "2" : "4", unitCost: "10", purchaseInvoiceLineId: row.id })) } as never, "post"));
   const number = pluck<string>("SELECT receipt_number FROM goods_receipts WHERE id = ?", receipt);
-  const lock = `Goods receipt ${number} moved stock for this purchase invoice. ${HELD} For the rest, void the goods receipt first.`;
+  const lock = `Goods receipt ${number} moved stock for this purchase invoice. ${HELD} For the rest, cancel the goods receipt first.`;
   assert.equal(get("purchases", id).editLock?.text, lock);
   const links = () => rows("SELECT gl.quantity_micros AS received, pl.quantity_micros AS billed FROM goods_receipt_lines gl INNER JOIN purchase_invoice_lines pl ON pl.id = gl.purchase_invoice_line_id WHERE gl.goods_receipt_id = ? ORDER BY gl.position", receipt);
   const stock = () => rows("SELECT * FROM inventory_movements ORDER BY id");

@@ -224,7 +224,7 @@ export function SettingsListManager<T, D>({
           {error ? <FormError message={error} /> : null}
           <div className="mt-5 flex justify-end gap-2">
             <Button press variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-            <Button permission="edit" onClick={save} disabled={pending}>{editing?.id ? "Save changes" : `Add ${noun.one}`}</Button>
+            <Button permission="edit" onClick={save} disabled={pending}>{editing?.id ? "Save changes" : "Save"}</Button>
           </div>
         </DialogContent>
       </DialogRoot>

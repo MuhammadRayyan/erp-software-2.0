@@ -1,5 +1,6 @@
 "use client";
 
+import { startCurrency } from "@/modules/currency/rates";
 import { CreditLimitNote } from "@/modules/customers/credit-limit-note";
 import { NoneYet } from "@/components/none-yet";
 import { partyOptions } from "@/components/documents/party-options";
@@ -349,7 +350,7 @@ export function TradeDocumentForm({
                     field.onChange(next);
                     // A draft follows the party's currency.
                     if (status === "draft" && next) {
-                      const code = partyList.find((party) => party.id === next)?.defaultCurrencyCode ?? currency;
+                      const code = startCurrency(currencies, partyList.find((party) => party.id === next)?.defaultCurrencyCode, currency);
                       setValue("currencyCode", code);
                       setValue("exchangeRateToBase", code === currency ? "1" : "");
                       setValue("exchangeRateDate", code === currency ? documentDate : "");

@@ -206,7 +206,7 @@ test("without the right to payroll, the books have one sum for each day, whereve
   const [mine, theirs] = [generateFtaAuditFile(b, bookkeeper, all), generateFtaAuditFile(b, u, all)];
   assert.deepEqual([mine.totals.glDebitMinor, mine.totals.glCreditMinor], [theirs.totals.glDebitMinor, theirs.totals.glCreditMinor]);
   assert.ok(mine.totals.glLinesCount < theirs.totals.glLinesCount);
-  told(null, mine.csvContent.replaceAll("Payroll Payable", ""));
+  told(null, mine.csvContent.replaceAll("Salaries to pay", ""));
 
   // Somebody who had the right and lost it: what they did in payroll is gone from their activity log.
   const former = await reader(b, "hr", "former@privacy.test");
@@ -261,7 +261,7 @@ function writeAsV95(sqlite: Sqlite) {
   }
   const setEntry = sqlite.prepare("UPDATE journal_entries SET description = ? WHERE id = ?");
   for (const entry of sqlite.prepare("SELECT id, description FROM journal_entries WHERE source_type LIKE 'payslip%'").all() as { id: string; description: string }[]) {
-    setEntry.run(entry.description.replace(/^Payslip (\S+), .*, voided$/, "Reverse Payslip $1").replace(/^Payslip /, "Payroll: "), entry.id);
+    setEntry.run(entry.description.replace(/^Payslip (\S+), .*, cancelled$/, "Reverse Payslip $1").replace(/^Payslip /, "Payroll: "), entry.id);
   }
 }
 

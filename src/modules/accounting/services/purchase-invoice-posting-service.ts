@@ -1,7 +1,7 @@
 import { keepVersion } from "@/modules/history/history-service";
 import type Database from "better-sqlite3";
 import { addMinor } from "../calculations/money";
-import { addAmount, addProjectAmount, keptAccountIds, ProjectAmount } from "./posting-helpers";
+import { addAmount, addProjectAmount, costAccountCheck, keptAccountIds, ProjectAmount } from "./posting-helpers";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import { storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
@@ -16,14 +16,17 @@ type PostedPurchaseInvoiceLine = { expenseAccountId: string; taxCodeId: string; 
 
 /**
  * What a bill cost more (or less: negative) than the stock of its goods could
- * take, in the base currency, and why: they were used before the bill came or
- * received in a closed period.
+ * take, in the base currency, and why: they were used before the bill came,
+ * received in a closed period, received on paper only, or received on the order
+ * at another price.
  */
 export type StockDifference = { itemId: string; amountMinor: number; reason: keyof typeof DIFFERENCE_REASONS };
 
 const DIFFERENCE_REASONS = {
   used: "was used before the invoice",
   closed: "was received in a closed period",
+  paper: "didn't go into stock",
+  price: "came at another price on the order",
 };
 
 /**
@@ -33,6 +36,12 @@ const DIFFERENCE_REASONS = {
  */
 export type BookedStockDifference = { /** Null when the item was renamed since. */ itemId: string | null; amountMinor: number; costAccountId: string; inventoryAccountId: string; projectId: string | null; description: string };
 const DIFFERENCE = "Price difference: ";
+
+/** Its goods took nothing of the bill (`coverDifferences`): that changes with every goods receipt and is worked out anew, unlike what the bill's own receipts couldn't take. */
+export const isCoverDifference = ({ description }: Pick<BookedStockDifference, "description">) => [DIFFERENCE_REASONS.paper, DIFFERENCE_REASONS.price].some((reason) => description.endsWith(` ${reason}`));
+
+/** Goods of the order's other receipts, that came at another price than the bill's. */
+export const isPriceDifference = ({ description }: Pick<BookedStockDifference, "description">) => description.endsWith(` ${DIFFERENCE_REASONS.price}`);
 
 type BillItem = { id: string; name: string; costAccountId: string; inventoryAccountId: string; projectIds: Set<string | null> };
 
@@ -100,6 +109,7 @@ function buildJournalForPurchaseInvoice(sqlite: Database.Database, invoice: Post
   if (!settings.input_vat_account_id) throw new Error("Input VAT account is not configured.");
   const taxRows = sqlite.prepare("SELECT id, vat_category, is_recoverable, sales_tax_account_id, purchase_tax_account_id FROM tax_codes").all() as { id: string; vat_category: string | null; is_recoverable: number; sales_tax_account_id: string | null; purchase_tax_account_id: string | null }[];
   const taxById = new Map(taxRows.map((row) => [row.id, row]));
+  const isCost = costAccountCheck(sqlite);
   const expenseDebits = new Map<string, ProjectAmount>();
   const taxDebits = new Map<string, number>();
   const taxCredits = new Map<string, number>();
@@ -108,7 +118,7 @@ function buildJournalForPurchaseInvoice(sqlite: Database.Database, invoice: Post
     if (!line.expenseAccountId) throw new Error("Purchase invoice line has no expense or inventory asset account.");
     const taxCode = taxById.get(line.taxCodeId);
     const nonRecoverableTax = taxCode?.is_recoverable ? 0 : line.baseTaxAmountMinor;
-    addProjectAmount(expenseDebits, line.expenseAccountId, line.itemId ? null : line.projectId ?? null, line.baseNetAmountMinor + nonRecoverableTax);
+    addProjectAmount(expenseDebits, line.expenseAccountId, line.itemId && !isCost(line.expenseAccountId) ? null : line.projectId ?? null, line.baseNetAmountMinor + nonRecoverableTax);
     if (line.baseTaxAmountMinor > 0) {
       if (taxCode?.is_recoverable) {
         const accountId = taxCode.purchase_tax_account_id ?? settings.input_vat_account_id;

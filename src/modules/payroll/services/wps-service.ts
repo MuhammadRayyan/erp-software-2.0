@@ -93,7 +93,7 @@ function readPayment(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], payment
     FROM salary_payments sp INNER JOIN bank_accounts ba ON ba.id = sp.bank_account_id WHERE sp.id = ?
   `).get(paymentId) as { number: string; status: string; reference: string | null; account: string; isCash: number } | undefined;
   if (!payment) throw new Error("Salary payment not found.");
-  if (payment.status === "void") throw new Error("This salary payment is void.");
+  if (payment.status === "void") throw new Error("This salary payment is cancelled.");
   const lines = sqlite.prepare(`
     SELECT p.id AS payslipId, p.period, p.net_amount_minor AS netMinor, p.settled_minor AS settledMinor, l.amount_minor AS amountMinor, e.id AS employeeId, e.name AS employeeName, e.pay_method AS payMethod,
       e.mol_person_id AS molPersonId, e.bank_routing_code AS routingCode, e.iban, e.joining_date AS joiningDate, e.leaving_date AS leavingDate

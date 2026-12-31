@@ -16,6 +16,7 @@ test.describe('Evaluation Suite G: Precision & Edge Cases', () => {
     // Item
     await page.goto(`/b/${businessId}/inventory/items/new`);
     await page.getByLabel(/item name/i).first().fill(itemName);
+    await page.getByRole('checkbox', { name: 'Track stock' }).click();
     await page.locator('button[type="submit"]').click(); await page.waitForTimeout(1500);
 
     // Adjust Stock with huge quantity

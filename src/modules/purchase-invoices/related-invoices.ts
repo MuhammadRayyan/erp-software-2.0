@@ -1,3 +1,4 @@
+import { supplierDateSql } from "./late-bill";
 import type Database from "better-sqlite3";
 import { inForceSql, quoteFamilySql } from "@/modules/documents/engine/document-sql";
 import { paymentStatusOf } from "@/modules/shared/payment-status";
@@ -11,7 +12,7 @@ export function listRelatedPurchaseInvoices(sqlite: Database.Database, link: { o
   const [where, id] = "orderId" in link
     ? ["pi.purchase_order_id = ?", link.orderId]
     : [`pi.purchase_order_id IN (SELECT id FROM purchase_orders WHERE purchase_quote_id IN (${quoteFamilySql("purchase_quotes")}) AND ${inForceSql("purchase_orders", "status")})`, link.quoteId];
-  const rows = sqlite.prepare(`SELECT pi.id, pi.internal_number, pi.supplier_invoice_number, pi.invoice_date, pi.due_date, pi.document_status,
+  const rows = sqlite.prepare(`SELECT pi.id, pi.internal_number, pi.supplier_invoice_number, ${supplierDateSql("pi")} AS invoice_date, pi.due_date, pi.document_status,
       pi.subtotal_minor, pi.total_minor, pi.currency_code, pi.purchase_order_id AS order_id,
       (SELECT po.order_number FROM purchase_orders po WHERE po.id = pi.purchase_order_id) AS order_number,
       COALESCE((SELECT SUM(spa.amount_minor) FROM supplier_payment_allocations spa

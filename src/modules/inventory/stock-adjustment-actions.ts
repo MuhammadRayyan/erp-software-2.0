@@ -48,15 +48,15 @@ export async function postStockAdjustmentAction(businessId: string, adjustmentId
   }
 }
 
-export async function voidStockAdjustmentAction(businessId: string, adjustmentId: string) {
+export async function voidStockAdjustmentAction(businessId: string, adjustmentId: string, day?: string) {
   try {
     const { user } = await requirePermission(businessId, "inventory", "delete");
-    voidStockAdjustment(businessId, user.id, adjustmentId);
+    voidStockAdjustment(businessId, user.id, adjustmentId, { day });
     revalidatePath(`/b/${businessId}/inventory/adjustments`);
     revalidatePath(`/b/${businessId}/inventory/adjustments/${adjustmentId}`);
     return {};
   } catch (error) {
-    return { error: inventoryErrorMessage(error, "The stock adjustment could not be voided.") };
+    return { error: inventoryErrorMessage(error, "The stock adjustment could not be cancelled.") };
   }
 }
 

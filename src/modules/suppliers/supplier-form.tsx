@@ -161,7 +161,7 @@ export function SupplierForm({ businessId, supplierId, initial, paymentTerms, cu
 
       <DocumentFormFooter {...(onCancel ? { onCancel } : { cancelHref })}>
         <Button permission={"save"} type="submit" loading={isSubmitting}>
-          {supplierId ? "Save changes" : "Save supplier"}
+          {supplierId ? "Save changes" : "Save"}
         </Button>
       </DocumentFormFooter>
     </form>

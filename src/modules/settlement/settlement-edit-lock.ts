@@ -1,7 +1,8 @@
+import { statusLabel } from "@/lib/status-label";
 import type Database from "better-sqlite3";
 import { shortList } from "@/lib/and-list";
 import type { DocumentLink } from "@/lib/document-links";
-import { closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
+import { closedPeriodText, isDateLocked } from "@/modules/accounting/services/financial-lock-service";
 import { countedAsPaidText, reconciliationOfSource } from "@/modules/banking/matching-service";
 import { reconciledText } from "@/modules/banking/words";
 import { formatMinor, sideSql, type PartySide } from "./credit-sources";
@@ -89,10 +90,10 @@ export function moneyEditLock(sqlite: Sqlite, type: MoneyType, document: EditedM
   };
 }
 
-/** Voided before v97: its entry and the one that reversed it are in different months, so both stay. */
+/** Taken out on another day than its own: its entry and the one that takes it back both stay. */
 export const hasOldVoid = (sqlite: Sqlite, id: string) => Boolean(sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_id = ? LIMIT 1").get(id));
 export const oldVoidText = (number: string, alsoStays?: string) =>
-  `${number} was voided when a void was still an entry of its own. It stays, so that the months in between keep their figures${alsoStays ? `, and ${alsoStays} stays with it` : ""}.`;
+  `${number} was taken out of the books on a later day than its own. It stays, so that the days in between keep their figures${alsoStays ? `, and ${alsoStays} stays with it` : ""}.`;
 
 /** Refunds that pay nothing back and still name a receipt or payment: drafts and void ones. */
 function idleRefundsOf(sqlite: Sqlite, side: PartySide, paymentId: string) {
@@ -104,12 +105,20 @@ function idleRefundsOf(sqlite: Sqlite, side: PartySide, paymentId: string) {
   return rows.map((row) => ({ ...row, link: { number: row.number, path: `${t.module}/refunds/${row.id}` } }));
 }
 
-/** Why a posted or void one can't be deleted and what to do first, or null. Its page asks before it offers the button, the deletion asks again. */
-export function moneyDeleteLock(sqlite: Sqlite, type: MoneyType, document: EditedMoney & { number: string; currencyCode: string }): Pick<MoneyLock, "text" | "links"> | null {
+/**
+ * Why a posted or void one can't be deleted and what to do first, or null. Its page asks before it offers the button, the deletion asks again.
+ * One of a closed month can: it stays as void and is taken out on an open day (void-day-service.ts), where the bank keeps what it showed.
+ * The same when its money came back from the bank (`onAnotherDay`).
+ */
+export function moneyDeleteLock(sqlite: Sqlite, type: MoneyType, document: EditedMoney & { number: string; currencyCode: string }, onAnotherDay = false): Pick<MoneyLock, "text" | "links"> | null {
   const { id, number, documentStatus: status } = document;
   if (status !== "posted" && status !== "void") return null;
   if (status === "void" && hasOldVoid(sqlite, id)) return { text: oldVoidText(number) };
   const isPayment = type === "receipt" || type === "supplier_payment";
+  if (status === "posted" && (onAnotherDay || isDateLocked(sqlite, document.date))) {
+    const paidBack = isPayment ? paidBackOf(sqlite, sideOf(type), id) : null;
+    return paidBack && { text: `${paidBackText(sqlite, document, paidBack)}. Delete the refund${paidBack.links.length === 1 ? "" : "s"} first.`, links: paidBack.links };
+  }
   const idle = isPayment ? idleRefundsOf(sqlite, sideOf(type), id) : [];
   // Before anything that can be done first: with such a refund nothing helps.
   const kept = idle.find((refund) => refund.status === "void" && hasOldVoid(sqlite, refund.id));
@@ -119,15 +128,13 @@ export function moneyDeleteLock(sqlite: Sqlite, type: MoneyType, document: Edite
   const refundLock = refunds.length ? {
     text: [
       paidBack && `${paidBackText(sqlite, document, paidBack)}.`,
-      idle.length && `${shortList(idle.map((refund) => `${refund.number} (${refund.status.replace("_", " ")})`))} still name${idle.length === 1 ? "s" : ""} ${number}.`,
+      idle.length && `${shortList(idle.map((refund) => `${refund.number} (${statusLabel(refund.status).toLowerCase()})`))} still name${idle.length === 1 ? "s" : ""} ${number}.`,
       `Delete the refund${refunds.length === 1 ? "" : "s"} first.`,
     ].filter(Boolean).join(" "),
     links: refunds,
   } : null;
   // A void one is out of the books already: no month and no bank holds it.
   if (status === "void") return refundLock;
-  const closed = closedPeriodText(sqlite, document.date);
-  if (closed) return { text: `${closed} To delete it, open the period in Settings first.` };
   if (refundLock) return refundLock;
   const reconciliation = reconciliationOfSource(sqlite, type, id);
   if (reconciliation) return { text: reconciledText(reconciliation.date), links: [{ number: "Undo that", path: `banking/accounts/${reconciliation.accountId}/reconcile?reconciliationId=${reconciliation.id}` }] };

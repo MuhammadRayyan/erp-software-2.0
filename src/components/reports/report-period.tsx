@@ -1,45 +1,34 @@
 "use client";
 
 import { useRef } from "react";
-import { useFinancialYearStartMonth } from "@/components/financial-year-provider";
-import { Select } from "@/components/ui/select";
-import { getBusinessTodayIso } from "@/core/format";
-import { periodPresets } from "@/lib/period-presets";
-import { ReportDate, ReportFilter } from "./report-filter-bar";
+import { usePathname } from "next/navigation";
+import { DateRangeFilter } from "@/components/list-toolbar";
+import { rememberPreference } from "@/lib/remember-preference";
+import { ALL_DATES, periodToStore, REPORT_PERIOD_KEY, type ChosenPeriod } from "@/lib/period-presets";
+import { businessOfPath } from "@/lib/way-back";
+import { periodText } from "@/modules/reports/report-periods";
+import { ReportFilter } from "./report-filter-bar";
 
-/** The days of a report: a period with one click, or From and To. */
+/** The days of a report, on one button. What is chosen applies at once and is what the next report opens on. */
 export function ReportPeriod({ from = "", to = "" }: { from?: string; to?: string }) {
-  const dates = useRef<HTMLDivElement>(null);
-  const startMonth = useFinancialYearStartMonth();
-  const presets = periodPresets(getBusinessTodayIso(), { startMonth });
-  const chosen = presets.find((preset) => preset.from === from && preset.to === to)?.label ?? "";
+  const businessId = businessOfPath(usePathname());
+  const fromInput = useRef<HTMLInputElement>(null);
+  const toInput = useRef<HTMLInputElement>(null);
+  const apply = (period: ChosenPeriod) => {
+    if (!fromInput.current || !toInput.current) return;
+    rememberPreference(businessId, REPORT_PERIOD_KEY, periodToStore(period));
+    fromInput.current.value = period.from;
+    toInput.current.value = period.to;
+    fromInput.current.form?.requestSubmit();
+  };
   return (
-    <>
-      <ReportFilter label="Period" className="no-print">
-        <div className="mt-1 w-36">
-          <Select
-            ariaLabel="Period"
-            value={chosen}
-            onValueChange={(label) => {
-              const preset = presets.find((item) => item.label === label);
-              const form = dates.current?.querySelector("input")?.form;
-              if (!preset || !form) return;
-              // As Apply does, but From and To keep the days of the figures below them until the new ones are here.
-              form.addEventListener("formdata", ({ formData }) => {
-                formData.set("dateFrom", preset.from);
-                formData.set("dateTo", preset.to);
-              }, { once: true });
-              form.requestSubmit();
-            }}
-            options={[...(chosen ? [] : [{ value: "", label: from || to ? "Custom dates" : "All dates" }]), ...presets.map(({ label }) => ({ value: label, label }))]}
-            className="text-foreground"
-          />
-        </div>
-      </ReportFilter>
-      <div ref={dates} className="contents">
-        <ReportDate label="From" name="dateFrom" value={from} />
-        <ReportDate label="To" name="dateTo" value={to} />
+    <ReportFilter label="Period">
+      <div className="mt-1">
+        <span className="hidden text-foreground print:inline">{periodText(from, to)}</span>
+        <DateRangeFilter key={`${from}|${to}`} fromDate={from} toDate={to} onChoose={apply} presets="until today" anyText={ALL_DATES} fromAriaLabel="Period from" toAriaLabel="Period to" className="print:hidden" />
+        <input ref={fromInput} type="hidden" name="dateFrom" defaultValue={from} />
+        <input ref={toInput} type="hidden" name="dateTo" defaultValue={to} />
       </div>
-    </>
+    </ReportFilter>
   );
 }

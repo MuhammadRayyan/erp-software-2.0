@@ -1,5 +1,6 @@
 "use client";
 
+import { useOtherCurrencies } from "@/components/other-currencies-provider";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Copy, Download, ExternalLink, FileText, LoaderCircle, RotateCcw, Save } from "lucide-react";
@@ -310,6 +311,7 @@ function CustomHtmlEditor({
   settings: TemplateSettings;
   onSettings: (patch: Partial<TemplateSettings>) => void;
 }) {
+  const otherCurrencies = useOtherCurrencies();
   const { ask, dialog: confirmDialog } = useConfirmDialog();
   const area = useRef<HTMLTextAreaElement>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -398,7 +400,7 @@ function CustomHtmlEditor({
           </Button>
         </div>
         <div className="flex flex-wrap gap-1.5 rounded-lg border border-border bg-surface-muted/40 p-2">
-          {HTML_VARIABLES.map((variable) => (
+          {HTML_VARIABLES.filter((variable) => otherCurrencies || variable !== "{{foreignDetail}}").map((variable) => (
             <button
               key={variable}
               type="button"

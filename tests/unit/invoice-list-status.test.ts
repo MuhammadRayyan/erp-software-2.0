@@ -16,11 +16,11 @@ const payments = (table: ReactElement) => {
   const provider: Parameters<typeof PermissionsProvider>[0] = { capabilities: {} as never, isAdministrator: true, children: createElement(TooltipProvider, null, table) };
   const markup = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, createElement(NuqsTestingAdapter, null, createElement(PermissionsProvider, provider))));
   const body = markup.slice(markup.indexOf("<tbody"), markup.indexOf("</tbody>"));
-  return [...body.matchAll(/<tr[\s\S]*?<\/tr>/g)].map(([row]) => ["Draft", "Void", "Pending approval", "Posted", "Paid"].filter((status) => row.includes(`>${status}<`)));
+  return [...body.matchAll(/<tr[\s\S]*?<\/tr>/g)].map(([row]) => ["Draft", "Cancelled", "Pending approval", "Posted", "Paid"].filter((status) => row.includes(`>${status}<`)));
 };
-const expected = [["Draft"], ["Void"], ["Pending approval"], ["Paid"]];
+const expected = [["Draft"], ["Cancelled"], ["Pending approval"], ["Paid"]];
 
-test("the Payment column of the invoice lists says Draft or Void where nothing is due", () => {
+test("the Payment column of the invoice lists says Draft or Cancelled where nothing is due", () => {
   const sales = rows.map(([documentStatus, paymentStatus], index) => ({ id: `s${index}`, invoiceNumber: `INV-${index}`, customerId: "c", customerName: "Buyer", invoiceDate: "2026-12-01", dueDate: "2026-12-31", totalMinor: 100, balanceMinor: 0, currencyCode: "AED", currencyMinorUnit: 2, documentStatus, paymentStatus, projectIds: [], projectNames: [] }));
   assert.deepEqual(payments(createElement(InvoiceTable, { businessId: "b", invoices: sales, summary, serverSnapshot: { documentStatus: false } })), expected);
   const bought = rows.map(([document_status, paymentStatus], index) => ({ id: `p${index}`, internal_number: `PI-${index}`, supplier_id: "s", supplier_name: "Seller", supplier_invoice_number: "1", invoice_date: "2026-12-01", due_date: "2026-12-31", total_minor: 100, balanceMinor: 0, currency_code: "AED", currency_minor_unit: 2, document_status, paymentStatus, projectIds: [], projectNames: [] }));

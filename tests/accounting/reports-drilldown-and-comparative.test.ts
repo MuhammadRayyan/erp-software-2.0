@@ -12,7 +12,6 @@ Object.assign(process.env, {
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { closeAllBusinessConnections } = await import("../../src/core/db/business");
-const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const {
   getProfitAndLoss,
   getTrialBalance,
@@ -22,12 +21,6 @@ const {
 } = await import("../../src/modules/reports/report-service");
 const { resolveComparativePnlPeriods, resolveComparativeBalanceDates } = await import("../../src/modules/reports/report-periods");
 const { getReportDrilldown } = await import("../../src/modules/reports/drilldown-service");
-const {
-  saveCustomReportView,
-  listSavedReports,
-  deleteCustomReportView,
-  buildSavedReportHref,
-} = await import("../../src/modules/reports/saved-report-service");
 const { listVatPeriods } = await import("../../src/modules/tax/vat-period-service");
 
 const seeded = await seedDemoData();
@@ -97,38 +90,6 @@ test("financial report drill-down returns ledger transactions matching P&L/BS/VA
     });
     assert.ok(vatDrill.fullReportHref.includes("vat-transactions"));
   }
-});
-
-test("saved custom report views persist, build navigable hrefs, and enforce permissions", async () => {
-  const saved = saveCustomReportView(businessId, adminId, {
-    name: "FY2026 YoY P&L",
-    reportType: "profit_loss",
-    description: "Comparative annual income view",
-    config: { dateFrom: "2026-01-01", dateTo: "2026-12-31", compareMode: "prior_year", basis: "accrual" },
-    isShared: true,
-  });
-
-  const list = listSavedReports(businessId, adminId, "profit_loss");
-  assert.ok(list.some((r) => r.id === saved.id && r.name === "FY2026 YoY P&L"));
-
-  const href = buildSavedReportHref(businessId, saved);
-  assert.ok(href.includes(`/b/${businessId}/reports/profit-loss?`));
-  assert.ok(href.includes("compareMode=prior_year"));
-
-  const salesOnly = await createAndAddBusinessUser(businessId, adminId, {
-    name: "Sales No Reports",
-    email: "sales-no-reports@example.com",
-    role: "standard",
-    capabilities: { sales: ["view"] },
-  });
-  assert.throws(
-    () => saveCustomReportView(businessId, salesOnly.userId, { name: "Blocked", reportType: "profit_loss", config: {} }),
-    /PERMISSION_DENIED/,
-  );
-
-  deleteCustomReportView(businessId, adminId, saved.id);
-  const afterDelete = listSavedReports(businessId, adminId, "profit_loss");
-  assert.equal(afterDelete.some((r) => r.id === saved.id), false);
 });
 
 after(() => {

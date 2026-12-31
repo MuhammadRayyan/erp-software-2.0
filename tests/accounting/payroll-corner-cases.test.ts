@@ -421,7 +421,7 @@ test("voiding an old bank entry: salaries it had paid are owed again, a loan now
   settlePayslipsFromLedger(sqlite);
   assert.deepEqual(listUnpaidPayslips(b, u).map((payslip) => [payslip.period, payslip.balanceMinor]), [["2026-02", 20_000]]);
   const advance = saveAdvance(b, u, { employeeId: ali, date: "2026-01-05", amountMinor: 60_000, deductFrom: "2026-04" } as never, "post");
-  assert.throws(() => voidBankTransaction(b, u, loan), /Void that advance first/);
+  assert.throws(() => voidBankTransaction(b, u, loan), /Cancel that advance first/);
   voidBankTransaction(b, u, salary);
   assert.deepEqual(listUnpaidPayslips(b, u).map((payslip) => [payslip.period, payslip.balanceMinor]), [["2026-02", 60_000], ["2026-01", 60_000]]);
   assert.equal(account("acct-payroll-payable-2200"), -120_000);
@@ -442,7 +442,7 @@ test("an old bank entry that had paid salaries: its words change, its amount doe
   assert.deepEqual(owed(), [["2026-02", 60_000]]);
   const edit = (change: object) => saveBankTransaction(b, u, { ...bankTransactionToInput(getBankTransaction(b, u, id)!), ...change } as never, "post", id);
   edit({ description: "Salaries January" });
-  assert.throws(() => edit({ lines: [line("acct-payroll-payable-2200", "500"), line("acct-operating-expenses-6000", "50")] }), /Payroll Payable is kept by payroll/);
+  assert.throws(() => edit({ lines: [line("acct-payroll-payable-2200", "500"), line("acct-operating-expenses-6000", "50")] }), /Salaries to pay is kept by payroll/);
   const lines = getBankTransaction(b, u, id)!.lines;
   recodeSelectedLines(b, u, { action: { type: "account", targetAccountId: "acct-purchases-6100" }, lines: [{ lineId: String(lines[1]!.id), sourceType: "bank_transaction", sourceId: id }] });
   assert.deepEqual([owed(), account("acct-payroll-payable-2200")], [[["2026-02", 60_000]], -60_000], "the other line of it moves alone");

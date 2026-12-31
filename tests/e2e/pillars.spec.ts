@@ -50,7 +50,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await expect(page.getByRole("columnheader", { name: "Change", exact: true })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Change %" })).toBeVisible();
   // The dates it compares stand in the fields.
-  await expect(page.getByLabel("From", { exact: true })).toHaveValue(/^01 \w+ \d{4}$/);
+  await expect(page.locator('input[name="dateFrom"]')).toHaveValue(/^\d{4}-\d{2}-01$/);
 
   // Custom date inputs toggle immediately client-side before submitting & submit cleanly
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "custom");
@@ -89,21 +89,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await page.getByRole("button", { name: "Close", exact: true }).first().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  // 2. Save custom report view & reopen it from clean P&L URL
-  await page.getByRole("button", { name: "Save view", exact: true }).click();
-  await page.getByLabel(/^View name/).fill("E2E Comparative View");
-  await page.getByLabel(/Description/i).fill("Automated E2E verification view");
-  await page.getByRole("dialog").getByRole("button", { name: "Save view", exact: true }).click();
-  await expect(page).toHaveURL(/viewId=/);
-
-  await page.goto(`/b/${f.businessId}/reports/profit-loss`);
-  const savedSelect = page.getByLabel("Load saved report view");
-  await expect(savedSelect).toBeVisible();
-  await selectComboboxOption(page, savedSelect, "E2E Comparative View");
-  await expect(page).toHaveURL(/compareMode=prior_period/);
-  await expect(page.getByRole("columnheader", { name: "Change", exact: true })).toBeVisible();
-
-  // 3. Create an unpaid Purchase Invoice so both AR & AP reports have live rows, then verify drill-down links
+  // 2. Create an unpaid Purchase Invoice so both AR & AP reports have live rows, then verify drill-down links
   await page.goto(`/b/${f.businessId}/purchases/invoices/new`);
   await page.waitForLoadState("networkidle");
   await page.getByLabel(/^Supplier invoice no\./).fill(`SUP-E2E-${Date.now()}`);
@@ -118,7 +104,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await expect(page).toHaveURL(/\/purchases\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
 
   await page.goto(`/b/${f.businessId}/reports/accounts-payable`);
-  await expect(page.getByRole("heading", { name: "Accounts payable", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Suppliers to pay", exact: true })).toBeVisible();
   const apDocLink = page.locator('table.data-table tbody a[href*="/purchases/invoices/"]').first();
   await expect(apDocLink).toBeVisible();
   await expect(page.locator('table.data-table tbody a[href*="/reports/supplier-statement?supplierId="]').first()).toBeVisible();
@@ -137,7 +123,7 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await page.getByRole("button", { name: "New custom field", exact: true }).first().click();
   await selectComboboxOption(page, page.getByLabel("Applies to"), "sales_invoice_line");
   await page.getByLabel(/^Name\*?$/).fill("Serial E2E");
-  await page.getByRole("button", { name: "Create field", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Serial E2E", { exact: true })).toBeVisible();
 
   // Create showOnPdf = false (internal only) line custom field on sales_invoice_line
@@ -145,7 +131,7 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await selectComboboxOption(page, page.getByLabel("Applies to"), "sales_invoice_line");
   await page.getByLabel(/^Name\*?$/).fill("Internal Cost E2E");
   await page.getByLabel(/Show on printed PDFs/i).uncheck();
-  await page.getByRole("button", { name: "Create field", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Internal Cost E2E", { exact: true })).toBeVisible();
 
   // Fill both columns in DocumentGrid on new sales invoice
@@ -206,7 +192,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export",
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
     await page.getByLabel(/^Amount/).fill(amount);
     await page.getByLabel(/^Cheque number/).fill(chequeNumber);
-    await page.getByRole("button", { name: "Register cheque", exact: true }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page).toHaveURL(/\/banking\/pdcs\/[0-9a-f-]{36}$/);
     await expect(page.getByText(chequeNumber, { exact: true })).toBeVisible();
   }
@@ -220,7 +206,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export",
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
   await page.getByLabel(/^Cheque number/).fill("CHQ-E2E-101");
-  await page.getByRole("button", { name: "Save cheque", exact: true }).click();
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(page).toHaveURL(/\/banking\/pdcs\/[0-9a-f-]{36}$/);
 
   // Overview widget reflects the maturing cheque

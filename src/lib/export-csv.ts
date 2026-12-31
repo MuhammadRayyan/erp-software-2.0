@@ -4,9 +4,12 @@ export type CsvColumn<T = any> = {
   header: string;
   accessorKey?: string;
   accessorFn?: (row: T) => string | number | boolean | null | undefined;
+  /** Leaves the column out of a file with these rows. */
+  omit?: (rows: readonly T[]) => boolean;
 };
 
-export function exportCsv<T extends Record<string, any>>(filename: string, columns: CsvColumn<T>[], data: T[]) {
+export function exportCsv<T extends Record<string, any>>(filename: string, allColumns: CsvColumn<T>[], data: T[]) {
+  const columns = allColumns.filter((column) => !column.omit?.(data));
   const headers = columns.map((col) => escapeCsvCell(col.header)).join(",");
   const rows = data.map((row) =>
     columns

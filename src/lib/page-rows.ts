@@ -14,7 +14,8 @@ type Query = Record<string, string | string[] | undefined>;
  * tens of thousands of table rows takes seconds to send and to open.
  */
 export function pageRows<T>(rows: readonly T[], query: Query): { rows: T[]; info: PaginationInfo; searchParams: URLSearchParams } {
-  const single = Object.entries(query).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "");
+  // An empty first day stays: without it the next page would open on the usual period (report-start.ts).
+  const single = Object.entries(query).filter((entry): entry is [string, string] => typeof entry[1] === "string" && (entry[1] !== "" || entry[0] === "dateFrom"));
   const searchParams = new URLSearchParams(single);
   const pageSize = sanitizePageSize(Number(searchParams.get("pageSize")), REPORT_PAGE_SIZE);
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));

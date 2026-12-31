@@ -132,7 +132,7 @@ test("a text of one's own that asks for money goes with open invoices only; one 
 test("void and cancelled documents are refused on the server; the number is the document's own", async () => {
   const voided = invoice("post");
   invoices.voidInvoice(b, u, voided);
-  assert.match((await send("sales-invoice", voided)).error!, /^INV-\d+ is void, so it can't be emailed\.$/);
+  assert.match((await send("sales-invoice", voided)).error!, /^INV-\d+ is cancelled, so it can't be emailed\.$/);
   const credited = invoice("post");
   cancelOrCorrectInvoice(b, u, "sales", credited, { choice: "cancel", way: "note", reason: "Not needed" });
   assert.match((await send("sales-invoice", credited)).error!, /^INV-\d+ is cancelled with credit note CN-\d+\. Email CN-\d+ instead\.$/);

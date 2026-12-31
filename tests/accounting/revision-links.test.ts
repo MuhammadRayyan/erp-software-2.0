@@ -220,7 +220,7 @@ test("deleting cancelled documents: only when nothing refers to them, with all t
 test("to receive: a revised purchase order is counted once: the one in force", () => {
   const assetAccount = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'asset' LIMIT 1").get() as { id: string }).id;
   const cogs = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1").get() as { id: string }).id;
-  const itemId = id(items.saveInventoryItem(b, u, { name: "Valve", sku: "VLV-REV", unitId: "ea", salesAccountId: income, inventoryAssetAccountId: assetAccount, costOfSalesAccountId: cogs, purchasePrice: "10.00", salesPrice: "20.00" } as never));
+  const itemId = id(items.saveInventoryItem(b, u, { trackStock: true, name: "Valve", sku: "VLV-REV", unitId: "ea", salesAccountId: income, inventoryAssetAccountId: assetAccount, costOfSalesAccountId: cogs, purchasePrice: "10.00", salesPrice: "20.00" } as never));
   const toReceive = () => (items.listInventoryItems(b, u).find((row) => row.id === itemId) as unknown as { to_receive_micros: number }).to_receive_micros;
   const p0 = id(po.savePurchaseOrder(b, u, { supplierId, date: today, lines: [pLine("10", { itemId, quantity: "5" })] } as never, "issue"));
   const five = (sqlite.prepare("SELECT quantity_micros AS q FROM purchase_order_lines WHERE purchase_order_id = ?").get(p0) as { q: number }).q;
@@ -334,7 +334,7 @@ test("a quote with two direct invoices: one credited, the other voided, leaves t
   const note = (sqlite.prepare("SELECT id FROM sales_credit_notes WHERE source_invoice_id = ? AND document_status = 'posted'").get(a) as { id: string }).id;
   creditNotes.voidCreditNote(b, u, note);
   assert.equal(Q(q)!.s, "accepted");
-  assert.ok(sqlite.prepare("SELECT 1 FROM activity_logs WHERE entity_id = ? AND summary LIKE 'Credit note % voided'").get(a));
+  assert.ok(sqlite.prepare("SELECT 1 FROM activity_logs WHERE entity_id = ? AND summary LIKE 'Credit note % cancelled'").get(a));
 });
 
 test("Void is offered only when the server would accept it", async () => {

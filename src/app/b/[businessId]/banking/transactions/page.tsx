@@ -11,7 +11,7 @@ import { Plus } from "lucide-react";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
-export const metadata = { title: "Account transfers" };
+export const metadata = { title: "Transfers" };
 
 export default async function CashMovementsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
@@ -21,7 +21,7 @@ export default async function CashMovementsPage({ params }: { params: Promise<{ 
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Account transfers">
+      <PageHeader title="Transfers">
         {add}
       </PageHeader>
       {rows.length ? (

@@ -10,6 +10,7 @@ import {
   type ActionKey,
   type ModuleKey,
 } from "@/core/permissions/permissions";
+import { isDraftNumber } from "@/lib/document-name";
 import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import {
   sendApprovalDecisionEmail,
@@ -51,6 +52,10 @@ function mapRow(row: Record<string, unknown>): NotificationRecord {
     createdAt: String(row.created_at),
   };
 }
+
+/** A document in a sentence: "sales invoice INV-0004", or "a sales invoice" while it has no number of its own. */
+const inWords = (label: string, number: string, whose: "a" | "your") => (isDraftNumber(number) ? `${whose} ${label}` : `${label} ${number}`);
+const heading = (label: string, number: string) => (isDraftNumber(number) ? label : number);
 
 function insertNotification(
   sqlite: Database.Database,
@@ -181,8 +186,8 @@ export function notifyApproversInTransaction(
     insertNotification(sqlite, {
       recipientUserId: approver.userId,
       type: "approval_requested",
-      title: `Approval required: ${params.entityNumber}`,
-      message: `${params.requesterName} submitted ${params.documentLabel} ${params.entityNumber} (${params.amountFormatted}) for approval.`,
+      title: `Approval required: ${heading(params.documentLabel, params.entityNumber)}`,
+      message: `${params.requesterName} submitted ${inWords(params.documentLabel, params.entityNumber, "a")} (${params.amountFormatted}) for approval.`,
       entityType: params.entityType,
       entityId: params.entityId,
       entityNumber: params.entityNumber,
@@ -238,13 +243,13 @@ export function notifyMakerDecisionInTransaction(
   const detailSuffix = params.note ? `: ${params.note}` : "";
   const message =
     params.decision === "approved"
-      ? `${params.deciderName} approved and finalized ${params.documentLabel} ${params.entityNumber}${detailSuffix}.`
-      : `${params.deciderName} returned ${params.documentLabel} ${params.entityNumber} to draft${detailSuffix}.`;
+      ? `${params.deciderName} approved and finalized ${inWords(params.documentLabel, params.entityNumber, "your")}${detailSuffix}.`
+      : `${params.deciderName} returned ${inWords(params.documentLabel, params.entityNumber, "your")} to draft${detailSuffix}.`;
 
   const notificationId = insertNotification(sqlite, {
     recipientUserId: params.recipientUserId,
     type: params.decision === "approved" ? "approval_approved" : "approval_rejected",
-    title: `${verb}: ${params.entityNumber}`,
+    title: `${verb}: ${heading(params.documentLabel, params.entityNumber)}`,
     message,
     entityType: params.entityType,
     entityId: params.entityId,

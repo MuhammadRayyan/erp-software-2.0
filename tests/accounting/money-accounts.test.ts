@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 // One list of accounts to pay from and into: what a business starts with, what
 // inactive accounts still do, which account a form starts with, one name for an
@@ -52,6 +53,7 @@ let made = 0;
 function books(currency = "AED") {
   const b = createBusiness({ name: `Accounts ${++made} LLC`, country: "United Arab Emirates", currency, financialYearStartMonth: 1 }, u).id;
   const { sqlite } = getBusinessDb(b, u);
+  setOtherCurrencies(sqlite);
   const pluck = <V>(sql: string, ...params: unknown[]) => sqlite.prepare(sql).pluck().get(...params) as V;
   const account = (name: string, more: object = {}, id?: string) => A.saveBankAccount(b, u, { name, currencyCode: currency, ...more } as never, id);
   const ledgerOf = (id: string) => pluck<string>("SELECT ledger_account_id FROM bank_accounts WHERE id = ?", id);
@@ -141,7 +143,7 @@ test("the ready-made accounts can be deleted while unused, and Bank comes back w
   assert.equal(deleteUnusedRecords(b, u, "bank_account", [idOf("Bank"), idOf("Cash")]).successCount, 2);
   assert.deepEqual(names(), []);
   assertOneList(b, []);
-  assert.throws(() => R.createReceipt(b, u, { customerId: createCustomer(b, u, { name: "Someone", isActive: true } as never), date: DAY, bankAccountId: BANK, amount: "1", allocations: [] } as never), /Choose a bank or cash account from Accounts/);
+  assert.throws(() => R.createReceipt(b, u, { customerId: createCustomer(b, u, { name: "Someone", isActive: true } as never), date: DAY, bankAccountId: BANK, amount: "1", allocations: [] } as never), /Choose an account from Bank & cash/);
   const id = account("Mashreq", { iban: IBAN });
   assert.equal(ledgerOf(id), BANK);
   assert.equal(nameOfLedger(BANK), "Mashreq");
@@ -208,7 +210,7 @@ test("an inactive account takes no new money and is offered nowhere; what is on 
   A.setBankAccountsActive(b, u, [old], false);
   assertOneList(b, ["Cash", "Main Bank"]);
 
-  const inactive = /Checker FAB is inactive\. Choose another account, or activate it under Accounts\./;
+  const inactive = /Checker FAB is inactive\. Choose another account, or activate it under Bank & cash\./;
   assert.throws(() => receive(oldLedger), inactive);
   assert.throws(() => pay(oldLedger), inactive);
   const credit = { sourceKind: "payment", sourceId: receipt, amount: "10" };
@@ -304,8 +306,8 @@ test("account and ledger account go by one name, whichever is renamed; the chart
   chart.updateAccount(b, u, CASH, { name: "Shop cash", groupId: group, isActive: true });
   assert.equal(pluck("SELECT name FROM bank_accounts WHERE ledger_account_id = ?", CASH), "Shop cash");
   for (const [id, name] of [[CASH, "Shop cash"], [BANK, "Main Bank"]]) {
-    assert.throws(() => chart.updateAccount(b, u, id, { name, groupId: group, isActive: false }), new RegExp(`${name} is kept under Accounts\\. Deactivate it there\\.`));
-    assert.throws(() => chart.deleteAccount(b, u, id), /is kept under Accounts\. Delete it there\./);
+    assert.throws(() => chart.updateAccount(b, u, id, { name, groupId: group, isActive: false }), new RegExp(`${name} is kept under Bank & cash\\. Deactivate it there\\.`));
+    assert.throws(() => chart.deleteAccount(b, u, id), /is kept under Bank & cash\. Delete it there\./);
   }
   A.setBankAccountsActive(b, u, [idOf("Shop cash")], false);
   const row = () => chart.listAccountsWithBalances(b, u).find((entry) => entry.id === CASH)!;

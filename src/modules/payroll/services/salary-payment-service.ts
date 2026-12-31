@@ -123,7 +123,7 @@ function assertPayable(sqlite: Sqlite, lines: readonly { payslipId: string; amou
   for (const line of lines) {
     const payslip = find.get(exceptPaymentId, line.payslipId) as { number: string; status: string; employee: string; payable: number } | undefined;
     if (!payslip) throw new Error("A payslip in this payment no longer exists.");
-    if (payslip.status !== "posted") throw new Error(`Payslip ${payslip.number} for ${payslip.employee} is ${payslip.status === "void" ? "void" : "still a draft"}. Post it before paying it.`);
+    if (payslip.status !== "posted") throw new Error(`Payslip ${payslip.number} for ${payslip.employee} is ${payslip.status === "void" ? "cancelled" : "still a draft"}. Post it before paying it.`);
     if (payslip.payable <= 0) throw new Error(`Payslip ${payslip.number} for ${payslip.employee} is already paid.`);
     if (line.amountMinor > payslip.payable) throw new Error(`The amount for ${payslip.employee} is more than is left to pay on ${payslip.number}.`);
   }
@@ -174,7 +174,7 @@ export function saveSalaryPayment(businessId: string, userId: string, input: Sal
       const id = data.id;
       const current = readPayment(sqlite, id);
       if (!current) throw new Error("Salary payment not found.");
-      if (current.status === "void") throw new Error("A void salary payment can't be changed.");
+      if (current.status === "void") throw new Error("A cancelled salary payment can't be changed.");
       assertUnchanged(sqlite, "salary_payments", id, data.version, "salary payment");
       keepVersion(sqlite, { type: "salary_payment", id, action: "edited", userId });
       const posted = current.status === "posted";
@@ -277,14 +277,14 @@ export function voidSalaryPayment(businessId: string, userId: string, id: string
   sqlite.transaction(() => {
     const payment = readPayment(sqlite, id);
     if (!payment) throw new Error("Salary payment not found.");
-    if (payment.status !== "posted") throw new Error("Only a posted salary payment can be voided.");
+    if (payment.status !== "posted") throw new Error("Only a posted salary payment can be cancelled.");
     assertNotHeld(closedHold(sqlite, payment.date));
     releaseStatementMatchesForSource(sqlite, "salary_payment", id);
     keepVersion(sqlite, { type: "salary_payment", id: id, action: "voided" });
     removePosting(sqlite, "salary_payment", id);
     const now = new Date().toISOString();
     sqlite.prepare("UPDATE salary_payments SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, id);
-    log(businessId, userId, sqlite, "voided", { id, number: payment.paymentNumber, employees: readLines(sqlite, id).length }, "Voided");
+    log(businessId, userId, sqlite, "voided", { id, number: payment.paymentNumber, employees: readLines(sqlite, id).length }, "Cancelled");
   }).immediate();
 }
 

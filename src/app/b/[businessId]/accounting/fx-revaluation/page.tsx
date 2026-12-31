@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header";
+import { MONTH_END_RATES } from "@/modules/accounting/journal-source";
 import { BackLink } from "@/components/back-link";
 import { getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
@@ -12,7 +13,7 @@ import { DocumentJournalEntries } from "@/modules/accounting/components/document
 import { FxRevaluationWorkspace, type FxRunSummary } from "@/modules/accounting/fx-revaluation-workspace";
 
 export const metadata = {
-  title: "FX revaluation",
+  title: MONTH_END_RATES,
 };
 
 function parseRates(json: string): Record<string, string> {
@@ -58,8 +59,8 @@ export default async function FxRevaluationPage({
 
   return (
     <div className="page-container space-y-6">
-      <BackLink href={`/b/${businessId}/accounting/journal`}>Journal entries</BackLink>
-      <PageHeader title="FX revaluation" />
+      <BackLink href={`/b/${businessId}/accounting/journal`}>Journal</BackLink>
+      <PageHeader title={MONTH_END_RATES} />
       <FxRevaluationWorkspace
         key={date}
         businessId={businessId}

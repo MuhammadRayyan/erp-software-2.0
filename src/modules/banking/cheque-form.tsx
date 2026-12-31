@@ -138,7 +138,7 @@ export function ChequeForm({
     const send = (sure: boolean) => saveAnswer(pdcId ? updatePdcAction(businessId, pdcId, values, sure) : createPdcAction(businessId, values, sure));
     let result = await send(false);
     if (result.sameNumber) {
-      if (!await confirmed({ title: result.sameNumber, confirmLabel: pdcId ? "Save anyway" : "Register anyway", tone: "warning" })) return setSubmitting(false);
+      if (!await confirmed({ title: result.sameNumber, confirmLabel: "Save anyway", tone: "warning" })) return setSubmitting(false);
       result = await send(true);
     }
     if (result.fieldErrors || result.error || !result.id) {
@@ -252,7 +252,7 @@ export function ChequeForm({
       </section>
       <DocumentFormFooter cancelHref={pdcId ? `/b/${businessId}/banking/pdcs/${pdcId}` : `/b/${businessId}/banking/pdcs`}>
         <Button permission={pdcId ? "edit" : "create"} type="submit" loading={submitting}>
-          {pdcId ? "Save cheque" : "Register cheque"}
+          {pdcId ? "Save changes" : "Save"}
         </Button>
       </DocumentFormFooter>
     </form>

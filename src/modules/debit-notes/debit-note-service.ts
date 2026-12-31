@@ -1,5 +1,5 @@
 import { assertHasLines } from "@/modules/documents/document-lines";
-import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { chosenVoidDay, onDayText, takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -27,7 +27,7 @@ import { assertNoteNotNeeded, debitNoteStockBlock, noteBaseTotal, PURCHASE_NOTES
 import { supplierPaymentConfig } from "@/modules/supplier-payments/supplier-payment-service";
 import { assertNotAfterVoidedRefund } from "@/modules/settlement/credit-sources";
 import { takeBackClosedRests } from "@/modules/settlement/closed-rest-service";
-import { coverWithSourceNotes, undoSourceNoteFx } from "@/modules/settlement/note-credit";
+import { coverWithSourceNotes, takeOutSourceNoteFx, undoSourceNoteFx } from "@/modules/settlement/note-credit";
 import { LinkedError } from "@/lib/document-links";
 import { assertNoteEditable, noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { noteStart, restUnclear, settleNoteLines } from "@/modules/documents/engine/note-rest";
@@ -38,6 +38,7 @@ import {
   assertVatSourceUnlocked,
 } from "@/modules/tax/tax-lock-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
+import { settleStock } from "@/modules/inventory/stock-settling";
 import { postDebitNote, settleDebitedGoods } from "@/modules/accounting/services/debit-note-posting-service";
 import { quantityMicrosToInput, minorToInput } from "@/modules/accounting/calculations/money";
 import { getBusinessTodayIso, moneyText } from "@/core/format";
@@ -252,6 +253,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   }
   const rateInput = {
     currencyCode: data.currencyCode ?? "AED",
+    follows: [existingNote?.currencyCode],
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,
@@ -372,7 +374,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     if (noteId) {
       const current = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
       if (!current) throw new Error("Debit note not found.");
-      if (current.documentStatus === "void") throw new Error("A void debit note cannot be edited.");
+      if (current.documentStatus === "void") throw new Error("A cancelled debit note cannot be edited.");
       assertUnchanged(context.sqlite, "debit_notes", noteId, data.version, "debit note");
       keepVersion(context.sqlite, { type: "debit_note", id: noteId, action: "edited", userId });
       if (edit?.change === "figures") assertVatSourceUnlocked(context.sqlite, "debit_note", noteId, current.taxDate);
@@ -440,7 +442,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
           partyName: supplier.name, taxDate, direction: "purchases",
           supplyEmirate: null, sign: -1, rate,
         }, postingLines);
-        if (replace) undoSourceNoteFx(context.sqlite, "supplier", id, number, "edit");
+        if (replace) undoSourceNoteFx(context.sqlite, "supplier", id, number);
         context.sqlite.prepare("DELETE FROM debit_note_allocations WHERE debit_note_id = ? AND purchase_invoice_id = ?").run(id, data.purchaseInvoiceId || "");
         if (data.purchaseInvoiceId && appliedMinor > 0) {
           context.sqlite.prepare(`
@@ -458,6 +460,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       if (replace && figuresPosted) assertNoteNotNeeded(context.sqlite, PURCHASE_NOTES, data.purchaseInvoiceId);
       // Its goods and those of the bill's other notes share what never came.
       if (edit?.change !== "none") settleDebitedGoods(context.sqlite, { businessId, userId }, { billIds: [existingNote?.purchaseInvoiceId, data.purchaseInvoiceId] });
+      settleStock(context.sqlite, { businessId, userId }, { billIds: [existingNote?.purchaseInvoiceId, data.purchaseInvoiceId] });
       // Made smaller, it leaves the bill open for what another of its notes has left.
       if (replace && figuresPosted && data.purchaseInvoiceId) coverWithSourceNotes(businessId, userId, context.sqlite, supplierPaymentConfig, [data.purchaseInvoiceId]);
       if (figuresPosted && data.purchaseInvoiceId) takeBackClosedRests(businessId, userId, context.sqlite, supplierPaymentConfig, data.purchaseInvoiceId);
@@ -567,24 +570,26 @@ export function deleteDebitNote(businessId: string, userId: string, noteId: stri
   });
 }
 
-export function voidDebitNote(businessId: string, userId: string, noteId: string) {
+/** `day`: when it leaves the books (void-day-service.ts). */
+export function voidDebitNote(businessId: string, userId: string, noteId: string, options: { day?: string } = {}) {
   assertMutationPermission(businessId, userId, "purchases", "delete");
   const context = getBusinessDb(businessId, userId); 
   const note = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
   if (!note) throw new Error("Debit note not found."); 
-  if (note.documentStatus !== "posted") throw new Error("Only posted debit notes can be voided.");
+  if (note.documentStatus !== "posted") throw new Error("Only posted debit notes can be cancelled.");
   const lock = noteVoidLock(context.sqlite, PURCHASE_NOTES, editedNote(note));
   if (lock) throw new LinkedError(lock.text, lock.links ?? []);
   const now = new Date().toISOString();
   context.sqlite.transaction(() => { 
-    assertDateNotLocked(context.sqlite, note.debitNoteDate, "Debit note void");
-    assertVatSourceUnlocked(context.sqlite, "debit_note", noteId, note.taxDate); 
+    const source = { type: "debit_note", id: noteId, date: note.debitNoteDate, taxDate: note.taxDate };
+    const day = chosenVoidDay(context.sqlite, source, options.day);
     keepVersion(context.sqlite, { type: "debit_note", id: noteId, action: "voided" });
-    removePosting(context.sqlite, "debit_note", noteId);
-    undoSourceNoteFx(context.sqlite, "supplier", noteId, note.debitNoteNumber, "void");
+    takeOutOfBooks(context.sqlite, source, day);
+    takeOutSourceNoteFx(context.sqlite, "supplier", noteId, day);
     context.sqlite.prepare("UPDATE debit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     assertNoteNotNeeded(context.sqlite, PURCHASE_NOTES, note.purchaseInvoiceId);
     settleDebitedGoods(context.sqlite, { businessId, userId }, { billIds: [note.purchaseInvoiceId] });
+    settleStock(context.sqlite, { businessId, userId }, { billIds: [note.purchaseInvoiceId] });
     if (note.purchaseInvoiceId) coverWithSourceNotes(businessId, userId, context.sqlite, supplierPaymentConfig, [note.purchaseInvoiceId]);
     syncPurchaseOrderOfBill(context.sqlite, note.purchaseInvoiceId);
     assertBillStillHoldsNumber(context.sqlite, note.purchaseInvoiceId);
@@ -595,7 +600,7 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
       entityType: "debit_note",
       entityId: noteId,
       entityNumber: note.debitNoteNumber,
-      summary: `Voided debit note ${note.debitNoteNumber}`,
+      summary: `Cancelled debit note ${note.debitNoteNumber}${onDayText(day)}`,
       details: { debitNoteNumber: note.debitNoteNumber, totalMinor: note.totalMinor, supplierId: note.supplierId },
       sqlite: context.sqlite,
     });
@@ -608,7 +613,7 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
  * finalized, or its period closed). Refused for stock lines: a debit note
  * doesn't take goods off the inventory account. Returns the debit note's id.
  */
-export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: string, invoiceId: string, options: { reason?: string; /** The number of the supplier's credit note. */ reference?: string } = {}) {
+export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: string, invoiceId: string, options: { reason?: string; /** The number of the supplier's credit note. */ reference?: string; /** Today when left out. */ day?: string } = {}) {
   assertMutationPermission(businessId, userId, "purchases", "post");
   const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite.transaction(() => {
@@ -621,7 +626,7 @@ export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: s
     if (stock) throw new Error(stock);
     const start = noteStart(sqlite, PURCHASE_NOTES, invoiceId);
     if (!start.complete) throw new Error(restUnclear("debit note"));
-    const today = getBusinessTodayIso();
+    const today = options.day ?? getBusinessTodayIso();
     const reason = options.reason?.trim() ? `: ${options.reason.trim()}` : "";
     const noteId = saveDebitNote(businessId, userId, {
       currencyCode: invoice.currencyCode,

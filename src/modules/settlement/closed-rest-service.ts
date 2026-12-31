@@ -58,40 +58,32 @@ export function restElsewhere(sqlite: Database.Database, side: PartySide, docume
  * Takes back what is closed of an invoice beyond what it still asks for, after
  * a note, a lower total: until neither the invoice is paid too much nor one of
  * its own notes holds a credit for money that never came. `all`: every closed
- * rest, for an invoice that is voided. Runs in the caller's transaction, once
- * the change is in.
+ * rest, for an invoice that is voided, or all that these receipts or payments
+ * closed. `charges`: of a lowered invoice, a bank charge as well, after the
+ * small differences and only as far as it is too much. Runs in the caller's
+ * transaction, once the change is in.
  */
-export function takeBackClosedRests(businessId: string, userId: string, sqlite: Database.Database, config: SettlementConfig, documentId: string, options: { all?: boolean } = {}) {
+export function takeBackClosedRests(businessId: string, userId: string, sqlite: Database.Database, config: SettlementConfig, documentId: string, options: { all?: boolean | readonly string[]; charges?: boolean } = {}) {
   const side = config.partyType;
-  const rests = closedRestsOn(sqlite, side, documentId).filter((rest) => options.all || rest.as === "write_off");
+  const rests = closedRestsOn(sqlite, side, documentId).filter((rest) => (Array.isArray(options.all) ? options.all.includes(rest.paymentId) : options.all || options.charges || rest.as === "write_off")).sort((a, b) => Number(a.as === "bank_charge") - Number(b.as === "bank_charge"));
   if (!rests.length) return;
   const t = sideSql[side];
-  const share = sourceSql(side, "payment");
   const { number, currencyCode } = sqlite.prepare(`SELECT ${t.documentNumberColumn} AS number, currency_code AS currencyCode FROM ${t.documentTable} WHERE id = ?`).get(documentId) as { number: string; currencyCode: string };
-  let left = options.all ? Infinity : Math.max(0, -getOpenState(sqlite, config, documentId).foreign_open_minor) + ownNoteCreditMinor(sqlite, side, documentId);
+  let tooMuch = options.all ? Infinity : Math.max(0, -getOpenState(sqlite, config, documentId).foreign_open_minor);
+  let left = options.all ? Infinity : tooMuch + ownNoteCreditMinor(sqlite, side, documentId);
   const taken = rests.flatMap((rest) => {
-    const minor = Math.min(left, rest.minor);
+    const minor = Math.min(options.all || rest.as === "write_off" ? left : tooMuch, rest.minor);
     left -= minor;
+    tooMuch = Math.max(0, tooMuch - minor);
     return minor > 0 ? [{ ...rest, takenMinor: minor }] : [];
   });
   if (!taken.length) return;
   const closedMonth = restInClosedMonth(sqlite, side, taken, currencyCode);
   if (closedMonth) throw new LinkedError(closedMonth.message, closedMonth.links);
 
-  const minorUnit = getCurrency(sqlite, currencyCode, false).minor_unit;
   for (const rest of taken) {
-    const payment = sqlite.prepare(`SELECT ${t.partyColumn} AS partyId, date, bank_account_id AS bankAccountId, amount_minor AS amountMinor, reference, description FROM ${t.paymentTable} WHERE id = ?`)
-      .get(rest.paymentId) as { partyId: string; date: string; bankAccountId: string; amountMinor: number; reference: string | null; description: string | null };
-    const shares = sqlite.prepare(`SELECT a.${t.allocationDocumentColumn} AS invoiceId, ${share.allocationForeignExpr} AS minor FROM ${share.allocationTable} a WHERE a.${share.allocationColumn} = ? ORDER BY a.rowid`)
-      .all(rest.paymentId) as { invoiceId: string; minor: number }[];
     const keptMinor = rest.minor - rest.takenMinor;
-    updateSettlement(sqlite, config, rest.paymentId, {
-      [side === "customer" ? "customerId" : "supplierId"]: payment.partyId,
-      date: payment.date, bankAccountId: payment.bankAccountId, amount: minorToCurrencyInput(payment.amountMinor, minorUnit), currencyCode,
-      reference: payment.reference ?? "", description: payment.description ?? "",
-      allocations: shares.map(({ invoiceId, minor }) => ({ invoiceId, amount: minorToCurrencyInput(minor - (invoiceId === documentId ? rest.minor : 0), minorUnit) })),
-      closeAs: keptMinor > 0 ? rest.as : "", closeMostMinor: keptMinor,
-    });
+    writeRestAgain(sqlite, config, documentId, rest, { closedMinor: keptMinor });
     recordActivity(businessId, {
       userId, action: "updated", entityType: t.paymentEntityType, entityId: rest.paymentId, entityNumber: rest.number,
       summary: `Took back ${formatMinor(sqlite, rest.takenMinor, currencyCode)} of ${number} that ${rest.number} had closed without money`,
@@ -99,4 +91,28 @@ export function takeBackClosedRests(businessId: string, userId: string, sqlite: 
     });
   }
   coverWithSourceNotes(businessId, userId, sqlite, config, [documentId]);
+}
+
+/**
+ * Writes a receipt or payment that closed a rest of this document again: with
+ * `closedMinor` of it still closed, and `offMinor` less of its money on the
+ * document, which stays unused.
+ */
+export function writeRestAgain(sqlite: Database.Database, config: SettlementConfig, documentId: string, rest: RestOnDocument, to: { closedMinor: number; offMinor?: number }) {
+  const side = config.partyType;
+  const t = sideSql[side];
+  const share = sourceSql(side, "payment");
+  const { currencyCode } = sqlite.prepare(`SELECT currency_code AS currencyCode FROM ${t.paymentTable} WHERE id = ?`).get(rest.paymentId) as { currencyCode: string };
+  const minorUnit = getCurrency(sqlite, currencyCode, false).minor_unit;
+  const payment = sqlite.prepare(`SELECT ${t.partyColumn} AS partyId, date, bank_account_id AS bankAccountId, amount_minor AS amountMinor, reference, description FROM ${t.paymentTable} WHERE id = ?`)
+    .get(rest.paymentId) as { partyId: string; date: string; bankAccountId: string; amountMinor: number; reference: string | null; description: string | null };
+  const shares = sqlite.prepare(`SELECT a.${t.allocationDocumentColumn} AS invoiceId, ${share.allocationForeignExpr} AS minor FROM ${share.allocationTable} a WHERE a.${share.allocationColumn} = ? ORDER BY a.rowid`)
+    .all(rest.paymentId) as { invoiceId: string; minor: number }[];
+  updateSettlement(sqlite, config, rest.paymentId, {
+    [side === "customer" ? "customerId" : "supplierId"]: payment.partyId,
+    date: payment.date, bankAccountId: payment.bankAccountId, amount: minorToCurrencyInput(payment.amountMinor, minorUnit), currencyCode,
+    reference: payment.reference ?? "", description: payment.description ?? "",
+    allocations: shares.map(({ invoiceId, minor }) => ({ invoiceId, amount: minorToCurrencyInput(minor - (invoiceId === documentId ? rest.minor + (to.offMinor ?? 0) : 0), minorUnit) })),
+    closeAs: to.closedMinor > 0 ? rest.as : "", closeMostMinor: to.closedMinor,
+  });
 }

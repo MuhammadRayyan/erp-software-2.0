@@ -50,7 +50,6 @@ const receipts = await import("../../src/modules/receipts/receipt-service");
 const supplierPayments = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const customers = await import("../../src/modules/customers/customer-service");
 const profile = await import("../../src/modules/business-profile/business-profile-service");
-const savedReports = await import("../../src/modules/reports/saved-report-service");
 const reports = await import("../../src/modules/reports/report-service");
 const templates = await import("../../src/modules/document-templates/template-service");
 const { sendEmail } = await import("../../src/modules/email/email-service");
@@ -255,7 +254,6 @@ test("an expired trial refuses every write path for owner and team; reads, PDFs 
     ["delete a draft invoice", () => invoices.deleteInvoice(businessId, owner, draftInvoice)],
     ["settings: business profile", () => profile.updateBusinessProfile(businessId, owner, { legalName: "Renamed" } as never)],
     ["settings: PDF template", () => templates.saveDocumentTemplateSettings(businessId, owner, "standard", {})],
-    ["saved report view", () => savedReports.saveCustomReportView(businessId, owner, { name: "Mine", reportType: "trial_balance", config: {} } as never)],
     ["rename business", () => B.renameBusiness(businessId, owner, "Renamed")],
     ["new business", () => B.createBusiness({ name: "Second", country: "AE", currency: "AED", financialYearStartMonth: 1 }, owner)],
     ["team member reactivated", () => M.toggleUserSuspension(businessId, owner, teamMember, "active")],
@@ -551,7 +549,7 @@ test("TRIAL watermark on every renderer for trial accounts, absent otherwise", (
   }
   assert.equal(documentWatermark("posted", "COPY", true), "TRIAL", "trial wins over the business's own text");
   assert.equal(documentWatermark("posted", "COPY", false), "COPY");
-  assert.equal(documentWatermark("void", undefined, true), "VOID\nTRIAL");
+  assert.equal(documentWatermark("void", undefined, true), "CANCELLED\nTRIAL");
 });
 
 test("trial PDFs render through the real pipeline (Chromium)", async () => {

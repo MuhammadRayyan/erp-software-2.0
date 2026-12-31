@@ -64,6 +64,7 @@ const OLD_VAT_IN = newTaxCode("Old input VAT", VAT_IN);
 const customerId = createCustomer(b, u, { name: "Inactive Customer", isActive: true });
 const supplierId = idOf(createSupplier(b, u, { name: "Inactive Supplier" } as never));
 const OLD_ITEM = idOf(itemService.saveInventoryItem(b, u, {
+  trackStock: true,
   sku: "OLD-1", name: "Old widget", unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: OLD_INCOME, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));
@@ -106,7 +107,7 @@ afterEach(() => {
 });
 
 for (const side of ["sales", "purchases"] as const) {
-  test(`${side}: void and note take the posting back to the fils, in the ledger and the VAT return`, () => {
+  test(`${side}: cancel and note take the posting back to the fils, in the ledger and the VAT return`, () => {
     const before = books();
     const voided = posted(side);
     run(side, voided, "cancel", "void");

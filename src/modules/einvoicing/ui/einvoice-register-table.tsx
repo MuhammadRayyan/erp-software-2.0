@@ -1,6 +1,7 @@
 "use client";
 
 import { saveAnswer } from "@/lib/action-result";
+import { useOnlyOwnCurrency } from "@/components/other-currencies-provider";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw, Send } from "lucide-react";
@@ -57,12 +58,12 @@ const statusOf = (row: RegisterRow) => displayStatus(row.status, row.notApplicab
 /** Shown until the e-invoice is delivered, cancelled or known not to be needed; practice has no deadline. */
 const reportBy = (row: RegisterRow) => (row.reportDueDate && !isPractice(row.environment) && !["Accepted", "NotApplicable", "Cancelled"].includes(statusOf(row)) ? row.reportDueDate : null);
 
-const CSV: CsvColumn<RegisterRow>[] = [
+const csvColumns = (onlyOwnCurrency: CsvColumn<RegisterRow>["omit"]): CsvColumn<RegisterRow>[] => [
   { header: "Document", accessorKey: "number" },
   { header: "Type", accessorFn: kindOf },
   { header: "Date", accessorKey: "documentDate" },
   { header: "Customer", accessorKey: "customerName" },
-  { header: "Currency", accessorKey: "currencyCode" },
+  { header: "Currency", accessorKey: "currencyCode", omit: onlyOwnCurrency },
   { header: "Total", accessorFn: (row) => minorToDecimalString(row.totalMinor, row.currencyCode, row.currencyMinorUnit) },
   { header: "E-invoice", accessorFn: (row) => statusLabel(statusOf(row)) },
   { header: "Report by", accessorFn: (row) => reportBy(row) ?? "" },
@@ -101,6 +102,8 @@ export function EInvoiceRegisterTable({
   const [filters, setFilters] = useQueryStates(eInvoiceListParsers, { shallow: false, history: "replace", scroll: false, startTransition });
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [confirming, setConfirming] = useState(false);
+  const onlyOwnCurrency = useOnlyOwnCurrency();
+  const csv = useMemo(() => csvColumns(onlyOwnCurrency), [onlyOwnCurrency]);
   const sorting = useMemo(() => toSortingState(filters.sort, filters.dir), [filters.sort, filters.dir]);
 
   const columns: any[] = useMemo(() => {
@@ -205,7 +208,7 @@ export function EInvoiceRegisterTable({
           ]}
         />
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <ExportCsvButton size="sm" filename="e-invoices" data={rows} totalCount={total} columns={CSV} />
+          <ExportCsvButton size="sm" filename="e-invoices" data={rows} totalCount={total} columns={csv} />
           {dropdown}
         </div>
       </ListToolbar>
@@ -224,7 +227,7 @@ export function EInvoiceRegisterTable({
         {footer}
       </ListTableCard>
 
-      <BatchActionBar selectedCount={selected.length} totalCount={rows.length} onClearSelection={() => setRowSelection({})} onSelectAll={() => table.toggleAllRowsSelected(true)} onExportSelected={() => exportCsv(`e-invoices-selected-${getBusinessTodayIso()}.csv`, CSV, selected)}>
+      <BatchActionBar selectedCount={selected.length} totalCount={rows.length} onClearSelection={() => setRowSelection({})} onSelectAll={() => table.toggleAllRowsSelected(true)} onExportSelected={() => exportCsv(`e-invoices-selected-${getBusinessTodayIso()}.csv`, csv, selected)}>
         {needsData.length > 0 ? (
           <Button type="button" variant="secondary" size="sm" className="h-8 gap-1.5 text-xs" disabled={pending} onClick={() => run(() => recheckNeedsDataAction(businessId, needsData))}>
             <RefreshCw className="size-3.5" /> Check again ({needsData.length})

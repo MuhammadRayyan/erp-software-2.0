@@ -1,3 +1,5 @@
+import type { VoidOptions } from "@/modules/settlement/settlement-service";
+import type { VoidDay } from "@/modules/accounting/services/void-day-service";
 import type Database from "better-sqlite3";
 import { reapplySourceNotes, type ReappliedCredit } from "./note-credit";
 import {
@@ -62,7 +64,7 @@ export type SettlementEngine<Line extends SettledLine = SettledLine> = {
   revertToDraft: (sqlite: Database.Database, id: string) => void;
   submitOrPostDraft: (sqlite: Database.Database, id: string, resolveStatus: ResolveStatus) => SettlementResult;
   deleteDraft: (sqlite: Database.Database, id: string) => { id: string; paymentNumber: string; partyId: string };
-  void: (sqlite: Database.Database, id: string) => { reapplied: ReappliedCredit[] };
+  void: (sqlite: Database.Database, id: string, options?: VoidOptions) => { reapplied: ReappliedCredit[]; day: VoidDay };
 };
 
 /** The engine of receipts (customers) and payments (suppliers). */
@@ -88,10 +90,10 @@ export function allocationEngine(config: SettlementConfig): SettlementEngine {
     revertToDraft: (sqlite, id) => revertPendingSettlementToDraft(sqlite, config, id),
     submitOrPostDraft: (sqlite, id, resolveStatus) => submitOrPostDraftSettlement(sqlite, config, id, resolveStatus),
     deleteDraft: (sqlite, id) => deleteDraftSettlement(sqlite, config, id),
-    void: (sqlite, id) => {
+    void: (sqlite, id, options) => {
       const documents = [...shares(sqlite, id).keys()];
-      voidSettlement(sqlite, config, id);
-      return { reapplied: reapplySourceNotes(sqlite, config, documents) };
+      const day = voidSettlement(sqlite, config, id, options);
+      return { reapplied: reapplySourceNotes(sqlite, config, documents), day };
     },
   };
 }

@@ -199,7 +199,7 @@ for (const side of ["sales", "purchases"] as const) {
     const voidNote = (noteId: string) => (sales ? creditNotes.voidCreditNote : debitNotes.voidDebitNote)(b, u, noteId);
     const post = (id: string) => (sales ? invoices.postInvoice(b, u, id) : bills.postPurchaseInvoiceDoc(b, u, id));
     const remove = (id: string) => (sales ? invoices.deleteInvoice : bills.deletePurchaseInvoice)(b, u, id);
-    const refusal = (id: string, copyId: string) => ({ message: `${nr(id)} has a corrected copy, ${nr(copyId)}. Void or delete ${nr(copyId)} first.` });
+    const refusal = (id: string, copyId: string) => ({ message: `${nr(id)} has a corrected copy, ${nr(copyId)}. Cancel or delete ${nr(copyId)} first.` });
     const taxOf = (...ids: string[]) => ids.reduce((sum, id) => sum + pluck<number>("SELECT COALESCE(SUM(vat_amount_minor), 0) FROM tax_entries WHERE source_id = ?", id), 0);
 
     const id = make();
@@ -209,7 +209,7 @@ for (const side of ["sales", "purchases"] as const) {
     const before = lineOf();
     for (const state of ["draft", "posted"]) {
       assert.equal(statusOf(copyId!), state);
-      for (const noteId of [part, rest]) assert.throws(() => voidNote(noteId), refusal(id, copyId!), `void, copy ${state}`);
+      for (const noteId of [part, rest]) assert.throws(() => voidNote(noteId), refusal(id, copyId!), `cancel, copy ${state}`);
       assert.throws(() => note(id, "599.99", rest), refusal(id, copyId!), `reduced, copy ${state}`);
       note(id, "600", rest);
       if (state === "draft") {
@@ -275,7 +275,7 @@ test("a cancelled invoice with a live copy can't be made larger: the rest would 
   const sale = invoice("100");
   const { copyId } = run("sales", sale, "copy", "note");
   const raise = (id: string) => invoices.updateInvoice(b, u, id, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: lines("150", { salesAccountId: INCOME, taxCodeId: VAT_OUT }) } as never, "post");
-  assert.throws(() => raise(sale), new RegExp(`${nr(sale)} has a corrected copy, ${nr(copyId!)}\\. Void or delete ${nr(copyId!)} first\\.`));
+  assert.throws(() => raise(sale), new RegExp(`${nr(sale)} has a corrected copy, ${nr(copyId!)}\\. Cancel or delete ${nr(copyId!)} first\\.`));
   assert.equal(pluck("SELECT total_minor FROM sales_invoices WHERE id = ?", sale), 10_500);
   invoices.deleteInvoice(b, u, copyId!);
   raise(sale);

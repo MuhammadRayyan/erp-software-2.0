@@ -24,6 +24,8 @@ import { PermissionDenied } from "@/components/permission-denied";
 import { NoLongerAccess } from "@/components/no-longer-access";
 import { getMembershipRow } from "@/core/db/access-rows";
 import { VatRegisteredProvider } from "@/components/vat-registered-provider";
+import { OtherCurrenciesProvider } from "@/components/other-currencies-provider";
+import { showsOtherCurrencies } from "@/modules/currency/exchange-rate";
 import { vatRegisteredToday } from "@/modules/tax/tax-settings-service";
 import { FinancialYearProvider } from "@/components/financial-year-provider";
 import { OptionalFieldsProvider } from "@/components/optional-fields-provider";
@@ -166,6 +168,7 @@ export default async function BusinessLayout({ children, params }: { children: R
       >
         <FinancialYearProvider startMonth={access.business.financialYearStartMonth}>
         <VatRegisteredProvider registered={vatRegisteredToday(businessId, user.id)}>
+        <OtherCurrenciesProvider on={showsOtherCurrencies(businessId, user.id)} base={access.business.currency}>
         <OptionalFieldsProvider asTickBoxes={getOptionalFieldsAsTickBoxes(businessId, user.id)}>
         {!missingRight ? children : (
           <PermissionDenied
@@ -176,6 +179,7 @@ export default async function BusinessLayout({ children, params }: { children: R
           />
         )}
         </OptionalFieldsProvider>
+        </OtherCurrenciesProvider>
         </VatRegisteredProvider>
         </FinancialYearProvider>
       </PermissionsProvider>

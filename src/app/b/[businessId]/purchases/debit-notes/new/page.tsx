@@ -1,3 +1,5 @@
+import { getBusinessDb } from "@/core/db/business";
+import { partyStartCurrency } from "@/modules/currency/currency";
 import { ownPurchaseNumber, purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { SetupMissing } from "@/components/documents/setup-missing";
@@ -65,8 +67,7 @@ export default async function NewDebitNotePage({
 
   const documentCurrency =
     sourceInvoice?.invoice.currencyCode ??
-    suppliers.find((s) => s.id === selectedSupplierId)?.defaultCurrencyCode ??
-    access.business.currency;
+    partyStartCurrency(getBusinessDb(businessId, user.id).sqlite, suppliers.find((s) => s.id === selectedSupplierId)?.defaultCurrencyCode);
 
   // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
   const today = getBusinessTodayIso();

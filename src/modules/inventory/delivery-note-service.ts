@@ -1,4 +1,4 @@
-import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
 import { goodsMicrosSql } from "@/modules/documents/line-part";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
@@ -38,7 +38,7 @@ import {
   insertInventoryMovement,
   issueValueMinor,
 } from "./inventory-valuation";
-import { getBaseCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { documentSectionColumns, documentSectionsInputOf } from "@/modules/document-sections/sections";
 
@@ -236,11 +236,12 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
     if (data.salesOrderId) assertLinkedDocument(sqlite, { ...linked, id: data.salesOrderId, table: "sales_orders", allowed: ["active", "completed"], label: "sales order" });
     if (data.salesInvoiceId) assertLinkedInvoice(sqlite, { ...linked, id: data.salesInvoiceId, table: "sales_invoices", label: "sales invoice" }, { table: "delivery_notes", column: "sales_invoice_id", id: documentId });
     assertInvoiceOfOrder(sqlite, "sales_invoices", data.salesInvoiceId, data.salesOrderId);
-    if (data.currencyCode && !sqlite.prepare("SELECT 1 FROM currencies WHERE code = ?").get(data.currencyCode)) throw new Error("Choose a valid currency.");
+    const kept = keptRecords(sqlite, [["delivery_notes", documentId], ["sales_quotes", data.salesQuoteId], ["sales_orders", data.salesOrderId], ["sales_invoices", data.salesInvoiceId]]);
+    if (data.currencyCode && !kept.currencyCodes.includes(data.currencyCode)) getCurrency(sqlite, data.currencyCode, true);
     validateProjectReferences(sqlite, {
       headerProjectId: data.projectId,
       lineProjectIds: data.lines.map((line) => line.projectId),
-      keptProjectIds: keptRecords(sqlite, [["delivery_notes", documentId], ["sales_quotes", data.salesQuoteId], ["sales_orders", data.salesOrderId], ["sales_invoices", data.salesInvoiceId]]).projectIds,
+      keptProjectIds: kept.projectIds,
     });
     if (!documentId && data.known) assertKnowsJob(deliveryJob(sqlite, SALES_FULFILMENT, deliveryNoteLinks(data)), data.known, deliveryNoteLinks(data));
   },
@@ -259,8 +260,8 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
   },
   post: (sqlite, header, lines, replace) => postDelivery(sqlite, header, lines, replace),
   projectsChanged: (sqlite, header) => postCostOfSales(sqlite, header, true),
-  afterVoidMovements(sqlite, delivery) {
-    removePosting(sqlite, "delivery_note", delivery.id);
+  afterVoidMovements(sqlite, delivery, day) {
+    takeOutOfBooks(sqlite, { type: "delivery_note", id: delivery.id, date: delivery.date }, day);
   },
 };
 
@@ -321,8 +322,8 @@ export function postDraftDeliveryNote(businessId: string, userId: string, delive
   return saveStockDocument(deliveryNoteDocument, businessId, userId, deliveryNoteToInput(record), "post", deliveryId, true);
 }
 
-export function voidDeliveryNote(businessId: string, userId: string, deliveryId: string) {
-  voidStockDocument(deliveryNoteDocument, businessId, userId, deliveryId);
+export function voidDeliveryNote(businessId: string, userId: string, deliveryId: string, options: { day?: string } = {}) {
+  voidStockDocument(deliveryNoteDocument, businessId, userId, deliveryId, options);
 }
 
 export function deleteDeliveryNote(businessId: string, userId: string, deliveryId: string) {

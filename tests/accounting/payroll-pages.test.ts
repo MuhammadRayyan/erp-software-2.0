@@ -156,7 +156,7 @@ test("an advance on a payslip names it before it is voided; one paid back names 
   const ann = employee("Ann");
   const id = advances.saveAdvance(b, u, { employeeId: ann, date: "2026-11-05", amountMinor: 50_000, deductFrom: NOV, bankAccountId: bank }, "post");
   const november = post(ann, NOV);
-  assert.deepEqual(advances.getAdvance(b, u, id)!.voidHold, { reason: `ADV-0001 is deducted on ${payslip(november).payslip.payslipNumber}. Void or change that payslip first.`, links: [{ text: payslip(november).payslip.payslipNumber, href: `/b/${b}/payroll/payslips/${november}` }] });
+  assert.deepEqual(advances.getAdvance(b, u, id)!.voidHold, { reason: `ADV-0001 is deducted on ${payslip(november).payslip.payslipNumber}. Cancel or change that payslip first.`, links: [{ text: payslip(november).payslip.payslipNumber, href: `/b/${b}/payroll/payslips/${november}` }] });
   const second = advances.saveAdvance(b, u, { employeeId: ann, date: "2026-12-05", amountMinor: 85_000, deductFrom: "2027-01", bankAccountId: bank }, "post");
   assert.throws(() => advances.recordAdvanceRepayment(b, u, second, { date: today, amountMinor: 85_001, bankAccountId: bank }), /AED.850\.00 is left on ADV-0002\./);
   advances.recordAdvanceRepayment(b, u, second, { date: today, amountMinor: 1, bankAccountId: bank });

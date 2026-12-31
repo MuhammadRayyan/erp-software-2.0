@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-account-groups-")),
@@ -38,6 +39,7 @@ const businessId = createBusiness(
   owner,
 ).id;
 const { sqlite } = getBusinessDb(businessId, owner);
+setOtherCurrencies(sqlite);
 
 const superAdmin = `root-${randomUUID().slice(0, 8)}`;
 {
@@ -236,7 +238,7 @@ test("deleting an account says what uses it", () => {
   const used = createAccount(businessId, owner, { name: "Used expense", groupId: "grp-operating-expenses" });
   postBill(used, "10.00");
   assert.throws(() => deleteAccount(businessId, owner, used), /Used expense can't be deleted: it has transactions\. Make it inactive instead\./);
-  assert.throws(() => deleteAccount(businessId, owner, bankLedger), /under Accounts\. Delete it there\./);
+  assert.throws(() => deleteAccount(businessId, owner, bankLedger), /under Bank & cash\. Delete it there\./);
   assert.throws(() => deleteAccount(businessId, owner, "acct-sales-4000"), /is built into the app, so it cannot be deleted/);
   const spare = createAccount(businessId, owner, { name: "Spare", groupId: "grp-sales" });
   deleteAccount(businessId, owner, spare);

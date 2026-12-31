@@ -9,8 +9,8 @@ import type { InvoiceSide } from "@/modules/documents/engine/cancel-or-correct";
 import { getRefundOrCancelPlan, refundOrCancelInvoice, type RefundOrCancelPlan } from "@/modules/documents/engine/refund-or-cancel";
 
 const PAGES = {
-  sales: { invoices: "sales/invoices", related: ["sales/credit-notes", "sales/orders", "sales/quotes", "sales/delivery-notes", "purchases/payments", { layout: "sales" }, { layout: "customers" }, { layout: "banking" }], voided: "Invoice voided", noteTable: "sales_credit_notes", noteNumber: "credit_note_number", moved: "refunded" },
-  purchases: { invoices: "purchases/invoices", related: ["purchases/debit-notes", "purchases/orders", "purchases/payments", "purchases/goods-receipts", "sales/receipts", { layout: "purchases" }, { layout: "suppliers" }, { layout: "banking" }], voided: "Purchase invoice voided", noteTable: "debit_notes", noteNumber: "debit_note_number", moved: "received back" },
+  sales: { invoices: "sales/invoices", related: ["sales/credit-notes", "sales/orders", "sales/quotes", "sales/delivery-notes", "purchases/payments", { layout: "sales" }, { layout: "customers" }, { layout: "banking" }], voided: "Invoice cancelled", noteTable: "sales_credit_notes", noteNumber: "credit_note_number", moved: "refunded" },
+  purchases: { invoices: "purchases/invoices", related: ["purchases/debit-notes", "purchases/orders", "purchases/payments", "purchases/goods-receipts", "sales/receipts", { layout: "purchases" }, { layout: "suppliers" }, { layout: "banking" }], voided: "Purchase invoice cancelled", noteTable: "debit_notes", noteNumber: "debit_note_number", moved: "received back" },
 } as const;
 const sideSchema = z.enum(["sales", "purchases"]);
 const typed = z.array(z.string().trim().max(40)).max(200);
@@ -25,6 +25,7 @@ const inputSchema = z.object({
   reference: z.string().trim().max(100, "Use at most 100 characters for the number."),
   noteMinor: minor,
   freedMinor: minor,
+  day: z.iso.date("Enter a valid date.").optional(),
   money: z.discriminatedUnion("to", [
     z.object({ to: z.literal("keep") }),
     z.object({ to: z.literal("use"), documentId: z.string().min(1, "Choose an invoice.") }),

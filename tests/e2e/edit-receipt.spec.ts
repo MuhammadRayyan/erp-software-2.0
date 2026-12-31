@@ -14,17 +14,21 @@ test("a posted receipt is edited in place: new amount and date, same number, wit
   await page.goto(`${business}/sales/receipts/new?customerId=${customerId}&amount=100`);
   await page.getByRole("button", { name: "Post receipt", exact: true }).click();
   await expect(page).toHaveURL(/\/sales\/receipts\/[a-f0-9-]{36}/);
-  const number = (await page.getByRole("heading", { level: 1 }).innerText()).trim();
+  // The page is called by whose money it is; our number stands beside it.
+  const title = page.getByRole("heading", { level: 1, name: `Receipt from ${name}`, exact: true });
+  await expect(title).toBeVisible();
+  const number = (await page.getByRole("main").getByText(/REC-\d+/).first().innerText()).match(/REC-\d+/)![0];
 
   await page.getByRole("link", { name: "Edit", exact: true }).click();
-  await expect(page.getByRole("heading", { name: `Edit receipt ${number}` })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Edit receipt", exact: true })).toBeVisible();
   await expect(page.getByLabel(/^Amount received/)).toHaveValue("100.00");
   await page.getByLabel(/^Amount received/).fill("80.50");
   await page.getByLabel(/^Receipt date/).fill("2026-12-01");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
 
   await expect(page).toHaveURL(new RegExp(`/sales/receipts/[a-f0-9-]{36}(\\?.*)?$`));
-  await expect(page.getByRole("heading", { level: 1, name: number })).toBeVisible();
+  await expect(title).toBeVisible();
+  await expect(page.getByRole("main").getByText(number).first()).toBeVisible();
   await expect(page.locator("header, main").getByText("AED 80.50").first()).toBeVisible();
   await page.getByRole("link", { name: /Amended 1×/ }).click();
   await expect(page.getByRole("region", { name: "History" })).toContainText("Changed");

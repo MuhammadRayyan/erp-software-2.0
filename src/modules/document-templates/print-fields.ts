@@ -306,6 +306,9 @@ export function fieldGroupSummaries(fields: readonly PrintField[], shown: (key: 
   });
 }
 
+/** Not offered while other currencies are off; it only ever prints on a document in one, and still does. */
+export const CURRENCY_PRINT_FIELD = "totals.foreign";
+
 export const printFieldByKey = (key: string, registry: readonly PrintField[] = PRINT_FIELDS) => registry.find((field) => field.key === key);
 
 /** Whether a field can print on a document type (null: any type). */

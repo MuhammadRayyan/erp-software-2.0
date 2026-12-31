@@ -1,3 +1,4 @@
+import { BANK_AND_CASH } from "@/modules/banking/words";
 import {
   ArrowRightLeft,
   Banknote,
@@ -22,7 +23,6 @@ import {
   HandCoins,
   SlidersHorizontal,
   Users,
-  Coins,
   DoorOpen,
   ShieldCheck,
 } from "lucide-react";
@@ -58,7 +58,7 @@ export function isNavItemAllowed(item: NavItem, modules: readonly string[], feat
   return true;
 }
 
-export const primaryNav: { label?: string; items: NavItem[] }[] = [
+export const primaryNav: { /** What saved menus know the group by, when that isn't its name. */ key?: string; label?: string; items: NavItem[] }[] = [
   {
     items: [
       // Its figures come from these; for a person with none of them it would be empty, so it isn't there.
@@ -94,10 +94,11 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
     ],
   },
   {
-    label: "Accounts",
+    key: "accounts",
+    label: BANK_AND_CASH,
     items: [
-      { label: "Accounts", path: "/banking/accounts", icon: Banknote, module: "banking" },
-      { label: "Account transfers", path: "/banking/transactions", icon: ArrowRightLeft, module: "banking", also: ["/banking/transfers"] },
+      { label: BANK_AND_CASH, path: "/banking/accounts", icon: Banknote, module: "banking", keywords: "accounts bank account balance reconcile import statement iban petty cash" },
+      { label: "Transfers", path: "/banking/transactions", icon: ArrowRightLeft, module: "banking", keywords: "account transfers move money between accounts", also: ["/banking/transfers"] },
       { label: "Cheques", path: "/banking/pdcs", icon: ReceiptText, module: "banking" },
     ],
   },
@@ -116,10 +117,8 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
   {
     label: "Accounting",
     items: [
-      { label: "Chart of accounts", path: "/accounting/chart-of-accounts", icon: BookOpenText, module: "accounting" },
-      { label: "Journal", path: "/accounting/journal", icon: Scale, module: "accounting" },
-      { label: "Find & recode", path: "/accounting/find-and-recode", icon: SlidersHorizontal, module: "accounting" },
-      { label: "FX revaluation", path: "/accounting/fx-revaluation", icon: Coins, module: "accounting", keywords: "foreign exchange currency unrealized gain loss revalue period end closing rate" },
+      { label: "Chart of accounts", path: "/accounting/chart-of-accounts", icon: BookOpenText, module: "accounting", keywords: "ledger accounts coa categories", also: ["/accounting/find-and-recode"] },
+      { label: "Journal", path: "/accounting/journal", icon: Scale, module: "accounting", keywords: "journal entries voucher debit credit", also: ["/accounting/fx-revaluation"] },
     ],
   },
   {

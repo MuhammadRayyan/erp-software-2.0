@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-agree-")),
@@ -57,6 +58,7 @@ const idOf = (made: unknown) => (typeof made === "string" ? made : (made as { id
 function setUp(name: string, financialYearStartMonth = 1) {
   const b = createBusiness({ name, country: "United Arab Emirates", currency: "AED", financialYearStartMonth }, user).id;
   const { sqlite } = getBusinessDb(b, user);
+  setOtherCurrencies(sqlite);
   sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 1, default_supply_emirate = 'dubai'").run();
   const bankOf = (label: string, currencyCode: string) => {
     const id = idOf(saveBankAccount(b, user, { name: label, currencyCode } as never));
@@ -108,7 +110,7 @@ test("what is dated ahead waits everywhere, and every report says how much it is
   assert.equal(listBankEntries(b, user, bankReportFilters({})).length, 1);
   // Receivables: 650 in all of them.
   assert.deepEqual([metrics.outstandingBaseMinor, account(books.ar).balanceMinor, onSheet(books.ar), overviewLine(books.ar), getReceivablesAging(b, user).tieOut.subledgerMinor, reports.getReceivablesAgingSummary(b, user).totalMinor], Array(6).fill(65_000));
-  assert.deepEqual([metrics.openCount, metrics.overdueCount, metrics.postedSalesBaseMinor], [1, 1, 105_000]);
+  assert.deepEqual([metrics.openCount, metrics.overdueCount, metrics.salesBaseMinor, getTradeByParty(b, user, "sales", {}).totals.afterMinor], [1, 1, 100_000, 100_000]);
   // Profit: 1,000.
   const trend = reports.getMonthlyFinancialTrend(b, user, 6).reduce((sum, month) => sum + month.netIncomeMinor, 0);
   assert.deepEqual([income(reports.getProfitAndLoss(b, user)), sheet.retainedEarningsMinor[0], overview.netProfitMinor, trend, getTradeByParty(b, user, "sales", {}).totals.netMinor, getProjectProfitability(b, user, {})[0].revenue_minor], Array(6).fill(100_000));
@@ -359,7 +361,7 @@ test("Sales by item: an order invoiced in parts counts its goods once", () => {
   const { b, sqlite } = books;
   const customer = books.customer("Contractor");
   const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get();
-  const item = idOf(saveInventoryItem(b, user, { sku: "GEN", name: "Generator", unitId, salesPrice: "2618.93", purchasePrice: "1000", salesAccountId: SALES, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
+  const item = idOf(saveInventoryItem(b, user, { trackStock: true, sku: "GEN", name: "Generator", unitId, salesPrice: "2618.93", purchasePrice: "1000", salesAccountId: SALES, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
   const order = (quantity: string) => orders.saveSalesOrder(b, user, { customerId: customer, date: ago(30), lines: [
     { itemId: item, description: "Generator", quantity, unitPrice: "2618.93", discountType: "none", discountValue: "0", taxCodeId: VAT_SALES },
     { description: "Transport", quantity: "1", unitPrice: "1821.64", discountType: "none", discountValue: "0", taxCodeId: VAT_SALES },

@@ -285,7 +285,7 @@ export function removeCreditAllocation(
     if (!allocation) throw new Error("It was taken off already.");
     if (allocation.source_status !== "posted") throw new Error(`${allocation.source_number} is not posted, so there is nothing to take off.`);
     if (kind === "note" && allocation.note_source_document_id === allocation.document_id) {
-      throw new Error(`${allocation.source_number} was issued against ${allocation.document_number}. Edit or void the note instead.`);
+      throw new Error(`${allocation.source_number} was issued against ${allocation.document_number}. Edit or cancel the note instead.`);
     }
     if (kind === "payment") {
       const closed = sqlite.prepare(`SELECT closed_minor AS minor FROM ${s.table} WHERE id = ?`).get(allocation.source_id) as { minor: number };

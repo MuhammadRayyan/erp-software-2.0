@@ -61,6 +61,7 @@ const projectId = newProject("Tower");
 /** An item with `stock` pieces at 8.00. */
 const newItem = (name: string, stock = "100") => {
   const itemId = idOf(saveInventoryItem(businessId, userId, {
+    trackStock: true,
     sku: `IFD-${randomUUID().slice(0, 6)}`, name, unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "8",
     salesAccountId: INCOME, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: COGS, isActive: true,
   } as never));
@@ -456,7 +457,7 @@ test("voided: the goods stay delivered, on the order too, and can be invoiced ag
   const invoiceId = invoiceNote(deliveryId);
   assert.equal(reissue.canVoidInvoice(businessId, userId, invoiceId), true);
   invoices.voidInvoice(businessId, userId, invoiceId);
-  assert.equal(lastActivity(deliveryId), `Took delivery note ${numberOf(deliveryId)} off voided sales invoice ${invoiceNumber(invoiceId)}`);
+  assert.equal(lastActivity(deliveryId), `Took delivery note ${numberOf(deliveryId)} off cancelled sales invoice ${invoiceNumber(invoiceId)}`);
   assert.deepEqual([balance(COGS), stockValue(item), status(orderId)[0], deliveredOn(orderId), offered(deliveryId)], [cost, stock, "active", [3], true]);
   invoiceNote(deliveryId);
   assert.equal(status(orderId)[0], "completed");
@@ -478,8 +479,8 @@ test("a note made from the invoice still locks its edit and blocks its void", ()
   const invoiceId = invoiceOrder(newOrder([{ itemId: item, description: "Lamp", quantity: "1" }]), "100");
   const input = formData.newDeliveryNoteInput(businessId, userId, { invoiceId });
   const deliveryId = deliveries.saveDeliveryNote(businessId, userId, { ...input, locationId: location }, "post");
-  assert.match(invoiceOf(invoiceId).editLock!.text, /void the delivery note first/);
-  assert.throws(() => invoices.voidInvoice(businessId, userId, invoiceId), { message: `Delivery note ${numberOf(deliveryId)} moved stock for this sales invoice. Void the delivery note first.` });
+  assert.match(invoiceOf(invoiceId).editLock!.text, /cancel the delivery note first/);
+  assert.throws(() => invoices.voidInvoice(businessId, userId, invoiceId), { message: `Delivery note ${numberOf(deliveryId)} moved stock for this sales invoice. Cancel the delivery note first.` });
   assert.equal(reissue.canVoidInvoice(businessId, userId, invoiceId), false);
 
   // Re-issued with a credit note, the copy takes it, line for line.
@@ -552,7 +553,7 @@ test("a credit-note re-issue undone: the original has its notes again, so the go
     const lastNumber = invoiceNumber(last);
     if (undo === "delete") invoices.deleteInvoice(businessId, userId, last);
     else invoices.voidInvoice(businessId, userId, last);
-    assert.equal(lastActivity(deliveryId), `Moved delivery note ${numberOf(deliveryId)} back to sales invoice ${invoiceNumber(original)} from its ${undo === "delete" ? "deleted" : "voided"} corrected copy ${lastNumber}`);
+    assert.equal(lastActivity(deliveryId), `Moved delivery note ${numberOf(deliveryId)} back to sales invoice ${invoiceNumber(original)} from its ${undo === "delete" ? "deleted" : "cancelled"} corrected copy ${lastNumber}`);
     assert.deepEqual([invoiceOn(deliveryId), linkedLines(deliveryId), offered(deliveryId)], [original, [0, 1], false]);
     creditNotes.voidCreditNote(businessId, userId, creditNoteId);
     assert.deepEqual([offered(deliveryId), toDeliver(a), toDeliver(b)], [false, 0, 0]);
@@ -572,7 +573,7 @@ test("a credit-note re-issue undone: the original has its notes again, so the go
   invoices.deleteInvoice(businessId, userId, newInvoiceId);
   creditNotes.voidCreditNote(businessId, userId, creditNoteId!);
   assert.deepEqual([invoiceOn(deliveryId), deliveredOn(orderId), toDeliver(a), reissue.canVoidInvoice(businessId, userId, original)], [original, [2], 0, false]);
-  assert.match(invoiceOf(original).editLock!.text, /void the delivery note first/);
+  assert.match(invoiceOf(original).editLock!.text, /cancel the delivery note first/);
 });
 
 test("a re-issue for another customer or order: its notes go back to the credited original", () => {
@@ -622,7 +623,7 @@ test("refusals: draft, void, other customer, other order, two tabs, inactive rec
   assert.throws(open(draft), { message: `Post delivery note ${numberOf(draft)} first.` });
   const voided = deliver({ orderId }, ["1"]);
   deliveries.voidDeliveryNote(businessId, userId, voided);
-  assert.throws(open(voided), { message: `Delivery note ${numberOf(voided)} is void.` });
+  assert.throws(open(voided), { message: `Delivery note ${numberOf(voided)} is cancelled.` });
   assert.throws(open(randomUUID()), { message: "Delivery note not found." });
 
   const deliveryId = deliver({ orderId }, ["1"]);

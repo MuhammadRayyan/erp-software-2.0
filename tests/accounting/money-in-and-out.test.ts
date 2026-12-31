@@ -563,7 +563,7 @@ test("other money leads back to Receipts or Payments, and says only what applies
 test("the menu marks the entry a page belongs to", () => {
   const marked = (path: string) => primaryNav.flatMap((group) => group.items).filter((item) => isNavItemActive(item, path)).map((item) => item.label);
   for (const [path, label] of [
-    ["/sales/refunds/1", "Payments"], ["/purchases/refunds/1/edit", "Receipts"], ["/payroll/items", "Payslips"], ["/payroll/departments", "Employees"], ["/banking/transfers/1", "Account transfers"],
+    ["/sales/refunds/1", "Payments"], ["/purchases/refunds/1/edit", "Receipts"], ["/payroll/items", "Payslips"], ["/payroll/departments", "Employees"], ["/banking/transfers/1", "Transfers"],
     ["/sales/receipts", "Receipts"], ["/purchases/payments/new", "Payments"], ["/payroll/payments/1", "Salary payments"], ["/overview", "Overview"],
   ] as const) assert.deepEqual(marked(path), [label], path);
   for (const path of ["/overview/x", "/sales/receiptsx", "/settings", ""]) assert.deepEqual(marked(path), [], path);

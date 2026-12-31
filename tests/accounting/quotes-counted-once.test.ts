@@ -419,7 +419,7 @@ for (const [name, s] of Object.entries(SIDES)) {
     assert.deepEqual([row(s.orders, orderId)[s.link], statusOf(quoteId), statusOf(revision)], [quoteId, "accepted", "draft"]);
     s.order.remove(b, u, orderId);
     const note = s.deliver(quoteId);
-    assert.throws(() => s.issue(b, u, revision), /or void .* first/);
+    assert.throws(() => s.issue(b, u, revision), /or cancel .* first/);
     sqlite.prepare(`UPDATE ${name === "sales" ? "delivery_notes" : "goods_receipts"} SET document_status = 'void' WHERE id = ?`).run(note);
     s.issue(b, u, revision);
     assert.deepEqual([statusOf(revision), row(s.quotes, revision)[s.party]], ["sent", other]);
@@ -436,7 +436,7 @@ for (const [name, s] of Object.entries(SIDES)) {
     assert.equal(s.state(quoteId).heldByDeliveries, false, "issued: it can be edited");
     s.close(b, u, quoteId);
     assert.deepEqual([s.state(quoteId).reopen, s.state(quoteId).heldByDeliveries, s.state(quoteId).revisable], [null, true, true]);
-    assert.throws(() => s.reopen(b, u, quoteId), /was (delivered|received) on this quote. Change it in a new revision, or void it first/);
+    assert.throws(() => s.reopen(b, u, quoteId), /was (delivered|received) on this quote. Change it in a new revision, or cancel it first/);
     s.cancel(b, u, quoteId);
     assert.equal(statusOf(quoteId), "cancelled");
     s.reopen(b, u, quoteId);
@@ -590,7 +590,7 @@ test("Expired is worked out from Valid until: on the badge, in the filter and th
 // ---------------------------------------------------------------- goods typed as text
 
 let skus = 0;
-const item = () => id(saveInventoryItem(b, u, { sku: `ONCE-${++skus}`, name: `Item ${skus}`, unitId: sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get(), salesPrice: "20", purchasePrice: "10", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
+const item = () => id(saveInventoryItem(b, u, { trackStock: true, sku: `ONCE-${++skus}`, name: `Item ${skus}`, unitId: sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get(), salesPrice: "20", purchasePrice: "10", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
 const deliver = (source: object, change: (lines: { description: string; quantity: string }[]) => unknown[] = (lines) => lines) => {
   const input = newDeliveryNoteInput(b, u, source);
   return saveDeliveryNote(b, u, { ...input, locationId, updatesStock: false, lines: change(input.lines as never) } as never, "post");

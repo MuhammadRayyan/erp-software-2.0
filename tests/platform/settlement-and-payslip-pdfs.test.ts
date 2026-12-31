@@ -117,7 +117,7 @@ test("a receipt with nothing settled, in a foreign currency, and voided", async 
   assert.ok(!printed.includes("367.25") && !/gain|FX/i.test(printed), "what it is worth in our books is ours to know");
 
   voidReceipt(businessId, userId, described);
-  assert.match(page("sales-receipt", described), /data-watermark[^>]*>.*VOID/s);
+  assert.match(page("sales-receipt", described), /data-watermark[^>]*>.*CANCELLED/s);
   await print("sales-receipt", dollars, "receipt-usd");
 });
 
@@ -183,7 +183,7 @@ test("a refund to a customer prints as a payment, one line per credit it pays ba
   assert.match(email.messageHtml.replace(/&nbsp;|\u00a0/g, " "), /We have paid you AED 100\.50/);
 
   refunds.voidRefund(businessId, userId, "customer", refundId);
-  assert.match(page("customer-refund", refundId), /data-watermark[^>]*>.*VOID/s);
+  assert.match(page("customer-refund", refundId), /data-watermark[^>]*>.*CANCELLED/s);
   assert.equal(amounts("customer-refund", refundId).length, 2, "a void refund still says what it paid back");
   // One side's refund is not found on the other.
   assert.throws(() => view("supplier-refund", refundId), /Refund not found/);
@@ -226,7 +226,7 @@ test("money in prints as a receipt and money out as a payment, with the name whe
   assert.throws(() => view("money-out", received), /Bank transaction not found/, "money in is no payment");
   await print("money-in", received, "money-in");
   voidBankTransaction(businessId, userId, paid);
-  assert.match(page("money-out", paid), /data-watermark[^>]*>.*VOID/s);
+  assert.match(page("money-out", paid), /data-watermark[^>]*>.*CANCELLED/s);
 
   // Nothing is chosen for one of them: the look is the Payment and Receipt default.
   assert.throws(() => templates.changeDocumentTemplate(businessId, userId, "money-out", paid, templates.BUILTIN_TEMPLATE_ID), /default template/);

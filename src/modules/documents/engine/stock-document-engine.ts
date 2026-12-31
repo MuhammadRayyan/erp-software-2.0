@@ -1,4 +1,5 @@
 import { assertHasLines } from "@/modules/documents/document-lines";
+import { chosenVoidDay, onDayText, type VoidDay } from "@/modules/accounting/services/void-day-service";
 import { keepVersion } from "@/modules/history/history-service";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -20,6 +21,7 @@ import {
 import type { InventoryDocumentIntent, InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
 import { blankLocationId } from "@/modules/inventory/inventory-location-service";
 import { itemsThatMove } from "@/modules/inventory/stock-items";
+import { settleStock } from "@/modules/inventory/stock-settling";
 import { deleteSourceMovements, insertInventoryMovement } from "@/modules/inventory/inventory-valuation";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { markDocumentImagesUsed } from "@/modules/document-images/document-image-service";
@@ -99,6 +101,8 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   validateSources: (sqlite: Sqlite, data: Data, lines: Line[], documentId?: string) => void;
   /** Re-values lines before posting (goods receipts costed from a purchase invoice). */
   valueLines?: (sqlite: Sqlite, lines: Line[], data: Data, documentId?: string) => Line[];
+  /** The items that move stock although they are not tracked. */
+  dueInStock?: (sqlite: Sqlite, data: Data) => readonly string[];
   /** The lines with goods that move no stock all the same (their ids). */
   staysOut?: (sqlite: Sqlite, lines: readonly StockLine<Line>[], data: Data, documentId?: string) => ReadonlySet<string>;
   /** Reads what a re-post needs to know about the posted version. */
@@ -114,8 +118,9 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   /** Extra check per line before its reversing movement is written. */
   beforeVoidLine?: (sqlite: Sqlite, line: VoidLine, locationId: string) => void;
   /** Runs after the reversing movements (e.g. reverse the journal). */
-  afterVoidMovements?: (sqlite: Sqlite, header: VoidHeader & { id: string }) => void;
-  /** Runs last when a posted document's stock was posted again or taken back; `invoiceIds`: the invoices it is and was on. */
+  /** `day`: when it leaves the books, the same as its stock. */
+  afterVoidMovements?: (sqlite: Sqlite, header: VoidHeader & { id: string }, day: VoidDay) => void;
+  /** Runs last when a document was posted, posted again or taken back, also one on paper only; `invoiceIds`: the invoices it is and was on. */
   afterStockChanged?: (sqlite: Sqlite, invoiceIds: readonly string[]) => void;
   /** Runs after that whenever stock moved (the first time too), or went to another invoice or order; `links`: those it is and was on. */
   afterGoodsMoved?: (sqlite: Sqlite, actor: { businessId: string; userId: string }, links: { invoiceIds: readonly (string | null)[]; orderIds: readonly (string | null)[] }) => void;
@@ -232,7 +237,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     const enteredLines = prepareStockLines(config, sqlite, data, documentId);
     config.validateSources(sqlite, data, enteredLines, documentId);
     const lines = config.valueLines ? config.valueLines(sqlite, enteredLines, data, documentId) : enteredLines;
-    const moving = data.updatesStock ? itemsThatMove(sqlite, lines.map((line) => line.itemId), { type: config.sourceType, id }) : null;
+    const moving = data.updatesStock ? itemsThatMove(sqlite, lines.map((line) => line.itemId), { type: config.sourceType, id }, config.dueInStock?.(sqlite, data)) : null;
     const goodsLines = lines.filter((line): line is StockLine<Line> => Boolean(line.itemId && moving?.has(line.itemId)));
     const out = goodsLines.length ? config.staysOut?.(sqlite, goodsLines, data, documentId) : undefined;
     const stockLines = out?.size ? goodsLines.filter((line) => !out.has(line.id)) : goodsLines;
@@ -250,7 +255,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
         | { number: string; document_status: InventoryDocumentStatus; date: string }
         | undefined;
       if (!current) throw new Error(`${config.label} not found.`);
-      if (current.document_status === "void") throw new Error(`A void ${config.label} cannot be edited.`);
+      if (current.document_status === "void") throw new Error(`A cancelled ${config.label} cannot be edited.`);
       assertUnchanged(sqlite, config.table, documentId, data.version, config.label.toLowerCase());
       keepVersion(sqlite, { type: config.sourceType, id: documentId, action: "edited", userId });
       number = current.number;
@@ -296,6 +301,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
     const { invoiceId: previousInvoiceId, orderId: previousOrderId } = documentId ? linksOf(sqlite, config, documentId) : { invoiceId: null, orderId: null };
     if (header.customer_id) addCustomerToProjects(sqlite, businessId, userId, header.customer_id as string, [data.projectId, ...data.lines.map((line) => line.projectId)], { module: config.scope, id: documentId });
     markDocumentImagesUsed(sqlite, header.content_sections as string | null);
+    const itemsBefore = sqlite.prepare(`SELECT DISTINCT item_id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ? AND item_id IS NOT NULL`).pluck().all(id) as string[];
     const oldLineIds = (sqlite.prepare(`SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(id) as { id: string }[]).map((row) => row.id);
     if (documentId) {
       updateRow(sqlite, config.table, documentId, { ...header, updated_at: now });
@@ -328,10 +334,11 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       if (!kept) config.post(sqlite, posting, stockLines, wasPosted);
       else moveToProjects(config, sqlite, posting, kept);
       sqlite.prepare(`UPDATE ${config.table} SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?`).run(now, id);
-      if (wasPosted && !kept) config.afterStockChanged?.(sqlite, [...new Set([previousInvoiceId, invoiceId])].filter((value): value is string => Boolean(value)));
+      if (!kept) config.afterStockChanged?.(sqlite, [...new Set([previousInvoiceId, invoiceId])].filter((value): value is string => Boolean(value)));
       if (kept ? previousInvoiceId !== invoiceId || previousOrderId !== orderId : stockLines.length || movedStock) {
         config.afterGoodsMoved?.(sqlite, { businessId, userId }, { invoiceIds: [previousInvoiceId, invoiceId], orderIds: [previousOrderId, orderId] });
       }
+      settleStock(sqlite, { businessId, userId }, { itemIds: [...itemsBefore, ...lines.map((line) => line.itemId)], ...(side === PURCHASE_FULFILMENT ? { received: true, billIds: [previousInvoiceId, invoiceId], orderIds: [previousOrderId, orderId] } : {}) });
     }
     const action = shouldPost && !wasPosted ? "posted" : documentId ? "updated" : "created";
     logStockDocument(config, businessId, userId, sqlite, id, number, action, action === "posted" ? "Posted" : wasPosted ? "Updated posted" : documentId ? "Updated draft" : "Created draft");
@@ -363,11 +370,11 @@ function moveToProjects<Data extends StockInput, Line extends StockLineBase, Sta
 function logStockDocument(
   config: Pick<StockDocumentConfig<never, never, never>, "sourceType" | "lockLabel">,
   businessId: string, userId: string, sqlite: Sqlite, id: string, number: string,
-  action: "created" | "updated" | "posted" | "voided" | "deleted", verb: string,
+  action: "created" | "updated" | "posted" | "voided" | "deleted", verb: string, more = "",
 ) {
   recordActivity(businessId, {
     userId, action, entityType: config.sourceType, entityId: id, entityNumber: number,
-    summary: `${verb} ${config.lockLabel.toLowerCase()} ${number}`, sqlite,
+    summary: `${verb} ${config.lockLabel.toLowerCase()} ${number}${more}`, sqlite,
   });
 }
 
@@ -399,12 +406,13 @@ function assertUsableLocation(sqlite: Sqlite, locationId: string, current?: { ta
   if (!location) throw new Error("Choose an active inventory location.");
 }
 
-/** Reverses a posted document's movements and marks it void. Requires delete on its scope. */
+/** Reverses a posted document's movements and marks it void, stock and books on the same `day` (void-day-service.ts). Requires delete on its scope. */
 export function voidStockDocument<Data extends StockInput, Line extends StockLineBase, State>(
   config: StockDocumentConfig<Data, Line, State>,
   businessId: string,
   userId: string,
   documentId: string,
+  options: { day?: string } = {},
 ) {
   assertMutationPermission(businessId, userId, config.scope, "delete");
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -415,11 +423,10 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
       .prepare(`SELECT ${config.numberColumn} AS number, date, location_id, updates_stock, project_id, document_status FROM ${config.table} WHERE id = ?`)
       .get(documentId) as VoidHeader | undefined;
     if (!header) throw new Error(`${config.label} not found.`);
-    if (header.document_status !== "posted") throw new Error(`Only a posted ${config.label} can be voided.`);
+    if (header.document_status !== "posted") throw new Error(`Only a posted ${config.label} can be cancelled.`);
     keepVersion(sqlite, { type: config.sourceType, id: documentId, action: "voided", userId });
-    if (hasMovedStock(sqlite, config.sourceType, documentId)) {
-      assertDateNotLocked(sqlite, header.date, `${config.lockLabel} void`);
-    }
+    // A paper that moved nothing is in no month.
+    const day = hasMovedStock(sqlite, config.sourceType, documentId) ? chosenVoidDay(sqlite, { type: config.sourceType, id: documentId, date: header.date }, options.day) : null;
     assertInventorySourceIsLatest(sqlite, config.sourceType, documentId, "void");
 
     const lines = sqlite.prepare(`
@@ -441,7 +448,7 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
     for (const line of moved) {
       config.beforeVoidLine?.(sqlite, line, locationId!);
       insertInventoryMovement(sqlite, {
-        date: header.date,
+        date: day?.day ?? header.date,
         itemId: line.item_id,
         locationId: locationId!,
         movementType: config.movementType,
@@ -452,18 +459,20 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
         sourceId: documentId,
         sourceLineId: line.id,
         projectId: line.project_id ?? header.project_id,
-        description: `Void ${header.number}`,
+        description: `Cancel ${header.number}`,
         createdAt: now,
       });
     }
-    config.afterVoidMovements?.(sqlite, { ...header, id: documentId });
+    if (day) config.afterVoidMovements?.(sqlite, { ...header, id: documentId }, day);
     sqlite.prepare(`UPDATE ${config.table} SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?`).run(now, now, documentId);
+    const { invoiceId, orderId } = linksOf(sqlite, config, documentId);
+    // Also when it was on paper only: the bill's other receipts have more of the bill now.
+    if (invoiceId) config.afterStockChanged?.(sqlite, [invoiceId]);
     if (moved.length) {
-      const { invoiceId, orderId } = linksOf(sqlite, config, documentId);
-      if (invoiceId) config.afterStockChanged?.(sqlite, [invoiceId]);
       config.afterGoodsMoved?.(sqlite, { businessId, userId }, { invoiceIds: [invoiceId], orderIds: [orderId] });
     }
-    logStockDocument(config, businessId, userId, sqlite, documentId, header.number, "voided", "Voided");
+    settleStock(sqlite, { businessId, userId }, { itemIds: lines.map((line) => line.item_id), ...(config.sourceType === "goods_receipt" ? { received: true, billIds: [invoiceId], orderIds: [orderId] } : {}) });
+    logStockDocument(config, businessId, userId, sqlite, documentId, header.number, "voided", "Cancelled", day ? onDayText(day) : "");
   }).immediate();
 }
 

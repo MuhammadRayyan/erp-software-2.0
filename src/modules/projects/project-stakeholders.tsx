@@ -129,7 +129,7 @@ export function ProjectStakeholders({
                 <th className="text-right!">Share %</th>
                 {showAmounts && <th className="text-right!">Invoiced</th>}
                 {showAmounts && <th className="text-right!">Collected</th>}
-                {showAmounts && <th className="text-right!">Outstanding</th>}
+                {showAmounts && <th className="text-right!">Owes you</th>}
                 <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>

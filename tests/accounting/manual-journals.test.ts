@@ -289,7 +289,7 @@ test("void takes the entry out; a void entry can't be edited or voided again", (
   assert.equal(status(id), "void");
   assert.equal(ledger(id, "manual_journal"), undefined);
   assert.throws(() => J.voidManualJournal(b, owner, id), /Only a posted/);
-  assert.throws(() => save(pair("1"), "post", {}, id), /void journal entry cannot be edited/);
+  assert.throws(() => save(pair("1"), "post", {}, id), /cancelled journal entry cannot be edited/);
   assert.throws(() => J.postManualJournal(b, owner, id), /Only a draft/);
   assert.equal(findRecodableLines(b, owner, { sourceType: "manual_journal" }).some((line) => line.sourceId === id), false);
   assert.equal(listDocumentJournals(b, owner, [{ type: "manual_journal", id }]).length, 0, "nothing of it is left in the books");
@@ -323,7 +323,7 @@ test("the financial lock date closes a period; the VAT lock does not concern the
   assert.throws(() => J.postManualJournal(b, owner, draft), /Books are closed/);
   assert.throws(() => save(pair("1"), "post", { date: "2025-07-01" }, inPeriod), /Books are closed/, "moving it out");
   assert.throws(() => save(pair("1"), "post", { date: old }, open), /Books are closed/, "moving one in");
-  assert.throws(() => J.voidManualJournal(b, owner, inPeriod), /Books are closed/);
+  assert.throws(() => J.voidManualJournal(b, owner, inPeriod, { day: old }), /Books are closed/);
   setFinancialLockDate(b, owner, null);
   J.deleteManualJournal(b, owner, draft);
 });

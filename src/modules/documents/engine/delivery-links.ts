@@ -9,6 +9,7 @@ import { hasActionPermission } from "@/core/permissions/permissions";
 import { deliveryWords, canBeInvoiced, logDeliveries, logOnInvoice, putOnInvoice, takeOffInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { listInvoiceNotes, notesCancelling, PURCHASE_NOTES, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { settleStock } from "@/modules/inventory/stock-settling";
 import { settleDebitedGoods } from "@/modules/accounting/services/debit-note-posting-service";
 import { costAddedReceipts, GOODS_AS_COST } from "@/modules/inventory/goods-receipt-service";
 import { buildLikePattern } from "@/modules/shared/list-query-helpers";
@@ -47,7 +48,7 @@ function loadInvoice(sqlite: Sqlite, kind: DeliveryLinkKind, invoiceId: string, 
       si.document_status AS status, si.total_minor AS totalMinor
     FROM ${o.invoices} si LEFT JOIN ${o.orders} o ON o.id = si.${o.invoiceOrder} WHERE si.id = ?`).get(invoiceId) as (LinkInvoice & { totalMinor: number }) | undefined;
   if (!invoice) throw new Error(`This ${words.invoice} was not found.`);
-  if (invoice.status === "void") throw new Error(`This ${words.invoice} is void.`);
+  if (invoice.status === "void") throw new Error(`This ${words.invoice} is cancelled.`);
   if (invoice.status === "pending_approval") throw new Error(`This ${words.invoice} is waiting for approval. Change its ${words.label}s once it is approved.`);
   if (adding && invoice.status === "posted") {
     const [cancelledBy] = notesCancelling(listInvoiceNotes(sqlite, notes, invoiceId), invoice.totalMinor);
@@ -111,6 +112,8 @@ export function listReceiptsLeftOff(businessId: string, userId: string, billId: 
   });
 }
 
+const itemsOnBill = (sqlite: Sqlite, billId: string) => sqlite.prepare("SELECT DISTINCT item_id FROM purchase_invoice_lines WHERE purchase_invoice_id = ? AND item_id IS NOT NULL").pluck().all(billId) as string[];
+
 /** Puts posted deliveries on the invoice, all of them or none. Asks the rights editing the invoice asks (a posted one: "post" too), and to see the deliveries. */
 export function addDeliveriesToInvoice(businessId: string, userId: string, kind: DeliveryLinkKind, invoiceId: string, deliveryIds: readonly string[]) {
   const { side, module, scope } = KINDS[kind];
@@ -138,6 +141,7 @@ export function addDeliveriesToInvoice(businessId: string, userId: string, kind:
       revaluations = costAddedReceipts(sqlite, invoiceId, ids);
       const asCost = revaluations.find((entry) => entry.kept === GOODS_AS_COST);
       if (asCost) throw new Error(`${words.title} ${asCost.number} can't be added: its stock can't take the cost on this ${words.invoice}, because ${asCost.kept}.`);
+      settleStock(sqlite, { businessId, userId }, { received: true, billIds: [invoiceId], itemIds: itemsOnBill(sqlite, invoiceId) });
       settleDebitedGoods(sqlite, { businessId, userId }, { billIds: [invoiceId] });
     }
   }).immediate();
@@ -159,6 +163,10 @@ export function removeDeliveryFromInvoice(businessId: string, userId: string, ki
     invoice = loadInvoice(sqlite, kind, invoiceId, false);
     if (invoice.status === "posted") assertMutationPermission(businessId, userId, module, "post");
     removed = takeOffInvoice(sqlite, side, deliveryId, invoiceId);
+    if (kind === "goods-receipt" && invoice.status === "posted") {
+      settleStock(sqlite, { businessId, userId }, { received: true, billIds: [invoiceId], itemIds: itemsOnBill(sqlite, invoiceId) });
+      settleDebitedGoods(sqlite, { businessId, userId }, { billIds: [invoiceId] });
+    }
   }).immediate();
 
   logOnInvoice(businessId, userId, side, invoiceId, "removed", [removed.number]);

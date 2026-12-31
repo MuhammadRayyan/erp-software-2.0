@@ -294,7 +294,8 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
     await expect(page.getByRole('heading', { name: 'Record payment' })).toBeVisible({ timeout: 15000 });
     await page.getByRole('button', { name: /post payment/i }).click();
     await page.waitForURL((url) => !url.pathname.includes('/payments/new'), { timeout: 15000 });
-    await expect(page.getByRole('heading', { name: /^Payment to |PI-\d+/ })).toBeVisible({ timeout: 15000 });
+    // Back on the bill, called by the supplier's number, or on the payment.
+    await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^(Payment to |SUPP-INV-${ts}$)`) })).toBeVisible({ timeout: 15000 });
 
     // Verify Payment allocation in DB
     const paymentDb = getFreshDb();
@@ -366,7 +367,7 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
     const nameField = page.getByLabel(/customer name/i).first();
     const emailField = page.getByLabel(/email/i).first();
     await emailField.fill('not-an-email');
-    await page.getByRole('button', { name: 'Save customer' }).click();
+    await page.getByRole('button', { name: "Save", exact: true }).click();
     await expect(page.locator('text=Enter a customer name')).toBeVisible();
     await expect(page.locator('text=Enter a valid email')).toBeVisible();
 

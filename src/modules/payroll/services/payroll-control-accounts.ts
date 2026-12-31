@@ -85,6 +85,6 @@ export function afterOldEntryVoided(sqlite: Database.Database, taken: readonly {
   for (const { accountId, open } of sqlite.prepare(`
     SELECT a.account_id AS accountId, SUM(a.amount_minor - ${advanceRecoveredSql("a")}) AS open FROM employee_advances a WHERE a.document_status = 'posted' GROUP BY a.account_id
   `).all() as { accountId: string; open: number }[]) {
-    if ((changed.get(accountId) ?? 0) > 0 && -creditBalance(sqlite, accountId) < open) throw new Error("This entry booked money that is now an advance under HR & payroll > Advances. Void that advance first.");
+    if ((changed.get(accountId) ?? 0) > 0 && -creditBalance(sqlite, accountId) < open) throw new Error("This entry booked money that is now an advance under HR & payroll > Advances. Cancel that advance first.");
   }
 }

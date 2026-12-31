@@ -28,8 +28,8 @@ export async function postDeliveryNoteAction(businessId: string, deliveryId: str
   return stockDocumentCommandAction(target(businessId), businessId, deliveryId, "post", (userId) => postDraftDeliveryNote(businessId, userId, deliveryId));
 }
 
-export async function voidDeliveryNoteAction(businessId: string, deliveryId: string) {
-  return stockDocumentCommandAction(target(businessId), businessId, deliveryId, "void", (userId) => voidDeliveryNote(businessId, userId, deliveryId));
+export async function voidDeliveryNoteAction(businessId: string, deliveryId: string, day?: string) {
+  return stockDocumentCommandAction(target(businessId), businessId, deliveryId, "void", (userId) => voidDeliveryNote(businessId, userId, deliveryId, { day }));
 }
 
 export async function deleteDeliveryNoteAction(businessId: string, deliveryId: string) {

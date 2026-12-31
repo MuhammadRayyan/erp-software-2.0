@@ -25,15 +25,15 @@ export function PaidTooMuchNotice({ businessId, currency, entries, onVoided, cla
   if (!entries.length) return null;
   const money = (minor: number) => formatMoney(minor, currency);
   const base = `/b/${businessId}/payroll/payslips`;
-  const askToVoid = ({ payslipId, number, days, voidHold }: PaidTooMuch) => ask(voidHold ? { title: `${number} can't be voided now`, description: voidHold.reason, tone: "warning" } : {
-    title: `Void ${number}?`,
+  const askToVoid = ({ payslipId, number, days, voidHold }: PaidTooMuch) => ask(voidHold ? { title: `${number} can't be cancelled now`, description: voidHold.reason, tone: "warning" } : {
+    title: `Cancel ${number}?`,
     description: `It no longer counts, and any advance it deducted is owed again.${days > 0 ? " The month is then worked out again, up to the last working day." : ""} This can't be undone.`,
-    confirmLabel: "Void",
+    confirmLabel: "Cancel",
     tone: "danger",
     onConfirm: async () => {
       const result = await saveAnswer(voidPayslipAction(businessId, payslipId));
       if (result.error) throw new Error(result.error);
-      toast.success(`${number} voided`);
+      toast.success(`${number} cancelled`);
       router.refresh();
       onVoided?.();
     },
@@ -45,7 +45,7 @@ export function PaidTooMuchNotice({ businessId, currency, entries, onVoided, cla
           {entries.map((entry) => (
             <li key={entry.payslipId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <span className="min-w-0">{paidTooMuchText(entry, money)}</span>
-              {!entry.isPaid ? <Button type="button" permission="delete" variant="secondary" size="sm" onClick={() => askToVoid(entry)}>Void {entry.number}</Button>
+              {!entry.isPaid ? <Button type="button" permission="delete" variant="secondary" size="sm" onClick={() => askToVoid(entry)}>Cancel {entry.number}</Button>
                 : entry.dueMinor > 0 ? <Button permission={["edit", "post"]} variant="secondary" size="sm" asChild><DetourLink href={`${base}/${entry.payslipId}/edit`}>Edit {entry.number}</DetourLink></Button>
                   : <Button variant="secondary" size="sm" asChild><Link href={`${base}/${entry.payslipId}`}>Open {entry.number}</Link></Button>}
             </li>

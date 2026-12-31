@@ -7,11 +7,11 @@ import { getBusinessDb } from "@/core/db/business";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postedDeliveries, shareSourceLines } from "@/modules/documents/engine/delivery-shares";
-import { PURCHASE_FULFILMENT, SALES_FULFILMENT, type FulfilmentSide } from "@/modules/documents/engine/order-fulfilment";
+import { SALES_FULFILMENT, type FulfilmentSide } from "@/modules/documents/engine/order-fulfilment";
 import { debitNoteStockBlock, liveCopyOf } from "@/modules/documents/engine/invoice-notes";
 import { countedInvoiceWhere, notFullyCredited } from "@/modules/documents/engine/order-invoicing";
 import { goodsMicrosSql } from "@/modules/documents/line-part";
-import { goodsInvoiced, lineMatchKey, shareMinor, type EarlierGoods } from "@/modules/documents/engine/order-invoicing-math";
+import { lineMatchKey, shareMinor, type EarlierGoods } from "@/modules/documents/engine/order-invoicing-math";
 
 /**
  * An invoice's delivery notes (a bill's goods receipts) when the invoice is
@@ -64,8 +64,8 @@ export function deliveryEditLock(sqlite: Sqlite, side: FulfilmentSide, invoiceId
       WHERE si.id = ? AND ${holdsInvoice(side)}
       ORDER BY made_first, d.date, d.created_at, d.rowid LIMIT 1`).get(invoiceId) as { number: string; made_first: number } | undefined;
   if (!row) return null;
-  if (side === SALES_FULFILMENT) return `${words.title} ${row.number} moved stock for this ${words.invoice}, so its items, their quantities and the sales order stay. To change those, void the ${words.label} first.`;
-  return `${words.title} ${row.number} moved stock for this ${words.invoice}. Only the due date, reference and wording can be changed. For the rest, ${row.made_first ? `make a corrected copy with ${REFUND_OR_CANCEL}` : `void the ${words.label} first`}.`;
+  if (side === SALES_FULFILMENT) return `${words.title} ${row.number} moved stock for this ${words.invoice}, so its items, their quantities and the sales order stay. To change those, cancel the ${words.label} first.`;
+  return `${words.title} ${row.number} moved stock for this ${words.invoice}. Only the due date, reference and wording can be changed. For the rest, ${row.made_first ? `make a corrected copy with ${REFUND_OR_CANCEL}` : `cancel the ${words.label} first`}.`;
 }
 
 /**
@@ -90,7 +90,7 @@ export function assertCanBeInvoiced(sqlite: Sqlite, side: FulfilmentSide, delive
     | undefined;
   if (!row) throw new Error(`${words.title} not found.`);
   if (row.status === "draft") throw new Error(`Post ${words.label} ${row.number} first.`);
-  if (row.status === "void") throw new Error(`${words.title} ${row.number} is void.`);
+  if (row.status === "void") throw new Error(`${words.title} ${row.number} is cancelled.`);
   if (!row.free) {
     const copy = liveCopyOf(sqlite, side.order, row.invoiceId!);
     const freed = copy ? ""
@@ -113,7 +113,7 @@ export function cancelledInvoiceOf(sqlite: Sqlite, side: FulfilmentSide, deliver
     WHERE d.id = ? AND d.document_status <> 'void' AND si.document_status = 'posted' AND NOT ${notFullyCredited(order)}`).pluck().get(deliveryId) as string | undefined;
   if (!invoiceId || liveCopyOf(sqlite, order, invoiceId)) return null;
   const canCopy = side.documents !== "goods_receipts" || !debitNoteStockBlock(sqlite, invoiceId);
-  return { canCopy, advice: `To invoice these goods again, ${canCopy ? "make a corrected copy of it" : `void its debit note, then use ${REFUND_OR_CANCEL} on it`}.` };
+  return { canCopy, advice: `To invoice these goods again, ${canCopy ? "make a corrected copy of it" : `cancel its debit note, then use ${REFUND_OR_CANCEL} on it`}.` };
 }
 
 /** A delivery note's form holds its invoice and order: one that is open must not put the old ones back (`assertUnchanged`). */
@@ -226,14 +226,6 @@ export function suppliedOnInvoice(sqlite: Sqlite, side: FulfilmentSide, invoiceI
   return done;
 }
 
-/** The items of a bill's order that its other bills invoiced in advance: this bill's price is then not the whole price of those goods. */
-export function itemsBilledAhead(sqlite: Sqlite, orderId: string | null, billId: string): Set<string> {
-  if (!orderId) return new Set();
-  const lines = orderGoods(sqlite, PURCHASE_FULFILMENT, orderId);
-  const invoiced = goodsInvoiced(lines, earlierGoodsOnOrder(sqlite, PURCHASE_FULFILMENT, orderId, billId));
-  return new Set(lines.flatMap((line) => (line.itemId && (invoiced.get(line.key)?.aheadMinor ?? 0) > 0 ? [line.itemId] : [])));
-}
-
 /** The bill a receipt is on, unless the receipt was made from it. */
 export function billMadeFromReceipt(sqlite: Sqlite, receiptId: string) {
   return sqlite.prepare(`SELECT si.id, COALESCE(d.purchase_order_id, si.purchase_order_id) AS orderId FROM goods_receipts d
@@ -252,7 +244,7 @@ export function deliveryVoidBlock(sqlite: Sqlite, side: FulfilmentSide, invoiceI
       WHERE si.id = ? AND d.document_status <> 'void' AND NOT ${MADE_FIRST} AND ${movedStock(side)} ORDER BY d.date, d.created_at, d.rowid LIMIT 1`).pluck().get(invoiceId) as string | undefined;
   if (!number) return null;
   const reason = `${words.title} ${number} moved stock for this ${words.invoice}.`;
-  return { reason, message: `${reason} Void the ${words.label} first.` };
+  return { reason, message: `${reason} Cancel the ${words.label} first.` };
 }
 
 export type InvoiceDelivery = { id: string; number: string; date: string; status: string; /** It can be taken off the invoice. */ removable: boolean };
@@ -272,11 +264,11 @@ export function takeOffInvoice(sqlite: Sqlite, side: FulfilmentSide, deliveryId:
   const row = sqlite.prepare(`SELECT d.${side.documentNumber} AS number, d.document_status AS status, ${holdsInvoice(side)} AS held, ${MADE_FIRST} AS madeFirst
     FROM ${side.documents} d INNER JOIN ${side.order.invoices} si ON si.id = d.${side.documentInvoice} WHERE d.id = ? AND si.id = ?`).get(deliveryId, invoiceId) as { number: string; status: string; held: number; madeFirst: number } | undefined;
   if (!row) throw new Error(`This ${words.label} is no longer on this ${words.invoice}.`);
-  if (row.status === "void") throw new Error(`${words.title} ${row.number} is void.`);
+  if (row.status === "void") throw new Error(`${words.title} ${row.number} is cancelled.`);
   if (row.held) {
     throw new Error(row.madeFirst
       ? `${words.title} ${row.number} took its stock cost from this ${words.invoice}, so it stays on it. Use ${REFUND_OR_CANCEL} on the ${words.invoice} to free it.`
-      : `${words.title} ${row.number} moved stock for this ${words.invoice}, so it stays on it. Void the ${words.label} instead.`);
+      : `${words.title} ${row.number} moved stock for this ${words.invoice}, so it stays on it. Cancel the ${words.label} instead.`);
   }
   sqlite.prepare(`UPDATE ${side.documentLines} SET ${side.documentInvoiceLine} = NULL WHERE ${side.documentLineParent} = ?`).run(deliveryId);
   sqlite.prepare(`UPDATE ${side.documents} SET ${CHANGED}, ${side.documentInvoice} = NULL WHERE id = ?`).run(deliveryId);

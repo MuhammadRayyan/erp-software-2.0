@@ -142,7 +142,7 @@ test("one refund pays back an overpayment and a credit note: a line for each, on
   assert.throws(() => receipts.voidReceipt(b, u, receipt.id), /Delete the refund first/);
   refunds.voidRefund(b, u, "customer", created.id);
   assert.deepEqual([left("customer", "payment", receipt.id), left("customer", "note", note), balance(main.ledger) - before], [20_000, 12_000, 0]);
-  assert.match(summaries(note).at(-1)!, /^Voided refund PAY-\d+ \(AED 100\.50\)/);
+  assert.match(summaries(note).at(-1)!, /^Cancelled refund PAY-\d+ \(AED 100\.50\)/);
   assert.throws(() => refunds.voidRefund(b, u, "customer", created.id), /Only a posted refund/);
 });
 
@@ -163,7 +163,7 @@ test("what a refund refuses, and nothing is left behind", () => {
     [[mine], { amount: "49.99" }, /must be the AED 50\.00 taken from the credits/],
     [[mine], { date: "2026-03-09" }, /cannot be dated before REC-/],
     [[mine], { bankAccountId: dollars.ledger }, /USD bank account can only refund in USD/],
-    [[mine], { bankAccountId: income }, /Choose a bank or cash account from Accounts/],
+    [[mine], { bankAccountId: income }, /Choose an account from Bank & cash/],
     [[mine], { partyId: other }, /belongs to another customer/],
     [[from("payment", receipt.id, "0.00")], {}, /greater than zero|Enter/],
     [[from("payment", receipt.id, "-5.00")], {}, /./],
@@ -252,7 +252,7 @@ test("a posted refund is edited like a receipt: reversed on its own date and pos
   assert.throws(() => refunds.updateRefund(b, u, "customer", id, { ...changed, version: undefined, amount: undefined, lines: [from("payment", two.id, "80.01")] }), /Only AED 80\.00/);
   assert.deepEqual([left("customer", "payment", one.id), left("customer", "payment", two.id)], [10_000, 0]);
   refunds.voidRefund(b, u, "customer", id);
-  assert.throws(() => refunds.updateRefund(b, u, "customer", id, changed), /void refund cannot be edited/);
+  assert.throws(() => refunds.updateRefund(b, u, "customer", id, changed), /cancelled refund cannot be edited/);
 
   const abroad = pays(who, "50.00", [], usd("3.600000"));
   const kept = refund("customer", [from("payment", abroad.id, "20.00")], usd("3.672500"));
@@ -389,7 +389,7 @@ test("closed periods: neither posting, editing nor voiding a refund reaches into
   const { id } = refund("customer", [from("payment", receipt.id, "10.00")], { date: "2026-01-06" });
   setFinancialLockDate(b, u, "2026-01-31");
   const edit = (date: string) => () => refunds.updateRefund(b, u, "customer", id, { date, bankAccountId: main.ledger, lines: [from("payment", receipt.id, "11.00")] });
-  for (const attempt of [() => refund("customer", [from("payment", receipt.id, "1.00")], { date: "2026-01-07" }), edit(LATER), () => refunds.voidRefund(b, u, "customer", id)]) assert.throws(attempt, /Books are closed/);
+  for (const attempt of [() => refund("customer", [from("payment", receipt.id, "1.00")], { date: "2026-01-07" }), edit(LATER), () => refunds.voidRefund(b, u, "customer", id, { day: "2026-01-06" })]) assert.throws(attempt, /Books are closed/);
   setFinancialLockDate(b, u, null);
 });
 

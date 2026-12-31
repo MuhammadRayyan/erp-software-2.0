@@ -77,7 +77,7 @@ export function BatchDocumentActions<T extends { id: string }>({
         {voidAction && posted.length > 0 ? (
           <Button press permission="delete" type="button" variant="secondary" size="sm" disabled={pending}
             className="h-8 gap-1.5 text-xs text-danger hover:bg-danger/10" onClick={() => setConfirm("void")}>
-            {voidAction.deletes ? <Trash2 className="size-3.5" /> : <Ban className="size-3.5" />} {voidAction.deletes ? "Delete" : "Void"} ({posted.length})
+            {voidAction.deletes ? <Trash2 className="size-3.5" /> : <Ban className="size-3.5" />} {voidAction.deletes ? "Delete" : "Cancel"} ({posted.length})
           </Button>
         ) : null}
         {children}
@@ -87,14 +87,14 @@ export function BatchDocumentActions<T extends { id: string }>({
         <BatchConfirmModal
           open={confirm === "void"}
           onOpenChange={(open) => setConfirm(open ? "void" : null)}
-          title={`${voidAction.deletes ? "Delete" : "Void"} selected ${noun.many}`}
+          title={`${voidAction.deletes ? "Delete" : "Cancel"} selected ${noun.many}`}
           description={voidAction.description}
-          confirmLabel={`${voidAction.deletes ? "Delete" : "Void"} ${noun.many}`}
+          confirmLabel={`${voidAction.deletes ? "Delete" : "Cancel"} ${noun.many}`}
           confirmTone="danger"
           itemCount={posted.length}
           itemLabel={posted.length === 1 ? noun.one : noun.many}
           isPending={pending}
-          onConfirm={() => run(() => voidAction.action(ids(posted)), { noun, done: voidAction.deletes ? "Deleted" : "Voided", verb: voidAction.deletes ? "delete" : "void", onSuccess: finish })}
+          onConfirm={() => run(() => voidAction.action(ids(posted)), { noun, done: voidAction.deletes ? "Deleted" : "Cancelled", verb: voidAction.deletes ? "delete" : "cancel", onSuccess: finish })}
         />
       ) : null}
       {deleteDrafts ? (

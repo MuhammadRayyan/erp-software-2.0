@@ -7,6 +7,7 @@ export const NAV_CUSTOMIZATION_FORM_TYPE = "nav-customization" as const;
 export const APPROVAL_QUEUE_PATH = "/approvals";
 /** The same while e-invoicing is off. */
 export const EINVOICING_PATH = "/einvoicing";
+export const FX_REVALUATION_PATH = "/accounting/fx-revaluation";
 
 /** One sidebar group as saved: a default group (its key) or one the user made (`custom-…`, with its own name). */
 export interface NavLayoutGroup {
@@ -50,7 +51,7 @@ function navGroupKey(label: string | undefined) {
 }
 
 const DEFAULT_GROUPS = primaryNav.map((group) => ({
-  key: navGroupKey(group.label),
+  key: group.key ?? navGroupKey(group.label),
   label: group.label,
   items: group.items.map((item) => item.path),
 }));

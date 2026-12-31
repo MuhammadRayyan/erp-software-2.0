@@ -10,7 +10,7 @@ import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { ActiveFiltersRow, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { StatusBadge } from "@/components/status-badge";
+import { ActiveBadge } from "@/components/status-badge";
 import { TableTotalsBar } from "@/components/table-totals-bar";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
@@ -24,7 +24,7 @@ export type InventoryItemRow = {
   sku: string | null;
   name: string;
   unit_name: string;
-  item_type: string;
+  track_stock: number | boolean;
   sales_price_minor: number | null;
   purchase_price_minor: number | null;
   quantity_micros: number;
@@ -35,8 +35,8 @@ export type InventoryItemRow = {
   is_active: number | boolean;
 };
 
-/** A service, unless something of it is left in stock from before services were told apart. */
-const noStock = (item: InventoryItemRow) => item.item_type === "S" && Number(item.quantity_micros) === 0;
+/** Not tracked, and nothing of it left from before. */
+const noStock = (item: InventoryItemRow) => !item.track_stock && Number(item.quantity_micros) === 0;
 
 export function InventoryItemTable({
   businessId,
@@ -127,7 +127,7 @@ export function InventoryItemTable({
       },
       ...(costs ? [{
         accessorKey: "average_unit_cost_micros",
-        header: "Avg cost",
+        header: "Average cost",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: InventoryItemRow } }) => (
           <span className="money">{noStock(row.original) ? "—" : formatUnitCostMicros(Number(row.original.average_unit_cost_micros), currency)}</span>
@@ -161,7 +161,7 @@ export function InventoryItemTable({
         accessorKey: "is_active",
         header: "Status",
         cell: ({ row }: { row: { original: InventoryItemRow } }) => (
-          <StatusBadge status={row.original.is_active ? "active" : "inactive"} />
+          <ActiveBadge active={Boolean(row.original.is_active)} />
         ),
       },
       {

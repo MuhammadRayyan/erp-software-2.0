@@ -1,3 +1,4 @@
+import { startCurrency } from "@/modules/currency/rates";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { withMade } from "@/lib/way-back";
 import { VatQuestion } from "@/modules/tax/vat-question";
@@ -48,7 +49,7 @@ export default async function NewPurchaseQuotePage({
   const supplierId = suppliers.some((supplier) => supplier.isActive && supplier.id === query.supplierId) ? query.supplierId! : "";
   const defaultTax = defaultTaxCodeId(taxDefaults, today, suppliers.find((supplier) => supplier.id === supplierId));
   const documentCurrency =
-    suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode ?? access.business.currency;
+    startCurrency(currencySettings.currencies, suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode, access.business.currency);
 
   return (
     <div className="page-container">

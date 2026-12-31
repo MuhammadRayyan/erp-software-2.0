@@ -196,7 +196,7 @@ test("money and stock: each change is logged once, with what it was", () => {
     ["created", "bank_transaction", `Created draft bank transaction ${draft}: money out AED 105.00`],
     ["updated", "bank_transaction", `Updated draft bank transaction ${draft}: money out AED 90.00`],
     ["posted", "bank_transaction", `Posted bank transaction ${name}: money out AED 90.00`],
-    ["voided", "bank_transaction", `Voided bank transaction ${name}`],
+    ["voided", "bank_transaction", `Cancelled bank transaction ${name}`],
   ]);
   fails(() => banking.voidBankTransaction(businessId, userId, id), /Only a posted/);
   fails(() => banking.saveBankTransaction(businessId, userId, spend("10.00", { bankAccountId: randomUUID() }), "post"), /active bank account/);
@@ -222,7 +222,7 @@ test("money and stock: each change is logged once, with what it was", () => {
     deliveries.saveDeliveryNote(businessId, userId, note, "draft", posted);
     deliveries.voidDeliveryNote(businessId, userId, posted);
   });
-  assert.deepEqual(stock.map((entry) => entry.summary.replace(/ \S+$/, "")), ["Created draft delivery note", "Deleted draft delivery note", "Posted delivery note", "Updated posted delivery note", "Voided delivery note"]);
+  assert.deepEqual(stock.map((entry) => entry.summary.replace(/ \S+$/, "")), ["Created draft delivery note", "Deleted draft delivery note", "Posted delivery note", "Updated posted delivery note", "Cancelled delivery note"]);
   assert.deepEqual(stock.map((entry) => entry.entity_type), Array(5).fill("delivery_note"));
 });
 

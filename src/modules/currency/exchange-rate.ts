@@ -7,7 +7,7 @@ import { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
 import { businesses } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
-import { getBaseCurrency, getCurrency, listCurrencies } from "./currency";
+import { getBaseCurrency, getCurrency, listCurrencies, otherCurrenciesOn } from "./currency";
 import { validateExchangeRate, validateMinorUnit } from "./conversion";
 import { sqliteTableExists } from "@/core/db/migrations/schema-validation";
 import { isReferenced } from "@/core/db/references";
@@ -202,6 +202,25 @@ function logCurrency(businessId: string, userId: string, sqlite: Database.Databa
   recordActivity(businessId, { userId, action: "settings_changed", entityType: "currency", entityId: code, entityNumber: code, summary, details, sqlite });
 }
 
+/** `otherCurrenciesOn` for a page, asked once per request. */
+export const showsOtherCurrencies = cache((businessId: string, userId: string) => otherCurrenciesOn(getBusinessDb(businessId, userId).sqlite));
+
+/** Turns other currencies on or off. No record, rate or posting changes with it, either way. */
+export function setOtherCurrencies(businessId: string, userId: string, on: boolean) {
+  assertMutationPermission(businessId, userId, "settings", "edit");
+  const { sqlite, membership } = getBusinessDb(businessId, userId);
+  if (membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED: Only an administrator can do this.");
+  switchOtherCurrencies(sqlite, businessId, userId, on);
+}
+
+/** The same for an import that brings another currency in, whoever may do that import. */
+export function switchOtherCurrencies(sqlite: Database.Database, businessId: string, userId: string, on: boolean, why = "") {
+  const { changes } = sqlite.prepare("UPDATE business_currency_settings SET other_currencies = ?, updated_at = ? WHERE id = 'default' AND other_currencies <> ?").run(on ? 1 : 0, new Date().toISOString(), on ? 1 : 0);
+  if (!changes) return false;
+  recordActivity(businessId, { userId, action: "settings_changed", entityType: "currency", entityId: "other-currencies", summary: `Turned other currencies ${on ? "on" : "off"}${why}`, details: { on }, sqlite });
+  return true;
+}
+
 export function changeBaseCurrency(businessId: string, userId: string, nextCode: string) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const context = getBusinessDb(businessId, userId);
@@ -230,6 +249,7 @@ export const getCurrencySettings = cache((businessId: string, userId: string) =>
   };
   return {
     base: getBaseCurrency(context.sqlite),
+    otherCurrencies: otherCurrenciesOn(context.sqlite),
     currencies: listCurrencies(context.sqlite),
     listed: currencyList(),
     rates: context.sqlite.prepare(`

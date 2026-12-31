@@ -205,12 +205,13 @@ test.describe("switched on", () => {
     await expect(adminBell).toBeVisible();
     await expect(adminBell.locator("span")).toBeVisible();
     await adminBell.click();
-    const notifItem = page.getByRole("button", { name: new RegExp(pendingRow.invoice_number) });
+    // Not posted, it has no number of its own yet; the amount tells which one it is.
+    const notifItem = page.getByRole("button", { name: /Approval required: sales invoice.*submitted a sales invoice \(AED\s750\.00\) for approval/ });
     await expect(notifItem).toBeVisible();
     await notifItem.click();
 
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/approvals`));
-    const approvalRow = page.locator("table.data-table tbody tr", { hasText: pendingRow.invoice_number });
+    const approvalRow = page.locator("table.data-table tbody tr", { has: page.locator(`a[href*="${invoiceId}"]`) });
     await expect(approvalRow).toBeVisible();
     await approvalRow.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(page.getByText(/Submitter notified/i)).toBeVisible();
@@ -230,7 +231,10 @@ test.describe("switched on", () => {
     const makerBell = page.getByRole("button", { name: "Notifications", exact: true });
     await expect(makerBell.locator("span")).toBeVisible();
     await makerBell.click();
-    const decisionItem = page.getByRole("button", { name: new RegExp(`Approved.*${pendingRow.invoice_number}|${pendingRow.invoice_number}.*Approved`, "i") });
+    // Approved, it is called by the number that posting gave it.
+    const postedNumber = query<{ invoice_number: string }>("SELECT invoice_number FROM sales_invoices WHERE id = ?", invoiceId).invoice_number;
+    expect(postedNumber).toMatch(/^INV-/);
+    const decisionItem = page.getByRole("button", { name: new RegExp(`Approved: ${postedNumber} `) });
     await expect(decisionItem).toBeVisible();
     await decisionItem.click();
 
@@ -251,11 +255,10 @@ test.describe("switched on", () => {
     await saveDraftThen(page, "Submit for Approval");
     await expect(page).toHaveURL(/\/sales\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
     const rejInvoiceId = new URL(page.url()).pathname.split("/").pop()!;
-    const rejRow = query<{ invoice_number: string }>("SELECT invoice_number FROM sales_invoices WHERE id = ?", rejInvoiceId);
 
     await login(page, "admin");
     await page.goto(`/b/${f.businessId}/approvals`);
-    const rejApprovalRow = page.locator("table.data-table tbody tr", { hasText: rejRow.invoice_number });
+    const rejApprovalRow = page.locator("table.data-table tbody tr", { has: page.locator(`a[href*="${rejInvoiceId}"]`) });
     await expect(rejApprovalRow).toBeVisible();
     await rejApprovalRow.getByRole("button", { name: "Reject", exact: true }).click();
     const rejectModal = page.getByRole("dialog");
@@ -268,7 +271,7 @@ test.describe("switched on", () => {
     const makerRejBell = page.getByRole("button", { name: "Notifications", exact: true });
     await expect(makerRejBell.locator("span")).toBeVisible();
     await makerRejBell.click();
-    const rejNotifItem = page.getByRole("button", { name: new RegExp(`Rejected.*${rejRow.invoice_number}|${rejRow.invoice_number}.*Clarify delivery terms`, "i") });
+    const rejNotifItem = page.getByRole("button", { name: /Rejected: sales invoice.*returned your sales invoice to draft: Clarify delivery terms/ });
     await expect(rejNotifItem).toBeVisible();
     await rejNotifItem.click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/sales/invoices/${rejInvoiceId}`));
@@ -290,10 +293,9 @@ test.describe("switched on", () => {
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(/\/sales\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
     const batchDraftId = new URL(page.url()).pathname.split("/").pop()!;
-    const batchDraftNum = query<{ invoice_number: string }>("SELECT invoice_number FROM sales_invoices WHERE id = ?", batchDraftId).invoice_number;
 
     await page.goto(`/b/${f.businessId}/sales/invoices`);
-    const draftRow = page.locator("table.data-table tbody tr", { hasText: batchDraftNum });
+    const draftRow = page.locator("table.data-table tbody tr", { has: page.locator(`a[href*="${batchDraftId}"]`) });
     await expect(draftRow).toBeVisible();
     await draftRow.getByRole("checkbox").check();
     const batchBtn = page.getByRole("button", { name: /Submit for Approval \(1\)/i });

@@ -13,9 +13,8 @@ import { runBatch } from "@/modules/shared/batch";
 import { FieldInputError } from "@/lib/action-result";
 import { formatQuantityMicros } from "./inventory-format";
 import { averageUnitCostMicros } from "./inventory-valuation";
-import { REFUND_OR_CANCEL } from "@/lib/undo-words";
+import { openStock } from "./stock-settling";
 import { maySeeCosts } from "./item-costs";
-import { billedNotReceived } from "./billed-goods";
 import { stockItemSql } from "./stock-items";
 import { keepsStock } from "./stock-use";
 import { hasSeveralLocations } from "./inventory-location-service";
@@ -25,13 +24,13 @@ import { itemInvoiceLinesSupply, itemOrderLinesFulfilment, outstandingByItem, PU
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
-function validateAccounts(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], data: ReturnType<typeof inventoryItemInputSchema.parse>) {
+function validateAccounts(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], data: ReturnType<typeof inventoryItemInputSchema.parse>, tracked: boolean) {
   const rows = sqlite.prepare("SELECT id, type FROM accounts WHERE id IN (?, ?, ?) AND is_active = 1")
     .all(data.salesAccountId, data.inventoryAssetAccountId, data.costOfSalesAccountId) as { id: string; type: string }[];
   const byId = new Map(rows.map((row) => [row.id, row.type]));
   if (byId.get(data.salesAccountId) !== "income") throw new Error("Choose an active Income account for sales.");
-  // A service has no use for it, and its form doesn't show it.
-  if (data.itemType !== "S" && byId.get(data.inventoryAssetAccountId) !== "asset") throw new Error("Choose an active Asset account for inventory.");
+  // Without stock there is no use for it, and the form doesn't show it.
+  if (tracked && byId.get(data.inventoryAssetAccountId) !== "asset") throw new Error("Choose an active Asset account for inventory.");
   if (byId.get(data.costOfSalesAccountId) !== "expense") throw new Error("Choose an active Expense account for Cost of Sales.");
 }
 
@@ -91,15 +90,22 @@ export const listInventoryItemOptions = cache((businessId: string, userId: strin
     id: String(row.id), sku: row.sku as string | null, name: String(row.name), description: row.description as string | null, itemType: String(row.item_type), unitName: String(row.unit_name),
     salesPriceMinor: row.sales_price_minor as number | null, purchasePriceMinor: row.purchase_price_minor as number | null,
     salesAccountId: String(row.sales_account_id),
-    /** Where buying it goes: a service is never in stock (as `ITEM_PURCHASE_ACCOUNT_SQL`). */
-    purchaseAccountId: String(row.item_type === "S" ? row.cost_of_sales_account_id : row.inventory_asset_account_id),
+    trackStock: Boolean(row.track_stock),
+    /** Where buying it goes (as `ITEM_PURCHASE_ACCOUNT_SQL`). */
+    purchaseAccountId: String(row.track_stock ? row.inventory_asset_account_id : row.cost_of_sales_account_id),
   }));
 });
 
-/** Items whose stock can be adjusted: goods, and what is in stock from before services were told apart. */
+/** Items whose stock can be adjusted: those that are tracked, and what is left of others (`stockItemSql`). */
 export function listStockItemOptions(businessId: string, userId: string, usedIds?: readonly (string | null)[]) {
   const inStock = new Set(getBusinessDb(businessId, userId).sqlite.prepare(`SELECT i.id FROM inventory_items i WHERE ${stockItemSql("i")}`).pluck().all() as string[]);
   return listInventoryItemOptions(businessId, userId, usedIds).filter((item) => inStock.has(item.id) || usedIds?.includes(item.id));
+}
+
+/** The items a stock report filters on, inactive ones too, and the one chosen already. */
+export function listStockItems(businessId: string, userId: string, chosenId?: string) {
+  return getBusinessDb(businessId, userId).sqlite.prepare(`SELECT i.id, i.sku, i.name FROM inventory_items i WHERE ${stockItemSql("i")} OR i.id = ? ORDER BY i.name, i.sku`)
+    .all(chosenId ?? "") as { id: string; sku: string | null; name: string }[];
 }
 
 export function getInventoryItem(businessId: string, userId: string, itemId: string) {
@@ -160,7 +166,7 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
     /** Off: this person sees quantities only (`maySeeCosts`). */
     showsCosts: costs,
     /** Whether its page speaks of stock at all (`stock-use`). */
-    inStock: keepsStock(businessId, userId) && (item.item_type !== "S" || movements.length > 0),
+    inStock: keepsStock(businessId, userId) && (Boolean(item.track_stock) || totalQuantity !== 0),
     locations: locations.map((row) => ({ ...row, average_unit_cost_micros: averageUnitCostMicros(row.value_minor, row.quantity_micros) })),
     /** Whether the business has more than one location, so they are worth naming. */
     usesLocations: hasSeveralLocations(sqlite),
@@ -197,13 +203,16 @@ export function newInventoryItemInput(businessId: string, userId: string) {
   } satisfies InventoryItemInput;
 }
 
-/** Creates or updates an item. A new one can come with opening stock, posted in the same transaction (needs `post` as well). */
+/** Creates or updates an item. When its stock starts to be tracked it can come with opening stock, posted in the same transaction (needs `post` as well). */
 export function saveInventoryItem(businessId: string, userId: string, input: InventoryItemInput, itemId?: string) {
   assertSavePermission(businessId, userId, "inventory", itemId, "draft");
   const data = inventoryItemInputSchema.parse(input);
-  if (itemId && data.openingQuantity) throw new Error("Opening stock is for a new item. Use a stock adjustment instead.");
   const { sqlite } = getBusinessDb(businessId, userId);
-  validateAccounts(sqlite, data);
+  const wasTracked = Boolean(itemId && sqlite.prepare("SELECT track_stock FROM inventory_items WHERE id = ?").pluck().get(itemId));
+  // Not said (an import, a script): as it is, and on with opening stock.
+  const tracked = data.itemType !== "S" && (data.trackStock ?? (wasTracked || Boolean(data.openingQuantity)));
+  if (wasTracked && data.openingQuantity) throw new Error("The stock of this item is tracked already. Use a stock adjustment instead.");
+  validateAccounts(sqlite, data, tracked);
   const duplicate = sqlite.prepare("SELECT id FROM inventory_items WHERE sku = ? COLLATE NOCASE AND id <> ?")
     .get(data.sku || null, itemId ?? "") as { id: string } | undefined;
   if (data.sku && duplicate) throw new Error("SKU already exists.");
@@ -222,27 +231,26 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
         FROM inventory_items WHERE id = ?`).get(itemId) as { name: string; item_type: string; unit: string | null; quantity_micros: number } | undefined;
       if (!current) throw new Error("Inventory item not found.");
       assertUnchanged(sqlite, "inventory_items", itemId, data.version, "item");
-      if (data.itemType === "S" && current.item_type !== "S" && current.quantity_micros !== 0) {
-        throw new FieldInputError("itemType", `A service has no stock, but there are ${formatQuantityMicros(current.quantity_micros)} ${current.unit} of ${current.name}. Adjust the stock to 0 first.`);
+      const toService = data.itemType === "S" && current.item_type !== "S";
+      const field = toService ? "itemType" : "trackStock";
+      if ((toService || (wasTracked && !tracked)) && current.quantity_micros !== 0) {
+        throw new FieldInputError(field, `${toService ? "A service has no stock, but there" : "There"} are ${formatQuantityMicros(current.quantity_micros)} ${current.unit} of ${current.name}${toService ? "" : " in stock"}. Adjust the stock to 0 first.`);
       }
-      // Its cost waits on the inventory account; without stock it stays there anyway.
-      const billed = data.itemType === "S" && current.item_type !== "S" && keepsStock(businessId, userId) ? billedNotReceived(sqlite, itemId) : null;
-      if (billed) {
-        throw new FieldInputError("itemType", `${formatQuantityMicros(billed.leftMicros)} ${current.unit} of ${current.name} on purchase invoice ${billed.number} are still to receive. Receive them first. If they were never goods, use ${REFUND_OR_CANCEL} on that invoice, change the item, then post the copy.`);
-      }
+      const open = wasTracked && !tracked ? openStock(sqlite, itemId, { ...current, what: toService ? "goods" : "for stock" }) : null;
+      if (open) throw new FieldInputError(field, open);
       sqlite.prepare(`UPDATE inventory_items SET sku = ?, name = ?, description = ?, unit_id = ?, item_type = ?, hs_code = ?,
         service_accounting_code = ?, sales_price_minor = ?, purchase_price_minor = ?, sales_account_id = ?, inventory_asset_account_id = ?,
-        cost_of_sales_account_id = ?, is_active = ?, updated_at = ? WHERE id = ?`)
+        cost_of_sales_account_id = ?, is_active = ?, track_stock = ?, updated_at = ? WHERE id = ?`)
         .run(data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, data.serviceAccountingCode || null, price(data.salesPrice, "Sales price"),
           purchasePriceMinor, data.salesAccountId, data.inventoryAssetAccountId,
-          data.costOfSalesAccountId, data.isActive ? 1 : 0, now, itemId);
+          data.costOfSalesAccountId, data.isActive ? 1 : 0, tracked ? 1 : 0, now, itemId);
     } else {
       sqlite.prepare(`INSERT INTO inventory_items (id, sku, name, description, unit_id, item_type, hs_code, service_accounting_code, sales_price_minor,
         purchase_price_minor, sales_account_id, inventory_asset_account_id, cost_of_sales_account_id,
-        is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        is_active, track_stock, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, data.serviceAccountingCode || null, price(data.salesPrice, "Sales price"),
           purchasePriceMinor, data.salesAccountId, data.inventoryAssetAccountId,
-          data.costOfSalesAccountId, data.isActive ? 1 : 0, now, now);
+          data.costOfSalesAccountId, data.isActive ? 1 : 0, tracked ? 1 : 0, now, now);
     }
 
     recordActivity(businessId, {
@@ -251,8 +259,8 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
       entityType: "inventory_item",
       entityId: id,
       entityNumber: data.sku || data.name,
-      summary: `${itemId ? "Updated" : "Created"} inventory item "${data.name}"${data.sku ? ` (SKU: ${data.sku})` : ""}`,
-      details: { name: data.name, sku: data.sku || null, unitId, salesPrice: data.salesPrice, ...(costs ? { purchasePrice: data.purchasePrice } : {}) },
+      summary: `${itemId ? "Updated" : "Created"} inventory item "${data.name}"${data.sku ? ` (SKU: ${data.sku})` : ""}${itemId && wasTracked !== tracked ? `: Track stock ${tracked ? "on" : "off"}` : ""}`,
+      details: { name: data.name, sku: data.sku || null, unitId, salesPrice: data.salesPrice, ...(costs ? { purchasePrice: data.purchasePrice } : {}), trackStock: tracked },
       sqlite,
     });
 
@@ -298,6 +306,6 @@ export function inventoryItemToInput(item: Record<string, unknown>): InventoryIt
     unitId: String(item.unit_id ?? ""), itemType: (item.item_type as "G" | "S" | "B" | undefined) ?? "G", hsCode: (item.hs_code as string | null) ?? "", serviceAccountingCode: (item.service_accounting_code as string | null) ?? "", salesPrice: item.sales_price_minor == null ? "" : minorToInput(Number(item.sales_price_minor)),
     purchasePrice: item.purchase_price_minor == null ? "" : minorToInput(Number(item.purchase_price_minor)),
     salesAccountId: String(item.sales_account_id), inventoryAssetAccountId: String(item.inventory_asset_account_id),
-    costOfSalesAccountId: String(item.cost_of_sales_account_id), isActive: Boolean(item.is_active),
+    costOfSalesAccountId: String(item.cost_of_sales_account_id), isActive: Boolean(item.is_active), trackStock: Boolean(item.track_stock),
   };
 }

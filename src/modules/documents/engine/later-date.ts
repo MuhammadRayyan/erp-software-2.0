@@ -9,7 +9,7 @@ import { getBusinessDb } from "@/core/db/business";
  */
 const DATES = {
   sales_invoices: { date: "invoice_date", later: "due_date", dateField: "invoiceDate", field: "dueDate", text: "The due date is before the invoice date." },
-  purchase_invoices: { date: "invoice_date", later: "due_date", dateField: "invoiceDate", field: "dueDate", text: "The due date is before the invoice date." },
+  purchase_invoices: { date: "COALESCE(supplier_invoice_date, invoice_date)", later: "due_date", dateField: "invoiceDate", field: "dueDate", text: "The due date is before the invoice date." },
   sales_quotes: { date: "quote_date", later: "expiry_date", dateField: "date", field: "expectedDate", text: "Valid until is before the quote date." },
   purchase_quotes: { date: "quote_date", later: "expiry_date", dateField: "date", field: "expiryDate", text: "Valid until is before the quote date." },
   sales_proformas: { date: "proforma_date", later: "expiry_date", dateField: "date", field: "expectedDate", text: "Valid until is before the pro forma date." },

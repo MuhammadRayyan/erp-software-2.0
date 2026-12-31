@@ -1,3 +1,4 @@
+import type { TradeSaveOptions } from "@/modules/documents/engine/trade-document-engine";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { salesQuoteLines, salesQuotes, customers } from "@/core/db/business-schema";
@@ -153,8 +154,8 @@ export function getSalesQuote(businessId: string, userId: string, quoteId: strin
   };
 }
 
-export function saveSalesQuote(businessId: string, userId: string, input: SalesQuoteInput, intent: SalesQuoteIntent, quoteId?: string) {
-  return saveTradeDocument(salesQuoteDocument, businessId, userId, input, intent, quoteId);
+export function saveSalesQuote(businessId: string, userId: string, input: SalesQuoteInput, intent: SalesQuoteIntent, quoteId?: string, options?: Pick<TradeSaveOptions, "copiedCurrency">) {
+  return saveTradeDocument(salesQuoteDocument, businessId, userId, input, intent, quoteId, options);
 }
 
 export function issueSalesQuote(businessId: string, userId: string, quoteId: string) {

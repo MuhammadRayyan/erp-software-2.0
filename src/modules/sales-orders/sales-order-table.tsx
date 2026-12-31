@@ -15,13 +15,13 @@ const CONFIG: TradeDocumentTableConfig = {
   statusColumnId: "documentStatus",
   statusOptions: [
     { value: "draft", label: "Draft" },
-    { value: "active", label: "Active" },
+    { value: "active", label: "Issued" },
     { value: "completed", label: "Completed" },
     { value: "superseded", label: statusLabel("superseded") },
     { value: "cancelled", label: "Cancelled" },
   ],
   totalLabel: "Total order value",
-  countMetric: { label: "Active orders" },
+  countMetric: { label: "Issued orders" },
   invoicingColumn: true,
 };
 

@@ -1,3 +1,4 @@
+import { BANK_AND_CASH } from "@/modules/banking/words";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
@@ -8,7 +9,7 @@ import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
 export const metadata = {
-  title: "Accounts",
+  title: BANK_AND_CASH,
 };
 
 export default async function BankAccountsPage({ params }: { params: Promise<{ businessId: string }> }) {
@@ -19,7 +20,7 @@ export default async function BankAccountsPage({ params }: { params: Promise<{ b
 
   return (
     <div className="page-container">
-      <PageHeader title="Accounts">
+      <PageHeader title={BANK_AND_CASH}>
         <NewAccountMenu businessId={businessId} />
       </PageHeader>
 

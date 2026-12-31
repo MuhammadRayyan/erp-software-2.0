@@ -69,6 +69,8 @@ export const businessCurrencySettings = sqliteTable("business_currency_settings"
   }).notNull(),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
+  /** Off: only the base currency is on offer (`otherCurrenciesOn`). */
+  otherCurrencies: integer("other_currencies", { mode: "boolean" }).notNull().default(false),
 });
 
 export const exchangeRates = sqliteTable(
@@ -575,6 +577,8 @@ export const inventoryItems = sqliteTable(
     hsCode: text("hs_code"),
     /** Service accounting code (BTAE-17, scheme SAC), required for services on e-invoices. */
     serviceAccountingCode: text("service_accounting_code"),
+    /** Bought into stock; off: buying it is a cost at once, and it is in no stock. Never on for a service. */
+    trackStock: integer("track_stock", { mode: "boolean" }).notNull().default(false),
   },
   (table) => [
     uniqueIndex("inventory_item_sku_idx").on(table.sku).where(sql`${table.sku} IS NOT NULL`),
@@ -999,7 +1003,10 @@ export const purchaseInvoices = sqliteTable(
     supplierId: text("supplier_id").notNull().references(() => suppliers.id),
     projectId: text("project_id").references(() => projects.id),
     supplierInvoiceNumber: text("supplier_invoice_number").notNull(),
+    /** The day the books have it on. */
     invoiceDate: text("invoice_date").notNull(),
+    /** The day on the paper, when that was closed and it is booked later (late-bill.ts); else null. */
+    supplierInvoiceDate: text("supplier_invoice_date"),
     taxDate: text("tax_date").notNull(),
     dueDate: text("due_date").notNull(),
     reference: text("reference"),

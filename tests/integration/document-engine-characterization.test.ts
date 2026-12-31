@@ -92,14 +92,17 @@ const customer2Id = createCustomer(businessId, adminId, { name: "Characterizatio
 const supplierId = createSupplier(businessId, adminId, { name: "Characterization Supplier FZE", isActive: true });
 const projectId = createProject(businessId, adminId, { code: "CHAR-PRJ", name: "Characterization Project", customerId, status: "active" });
 const itemA = saveInventoryItem(businessId, adminId, {
+  trackStock: true,
   sku: "CHAR-A", name: "Characterization Widget A", unitId: "pcs", salesPrice: "50.00", purchasePrice: "20.00",
   salesAccountId: seedItem.sales_account_id, inventoryAssetAccountId: seedItem.inventory_asset_account_id, costOfSalesAccountId: seedItem.cost_of_sales_account_id,
 });
 const itemB = saveInventoryItem(businessId, adminId, {
+  trackStock: true,
   sku: "CHAR-B", name: "Characterization Widget B", unitId: "box", salesPrice: "80.00", purchasePrice: "30.00",
   salesAccountId: seedItem.sales_account_id, inventoryAssetAccountId: seedItem.inventory_asset_account_id, costOfSalesAccountId: seedItem.cost_of_sales_account_id,
 });
 const itemC = saveInventoryItem(businessId, adminId, {
+  trackStock: true,
   sku: "CHAR-C", name: "Characterization Widget C", unitId: "kg", salesPrice: "", purchasePrice: "",
   salesAccountId: seedItem.sales_account_id, inventoryAssetAccountId: seedItem.inventory_asset_account_id, costOfSalesAccountId: seedItem.cost_of_sales_account_id,
 });

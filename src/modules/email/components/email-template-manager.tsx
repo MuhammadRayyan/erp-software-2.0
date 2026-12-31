@@ -1,5 +1,6 @@
 "use client";
 
+import { useOtherCurrencies } from "@/components/other-currencies-provider";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
@@ -41,6 +42,7 @@ export function EmailTemplateManager({
   currency?: string;
   businessName?: string;
 }) {
+  const otherCurrencies = useOtherCurrencies();
   const router = useRouter();
   const canEdit = useActionPermission("edit");
   const [selectedType, setSelectedType] = useState<string>("sales-invoice");
@@ -211,7 +213,7 @@ export function EmailTemplateManager({
                 </DropdownMenuTrigger>
                 {/* The cursor stays where the field went. */}
                 <DropdownMenuContent align="end" className="w-52" onCloseAutoFocus={(event) => event.preventDefault()}>
-                  {templateFieldsFor(selectedType).map((field) => (
+                  {templateFieldsFor(selectedType).filter((field) => otherCurrencies || field.key !== "{{currency}}").map((field) => (
                     <DropdownMenuItem key={field.key} onSelect={() => insertVariable(field.key)}>{field.label}</DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>

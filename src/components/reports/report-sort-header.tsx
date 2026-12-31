@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import Link from "@/components/ui/link";
 import { cn } from "@/lib/cn";
 
-/** A column title that sorts a report through its address (`sort`, `dir`), so its CSV, PDF and saved views come in the same order. */
+/** A column title that sorts a report through its address (`sort`, `dir`), so its CSV and PDF come in the same order. */
 export function ReportSortHeader({ column, label, sort, numeric = true }: { column: string; label: string; sort: { key: string; dir: "asc" | "desc" }; numeric?: boolean }) {
   const pathname = usePathname();
   const query = new URLSearchParams(useSearchParams());

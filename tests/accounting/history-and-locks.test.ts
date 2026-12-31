@@ -140,10 +140,10 @@ test("what holds a receipt holds its deletion: a refund, a closed month, missing
   const refund = createRefund(b, u, "customer", { partyId: customerId, date: "2026-03-22", bankAccountId: ledger, lines: [{ sourceKind: "payment", sourceId: advance, amount: "20.00" }] } as never).id;
   assert.throws(() => deletePostedDocument(b, u, "receipt", advance), /AED\s20\.00 of REC-\d+ was paid back with PAY-\d+\. Delete the refund first/);
   voidRefund(b, u, "customer", refund);
-  assert.throws(() => deletePostedDocument(b, u, "receipt", advance), /PAY-\d+ \(void\) still names REC-\d+\. Delete the refund first/, "a void one still names it");
+  assert.throws(() => deletePostedDocument(b, u, "receipt", advance), /PAY-\d+ \(cancelled\) still names REC-\d+\. Delete the refund first/, "a void one still names it");
   deletePostedDocument(b, u, "customer_refund", refund);
   L.setFinancialLockDate(b, u, "2026-03-31");
-  assert.throws(() => deletePostedDocument(b, u, "receipt", advance), /Books are closed up to 31 Mar 2026/);
+  assert.throws(() => deletePostedDocument(b, u, "receipt", advance, { day: "2026-03-20" }), /Books are closed up to 31 Mar 2026/);
   assert.equal(pluck("SELECT COUNT(*) FROM document_history WHERE document_id = ?", advance), 0, "a refused deletion leaves no trace");
   L.setFinancialLockDate(b, u, null);
   const { userId } = await createAndAddBusinessUser(b, u, { name: "Viewer", email: `viewer${made}@history.test`, password: "password123", role: "standard", capabilities: { sales: ["view", "create", "edit"] } } as never);

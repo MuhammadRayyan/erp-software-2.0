@@ -111,7 +111,7 @@ test("without a connection or a session a save says so, keeps the text and works
   const name = `Offline ${Date.now()}`;
   await page.goto(`${own.base}/customers/new`);
   await page.getByLabel("Customer name").fill(name);
-  const button = page.getByRole("button", { name: "Save customer" });
+  const button = page.getByRole("button", { name: "Save", exact: true });
   await context.setOffline(true);
   await button.click();
   await expect(page.getByRole("alert").filter({ hasText: "No connection." })).toBeInViewport();
@@ -268,10 +268,12 @@ test("Duplicate opens the copy's form at once, and signing in leads to the whole
 
 test("what follows the supplier and the rate by itself leaves text alone that is put back", async ({ page }) => {
   const { getSystemSqlite } = await import("../../src/core/db/system");
+  const { setOtherCurrencies } = await import("../../src/modules/currency/exchange-rate");
   const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
   const { updateTaxSettings } = await import("../../src/modules/tax/tax-settings-service");
   const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
   const business = own.base.replace("/b/", "");
+  setOtherCurrencies(business, admin, true);
   updateTaxSettings(business, admin, { vatRegistered: true, trn: "100000000000003", vatRegistrationEffectiveDate: "2020-01-01", defaultSupplyEmirate: "dubai" } as never);
   createSupplier(business, admin, { name: "Abroad supplier", countryCode: "US", isActive: true } as never);
 
@@ -300,33 +302,39 @@ test("what follows the supplier and the rate by itself leaves text alone that is
   await expect(tax).toHaveText(standard);
 });
 
-test("a rate typed beside an invoice goes along to the full form", async ({ page }) => {
+test("what arrived in the bank, typed beside an invoice, goes along to the full form", async ({ page }) => {
   const { getSystemSqlite } = await import("../../src/core/db/system");
+  const { setOtherCurrencies } = await import("../../src/modules/currency/exchange-rate");
   const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
   const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
   const today = new Date().toISOString().slice(0, 10);
   const line = { itemId: "", description: "Dollars", quantity: "1", unitPrice: "100.00", taxCodeId: "tax-out-of-scope", projectId: "", discountType: "none", discountValue: "0", salesAccountId: read("SELECT id FROM accounts WHERE type = 'income' LIMIT 1") };
+  setOtherCurrencies(own.base.replace("/b/", ""), admin, true);
   createInvoice(own.base.replace("/b/", ""), admin, { customerId: own.customerId, invoiceDate: today, dueDate: today, currencyCode: "USD", lines: [line] } as never, "post");
   await page.goto(`${own.base}/sales/invoices/${read("SELECT id FROM sales_invoices WHERE currency_code = 'USD'")}`);
   await page.getByRole("button", { name: "Record receipt", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "Record receipt" });
-  const rate = "Exchange rate, AED for 1 USD";
-  await expect(panel.getByLabel(rate)).toHaveValue("3.6725");
-  await panel.getByLabel(rate).fill("3.65");
+  // The bank statement says dirhams; the rate follows from them.
+  const arrived = "Arrived in Way back bank (AED)";
+  await expect(panel.getByLabel(arrived)).toHaveValue("367.25");
+  await expect(panel.getByText("1 USD = 3.6725 AED")).toBeVisible();
+  await panel.getByLabel(arrived).fill("365");
+  await expect(panel.getByText("1 USD = 3.65 AED")).toBeVisible();
   await panel.getByRole("link", { name: "Open full form" }).click();
   await at(page, "/sales/receipts/new");
-  await expect(page.getByLabel(rate)).toHaveValue("3.65");
+  await expect(page.getByLabel(arrived)).toHaveValue(/^365(\.00)?$/);
+  await expect(page.getByText("1 USD = 3.65 AED")).toBeVisible();
   // A slip is asked about before anything is saved.
-  await page.getByLabel(rate).fill("36.5");
+  await page.getByLabel(arrived).fill("3650");
   await page.getByRole("button", { name: "Post receipt", exact: true }).click();
-  const question = page.getByRole("alertdialog", { name: "Use 36.5?" });
+  const question = page.getByRole("alertdialog", { name: "1 USD = 36.5 AED?" });
   await expect(question).toContainText("The last rate was 3.6725 (Central Bank).");
   await question.getByRole("button", { name: "Change it" }).click();
-  await expect(page.getByLabel(rate)).toBeFocused();
-  await page.getByLabel(rate).fill("3.65");
+  await expect(page.getByLabel(arrived)).toBeFocused();
+  await page.getByLabel(arrived).fill("365");
   await page.getByRole("button", { name: "Post receipt", exact: true }).click();
   await expect(page.getByText("Receipt posted").first()).toBeVisible();
-  expect(read("SELECT exchange_rate_to_base FROM receipts WHERE currency_code = 'USD'")).toBe("3.65");
+  expect(Number(read("SELECT exchange_rate_to_base FROM receipts WHERE currency_code = 'USD'"))).toBe(3.65);
 });
 
 test("a rate typed by hand is a change of the form; one the app fills in is not", async ({ page }) => {
@@ -356,20 +364,27 @@ test("a rate typed by hand is a change of the form; one the app fills in is not"
   const list = (path: string) => page.getByRole("navigation", { name: "Business modules" }).locator(`a[href="${own.base}/${path}"]`).click();
   const forms = [...Object.entries(drafts).map(([path, id]) => [path, `${path}/${id}/edit`]), ["sales/receipts", `sales/receipts/new?customerId=${own.customerId}&currency=EUR`]];
   for (const [path, form] of forms) {
+    // Money goes by what arrived in the bank: the rate of the day stands under that field.
+    const money = path === "sales/receipts";
+    const field = money ? page.getByLabel("Arrived in Way back bank (AED)") : rate;
+    const filledIn = async () => {
+      if (money) await expect(page.getByText("1 EUR = 4.3 AED")).toBeVisible();
+      else await expect(rate).toHaveValue("4.30");
+    };
     await page.goto(`${own.base}/${form}`);
-    await expect(rate).toHaveValue("4.30");
+    await filledIn();
     await list(path);
     await at(page, `/${path}`);
     await page.goto(`${own.base}/${form}`);
-    await expect(rate).toHaveValue("4.30");
-    await rate.fill("43.0");
+    await filledIn();
+    await field.fill("43.0");
     await list(path);
     await expect(question, path).toBeVisible();
     await page.getByRole("button", { name: "Leave", exact: true }).click();
     await at(page, `/${path}`);
     await page.goto(`${own.base}/${form}`);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
-    await expect(rate).toHaveValue("43.0");
+    await expect(field).toHaveValue("43.0");
   }
 });
 

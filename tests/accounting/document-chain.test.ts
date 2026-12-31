@@ -326,7 +326,7 @@ test("what the order has invoiced already comes off the invoice of a note that n
 });
 
 test("an item at two prices: notes of the quote are priced the same whichever is invoiced first", () => {
-  const itemId = idOf(saveInventoryItem(b, u, { sku: `CH-${randomUUID().slice(0, 6)}`, name: "Valve", unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "8", salesAccountId: INCOME, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
+  const itemId = idOf(saveInventoryItem(b, u, { trackStock: true, sku: `CH-${randomUUID().slice(0, 6)}`, name: "Valve", unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "8", salesAccountId: INCOME, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
   const lines = [sell({ itemId, description: "Valve", quantity: "5", unitPrice: "10" }), sell({ itemId, description: "Valve", quantity: "5", unitPrice: "8" })];
   const partyId = customer();
   const quoteId = books.sales.quote(partyId, { lines });

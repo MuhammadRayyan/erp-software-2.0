@@ -212,6 +212,24 @@ test("several VAT rates: a lower price is asked for each line, so the VAT is rig
   assert.deepEqual([noteOf("sales", noteId!).total, noteOf("sales", noteId!).vat, dueOn(id)], [15_500, 500, 139_500]);
 });
 
+test("several VAT rates: no line is lowered by more than is left at its rate, or the VAT return would be too low", () => {
+  const lines = [{ description: "Taxed", unitPrice: "100" }, { description: "Export", unitPrice: "1000", taxCodeId: ZERO }];
+  const id = invoice(customer(), lines);
+  assert.throws(() => go("sales", id, { answer: "price", amounts: ["525", ""] }), /Only 105\.00 is left at /);
+  const plan = getRefundOrCancelPlan(b, u, "sales", id);
+  assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...inputOf(plan, { answer: "price", amounts: ["105", ""] }, KEEP), amounts: ["105.01", ""], noteMinor: 10_501 }), /Only 105\.00 is left at /, "the server says the same");
+  // 42.00 off, then the rest of it to the fil; the other rate has its own.
+  go("sales", id, { answer: "price", amounts: ["42", ""] });
+  assert.throws(() => go("sales", id, { answer: "price", amounts: ["63.01", ""] }), /Only 63\.00 is left at /);
+  const last = go("sales", id, { answer: "price", amounts: ["63", "1000"] });
+  assert.deepEqual([noteOf("sales", last.noteId!).vat, dueOn(id)], [300, 0]);
+  // A discount on the whole invoice lowers what is left on each line: 10% off 100.00 is 90.00, with VAT 94.50.
+  const discounted = invoice(customer(), lines, { documentDiscountType: "percentage", documentDiscountValue: "10" });
+  assert.throws(() => go("sales", discounted, { answer: "price", amounts: ["94.51", ""] }), /Only 94\.50 is left at /);
+  const billId = bill(supplier(), [{ description: "Taxed", unitPrice: "100", taxCodeId: VAT_IN }, { description: "Import", unitPrice: "1000", taxCodeId: "tax-out-of-scope" }]);
+  assert.throws(() => go("purchases", billId, { answer: "price", amounts: ["525", ""], reference: "SCN-9" }), /Only 105\.00 is left at /);
+});
+
 test("used on another invoice: as far as that one goes, the rest stays unused", () => {
   const who = customer();
   const [id, small, large] = [invoice(who, [{ unitPrice: "1000" }]), invoice(who, [{ unitPrice: "200" }]), invoice(who, [{ unitPrice: "4000" }])];
@@ -229,7 +247,7 @@ test("two tabs, a wrong account, a closed month: refused, and nothing half done"
   const plan = getRefundOrCancelPlan(b, u, "sales", id);
   const [goods, whole] = [inputOf(plan, { answer: "goods", quantities: ["1", ""] }, REFUND), inputOf(plan, { answer: "cancelled" }, REFUND)];
   let before = books();
-  assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...goods, money: { ...REFUND, bankAccountId: INCOME } as Money }), /bank or cash account/);
+  assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...goods, money: { ...REFUND, bankAccountId: INCOME } as Money }), /from Bank & cash/);
   assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...goods, money: { ...REFUND, date: day(-3) } as Money }), /can(no|')t be dated before/);
   assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...whole, money: { to: "use", documentId: id } }), /Nothing is due any more/);
   assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...whole, freedMinor: whole.freedMinor + 1 }), /has changed since/);

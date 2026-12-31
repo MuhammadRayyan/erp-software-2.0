@@ -58,7 +58,7 @@ export function BatchActionBar({
           <div className={cn("-order-1 w-full flex-col gap-1.5 max-lg:[&>button]:w-full max-lg:[&>button]:justify-start lg:order-none lg:flex lg:w-auto lg:flex-row lg:items-center", open ? "flex" : "hidden")}>
             {onExportSelected && (
               <Button permission="export" type="button" variant="secondary" size="sm" onClick={onExportSelected} className="h-8 gap-1.5 text-xs">
-                <Download className="size-3.5" /> Export CSV
+                <Download className="size-3.5" /> Export
               </Button>
             )}
 

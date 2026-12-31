@@ -52,6 +52,7 @@ const supplierId = newSupplier("Receipt Supplier LLC");
 const customerId = idOf(createCustomer(businessId, userId, { name: "Receipt Customer", isActive: true } as never));
 const projectId = idOf(createProject(businessId, userId, { name: "Tower", code: "TWR", customerId, status: "active" } as never));
 const newItem = (name: string, purchasePrice = "10") => idOf(saveInventoryItem(businessId, userId, {
+  trackStock: true,
   sku: `BFR-${randomUUID().slice(0, 6)}`, name, unitId, salesPrice: "20", purchasePrice,
   salesAccountId: "acct-sales-4000", inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));
@@ -172,7 +173,7 @@ test("an advance bill, then all goods: only the rest is offered, and stock keeps
   assert.deepEqual(linesOf(machineIn), [["1", "1000.00"]]);
   const billId = billReceipt(machineIn);
   assert.deepEqual([stockValue(machine), gap()], [100_000, start], "not halved");
-  assert.match(lastActivity(billId), new RegExp(`stock value of goods receipt ${numberOf(machineIn)} not changed \\(difference AED -500\\.00\\): part of its order was billed in advance$`));
+  assert.doesNotMatch(lastActivity(billId), /not changed/, "the purchase invoice says what was invoiced before, so there is no difference");
   // Saving the receipt again doesn't halve it either.
   receipts.saveGoodsReceipt(businessId, userId, receipts.goodsReceiptToInput(receipts.getGoodsReceipt(businessId, userId, machineIn)!), "post", machineIn);
   assert.equal(stockValue(machine), 100_000);
@@ -467,7 +468,7 @@ test("a draft bill can be edited, posted and deleted; posted it is locked, and v
 
   bills.voidPurchaseInvoice(businessId, userId, billId);
   assert.deepEqual([billOf(receiptId), stockQuantity(item), status(orderId)[0]], [null, 20_000, "issued"]);
-  assert.match(lastActivity(receiptId), /off voided purchase invoice/);
+  assert.match(lastActivity(receiptId), /off cancelled purchase invoice/);
   billReceipt(receiptId);
   assert.deepEqual([stockValue(item), gap(), status(orderId)[0]], [2_000, start, "closed"]);
 });
@@ -478,8 +479,8 @@ test("a receipt made from its bill still keeps the bill from being voided; a voi
   back("purchase_invoices", billId);
   const input = formData.newGoodsReceiptInput(businessId, userId, { invoiceId: billId });
   const receiptId = receipts.saveGoodsReceipt(businessId, userId, { ...input, locationId: location }, "post");
-  assert.throws(() => bills.voidPurchaseInvoice(businessId, userId, billId), { message: `Goods receipt ${numberOf(receiptId)} moved stock for this purchase invoice. Void the goods receipt first.` });
-  assert.match(bills.getPurchaseInvoice(businessId, userId, billId)!.editLock!.text, /void the goods receipt first/);
+  assert.throws(() => bills.voidPurchaseInvoice(businessId, userId, billId), { message: `Goods receipt ${numberOf(receiptId)} moved stock for this purchase invoice. Cancel the goods receipt first.` });
+  assert.match(bills.getPurchaseInvoice(businessId, userId, billId)!.editLock!.text, /cancel the goods receipt first/);
   receipts.voidGoodsReceipt(businessId, userId, receiptId);
   bills.voidPurchaseInvoice(businessId, userId, billId);
 
@@ -682,7 +683,7 @@ test("refusals: draft, void, already billed, other supplier, other order, inacti
   assert.throws(open(draft), { message: `Post goods receipt ${numberOf(draft)} first.` });
   const voided = receive({ orderId }, ["1"]);
   receipts.voidGoodsReceipt(businessId, userId, voided);
-  assert.throws(open(voided), { message: `Goods receipt ${numberOf(voided)} is void.` });
+  assert.throws(open(voided), { message: `Goods receipt ${numberOf(voided)} is cancelled.` });
   assert.throws(open(randomUUID()), { message: "Goods receipt not found." });
 
   const receiptId = receive({ orderId }, ["1"]);

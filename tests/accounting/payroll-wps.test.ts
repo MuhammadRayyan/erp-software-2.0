@@ -80,7 +80,7 @@ test("the company's own numbers are asked for first", () => {
   updateBusinessProfile(businessId, userId, { ...company, molEstablishmentId: "123456", wpsBankRoutingCode: "203320101" } as never);
   assert.deepEqual(file(id).errors, []);
   voidSalaryPayment(businessId, userId, id);
-  assert.throws(() => file(id), /void/);
+  assert.throws(() => file(id), /cancel/);
   assert.throws(() => file("nope"), /not found/);
 });
 

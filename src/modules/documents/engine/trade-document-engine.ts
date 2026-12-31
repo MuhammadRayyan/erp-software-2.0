@@ -1,4 +1,5 @@
 import { withoutEmptyLines } from "@/modules/documents/empty-lines";
+import { partyStartCurrency } from "@/modules/currency/currency";
 import { FieldInputError } from "@/lib/action-result";
 import { LinkedError } from "@/lib/document-links";
 import type { CancelBlock } from "@/modules/documents/engine/order-cancel";
@@ -93,6 +94,8 @@ export type TradeSaveOptions = {
    * (`SourceAlreadyUsedError`).
    */
   ordersKnown?: readonly string[];
+  /** The currency of the document this new one is a duplicate of: its prices are in it. */
+  copiedCurrency?: string;
 };
 
 /** The quote got another order since this one was started; `orders`: all it has now. */
@@ -303,7 +306,7 @@ function assertNothingOfAnotherParty(sqlite: Sqlite, config: TradeDocumentConfig
     if (made) refuse(made.number, made.status === "draft" ? "delete" : "cancel");
   }
   const delivered = config.deliveredOn?.(sqlite, current.id as string).find((note) => note.partyId !== partyId);
-  if (delivered) refuse(delivered.number, "void");
+  if (delivered) refuse(delivered.number, "cancel");
 }
 
 /** The revision in force of a family, other than `exceptId`. */
@@ -556,7 +559,8 @@ export function saveTradeDocument(
   ]);
   if (!party || (!party.is_active && !kept.partyIds.includes(partyId))) throw new Error(config.party.inactiveMessage);
   const rate = resolveRateSnapshot(sqlite, {
-    currencyCode: (input.currencyCode as string | undefined) ?? party.default_currency_code ?? data.currencyCode!,
+    currencyCode: (input.currencyCode as string | undefined) ?? partyStartCurrency(sqlite, party.default_currency_code),
+    follows: [...kept.currencyCodes, options?.copiedCurrency],
     exchangeRateToBase: data.exchangeRateToBase,
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,
@@ -904,7 +908,7 @@ export function reopenTradeDocument(config: TradeDocumentConfig, businessId: str
       if (made) throw new Error(`${label(config)} ${number} is linked to ${made}. Changes are made there.`);
       const delivered = config.deliveredOn?.(sqlite, documentId) ?? [];
       if (delivered.length) {
-        throw new Error(`${andList(delivered.map((note) => note.number))} ${delivered.length === 1 ? "was" : "were"} ${config.module === "sales" ? "delivered" : "received"} on this quote. Change it in a new revision, or void ${delivered.length === 1 ? "it" : "them"} first.`);
+        throw new Error(`${andList(delivered.map((note) => note.number))} ${delivered.length === 1 ? "was" : "were"} ${config.module === "sales" ? "delivered" : "received"} on this quote. Change it in a new revision, or cancel ${delivered.length === 1 ? "it" : "them"} first.`);
       }
     }
     if (cancelled) {

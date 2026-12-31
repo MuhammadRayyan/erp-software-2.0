@@ -37,7 +37,7 @@ test.describe("Settings lists: row click and row menu", () => {
     await page.getByRole("button", { name: "New tax code", exact: true }).click();
     const create = page.getByRole("dialog");
     await create.getByLabel(/^Name/).fill(name);
-    await create.getByRole("button", { name: "Create tax code", exact: true }).click();
+    await create.getByRole("button", { name: "Save", exact: true }).click();
     await expect(create).toBeHidden();
 
     const row = page.locator("tr", { hasText: name });

@@ -28,7 +28,7 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
   businessId: string; accountId?: string;
   /** `isCashAccount` decides which kind of account this form edits; it is fixed once created. */
   initial: BankAccountInput;
-  /** Enabled currencies the account can be kept in. */
+  /** The currencies the account can be kept in; with only one nothing asks for it. */
   currencies: { code: string; name: string }[];
   baseCurrency: string;
   /** The currency is fixed once the account has transactions. */
@@ -61,7 +61,7 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
     const send = (sure: boolean) => saveAnswer(saveBankAccountAction(businessId, accountId ?? null, { ...values, isCashAccount: isCash }, sure));
     let result = await send(false);
     if ("sameName" in result && result.sameName) {
-      if (!await confirmed({ title: `You already have an account called ${result.sameName}`, confirmLabel: accountId ? "Save anyway" : "Create anyway", tone: "warning" })) return;
+      if (!await confirmed({ title: `You already have an account called ${result.sameName}`, confirmLabel: "Save anyway", tone: "warning" })) return;
       result = await send(true);
     }
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
@@ -73,7 +73,7 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
     {serverError && <FormError message={serverError} />}
     <section className="form-section"><h2 className="text-base font-semibold">Account details</h2><div className="mt-5 space-y-5">
       <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="name" required>Account name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
-      <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="currencyCode" required={!currencyLocked}>Currency</Label>{currencyLocked
+      {(currencies.length > 1 || currencyCode !== baseCurrency) && <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="currencyCode" required={!currencyLocked}>Currency</Label>{currencyLocked
         ? <Input id="currencyCode" readOnly className="bg-surface-muted" {...register("currencyCode")} />
         : <Controller control={control} name="currencyCode" render={({ field }) => <Combobox ref={field.ref} id="currencyCode" ariaLabel="Currency" options={currencyOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose currency" searchPlaceholder="Search currency…" />} />}
         <p className="text-xs text-muted-foreground">{currencyLocked
@@ -81,12 +81,12 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
           : currencyCode && currencyCode !== baseCurrency
             ? `Kept in ${currencyCode} and converted to ${baseCurrency} for reports.`
             : "Fixed once the account has transactions."}</p>
-        <FieldError name="currencyCode" message={errors.currencyCode?.message} /></div>
+        <FieldError name="currencyCode" message={errors.currencyCode?.message} /></div>}
       {initial.startingBalance && (
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-end gap-4">
             <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}>
-              <div className="flex items-center gap-1.5"><Label htmlFor="startingAmount">Starting balance ({currencyCode || baseCurrency})</Label><InfoTip label="About the starting balance">What was in it on that day. Type money you owed, as on a credit card, with a minus.</InfoTip></div>
+              <div className="flex items-center gap-1.5"><Label htmlFor="startingAmount">Starting balance{currencies.length > 1 || currencyCode !== baseCurrency ? ` (${currencyCode || baseCurrency})` : ""}</Label><InfoTip label="About the starting balance">What was in it on that day. Type money you owed, as on a credit card, with a minus.</InfoTip></div>
               <Input id="startingAmount" inputMode="decimal" {...register("startingBalance.amount")} {...fieldErrorProps("startingAmount", errors.startingBalance?.amount)} />
             </div>
             <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}>
@@ -120,6 +120,6 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
       )}
       <div className="flex flex-wrap gap-5"><Controller control={control} name="isActive" render={({ field }) => <CheckboxField checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(Boolean(c))} label="Active" />} /></div>
     </div></section>
-    <DocumentFormFooter cancelHref={accountId ? `/b/${businessId}/banking/accounts/${accountId}` : `/b/${businessId}/banking/accounts`}><Button permission={"save"} type="submit" loading={isSubmitting}>{accountId ? "Save changes" : isCash ? "Create cash account" : "Create bank account"}</Button></DocumentFormFooter>
+    <DocumentFormFooter cancelHref={accountId ? `/b/${businessId}/banking/accounts/${accountId}` : `/b/${businessId}/banking/accounts`}><Button permission={"save"} type="submit" loading={isSubmitting}>{accountId ? "Save changes" : "Save"}</Button></DocumentFormFooter>
   </form>;
 }

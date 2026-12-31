@@ -28,7 +28,7 @@ export function PurchaseInvoiceViewActions({
   /** Something on the bill has not been received yet. */
   goodsToReceive: boolean;
 }) {
-  const { offered, stepOf, hintOf, run, page, listHref, may } = useDocumentSteps(businessId, "purchase-invoice");
+  const { question, offered, stepOf, hintOf, run, page, listHref, may } = useDocumentSteps(businessId, "purchase-invoice");
   const canCreate = may("create");
   const canViewAccounting = useActionPermission("view", "accounting");
   const [posting, setPosting] = useState(false);
@@ -50,6 +50,7 @@ export function PurchaseInvoiceViewActions({
 
   return (
     <>
+    {question}
     <DocumentViewActions
       documentNumber={name}
       // A paid bill can still be corrected (as a sales invoice can); the service refuses lowering it below what was paid.

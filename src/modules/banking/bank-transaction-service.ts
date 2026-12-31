@@ -1,4 +1,4 @@
-import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { chosenVoidDay, onDayText, takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -18,7 +18,7 @@ import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/serv
 import { bankTransactionInputSchema, type BankTransactionInput, type BankTransactionIntent } from "./bank-transaction-input";
 import { postStoredBankTransaction, repostBankTransaction } from "./bank-transaction-posting";
 import { defaultSupplyEmirate, postedSupplyEmirate } from "@/modules/tax/tax-entry-service";
-import { assertVatDateUnlocked, assertVatSourceUnlocked, isVatDateLocked, isVatSourceLocked } from "@/modules/tax/tax-lock-service";
+import { assertVatDateUnlocked, isVatDateLocked, isVatSourceLocked } from "@/modules/tax/tax-lock-service";
 import { recordMatchItems, releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "./matching-service";
 import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { approvalLimit, assertMayPostAlone } from "@/modules/approvals/approval-policy";
@@ -186,7 +186,7 @@ export function saveBankTransaction(
     `).get(transactionId) as CurrentTransaction | undefined : undefined;
     if (transactionId && !current) throw new Error("Bank transaction not found.");
     if (current) assertUnchanged(sqlite, "bank_transactions", id, data.version, noun);
-    if (current?.document_status === "void") throw new Error(`A void ${noun} can’t be edited. Duplicate it instead.`);
+    if (current?.document_status === "void") throw new Error(`A cancelled ${noun} can’t be edited. Duplicate it instead.`);
     const posted = current?.document_status === "posted";
     if (posted) assertMutationPermission(businessId, userId, scope, "post");
     const post = posted || intent === "post";
@@ -213,6 +213,7 @@ export function saveBankTransaction(
     // the rate (the Central Bank's when VAT applies, else the bank's) and base total.
     const rateInput = {
       currencyCode: bankCurrency.code,
+      follows: [bankCurrency.code],
       exchangeRateToBase: data.exchangeRateToBase,
       exchangeRateDate: data.exchangeRateDate,
       exchangeRateSource: data.exchangeRateSource,
@@ -416,7 +417,8 @@ export function postDraftBankTransaction(businessId: string, userId: string, tra
   return saveBankTransaction(businessId, userId, bankTransactionToInput(record), "post", transactionId, { asSaved: true });
 }
 
-export function voidBankTransaction(businessId: string, userId: string, transactionId: string) {
+/** `day`: when it leaves the books (void-day-service.ts). */
+export function voidBankTransaction(businessId: string, userId: string, transactionId: string, options: { day?: string } = {}) {
   assertMutationPermission(businessId, userId, scopeOfOtherMoney(businessId, userId, transactionId), "delete");
   const context = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
@@ -426,22 +428,23 @@ export function voidBankTransaction(businessId: string, userId: string, transact
       FROM bank_transactions WHERE id = ?
     `).get(transactionId) as { transaction_number: string; document_status: string; statement_line_id: string | null; date: string; tax_date: string } | undefined;
     if (!transaction) throw new Error("Bank transaction not found.");
-    if (transaction.document_status !== "posted") throw new Error("Only a posted bank transaction can be voided.");
-    assertDateNotLocked(context.sqlite, transaction.date, "Bank transaction");
-    assertVatSourceUnlocked(context.sqlite, "bank_transaction", transactionId, transaction.tax_date);
-    releaseStatementMatchesForSource(context.sqlite, "bank_transaction", transactionId);
+    if (transaction.document_status !== "posted") throw new Error("Only a posted bank transaction can be cancelled.");
+    const source = { type: "bank_transaction", id: transactionId, date: transaction.date, taxDate: transaction.tax_date };
+    const day = chosenVoidDay(context.sqlite, source, options.day);
+    // On another day the bank keeps what it showed on its own.
+    if (!day.stays) releaseStatementMatchesForSource(context.sqlite, "bank_transaction", transactionId);
     keepVersion(context.sqlite, { type: "bank_transaction", id: transactionId, action: "voided" });
-    const taken = removePosting(context.sqlite, "bank_transaction", transactionId);
-    if (taken) afterOldEntryVoided(context.sqlite, taken.lines);
-    context.sqlite.prepare("UPDATE bank_transactions SET document_status = 'void', statement_line_id = NULL, voided_at = ?, updated_at = ? WHERE id = ?")
-      .run(now, now, transactionId);
+    const taken = takeOutOfBooks(context.sqlite, source, day);
+    if (taken) afterOldEntryVoided(context.sqlite, taken);
+    context.sqlite.prepare("UPDATE bank_transactions SET document_status = 'void', statement_line_id = CASE WHEN ? THEN NULL ELSE statement_line_id END, voided_at = ?, updated_at = ? WHERE id = ?")
+      .run(day.stays ? 0 : 1, now, now, transactionId);
     recordActivity(businessId, {
       userId,
       action: "voided",
       entityType: "bank_transaction",
       entityId: transactionId,
       entityNumber: transaction.transaction_number,
-      summary: `Voided bank transaction ${transaction.transaction_number}`,
+      summary: `Cancelled bank transaction ${transaction.transaction_number}${onDayText(day)}`,
       sqlite: context.sqlite,
     });
   }).immediate();
