@@ -33,10 +33,6 @@ import { cn } from "@/lib/cn";
 import { CashShort } from "./cash-short";
 import { hasTaxedLine, OtherTaxDate } from "@/components/documents/other-tax-date";
 
-const DIRECTION_OPTIONS = [
-  { value: "money_out", label: "Money out" },
-  { value: "money_in", label: "Money in" },
-];
 const SUPPLY_EMIRATE_OPTIONS = [
   { value: "", label: "Use business default" },
   ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] })),
@@ -51,7 +47,7 @@ const sumOf = (lines: readonly ({ amount?: string } | undefined)[], minorUnit: n
   }
 }, 0);
 
-export function BankTransactionForm({ businessId, transactionId, bankAccounts, cash, rates, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, other, posted = false, editLock }: {
+export function BankTransactionForm({ businessId, transactionId, bankAccounts, cash, rates, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, choice, cancelHref, posted = false, editLock }: {
   businessId: string; transactionId?: string;
   /** `transactionId` is posted: saving posts it again under its number. */
   posted?: boolean;
@@ -69,8 +65,9 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   /** From which amount in the base currency the person needs someone else to post it (0: always; null: never). */
   approvalLimits: Record<BankTransactionInput["type"], number | null>;
   initial: BankTransactionInput;
-  /** Opened as the "Other" of a new receipt or payment: money in or out is settled, and a name is asked for. */
-  other?: { choice?: MoneyKindChoice; cancelHref: string };
+  /** The row of kinds above a new one. */
+  choice?: MoneyKindChoice;
+  cancelHref: string;
 }) {
   const [serverError, setServerError] = useState("");
   const [intent, setIntent] = useState<"draft" | "post">("post");
@@ -91,6 +88,8 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const needsApproval = reachesApprovalLimit(limit, currency === baseCurrency ? totalMinor : null);
   // The date the VAT is reported on only matters with a tax on a line, the emirate only with the standard rate.
   const taxed = hasTaxedLine(watchedLines, taxCodes);
+  // The supplier's TRN on the receipt proves the VAT that is claimed.
+  const asksTrn = type === "money_out" && taxed;
   const asksEmirate = type === "money_in" && watchedLines.some((line) => taxCodes.find((tax) => tax.id === line?.taxCodeId)?.vatCategory === "standard");
   // A posted one keeps its rate; another account's currency, or VAT put on it, brings its own (`saveBankTransaction`).
   const openedCurrency = bankAccounts.find((account) => account.id === initial.bankAccountId)?.currencyCode ?? baseCurrency;
@@ -99,7 +98,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const describeLines = watchedLines.length > 1 || watchedLines.some((line) => line?.description);
   const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
   async function save(entered: BankTransactionInput) {
-    const values = taxed ? entered : { ...entered, taxDate: "" };
+    const values = taxed ? entered : { ...entered, taxDate: "", contactTrn: "" };
     setServerError("");
     if (await currencyFields.current?.confirmRate() === false) return;
     const result = await saveAnswer(saveBankTransactionAction(businessId, transactionId ?? null, intent, values));
@@ -116,21 +115,21 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
     .toSorted((a, b) => Number(b.type === likely) - Number(a.type === likely));
   const defaultTax = taxCodes.find((tax) => tax.vatCategory === "out_of_scope")?.id ?? taxCodes[0]?.id ?? "";
   const availableTaxCodes = taxCodes.filter((tax) => [type === "money_in" ? "sales" : "purchases", "both"].includes(tax.direction) && !isSelfAssessedVatCategory(tax.vatCategory));
-  const nameInput = <><Input id="contactName" aria-label="Name" {...register("contactName")} {...fieldErrorProps("contactName", errors.contactName)} /><FieldError name="contactName" message={errors.contactName?.message} /></>;
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
-    {fromLine && <Callout tone="info">This transaction matches a bank statement line, so its {other ? "" : "type and "}total can’t change.</Callout>}
+    {fromLine && <Callout tone="info">This transaction matches a bank statement line, so its total can’t change.</Callout>}
     <UnfinishedBanner unfinished={form.unfinished} />
     {serverError ? <FormError message={serverError} /> : editLock && <Callout>{editLock}</Callout>}
-    {other?.choice && (
+    {choice && (
       <MoneyKindSwitch
-        choice={other.choice}
+        choice={choice}
         typed={() => ({ ...form.getValues(), reference: form.getValues("reference") ?? "", amount: totalMinor > 0 ? minorToDecimalString(totalMinor, currency) : "", currency, rate: form.getValues("exchangeRateSource") === "Typed" ? form.getValues("exchangeRateToBase") : "" })}
         onSwitch={form.unfinished.forget}
       />
     )}
     <input type="hidden" {...register("statementLineId")} />
-    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">{other ? (type === "money_in" ? "Receipt details" : "Payment details") : "Transaction details"}</h2><div className="mt-5 grid gap-5 md:grid-cols-3">
-      {other && <div className="space-y-1.5"><Label htmlFor="contactName">Name</Label>{nameInput}</div>}
+    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">{type === "money_in" ? "Receipt details" : "Payment details"}</h2><div className="mt-5 grid gap-5 md:grid-cols-3">
+      <div className="space-y-1.5"><Label htmlFor="contactName">Name</Label><Input id="contactName" {...register("contactName")} {...fieldErrorProps("contactName", errors.contactName)} /><FieldError name="contactName" message={errors.contactName?.message} /></div>
+      {asksTrn && <div className="space-y-1.5"><Label htmlFor="contactTrn">TRN</Label><Input id="contactTrn" inputMode="numeric" {...register("contactTrn")} {...fieldErrorProps("contactTrn", errors.contactTrn)} /><FieldError name="contactTrn" message={errors.contactTrn?.message} /></div>}
       <div className="space-y-1.5">
         <Label htmlFor="bankAccountId" required>{type === "money_in" ? "Paid into" : "Paid from"}</Label>
         <Controller
@@ -158,7 +157,6 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
         <FieldError name="bankAccountId" message={errors.bankAccountId?.message} />
         {type === "money_out" && <CashShort cash={cash} accountId={selectedBankAccountId} name={bankAccounts.find((account) => account.id === selectedBankAccountId)?.name} amountMinor={totalMinor} ownMinor={posted && initial.type === "money_out" && selectedBankAccountId === initial.bankAccountId ? sumOf(initial.lines, minorUnit) : 0} currency={currency} />}
       </div>
-      {!other && <div className="space-y-1.5"><Label htmlFor="type" required>Type</Label><FormSelect control={control} name="type" id="type" ariaLabel="Type" options={DIRECTION_OPTIONS} /></div>}
       <div className="space-y-1.5"><Label htmlFor="date" required>Date</Label><Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} /><FieldError name="date" message={errors.date?.message} /></div>
       {currency !== baseCurrency && (
         <DocumentCurrencyFields
@@ -180,7 +178,6 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
         />
       )}
       {asksEmirate && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
-      {!other && <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["contactName"]} label="Name" contentClassName={FIELD_WIDTH.md}>{nameInput}</FormRevealField>}
       <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}><Input id="reference" aria-label="Reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} /><FieldError name="reference" message={errors.reference?.message} /></FormRevealField>
       <OtherTaxDate control={control as never} register={register as never} setValue={setValue as never} taxCodes={taxCodes} error={errors.taxDate} />
       <div className="space-y-1.5 md:col-span-2"><Label htmlFor="description" required>Description</Label><Input id="description" {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} /></div>
@@ -254,7 +251,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       {errors.lines?.root?.message && <p className="field-error">{errors.lines.root.message}</p>}
       <div className="mt-4 flex justify-end"><div className="min-w-64 border-t border-border pt-3 text-sm"><div className="flex justify-between gap-6"><span className="text-muted-foreground">Total</span><span className="money font-semibold">{formatMoney(totalMinor, currency)}</span></div></div></div>
     </section>
-    <DocumentFormFooter cancelHref={other ? other.cancelHref : transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}><div className="flex flex-wrap items-center justify-end gap-2">
+    <DocumentFormFooter cancelHref={cancelHref}><div className="flex flex-wrap items-center justify-end gap-2">
       {needsApproval && <AskApprover />}
       {posted ? (
         <Button permission={["edit", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>Save changes</Button>

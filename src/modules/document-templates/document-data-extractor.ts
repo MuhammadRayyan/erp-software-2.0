@@ -1,5 +1,6 @@
 import { sellerTrnOn } from "@/modules/shared/document-party-snapshot";
 import { canPrint, canonicalDocumentType, isPurchase, type DocumentCapability } from "./document-capabilities";
+import { paidPart } from "@/modules/settlement/closed-rest";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { isTrialBusiness } from "@/core/permissions/account-state";
 import { missingBankDetails, printedBankDetails } from "./bank-details";
@@ -786,11 +787,11 @@ export function buildDocumentTemplateData(
       allocations: record.allocations.map((alloc) => ({
         description: `Invoice ${alloc.invoice_number}`,
         note: alloc.invoice_subject || undefined,
-        amountMinor: Number(alloc.amount_minor),
+        amountMinor: paidPart(record.receipt, alloc),
       })),
       refunds,
       totalMinor,
-      allocatedMinor: Number(record.receipt.total_allocated_minor),
+      allocatedMinor: Number(record.receipt.total_allocated_minor) - Number(record.receipt.closed_minor),
       emptyLabel: record.receipt.description || "Payment received",
       currency,
     });
@@ -832,12 +833,12 @@ export function buildDocumentTemplateData(
         return {
           description: `Invoice ${purchaseDocumentName(bill)}`,
           note: [own ? `Our no. ${own}` : "", alloc.invoice_subject].filter(Boolean).join("\n") || undefined,
-          amountMinor: Number(alloc.amount_minor),
+          amountMinor: paidPart(record.payment, alloc),
         };
       }),
       refunds,
       totalMinor,
-      allocatedMinor: Number(record.payment.total_allocated_minor),
+      allocatedMinor: Number(record.payment.total_allocated_minor) - Number(record.payment.closed_minor),
       emptyLabel: record.payment.description || "Payment made",
       currency,
     });
@@ -896,7 +897,7 @@ export function buildDocumentTemplateData(
     status = record.payslip.documentStatus;
     partyLabel = "EMPLOYEE";
     partyName = record.employee.name;
-    partyDetails = employeeDetails(record.employee, formatDate, record.payslip.lastDay);
+    partyDetails = employeeDetails(record.payslip.documentStatus === "draft" ? record.employee : { ...record.employee, joiningDate: record.payslip.joiningDate }, formatDate, record.payslip.lastDay);
     docNotes = record.payslip.notes || undefined;
     dateLabel = formatDate(record.payslip.date);
     dueLabel = "Pay period";

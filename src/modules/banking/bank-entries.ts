@@ -31,7 +31,7 @@ export const bankEntriesSql = (where: string) => `
   FROM bank_accounts ba
   INNER JOIN journal_lines jl ON jl.account_id = ba.ledger_account_id
   INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
-  WHERE je.status = 'posted' AND ${where}
+  WHERE je.status = 'posted' AND ba.is_owner = 0 AND ${where}
   GROUP BY ba.id, je.id`;
 
 /** The documents behind entries `e`. */
@@ -81,6 +81,9 @@ const RECONCILED = `EXISTS (
     INNER JOIN bank_reconciliation_items bri ON bri.statement_line_id = mi.statement_line_id
     INNER JOIN bank_reconciliations br ON br.id = bri.reconciliation_id AND br.status = 'completed'
     WHERE mi.bank_account_id = e.bank_account_id AND mi.source_type = e.source_type AND mi.source_id = e.source_id
+    UNION ALL
+    SELECT 1 FROM bank_reconciliation_items t INNER JOIN bank_reconciliations tr ON tr.id = t.reconciliation_id AND tr.status = 'completed'
+    WHERE t.statement_line_id IS NULL AND t.journal_entry_id = e.journal_entry_id AND tr.bank_account_id = e.bank_account_id
   )`;
 /**
  * Where an entry stands, in a query with FIRST_LINES. Opening balances, an

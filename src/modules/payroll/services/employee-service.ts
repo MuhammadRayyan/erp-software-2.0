@@ -274,10 +274,11 @@ export function saveEmployee(businessId: string, userId: string, input: Employee
       sqlite.prepare(`INSERT INTO employees (code, name, email, phone, address, designation, nationality, date_of_birth, department_id, joining_date, leaving_date,
         pay_method, mol_person_id, bank_routing_code, iban, gratuity_eligible, annual_leave_days, notes, is_active, updated_at, id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...values, id, now);
     }
-    // A corrected joining date moves the salary they started with.
+    // A corrected joining date moves the salary they started with, but not past a payslip that was made from it.
     if (current && data.joiningDate && current.joiningDate !== data.joiningDate) {
       sqlite.prepare(`UPDATE employee_salaries SET from_period = @to WHERE employee_id = @id AND from_period = (SELECT MIN(from_period) FROM employee_salaries WHERE employee_id = @id)
-        AND from_period = COALESCE(@from, from_period) AND NOT EXISTS (SELECT 1 FROM employee_salaries WHERE employee_id = @id AND from_period <= @to AND from_period <> COALESCE(@from, ''))`)
+        AND from_period = COALESCE(@from, from_period) AND NOT EXISTS (SELECT 1 FROM employee_salaries WHERE employee_id = @id AND from_period <= @to AND from_period <> COALESCE(@from, ''))
+        AND NOT EXISTS (SELECT 1 FROM payslips p WHERE p.employee_id = @id AND p.document_status = 'posted' AND p.salary_minor > 0 AND p.period >= from_period AND p.period < @to)`)
         .run({ id, to: data.joiningDate.slice(0, 7), from: current.joiningDate?.slice(0, 7) ?? null });
     }
     if (!current && data.payItems.some((row) => row.amountMinor > 0)) writeSalary(sqlite, userId, { employeeId: id, fromPeriod: data.joiningDate?.slice(0, 7) ?? thisPeriod(), items: data.payItems });

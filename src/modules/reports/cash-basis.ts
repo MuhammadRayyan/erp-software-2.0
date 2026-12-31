@@ -32,6 +32,9 @@ type Source = {
   sql: (extra: (columns: string) => string, where: string) => string;
 };
 
+/** An entry `je` in which money moved, by its account `account`; what the owner paid or took himself counts as money too. */
+export const movedMoneySql = (account: string) => `(${account}.subtype IN ('bank', 'cash') OR (je.source_type IN ('bank_transaction', 'receipt', 'supplier_payment') AND ${account}.id IN (SELECT ledger_account_id FROM bank_accounts WHERE is_owner = 1)))`;
+
 const lineAccount = (alias: string) => `CASE WHEN ${alias}.item_id IS NOT NULL AND acct_line.type NOT IN ('income', 'expense') THEN ii.cost_of_sales_account_id ELSE ${alias}.expense_account_id END`;
 const purchaseLineAmount = (alias: string) => `${alias}.net_amount_minor + CASE WHEN COALESCE(tc.is_recoverable, 0) = 0 THEN ${alias}.tax_amount_minor ELSE 0 END`;
 const settledBase = (alias: string, docAlias: string) => `CASE WHEN ${alias}.base_carrying_amount_released > 0 THEN ${alias}.base_carrying_amount_released ELSE CAST(ROUND(${alias}.amount_minor * 1.0 * ${docAlias}.base_total_minor / ${docAlias}.total_minor) AS INTEGER) END`;

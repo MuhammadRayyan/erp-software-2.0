@@ -1,7 +1,7 @@
 import { keepVersion } from "@/modules/history/history-service";
 import { refuseChanged } from "@/modules/shared/record-version";
 import type Database from "better-sqlite3";
-import { assertNotAfterVoidedRefund, formatMinor, sideSql } from "./credit-sources";
+import { assertNotAfterVoidedRefund, formatMinor, ownNoteCreditMinor, sideSql } from "./credit-sources";
 import { REFUND_LINES } from "./refund-sql";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import { createHash, randomUUID } from "node:crypto";
@@ -10,9 +10,10 @@ import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/a
 import { postTransaction } from "@/modules/accounting/services/posting-service";
 import { takeBackPosting, removePosting, type AmendableSourceType } from "@/modules/accounting/services/posting-amendment-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
-import { parseCurrencyAmountToMinor, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
+import { impliedRate, parseCurrencyAmountToMinor, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
+import { closingAccount, type CloseAs, type ClosedRest } from "./closed-rest";
 import { calculateSettlementAllocation } from "@/modules/currency/settlement";
-import { resolveRateSnapshot, storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
+import { resolveRateSnapshot, sameRate, storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "@/modules/banking/matching-service";
 import { assertBankAcceptsCurrency, ledgerBankCurrency } from "@/modules/banking/bank-currency";
@@ -46,6 +47,8 @@ type SettlementPostingPayload = {
   baseAmountMinor: number;
   releasedCarryingAmountMinor: number;
   realizedFxAmountMinor: number;
+  /** The rest of an invoice closed with it, and the account it is booked to. */
+  closed: ClosedRest | null;
 };
 
 export function getOpenState(sqlite: any, config: SettlementConfig, invoiceId: string) {
@@ -66,6 +69,12 @@ type SettlementData = {
   exchangeRateToBase?: string;
   exchangeRateDate?: string;
   exchangeRateSource?: string;
+  /** What arrived in the account, or left it, when that is in the base currency and the money isn't. Empty: worked out from the rate. */
+  bankAmount?: string;
+  /** What becomes of the rest of the one invoice paid a little less. Undefined: an edit leaves it as it is. */
+  closeAs?: CloseAs | "";
+  /** At most this much of the rest is closed (closed-rest-service.ts); what is above it stays open. */
+  closeMostMinor?: number;
   invoiceId?: string;
   purchaseInvoiceId?: string;
   allocations?: Array<{ invoiceId: string; amount: string }>;
@@ -125,20 +134,44 @@ function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, f
   assertBankAcceptsCurrency(sqlite, data.bankAccountId, currencyCode,
     config.partyType === "customer" ? "receive payments" : "make payments");
 
-  const rate = fixedRate ?? resolveRateSnapshot(sqlite, {
-    currencyCode,
-    exchangeRateToBase: data.exchangeRateToBase,
-    exchangeRateDate: data.exchangeRateDate,
-    exchangeRateSource: data.exchangeRateSource,
-    relevantDate: data.date,
-    bankRate: true,
-  });
-
-  const totalAmountMinor = parseCurrencyAmountToMinor(data.amount, rate.currencyMinorUnit);
+  const totalAmountMinor = parseCurrencyAmountToMinor(data.amount, getCurrency(sqlite, currencyCode, !fixedRate).minor_unit);
   if (totalAmountMinor <= 0) {
     throw new Error("Settlement amount must be greater than zero.");
   }
-  return { partyId: partyId as string, rawAllocations, baseCur, rate, totalAmountMinor };
+  // Typed from the bank statement, the amount in the account is exact and the rate follows from it.
+  const inBaseAccount = currencyCode !== baseCur.code && ledgerBankCurrency(sqlite, data.bankAccountId).isBase;
+  let baseTotalMinor: number | null = null;
+  if (data.bankAmount && inBaseAccount && !fixedRate) {
+    baseTotalMinor = parseCurrencyAmountToMinor(data.bankAmount, baseCur.minor_unit, config.partyType === "customer" ? "What arrived in the bank" : "What the bank took");
+    if (baseTotalMinor <= 0) throw new Error(`Enter the ${baseCur.code} amount in the account.`);
+  }
+  const rate = fixedRate ?? resolveRateSnapshot(sqlite, {
+    currencyCode,
+    ...(baseTotalMinor === null
+      ? { exchangeRateToBase: data.exchangeRateToBase, exchangeRateDate: data.exchangeRateDate, exchangeRateSource: data.exchangeRateSource }
+      : { exchangeRateToBase: impliedRate(baseTotalMinor, baseCur.minor_unit, totalAmountMinor, getCurrency(sqlite, currencyCode).minor_unit), exchangeRateSource: "Typed" }),
+    relevantDate: data.date,
+    bankRate: true,
+  });
+  return { partyId: partyId as string, rawAllocations, baseCur, rate, totalAmountMinor, baseTotalMinor, inBaseAccount };
+}
+
+type Share = { invoice: { id: string; invoice_date: string; doc_number: string }; open: ReturnType<typeof getOpenState>; amountMinor: number };
+
+/** The rest of the one invoice paid less than it asks; null when nothing is left to close. */
+function restToClose(shares: readonly Share[], totalAmountMinor: number) {
+  const short = shares.filter((share) => share.amountMinor < share.open.foreign_open_minor);
+  if (!short.length) return null;
+  if (short.length > 1) throw new Error("The rest of only one invoice can be closed at a time.");
+  if (shares.reduce((sum, share) => sum + share.amountMinor, 0) < totalAmountMinor) throw new Error(`Some of the money is still unused. Use it on ${short[0].invoice.doc_number} before you close the rest.`);
+  return { documentId: short[0].invoice.id, minor: short[0].open.foreign_open_minor - short[0].amountMinor };
+}
+
+/** Puts what rounding left over on the last share, so that the shares add up to what the account shows. */
+function giveToLast(allocations: { settlementBaseAmount: number; realizedFxAmount: number }[], minor: number) {
+  const last = allocations.at(-1)!;
+  last.settlementBaseAmount += minor;
+  last.realizedFxAmount += minor;
 }
 
 /**
@@ -146,13 +179,15 @@ function readSettlementTerms(sqlite: any, config: SettlementConfig, data: any, f
  * `paidBack`: what refunds took of it keeps the value they gave it, or a fraction would stay behind.
  */
 function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementData, terms: ReturnType<typeof readSettlementTerms>, paidBack: { amountMinor: number; baseMinor: number } = { amountMinor: 0, baseMinor: 0 }) {
-  const { partyId, rawAllocations, baseCur, rate, totalAmountMinor } = terms;
+  const { partyId, rawAllocations, baseCur, rate, totalAmountMinor, baseTotalMinor } = terms;
+  const inBase = (minor: number) => convertToBase(minor, rate.currencyMinorUnit, baseCur.minor_unit, rate.exchangeRateToBase);
   let sumAllocatedForeign = 0;
   let sumBaseCarryingReleased = 0;
   let sumSettlementBase = 0;
   let sumRealizedFx = 0;
 
   const allocations: PlannedAllocation[] = [];
+  const shares: Share[] = [];
 
   for (const alloc of rawAllocations) {
     const docId = alloc.invoiceId;
@@ -185,6 +220,19 @@ function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementD
       throw new Error(`Only ${formatMinor(sqlite, open.foreign_open_minor, rate.currencyCode)} is still due on ${invoice.doc_number}.`);
     }
 
+    if (shares.some((share) => share.invoice.id === invoice.id)) throw new Error(`${invoice.doc_number} is on this ${nounOf(config)} twice.`);
+    shares.push({ invoice, open, amountMinor: allocAmountMinor });
+  }
+
+  const rest = data.closeAs && !paidBack.amountMinor ? restToClose(shares, totalAmountMinor) : null;
+  // What a note on the invoice has left covers it before anything is closed.
+  const closableMinor = rest ? Math.min(rest.minor - ownNoteCreditMinor(sqlite, config.partyType, rest.documentId), data.closeMostMinor ?? rest.minor) : 0;
+  const closing = rest && closableMinor > 0 ? { ...rest, minor: closableMinor } : null;
+  const closedBaseMinor = closing ? inBase(closing.minor) : 0;
+
+  for (const { invoice, open, amountMinor } of shares) {
+    // The invoice is settled by the money and by the rest that is closed with it.
+    const allocAmountMinor = amountMinor + (closing?.documentId === invoice.id ? closing.minor : 0);
     const allocationCalc = calculateSettlementAllocation({
       foreignAmountAllocated: allocAmountMinor,
       foreignOpenBefore: open.foreign_open_minor,
@@ -196,7 +244,7 @@ function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementD
     // payment journal books it at its own rate and the settlement (with its
     // realized FX) happens on the invoice date, as a later application does.
     const deferred = String(invoice.invoice_date) > String(data.date);
-    sumAllocatedForeign += allocAmountMinor;
+    sumAllocatedForeign += amountMinor;
     sumBaseCarryingReleased += deferred ? allocationCalc.settlementBaseAmount : allocationCalc.baseCarryingAmountReleased;
     sumSettlementBase += allocationCalc.settlementBaseAmount;
     sumRealizedFx += deferred ? 0 : allocationCalc.realizedFxAmount;
@@ -220,21 +268,24 @@ function planSettlement(sqlite: any, config: SettlementConfig, data: SettlementD
 
   const unallocatedForeign = totalAmountMinor - sumAllocatedForeign;
   if (unallocatedForeign > 0) {
-    const unallocatedBase = paidBack.baseMinor + convertToBase(
-      unallocatedForeign - paidBack.amountMinor,
-      rate.currencyMinorUnit,
-      baseCur.minor_unit,
-      rate.exchangeRateToBase,
-    );
+    const unallocatedBase = baseTotalMinor === null ? paidBack.baseMinor + inBase(unallocatedForeign - paidBack.amountMinor) : baseTotalMinor - sumSettlementBase;
     sumSettlementBase += unallocatedBase;
     sumBaseCarryingReleased += unallocatedBase;
+  }
+  const rounding = baseTotalMinor === null ? 0 : baseTotalMinor + closedBaseMinor - sumSettlementBase;
+  if (rounding && allocations.length) {
+    giveToLast(allocations, rounding);
+    sumSettlementBase += rounding;
+    if (allocations.at(-1)!.deferredTo) sumBaseCarryingReleased += rounding;
+    else sumRealizedFx += rounding;
   }
   return {
     allocations,
     unallocatedMinor: unallocatedForeign,
-    baseAmountMinor: sumSettlementBase,
+    baseAmountMinor: sumSettlementBase - closedBaseMinor,
     releasedMinor: sumBaseCarryingReleased,
     realizedFxMinor: sumRealizedFx,
+    closing: closing && data.closeAs ? { as: data.closeAs, documentId: closing.documentId, minor: closing.minor, baseMinor: closedBaseMinor } : null,
   };
 }
 
@@ -274,6 +325,8 @@ export function createSettlement(
     const { partyId, rate, totalAmountMinor } = terms;
     const plan = planSettlement(sqlite, config, data, terms);
 
+    const closed = plan.closing && { ...plan.closing, accountId: closingAccount(sqlite, plan.closing.as) };
+
     const targetStatus: "posted" | "pending_approval" = options?.resolveStatus
       ? options.resolveStatus(plan.baseAmountMinor)
       : "posted";
@@ -288,13 +341,14 @@ export function createSettlement(
         id, ${config.paymentNumberColumn}, ${config.partyIdColumn}, date, bank_account_id, amount_minor,
         currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
         base_amount_minor, released_carrying_amount_minor, realized_fx_amount_minor,
+        closed_minor, base_closed_minor, closed_as, closed_account_id, closed_document_id,
         reference, description, document_status, created_by, created_at,
         posted_at, voided_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
     `).run(
       id, paymentNumber, partyId, data.date, data.bankAccountId, totalAmountMinor,
       rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource,
-      plan.baseAmountMinor, plan.releasedMinor, plan.realizedFxMinor,
+      plan.baseAmountMinor, plan.releasedMinor, plan.realizedFxMinor, ...closedColumns(closed),
       data.reference || null, data.description || null, targetStatus, userId, now,
       targetStatus === "posted" ? now : null
     );
@@ -315,6 +369,7 @@ export function createSettlement(
         baseAmountMinor: plan.baseAmountMinor,
         releasedCarryingAmountMinor: plan.releasedMinor,
         realizedFxAmountMinor: plan.realizedFxMinor,
+        closed,
       });
       postDeferredAllocationFx(sqlite, config, { paymentNumber, partyId }, plan.allocations);
     }
@@ -338,6 +393,12 @@ export function createSettlement(
   }
   return sqlite.transaction(execute)();
 }
+
+/** closed_minor, base_closed_minor, closed_as, closed_account_id, closed_document_id */
+const closedColumns = (closed: ClosedRest | null) => [closed?.minor ?? 0, closed?.baseMinor ?? 0, closed?.as ?? null, closed?.accountId ?? null, closed?.documentId ?? null];
+type ClosedRow = { closed_minor: number; base_closed_minor: number; closed_as: CloseAs | null; closed_account_id: string | null; closed_document_id: string | null };
+const closedOf = (row: ClosedRow): ClosedRest | null => (row.closed_as && row.closed_minor > 0
+  ? { as: row.closed_as, minor: row.closed_minor, baseMinor: row.base_closed_minor, accountId: row.closed_account_id!, documentId: row.closed_document_id! } : null);
 
 /**
  * Realized FX of allocations to documents dated after their payment, booked on
@@ -403,7 +464,8 @@ export function postPendingSettlement(
       SELECT id, ${config.paymentNumberColumn} AS payment_number, ${config.partyIdColumn} AS party_id,
         date, bank_account_id, amount_minor, base_amount_minor,
         released_carrying_amount_minor, realized_fx_amount_minor, document_status,
-        currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source
+        currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
+        closed_minor, base_closed_minor, closed_as, closed_account_id, closed_document_id
       FROM ${config.paymentTable}
       WHERE id = ?
     `).get(paymentId) as any;
@@ -440,14 +502,14 @@ export function postPendingSettlement(
     let releasedNow = 0;
     let fxNow = 0;
     const deferredAllocations: Array<{ id: string; deferredTo: string | null; documentNumber: string; realizedFxAmount: number }> = [];
-    for (const alloc of plannedAllocations) {
-      const { open } = alloc;
-      const recalculated = calculateSettlementAllocation({
-        foreignAmountAllocated: alloc.foreign_amount_allocated,
-        foreignOpenBefore: open.foreign_open_minor,
-        baseCarryingBefore: open.base_carrying_minor,
-        rate,
-      });
+    const settledMinor = Number(payment.base_amount_minor) + Number(payment.base_closed_minor);
+    const recalculatedShares = plannedAllocations.map(({ open, foreign_amount_allocated: foreignAmountAllocated }) =>
+      calculateSettlementAllocation({ foreignAmountAllocated, foreignOpenBefore: open.foreign_open_minor, baseCarryingBefore: open.base_carrying_minor, rate }));
+    if (recalculatedShares.length && recalculatedShares.reduce((sum, share) => sum + share.foreignAmountAllocated, 0) === payment.amount_minor + payment.closed_minor) {
+      giveToLast(recalculatedShares, settledMinor - recalculatedShares.reduce((sum, share) => sum + share.settlementBaseAmount, 0));
+    }
+    for (const [index, alloc] of plannedAllocations.entries()) {
+      const recalculated = recalculatedShares[index];
       const deferred = String(alloc.document_date) > String(payment.date);
       settlementTotal += recalculated.settlementBaseAmount;
       releasedNow += deferred ? recalculated.settlementBaseAmount : recalculated.baseCarryingAmountReleased;
@@ -462,7 +524,7 @@ export function postPendingSettlement(
         alloc.id,
       );
     }
-    const unallocatedBase = Number(payment.base_amount_minor) - settlementTotal;
+    const unallocatedBase = settledMinor - settlementTotal;
     payment.released_carrying_amount_minor = releasedNow + unallocatedBase;
     payment.realized_fx_amount_minor = fxNow;
     sqlite.prepare(`
@@ -488,6 +550,7 @@ export function postPendingSettlement(
       baseAmountMinor: payment.base_amount_minor,
       releasedCarryingAmountMinor: payment.released_carrying_amount_minor,
       realizedFxAmountMinor: payment.realized_fx_amount_minor,
+      closed: closedOf(payment),
     });
     postDeferredAllocationFx(sqlite, config, { paymentNumber: payment.payment_number, partyId: payment.party_id }, deferredAllocations);
   };
@@ -590,9 +653,9 @@ export function settlementVersion(sqlite: any, config: SettlementConfig, payment
 }
 
 /**
- * Changes a draft or posted settlement. A posted one keeps its number,
- * currency and exchange rate (a trigger protects those, as on invoices): its
- * entry is overwritten (posting-amendment-service.ts), unless it would come
+ * Changes a draft or posted settlement. A posted one keeps its number and its
+ * currency (a trigger protects that), and its exchange rate while neither the
+ * day nor the amount in the account changes: its entry is overwritten (posting-amendment-service.ts), unless it would come
  * out the same, as when only the wording, or in one currency what it settles,
  * changes.
  *
@@ -616,9 +679,10 @@ export function updateSettlement(
   const current = sqlite.prepare(`
     SELECT ${config.paymentNumberColumn} AS number, ${config.partyIdColumn} AS party_id, date, bank_account_id, amount_minor,
       currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
-      base_amount_minor, released_carrying_amount_minor, realized_fx_amount_minor, document_status
+      base_amount_minor, released_carrying_amount_minor, realized_fx_amount_minor, document_status,
+      closed_minor, base_closed_minor, closed_as, closed_account_id, closed_document_id
     FROM ${config.paymentTable} WHERE id = ?
-  `).get(paymentId) as {
+  `).get(paymentId) as ClosedRow & {
     number: string; party_id: string; date: string; bank_account_id: string; amount_minor: number;
     currency_code: string; exchange_rate_to_base: string; exchange_rate_date: string; exchange_rate_source: RateSnapshot["exchangeRateSource"];
     base_amount_minor: number; released_carrying_amount_minor: number; realized_fx_amount_minor: number;
@@ -631,11 +695,21 @@ export function updateSettlement(
   const posted = current.document_status === "posted";
 
   const base = getBaseCurrency(sqlite);
-  const enteredRate = Number(data.exchangeRateToBase || current.exchange_rate_to_base);
-  if (posted && ((data.currencyCode || base.code).toUpperCase() !== current.currency_code || (current.currency_code !== base.code && enteredRate !== Number(current.exchange_rate_to_base)))) {
-    throw new Error(`The currency and exchange rate of a posted ${noun} can't be changed. Delete it and record it again.`);
+  if (posted && (data.currencyCode || base.code).toUpperCase() !== current.currency_code) {
+    throw new Error(`The currency of a posted ${noun} can't be changed. Delete it and record it again.`);
   }
-  const terms = readSettlementTerms(sqlite, config, posted ? { ...data, currencyCode: current.currency_code } : data, posted ? {
+  const paidBack = posted ? paidBackOf(sqlite, config.partyType, paymentId) : null;
+  // The form sends back what it was opened with: only something else is new.
+  const minorOf = (value: string | undefined, currencyCode: string) => { try { return value ? parseCurrencyAmountToMinor(value, getCurrency(sqlite, currencyCode, false).minor_unit) : null; } catch { return null; } };
+  const sameAmount = minorOf(data.amount, current.currency_code) === current.amount_minor;
+  const bankAmountMinor = minorOf(data.bankAmount, base.code);
+  const sameBankAmount = bankAmountMinor === null || (sameAmount && bankAmountMinor === current.base_amount_minor);
+  const sameTypedRate = !data.exchangeRateToBase || sameRate(data.exchangeRateToBase, current.exchange_rate_to_base);
+  const keepsRate = posted && (current.currency_code === base.code || Boolean(paidBack) || (sameBankAmount && sameTypedRate && data.date === current.date));
+  if (paidBack && current.currency_code !== base.code && ((sameAmount && !sameBankAmount) || !sameTypedRate)) {
+    throw new LinkedError(`${paidBackText(sqlite, { number: current.number, currencyCode: current.currency_code }, paidBack)}, so its exchange rate stays.`, paidBack.links);
+  }
+  const terms = readSettlementTerms(sqlite, config, posted ? { ...data, currencyCode: current.currency_code } : data, keepsRate ? {
     currencyCode: current.currency_code,
     exchangeRateToBase: current.exchange_rate_to_base,
     exchangeRateDate: current.exchange_rate_date,
@@ -645,6 +719,10 @@ export function updateSettlement(
     baseMinorUnit: base.minor_unit,
   } : undefined, posted ? current.bank_account_id : undefined);
   const { partyId, rate, totalAmountMinor } = terms;
+  const rateChanged = Number(rate.exchangeRateToBase) !== Number(current.exchange_rate_to_base);
+  // Nothing about the money changed: the account keeps to the fil what it showed.
+  if (terms.baseTotalMinor === null && sameAmount && !rateChanged) terms.baseTotalMinor = current.base_amount_minor;
+  const closeAs = (data.closeAs ?? current.closed_as) || null;
   const before = sqlite.prepare(`
     SELECT id, ${config.documentIdColumn} AS document_id, foreign_amount_allocated AS amount
     FROM ${config.allocationTable} WHERE ${config.allocationPaymentIdColumn} = ?
@@ -652,9 +730,12 @@ export function updateSettlement(
 
   const partyChanged = partyId !== current.party_id;
   const bankChanged = data.bankAccountId !== current.bank_account_id || totalAmountMinor !== current.amount_minor || rate.currencyCode !== current.currency_code;
-  const moneyChanged = partyChanged || bankChanged || data.date !== current.date || Number(rate.exchangeRateToBase) !== Number(current.exchange_rate_to_base);
+  /** In a dirham account, what the bank shows follows from the rate. */
+  const newBaseMinor = terms.baseTotalMinor ?? convertToBase(totalAmountMinor, rate.currencyMinorUnit, base.minor_unit, rate.exchangeRateToBase);
+  const bankSees = bankChanged || (terms.inBaseAccount && newBaseMinor !== current.base_amount_minor);
+  const moneyChanged = partyChanged || bankChanged || data.date !== current.date || rateChanged || newBaseMinor !== current.base_amount_minor;
   const entered = new Map(terms.rawAllocations.map((row) => [row.invoiceId, parseCurrencyAmountToMinor(row.amount, rate.currencyMinorUnit)]));
-  const allocationsChanged = entered.size !== before.length || terms.rawAllocations.length !== entered.size || before.some((row) => entered.get(row.document_id) !== row.amount);
+  const allocationsChanged = entered.size !== before.length || terms.rawAllocations.length !== entered.size || before.some((row) => entered.get(row.document_id) !== row.amount - (row.document_id === current.closed_document_id ? current.closed_minor : 0)) || closeAs !== current.closed_as || data.closeMostMinor !== undefined;
 
   if (posted) keepVersion(sqlite, { type: sourceType, id: paymentId, action: "edited" });
   sqlite.prepare(`UPDATE ${config.paymentTable} SET reference = ?, description = ? WHERE id = ?`).run(data.reference || null, data.description || null, paymentId);
@@ -662,10 +743,9 @@ export function updateSettlement(
   if (!moneyChanged && !allocationsChanged) return { ...result, changed: false, amendment: null, settled: null };
   const settledBefore = settledDocuments(sqlite, config, paymentId);
 
-  const closed = posted ? closedMoneyText(sqlite, current.date) : null;
-  if (closed) throw new Error(closed);
+  const closedMonth = posted ? closedMoneyText(sqlite, current.date) : null;
+  if (closedMonth) throw new Error(closedMonth);
   assertDateNotLocked(sqlite, data.date, label);
-  const paidBack = posted ? paidBackOf(sqlite, config.partyType, paymentId) : null;
   if (paidBack) {
     const used = [...entered.values()].reduce((sum, amount) => sum + amount, 0);
     const why = partyChanged ? `the ${config.partyType} stays`
@@ -679,16 +759,17 @@ export function updateSettlement(
   if (cheque) throw new LinkedError(cheque.text, cheque.links ?? []);
 
   // The bank knows the day, the account and the amount; who it is from or for, and what it settles, stay free.
-  if (posted) releaseStatementMatchesForChange(sqlite, sourceType, paymentId, { accountOrAmount: bankChanged, from: current.date, to: data.date });
+  if (posted) releaseStatementMatchesForChange(sqlite, sourceType, paymentId, { accountOrAmount: bankSees, from: current.date, to: data.date });
 
   sqlite.prepare(`DELETE FROM ${config.allocationTable} WHERE ${config.allocationPaymentIdColumn} = ?`).run(paymentId);
-  const plan = planSettlement(sqlite, config, data, terms, paidBack ?? undefined);
+  const plan = planSettlement(sqlite, config, { ...data, closeAs: closeAs ?? "" }, terms, paidBack ?? undefined);
+  const closed = plan.closing && { ...plan.closing, accountId: plan.closing.as === current.closed_as && current.closed_account_id ? current.closed_account_id : closingAccount(sqlite, plan.closing.as) };
   if (posted && moneyChanged) options?.assertMayChangePosted?.(Math.max(plan.baseAmountMinor, current.base_amount_minor));
 
   const sideEntries = posted ? settlementFxEntries(sqlite, config, paymentId, before.map((row) => row.id)) : [];
   const sameLedger = !moneyChanged && sideEntries.length === 0
     && plan.baseAmountMinor === current.base_amount_minor && plan.releasedMinor === current.released_carrying_amount_minor
-    && plan.realizedFxMinor === current.realized_fx_amount_minor && plan.allocations.every((row) => !row.deferredTo || row.realizedFxAmount === 0);
+    && plan.realizedFxMinor === current.realized_fx_amount_minor && (closed?.baseMinor ?? 0) === current.base_closed_minor && (closed?.accountId ?? null) === current.closed_account_id && plan.allocations.every((row) => !row.deferredTo || row.realizedFxAmount === 0);
   let amendment: ReturnType<typeof takeBackPosting> | null = null;
   if (posted && !sameLedger) {
     const documentLabel = label.toLowerCase();
@@ -700,18 +781,19 @@ export function updateSettlement(
     UPDATE ${config.paymentTable}
     SET ${config.partyIdColumn} = ?, date = ?, bank_account_id = ?, amount_minor = ?,
       currency_code = ?, exchange_rate_to_base = ?, exchange_rate_date = ?, exchange_rate_source = ?,
-      base_amount_minor = ?, released_carrying_amount_minor = ?, realized_fx_amount_minor = ?
+      base_amount_minor = ?, released_carrying_amount_minor = ?, realized_fx_amount_minor = ?,
+      closed_minor = ?, base_closed_minor = ?, closed_as = ?, closed_account_id = ?, closed_document_id = ?
     WHERE id = ?
   `).run(
     partyId, data.date, data.bankAccountId, totalAmountMinor,
     rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource,
-    plan.baseAmountMinor, plan.releasedMinor, plan.realizedFxMinor, paymentId,
+    plan.baseAmountMinor, plan.releasedMinor, plan.realizedFxMinor, ...closedColumns(closed), paymentId,
   );
   insertAllocations(sqlite, config, paymentId, plan.allocations);
   if (amendment) {
     config.postSettlement(sqlite, {
       id: paymentId, number: current.number, partyId, date: data.date, bankAccountId: data.bankAccountId,
-      baseAmountMinor: plan.baseAmountMinor, releasedCarryingAmountMinor: plan.releasedMinor, realizedFxAmountMinor: plan.realizedFxMinor,
+      baseAmountMinor: plan.baseAmountMinor, releasedCarryingAmountMinor: plan.releasedMinor, realizedFxAmountMinor: plan.realizedFxMinor, closed,
     });
     postDeferredAllocationFx(sqlite, config, { paymentNumber: current.number, partyId }, plan.allocations);
   }

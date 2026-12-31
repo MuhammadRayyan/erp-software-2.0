@@ -32,6 +32,11 @@ const customerStatement: PartyStatementConfig = {
     FROM receipts r
     WHERE r.customer_id = @partyId AND r.document_status = 'posted'
     UNION ALL
+    SELECT r.date, r.receipt_number, 'receipt', r.id, CASE r.closed_as WHEN 'bank_charge' THEN 'Bank charge' ELSE 'Small difference' END, NULL,
+      r.currency_code, 0, r.closed_minor, 0, r.base_closed_minor, 2, r.created_at
+    FROM receipts r
+    WHERE r.customer_id = @partyId AND r.document_status = 'posted' AND r.closed_minor > 0
+    UNION ALL
     SELECT scn.date, scn.credit_note_number AS entry_number,
       'sales_credit_note' AS source_type, scn.id AS source_id,
       'Sales credit note ' || scn.credit_note_number AS description, scn.reference,

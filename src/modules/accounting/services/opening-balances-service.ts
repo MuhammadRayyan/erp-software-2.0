@@ -6,6 +6,7 @@ import { moneyAccounts } from "@/modules/banking/money-accounts";
 import { payrollAccountHint } from "@/modules/payroll/services/payroll-control-accounts";
 import { listAccounts } from "./account-service";
 import { insertAccountRow, readAccountGroups } from "./account-group-service";
+import { FIRST_POSITION } from "./emptied-account-service";
 import { assertDateNotLocked } from "./financial-lock-service";
 import { foreignBankLedgers } from "./posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -41,7 +42,7 @@ export function readOpeningBalances(sqlite: ReturnType<typeof getBusinessDb>["sq
     .prepare("SELECT id, date FROM journal_entries WHERE source_type = 'opening_balance' AND source_id = 'default'")
     .get() as { id: string; date: string } | undefined;
   const nets = entry
-    ? sqlite.prepare("SELECT account_id AS accountId, SUM(debit_minor - credit_minor) AS net, SUM(currency_amount_minor) AS inCurrency FROM journal_lines WHERE journal_entry_id = ? GROUP BY account_id").all(entry.id) as { accountId: string; net: number; inCurrency: number | null }[]
+    ? sqlite.prepare(`SELECT account_id AS accountId, SUM(debit_minor - credit_minor) AS net, SUM(currency_amount_minor) AS inCurrency FROM journal_lines WHERE journal_entry_id = ? AND position < ${FIRST_POSITION} GROUP BY account_id`).all(entry.id) as { accountId: string; net: number; inCurrency: number | null }[]
     : [];
   return {
     entryDate: entry?.date ?? null,

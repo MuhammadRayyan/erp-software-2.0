@@ -61,8 +61,8 @@ export function ReceiptForm({
     [invoices],
   );
   const formInitial = useMemo(
-    () => settlementFormInitial(initial, { partyId: initial.customerId, singleDocumentId: initial.invoiceId, documents, currency }),
-    [initial, documents, currency],
+    () => settlementFormInitial(initial, { partyId: initial.customerId, singleDocumentId: initial.invoiceId, documents, currency, spread: !editing }),
+    [initial, documents, currency, editing],
   );
 
   return (
@@ -80,6 +80,7 @@ export function ReceiptForm({
       initial={formInitial}
       editing={editing}
       formExtras={formExtras}
+      fromLine={Boolean(statementLineId)}
       onSubmitAction={async (payload) => {
         const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
         const input = { ...fields, customerId: payload.counterpartyId, invoiceId: singleDocumentId, statementLineId };

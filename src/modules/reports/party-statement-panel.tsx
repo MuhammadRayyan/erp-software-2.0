@@ -114,7 +114,7 @@ export function PartyStatementPanel({
                   const name = transactionName(row.description);
                   const [invoiced, settled] = side === "customer" ? [row.debit_minor, row.credit_minor] : [row.credit_minor, row.debit_minor];
                   return (
-                    <tr key={`${row.source_type}-${row.source_id}-${row.currency_code}`} className={opening ? "text-muted-foreground" : undefined}>
+                    <tr key={`${row.source_type}-${row.source_id}-${row.currency_code}-${row.description}`} className={opening ? "text-muted-foreground" : undefined}>
                       <td className="sm:whitespace-nowrap">{formatDate(row.date)}</td>
                       <td className="tabular">{href ? <Link href={href} className="font-medium text-primary hover:underline">{name}</Link> : name}</td>
                       <td className="tabular text-muted-foreground max-sm:hidden">{row.reference}</td>

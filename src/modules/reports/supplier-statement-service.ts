@@ -38,6 +38,11 @@ const supplierStatement: PartyStatementConfig = {
     FROM supplier_payments sp
     WHERE sp.supplier_id = @partyId AND sp.document_status = 'posted'
     UNION ALL
+    SELECT sp.date, sp.payment_number, 'supplier_payment', sp.id, 'Small difference', NULL,
+      sp.currency_code, sp.closed_minor, 0, sp.base_closed_minor, 0, 2, sp.created_at
+    FROM supplier_payments sp
+    WHERE sp.supplier_id = @partyId AND sp.document_status = 'posted' AND sp.closed_minor > 0
+    UNION ALL
     SELECT dn.debit_note_date AS date, dn.debit_note_number AS entry_number,
       'debit_note' AS source_type, dn.id AS source_id,
       'Debit note ' || dn.debit_note_number AS description,

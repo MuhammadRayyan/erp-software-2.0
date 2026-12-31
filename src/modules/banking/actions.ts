@@ -18,7 +18,7 @@ import { createBankTransfer, updateBankTransfer } from "./bank-transfer-service"
 import { csvMappingSchema } from "./csv-import";
 import { confirmStatementMatch, confirmStatementMatches, ignoreStatementLine, resetStatementLine, watchBankMatch } from "./matching-service";
 import { MATCH_SOURCE_TYPES, type MatchSourceRef, type MatchSourceType } from "./matching-types";
-import { completeReconciliation, deleteOpenReconciliations, startReconciliation, undoReconciliation } from "./reconciliation-service";
+import { completeReconciliation, deleteOpenReconciliations, startReconciliation, tickEntries, undoReconciliation } from "./reconciliation-service";
 import { accountEntryFilters, listBankEntries, type BankEntry } from "./bank-entries";
 import { reconciliationInputSchema } from "./reconciliation-input";
 import { deleteStatementImport, importBankStatement, listStatementLines, previewBankStatement, type StatementLineRow } from "./statement-service";
@@ -277,6 +277,14 @@ export async function undoReconciliationAction(businessId: string, accountId: st
 }
 
 /** `notYet`: entries from before the first statement that the bank had not paid by then. */
+export async function tickEntriesAction(businessId: string, accountId: string, reconciliationId: string, journalEntryIds: unknown, ticked: boolean): Promise<{ error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "banking", "edit");
+    tickEntries(businessId, user.id, accountId, reconciliationId, z.array(z.string()).max(5000).parse(journalEntryIds), ticked === true);
+    return {};
+  } catch (error) { return { error: actionErrorMessage(error, "The tick could not be saved.") }; }
+}
+
 export async function completeReconciliationAction(businessId: string, accountId: string, reconciliationId: string, notYet: unknown = []) {
   try {
     const { user } = await requirePermission(businessId, "banking", "post");

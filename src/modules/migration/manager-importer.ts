@@ -574,7 +574,7 @@ export function importManagerBackupToNewBusiness(
       }
 
       // Its own bank and cash accounts come in place of the two a new business starts with.
-      if (extracted.bankAccounts.length) context.sqlite.exec("DELETE FROM bank_accounts; DELETE FROM accounts WHERE id = 'acct-cash-1000'");
+      if (extracted.bankAccounts.length) context.sqlite.exec("DELETE FROM bank_accounts WHERE is_owner = 0; DELETE FROM accounts WHERE id = 'acct-cash-1000'");
 
       // 4.2 Insert Chart of Accounts
       const insertAccount = (id: string, name: string, type: string, subtype: string) =>

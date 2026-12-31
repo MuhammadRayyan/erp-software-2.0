@@ -312,7 +312,7 @@ export function getPdcMaturitySummary(
  */
 function resolveChequeInput(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], input: ReturnType<typeof pdcInputSchema.parse>, linkedNow: string | null = null, accountNow: string | null = null) {
   const bankAccount = sqlite
-    .prepare("SELECT id, name, ledger_account_id, currency_code, is_active FROM bank_accounts WHERE id = ?")
+    .prepare("SELECT id, name, ledger_account_id, currency_code, is_active FROM bank_accounts WHERE id = ? AND is_owner = 0")
     .get(input.bankAccountId) as
     | { id: string; name: string; ledger_account_id: string; currency_code: string; is_active: number }
     | undefined;

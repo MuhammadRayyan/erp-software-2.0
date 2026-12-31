@@ -103,7 +103,7 @@ function leftOnAccount(sqlite: Database.Database, account: { id: string; name: s
 
 /** The account under Accounts a ledger account belongs to: its name follows this one, and it is switched on, off and deleted there. */
 const moneyAccountOf = (sqlite: Database.Database, accountId: string) =>
-  sqlite.prepare("SELECT name, is_active AS isActive FROM bank_accounts WHERE ledger_account_id = ? ORDER BY is_active DESC, name LIMIT 1").get(accountId) as { name: string; isActive: number } | undefined;
+  sqlite.prepare("SELECT name, is_active AS isActive FROM bank_accounts WHERE ledger_account_id = ? AND is_owner = 0 ORDER BY is_active DESC, name LIMIT 1").get(accountId) as { name: string; isActive: number } | undefined;
 
 const keptUnderAccounts = (name: string, accountName: string, verb: string) =>
   `${isNameGivenFor(name, accountName) ? `${accountName} is kept` : `${name} belongs to ${accountName}`} under Accounts. ${verb} it there.`;
@@ -184,7 +184,7 @@ export function updateAccount(
     if (next.type !== current.type) {
       const tables = tableNames(sqlite);
       const stays = `stays in ${accountSectionLabels[fromSection]}`;
-      if (tables.has("bank_accounts") && sqlite.prepare("SELECT 1 FROM bank_accounts WHERE ledger_account_id = ? LIMIT 1").get(accountId)) {
+      if (tables.has("bank_accounts") && sqlite.prepare("SELECT 1 FROM bank_accounts WHERE ledger_account_id = ? AND is_owner = 0 LIMIT 1").get(accountId)) {
         throw new Error(`"${current.name}" is a bank or cash ledger, so it ${stays}.`);
       }
       if (tables.has("business_accounting_settings") && sqlite.prepare(`
@@ -326,8 +326,8 @@ export function listAccountsWithBalances(businessId: string, userId: string) {
   const rows = sqlite
     .prepare(`
       SELECT a.id, a.name, a.type, a.subtype, a.is_system as isSystem,
-             COALESCE((SELECT MAX(ba.is_active) FROM bank_accounts ba WHERE ba.ledger_account_id = a.id), a.is_active) as isActive,
-             EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.ledger_account_id = a.id) as moneyAccount,
+             COALESCE((SELECT MAX(ba.is_active) FROM bank_accounts ba WHERE ba.ledger_account_id = a.id AND ba.is_owner = 0), a.is_active) as isActive,
+             EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.ledger_account_id = a.id AND ba.is_owner = 0) as moneyAccount,
              a.group_id as groupId, a.sort_order as sortOrder,
              ${balanceUpToToday("jl.debit_minor - jl.credit_minor")} as balance, ${balanceDatedAhead("jl.debit_minor - jl.credit_minor")} as later
       FROM accounts a

@@ -19,7 +19,7 @@ export function cashInHand(businessId: string, userId: string): Record<string, n
       SELECT ${balanceUpToToday(BANK_AMOUNT_SQL)} FROM journal_lines jl
       INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted' WHERE jl.account_id = ba.ledger_account_id
     ), 0) AS minor
-    FROM bank_accounts ba WHERE ba.is_cash_account = 1
+    FROM bank_accounts ba WHERE ba.is_cash_account = 1 AND ba.is_owner = 0
   `).all({ today: getBusinessTodayIso() }) as { id: string; ledgerId: string; minor: number }[];
   return Object.fromEntries(rows.flatMap(({ id, ledgerId, minor }) => [[id, minor], [ledgerId, minor]]));
 }

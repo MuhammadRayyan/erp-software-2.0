@@ -30,6 +30,8 @@ export const MONEY_LISTS = {
     noun: "receipt",
     nounPlural: "receipts",
     numberHeader: "Receipt",
+    /** Money of neither a customer, a supplier nor an employee. */
+    other: "Other income",
     partyHeader: "From",
     accountHeader: "Paid into",
     ids: { number: "receipt_number", party: "customer_name" },
@@ -42,6 +44,7 @@ export const MONEY_LISTS = {
     noun: "payment",
     nounPlural: "payments",
     numberHeader: "Payment",
+    other: "Expense",
     partyHeader: "To",
     accountHeader: "Paid from",
     ids: { number: "payment_number", party: "supplier_name" },
@@ -50,3 +53,6 @@ export const MONEY_LISTS = {
   },
 } as const satisfies Record<string, { pages: Record<MoneyKind, string>; [key: string]: unknown }>;
 export type MoneyListName = keyof typeof MONEY_LISTS;
+
+/** What a kind is called on a list and its form: other money has its own word on each. */
+export const moneyKindLabel = (list: MoneyListName, kind: { value: string; label: string }) => (kind.value === "other" ? MONEY_LISTS[list].other : kind.label);

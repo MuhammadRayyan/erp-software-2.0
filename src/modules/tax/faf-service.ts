@@ -171,7 +171,7 @@ export function generateFtaAuditFile(
         te.id, te.tax_date, te.source_type, te.source_id, te.source_number, te.party_name, te.tax_code_name, te.direction,
         te.document_currency, te.foreign_net_minor, te.foreign_vat_minor, te.base_net_minor, te.base_vat_minor, te.supply_emirate,
         CASE WHEN te.direction = 'purchases' THEN NULLIF(TRIM(COALESCE(pi.supplier_invoice_number, dn.reference, bt.reference, '')), '') END AS supplier_number,
-        COALESCE(si.customer_trn, scn.customer_trn, cust.trn, sup.trn, '') AS party_trn,
+        COALESCE(si.customer_trn, scn.customer_trn, cust.trn, sup.trn, bt.contact_trn, '') AS party_trn,
         CASE WHEN cust.id IS NULL AND sup.id IS NULL THEN '' ELSE COALESCE(NULLIF(cust.country_code, ''), NULLIF(sup.country_code, ''), 'AE') END AS party_country,
         COALESCE(NULLIF(TRIM(COALESCE(sil.description, pil.description, scnl.description, dnl.description, btl.description)), ''), NULLIF(TRIM(bt.description), ''), te.tax_code_name) AS line_description,
         COALESCE(sil.position, pil.position, scnl.position, dnl.position, btl.position, te.rowid) AS line_position
