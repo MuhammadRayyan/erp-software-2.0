@@ -4,7 +4,7 @@ import ts from "typescript";
 function walk(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(`${directory}/${entry.name}`) : [`${directory}/${entry.name}`]);
 }
-const mutationName = /^(create|update|save|delete|void|cancel|close|post|issue|duplicate|batch|generateBatch|ensureDefaultDemo|apply|confirm|ignore|reset|start|complete|import|mark|finalize|reopen|set|toggle|recode|change|move|reorder|add|remove|upload|send|verifyAndSend|rename)/;
+const mutationName = /^(create|update|save|delete|void|cancel|close|post|issue|duplicate|batch|generateBatch|ensureDefaultDemo|apply|confirm|ignore|reset|start(?!s)|complete|import|mark|finalize|reopen|set|toggle|recode|change|move|reorder|add|remove|upload|send|verifyAndSend|rename)/;
 const domainGuards = /\b(assertMutationPermission|assertSavePermission|assertPostDraftPermission|assertBusinessAdministrator|assertCustomFieldWritePermission)\(/;
 // Guards that imply a write (or refuse read-only accounts themselves), and the read-only actions.
 const writeGuardNames = new Set(["assertSavePermission", "assertPostDraftPermission", "assertBusinessAdministrator", "assertCustomFieldWritePermission", "assertAccountWritable"]);
