@@ -190,6 +190,7 @@ export function JournalTable({
           framed={false}
           minWidth="min-w-table-lg"
           noResultsMessage={hasActiveFilter ? "No journal entries match" : "No entries of your own yet"}
+          noResultsSubtext={hasActiveFilter ? undefined : ""}
           onClearFilters={hasActiveFilter ? clearFilters : undefined}
           getRowHref={(row: JournalEntryRow) => entryHref(businessId, row)}
         />
