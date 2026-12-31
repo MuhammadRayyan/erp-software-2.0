@@ -573,6 +573,12 @@ export const businessMigrations = [
     name: "finish_money",
     up: finishMoney,
   },
+  {
+    // A purchase invoice of a closed month keeps its date and is booked on the first open day.
+    version: 101,
+    name: "purchase_invoice_supplier_date",
+    up: (sqlite: Database.Database) => addColumnIfMissing(sqlite, "purchase_invoices", "supplier_invoice_date", "TEXT"),
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
