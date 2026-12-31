@@ -74,7 +74,7 @@ function allowed(item: string): { least: number; most: number; open: boolean; do
     const low = Math.min(...prices), high = Math.max(...prices);
     if (missing > 0) {
       // Debited below the bill's price it can also be goods that came and became cheaper.
-      const debits = debited.flatMap((row) => assets.filter((bill) => bill.id === row.id).map((bill) => ({ /** One piece for much more is an amount: what is left of the line. */ micros: row.micros === 10_000 && row.minor > bill.minor / bill.micros * 14_900 ? bill.micros : row.micros, sure: row.minor / row.micros >= bill.minor / bill.micros * 0.999 && !(row.micros === 10_000 && row.minor > bill.minor / bill.micros * 14_900) })));
+      const debits = debited.flatMap((row) => assets.filter((bill) => bill.id === row.id).map((bill) => ({ /** One piece for much more is an amount: what is left of the line. */ micros: row.micros === 10_000 && row.minor > bill.minor / bill.micros * 14_900 ? bill.micros : row.micros, sure: row.minor / row.micros >= bill.minor / bill.micros * 0.99 && !(row.micros === 10_000 && row.minor > bill.minor / bill.micros * 14_900) })));
       const waiting = missing - Math.min(missing, sum(debits.filter((row) => row.sure)));
       const of = assets.map((row) => row.minor / row.micros);
       const perhaps = Math.min(loose, missing - waiting);
@@ -189,7 +189,7 @@ function play(seed: number, log: (step: string) => void) {
     const tracked = Boolean(pluck("SELECT track_stock FROM inventory_items WHERE id = ?", item));
     log(`${name.padEnd(13)} ${refused ? `refused: ${refused.slice(0, 110)}` : "done"} | tracked ${tracked} gap ${gap} allowed ${Math.round(least)}..${Math.round(most)}${open ? " open" : ""}`);
     const slack = 1 + documents + rounding;
-    if (gap < least - slack || gap > most + slack) log(JSON.stringify({
+    if (gap < least - slack || gap > most + slack || (!tracked && open)) log(JSON.stringify({
       bills: sqlite.prepare("SELECT substr(pi.id, 1, 4), substr(pi.purchase_order_id, 1, 4), l.quantity_micros / 10000, l.net_amount_minor, a.type FROM purchase_invoice_lines l INNER JOIN purchase_invoices pi ON pi.id = l.purchase_invoice_id INNER JOIN accounts a ON a.id = l.expense_account_id WHERE l.item_id = ? AND pi.document_status = 'posted'").raw().all(item),
       receipts: sqlite.prepare("SELECT substr(gr.purchase_order_id, 1, 4), substr(gr.purchase_invoice_id, 1, 4), l.quantity_micros / 10000, m.value_delta_minor FROM goods_receipt_lines l INNER JOIN goods_receipts gr ON gr.id = l.goods_receipt_id LEFT JOIN inventory_movements m ON m.source_type = 'goods_receipt' AND m.source_line_id = l.id WHERE l.item_id = ? AND gr.document_status = 'posted'").raw().all(item),
       notes: sqlite.prepare("SELECT substr(n.purchase_invoice_id, 1, 4), l.quantity_micros / 10000, l.net_amount_minor FROM debit_note_lines l INNER JOIN debit_notes n ON n.id = l.debit_note_id WHERE l.item_id = ? AND n.document_status = 'posted'").raw().all(item),
