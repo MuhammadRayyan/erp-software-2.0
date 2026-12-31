@@ -119,7 +119,7 @@ test("Phase 0 quality changes applied across modules", async (t) => {
     const s = getAccountingSettings(businessId, adminId);
     const base = { ...s, prefix: s.invoicePrefix, nextNumber: s.invoiceNextNumber, padding: s.invoicePadding } as Record<string, unknown>;
     assert.throws(() => updateInvoiceNumbering(businessId, adminId, { ...base, purchaseInvoiceNextNumber: 1 } as never), /next purchase invoice number must be above/);
-    assert.throws(() => updateInvoiceNumbering(businessId, adminId, { ...base, debitNoteDraftPrefix: s.debitNotePrefix } as never), /debit note draft prefix must differ/);
+    assert.throws(() => updateInvoiceNumbering(businessId, adminId, { ...base, debitNotePrefix: "Draft-DN-" } as never), /is kept for drafts/);
   });
 
   await t.test("every document line stores its unit; PDFs show it", () => {

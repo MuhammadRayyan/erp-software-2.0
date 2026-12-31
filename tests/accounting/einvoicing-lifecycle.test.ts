@@ -172,7 +172,7 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
       prefix: settings.invoicePrefix, nextNumber: 1, padding: settings.invoicePadding,
     } as never;
     assert.throws(() => updateInvoiceNumbering(businessId, adminId, input), /must be above/);
-    assert.throws(() => updateInvoiceNumbering(businessId, adminId, { ...(input as object), nextNumber: settings.invoiceNextNumber, invoiceDraftPrefix: settings.invoicePrefix } as never), /draft prefix must differ/);
+    assert.throws(() => updateInvoiceNumbering(businessId, adminId, { ...(input as object), nextNumber: settings.invoiceNextNumber, prefix: "DRAFT-X-" } as never), /is kept for drafts/);
   });
 
   await t.test("D1: credit notes follow the same draft series rule", () => {

@@ -60,7 +60,7 @@ test.describe("Pro forma invoices", () => {
     await expect(page.locator('[aria-label="Amount asked for"]').last()).toContainText("25,200.00");
     await shot(page, "01-proforma-form");
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-PF-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^PF-\d+$/);
     // Editing the draft opens on the saved choice.
     const draftUrl = page.url().split("?")[0];
     await page.goto(`${draftUrl}/edit`);
@@ -146,8 +146,8 @@ test.describe("Pro forma invoices", () => {
     await page.getByRole("checkbox", { name: "Amount includes VAT" }).click();
     await page.getByRole("button", { name: "Save draft" }).click();
     await page.getByRole("button", { name: "Record pro forma" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^PPF-\d+$/);
-    await expect(paperField(page, "Supplier pro forma no.")).toContainText(supplierNo);
+    await expect(page.locator("h1.page-title")).toHaveText(supplierNo);
+    await expect(paperField(page, "Our no.")).toContainText(/PPF-\d+/);
     await expect(documentPaper(page)).toContainText("15,960.00");
     const proformaUrl = page.url().split("?")[0];
     await shot(page, "04-supplier-proforma");

@@ -500,7 +500,7 @@ test("Reopen: accepted by mistake, declined, cancelled; not once something is ma
   assert.equal(status(quoteId), "sent");
   const orderId = order([{}], { salesQuoteId: quoteId }, "draft");
   assert.equal(Q(quoteId).state.reopen, null);
-  assert.throws(() => sq.reopenSalesQuote(b, u, quoteId), /linked to order DRAFT-/);
+  assert.throws(() => sq.reopenSalesQuote(b, u, quoteId), /linked to order SO-/);
   // The order is cancelled, then the quote too: the order needs its quote back first.
   so.issueSalesOrder(b, u, orderId);
   so.cancelSalesOrder(b, u, orderId);
