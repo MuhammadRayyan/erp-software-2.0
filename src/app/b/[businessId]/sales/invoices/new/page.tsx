@@ -20,6 +20,7 @@ import { listProjectOptions } from "@/modules/projects/project-service";
 import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
 import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
+import { advanceInvoiceStart } from "@/modules/sales-invoices/advance-invoice-start";
 import { salesInvoiceStart } from "@/modules/sales-invoices/invoice-start";
 import { deliveryNoteInvoiceStart } from "@/modules/sales-invoices/invoice-from-delivery-note";
 import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
@@ -43,7 +44,7 @@ export default async function NewInvoicePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ customerId?: string; made?: string; projectId?: string; quoteId?: string; orderId?: string; proformaId?: string; deliveryId?: string; fresh?: string }>;
+  searchParams: Promise<{ customerId?: string; made?: string; projectId?: string; quoteId?: string; orderId?: string; proformaId?: string; deliveryId?: string; /** Money that came before its invoice. */ receiptId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
   const query = withMade(await searchParams);
@@ -51,8 +52,9 @@ export default async function NewInvoicePage({
   const termsOptions = getTermsSectionOptions(businessId, user.id);
 
   // From an order, a quote or a pro forma: filled in with what is left of it. A delivery note brings its own.
-  const { orderId, quoteId, proformaId } = query;
-  const start = query.deliveryId ? null : salesInvoiceStart(businessId, user.id, { orderId, quoteId, proformaId });
+  const advance = query.receiptId ? advanceInvoiceStart(businessId, user.id, query.receiptId) : null;
+  const { orderId, quoteId, proformaId } = advance?.ids ?? query;
+  const start = advance ? advance.start : query.deliveryId ? null : salesInvoiceStart(businessId, user.id, { orderId, quoteId, proformaId });
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
   const orders = listSalesOrders(businessId, user.id, { onlyLatest: true, withInvoicing: false });
 
@@ -113,10 +115,11 @@ export default async function NewInvoicePage({
   const selectedCustomerId =
     fromDelivery?.initial.customerId ??
     start?.initial.customerId ??
+    advance?.customerId ??
     selectedProject?.customerId ??
     (customers.some((customer) => customer.isActive && customer.id === query.customerId) ? query.customerId! : "");
 
-  const documentCurrency = customers.find((customer) => customer.id === selectedCustomerId)?.defaultCurrencyCode ?? access.business.currency;
+  const documentCurrency = advance?.currencyCode ?? customers.find((customer) => customer.id === selectedCustomerId)?.defaultCurrencyCode ?? access.business.currency;
   const selectedCustomer = customers.find((customer) => customer.id === selectedCustomerId);
   const paymentTerms = getPaymentTermRules(businessId, user.id, "sales");
   const due = dueDateFor(today, selectedCustomer, paymentTerms);
@@ -148,7 +151,7 @@ export default async function NewInvoicePage({
       {ready ? (
         <InvoiceForm termsOptions={termsOptions}
           eInvoicingActive={eInvoiceHintsActive(businessId, user.id)}
-          key={[query.fresh, orderId, quoteId, proformaId, query.deliveryId].join("|")}
+          key={[query.fresh, orderId, quoteId, proformaId, query.deliveryId, query.receiptId].join("|")}
           partOf={start?.partOf}
           businessId={businessId}
           customers={customers as any}
@@ -200,6 +203,7 @@ export default async function NewInvoicePage({
             contentSections: [],
             termsSections: defaultTermsSections(termsOptions),
             lines: [blankLine],
+            ...(advance ? { amountsIncludeTax: true, applyAvailableCredit: true, applyCreditReceiptId: query.receiptId, lines: [{ ...blankLine, unitPrice: advance.amount }] } : {}),
             ...(start ? { ...start.initial, lines: start.initial.lines.length ? start.initial.lines : [blankLine] } : {}),
             ...(fromDelivery
               ? {
