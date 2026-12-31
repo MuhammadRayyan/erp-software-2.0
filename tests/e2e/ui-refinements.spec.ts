@@ -94,6 +94,9 @@ test("appearance: a choice applies at once and belongs to the login, not to the 
   await expect(elsewhere.getByRole("radio", { name: "Paper" })).toBeChecked();
   await expect(elsewhere.locator("aside[data-sidebar-collapsed]").first()).toHaveAttribute("data-sidebar-collapsed", "true");
 
+  // The page leaves the look with this browser once it runs.
+  await expect.poll(async () => (await other.cookies()).filter(({ name }) => /^ui-(accent|nav)$/.test(name)).map(({ value }) => value).sort()).toEqual(["colour", "paper"]);
+
   // Signed out, this browser keeps the last look; someone else who never chose gets the standard one.
   await elsewhere.context().clearCookies({ name: /session/ });
   await elsewhere.goto("/login");
@@ -109,9 +112,12 @@ test("appearance: a choice applies at once and belongs to the login, not to the 
 
   await page.reload();
   await expect(html).toHaveAttribute("data-accent", "paper");
+  let saves = 0;
+  page.on("response", (response) => { if (response.request().method() === "POST" && response.request().headers()["next-action"] && response.ok()) saves++; });
   await page.getByRole("button", { name: "Expand sidebar" }).click();
   await page.getByRole("radio", { name: "Classic" }).click();
   await page.getByRole("radiogroup", { name: "Sidebar" }).getByRole("radio", { name: "Plain" }).click();
+  await expect.poll(() => saves).toBeGreaterThanOrEqual(3);
   await page.reload();
   await expect(html).toHaveAttribute("data-accent", "classic");
   await expect(html).toHaveAttribute("data-nav", "light");

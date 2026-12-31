@@ -83,7 +83,7 @@ test.describe("Money in and out", () => {
     await expect(page.getByLabel(/^Amount received/)).toHaveValue("375.00");
     await page.getByLabel(/^Amount received/).fill("400");
     // More than they owe: asked, not refused.
-    await expect(page.getByText(/^What is the AED .* for\?$/)).toBeVisible();
+    await expect(page.getByText(/^What is the AED\s25\.00 for\?$/)).toBeVisible();
     await shot(page, "supplier-refund-more");
     await page.getByLabel(/^Amount received/).fill("375");
     await page.getByRole("button", { name: "Post receipt" }).click();
