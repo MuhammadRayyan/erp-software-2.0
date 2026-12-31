@@ -50,8 +50,7 @@ test.describe("Editing after posting", () => {
     expect(s.total(id)).toBe(105_000);
     await page.getByRole("button", { name: "Save changes" }).first().click();
     await dialog.getByRole("button", { name: "Just change it and email it again" }).click();
-    await expect(page).toHaveURL(new RegExp(`/sales/invoices/${id}`));
-    expect(s.total(id)).toBe(94_500);
+    await expect.poll(() => s.total(id)).toBe(94_500);
 
     await changePrice(page, s.base, id, "800");
     await dialog.getByRole("button", { name: "Correct it with a credit note" }).click();

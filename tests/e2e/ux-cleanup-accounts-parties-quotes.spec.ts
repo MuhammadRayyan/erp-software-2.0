@@ -58,7 +58,8 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     // Nothing about e-invoicing while it is off.
     await expect(page.locator("details", { has: page.locator("summary", { hasText: "E-invoicing" }) })).toHaveCount(0);
     await expect(page.getByLabel(/Legal name/)).toHaveCount(0);
-    await expect(page.getByLabel(/Currency/)).toHaveCount(0);
+    // The demo business has other currencies switched on: then the currency belongs to the customer.
+    await expect(page.getByLabel(/Currency/)).toHaveCount(1);
     await expect(page.getByLabel(/Electronic address scheme/)).toHaveCount(0);
     const placeholders = await page.locator("form input[placeholder]:visible, form textarea[placeholder]:visible").evaluateAll(
       (nodes) => nodes.map((node) => (node as HTMLInputElement).placeholder).filter(Boolean),

@@ -17,7 +17,8 @@ test.describe('Deep Banking Testing', () => {
     // 2. Perform a transfer (started from an account page)
     await expect(page.getByRole('heading', { name: 'Bank & cash', exact: true })).toBeVisible();
     await page.locator('table tbody tr').nth(0).getByRole('link').first().click();
-    await page.getByRole('link', { name: 'Transfer', exact: true }).click();
+    await page.getByRole('button', { name: 'New transaction' }).click();
+    await page.getByRole('menuitem', { name: /transfer/i }).click();
     await selectComboboxByIndex(page, page.getByLabel(/from account/i), 1);
     await selectComboboxByIndex(page, page.getByLabel(/to account/i), 2);
     await page.getByLabel(/amount/i).fill('500.00');

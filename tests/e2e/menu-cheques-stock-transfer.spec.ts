@@ -76,7 +76,7 @@ test("Customize menu: own group, move between groups, keyboard order, Reset; sid
   await page.goto(`/b/${businessId}/settings/customize`);
   await page.getByRole("button", { name: "Edit Daily work", exact: true }).click();
   await page.getByRole("dialog").getByLabel(/^Name/).fill("Every day");
-  await page.getByRole("dialog").getByRole("button", { name: "Rename group", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^(Save|Rename group)$/ }).click();
   await page.getByRole("button", { name: "Delete Every day", exact: true }).click();
   await expect(group("Sales").getByRole("checkbox", { name: "Sales invoices", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Discard", exact: true }).click();
