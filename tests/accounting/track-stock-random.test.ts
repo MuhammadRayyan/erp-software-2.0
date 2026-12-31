@@ -71,8 +71,8 @@ function allowed(item: string): { least: number; most: number; open: boolean; do
   const result = { least: 0, most: 0, open: false, documents: billRows.length + receiptRows.length + debited.length,
     // A receipt on an order has the order's price to the fils for each piece.
     rounding: receiptRows.filter((row) => row.orderId && !row.billId).reduce((total, row) => total + row.micros / 20_000, 0) };
-  // One that is on nothing may be what a debit note's bill brought (`debitedGoodsOfBill`).
-  let loose = receiptRows.filter((row) => !row.orderId && !row.billId && row.stock).reduce((total, row) => total + row.micros, 0);
+  // One that is on nothing may be what a debit note's bill brought (`debitedGoodsOfBill`), of each of them: known, from before.
+  const loose = receiptRows.filter((row) => !row.orderId && !row.billId && row.stock).reduce((total, row) => total + row.micros, 0);
   const flows = new Set([...billRows.map(flowOfBill), ...receiptRows.map(flowOfReceipt)]);
   for (const flow of flows) {
     const billed = billRows.filter((row) => flowOfBill(row) === flow);
@@ -106,7 +106,6 @@ function allowed(item: string): { least: number; most: number; open: boolean; do
       const waiting = missing - Math.min(missing, sum(debits.filter((row) => row.sure)));
       const of = assets.map((row) => row.minor / row.micros);
       const perhaps = Math.min(loose, missing - waiting);
-      loose -= perhaps;
       result.most += perhaps * Math.max(...of);
       result.least += (missing - Math.min(missing, sum(debits))) * Math.min(...of);
       result.most += waiting * Math.max(...of);
