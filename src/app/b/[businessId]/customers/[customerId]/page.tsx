@@ -31,7 +31,7 @@ import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoice
 import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
 import { quoteStatus } from "@/modules/documents/quote-status";
 import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
-import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, owedFigures, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
+import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, owedFigure, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
 import { partyAddressLines } from "@/modules/shared/party-identity";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { BUYER_DELIVERY_OPTIONS } from "@/modules/einvoicing/domain/codelists/buyer-delivery";
@@ -74,7 +74,7 @@ export default async function CustomerPage({ params, searchParams }: {
     <PartyFigures
       label="Customer accounting summary"
       figures={[
-        ...owedFigures(DOCUMENT_WORDS.owesYou, { balanceMinor: summary.outstandingMinor, unusedMinor: credit.totalBaseMinor, currency, owedHref: tabHref("statement") }),
+        owedFigure(DOCUMENT_WORDS.owesYou, { balanceMinor: summary.outstandingMinor, unusedMinor: credit.totalBaseMinor, currency, owedHref: tabHref("statement") }),
         { label: "Total invoiced", value: formatMoney(summary.totalInvoicedMinor, currency), href: tabHref("transactions") },
         { label: "Total received", value: formatMoney(summary.totalReceivedMinor - summary.totalRefundedMinor, currency), href: `${pageHref}?tab=transactions&view=receipts` },
         { label: "Credit notes", value: formatMoney(summary.totalCreditedMinor, currency), href: `${pageHref}?tab=transactions&view=credit-notes` },

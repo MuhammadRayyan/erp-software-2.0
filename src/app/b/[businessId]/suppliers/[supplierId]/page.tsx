@@ -28,7 +28,7 @@ import { getSupplierAccountingSummary } from "@/modules/reports/supplier-stateme
 import { PartyStatementPanel } from "@/modules/reports/party-statement-panel";
 import { listSupplierPayments } from "@/modules/supplier-payments/supplier-payment-service";
 import { getSupplier } from "@/modules/suppliers/supplier-service";
-import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, owedFigures, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
+import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, owedFigure, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
 import { partyAddressLines } from "@/modules/shared/party-identity";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 
@@ -68,7 +68,7 @@ export default async function SupplierPage({ params, searchParams }: {
     <PartyFigures
       label="Supplier accounting summary"
       figures={[
-        ...owedFigures(DOCUMENT_WORDS.youOwe, { balanceMinor: summary.outstandingMinor, unusedMinor: credit.totalBaseMinor, currency, owedHref: tabHref("statement") }),
+        owedFigure(DOCUMENT_WORDS.youOwe, { balanceMinor: summary.outstandingMinor, unusedMinor: credit.totalBaseMinor, currency, owedHref: tabHref("statement") }),
         { label: "Total purchased", value: formatMoney(summary.totalPurchasedMinor, currency), href: tabHref("transactions") },
         { label: "Total paid", value: formatMoney(summary.totalPaidMinor - summary.totalRefundedMinor, currency), href: `${pageHref}?tab=transactions&view=payments` },
         { label: "Debit notes", value: formatMoney(summary.totalDebitedMinor, currency), href: `${pageHref}?tab=transactions&view=debit-notes` },

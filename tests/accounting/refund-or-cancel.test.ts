@@ -430,12 +430,13 @@ test("money from a supplier who owes nothing, or less: a paid invoice of his got
   assert.equal(books(), books0, "nothing half done");
 });
 
-test("money before there is an invoice: the invoice opens over it, on the one open order, and takes the receipt", () => {
+test("money before there is an invoice: the invoice opens over it, on the one open order, and the receipt pays it in one click", () => {
   const who = customer();
   const receipt = receive(who, null, "1050");
   const plain = advanceInvoiceStart(b, u, receipt)!;
   assert.deepEqual([plain.customerId, plain.amount, plain.start], [who, "1050.00", null]);
-  const id = invoice(who, [{ unitPrice: "1050" }], { amountsIncludeTax: true, applyAvailableCredit: true, applyCreditReceiptId: receipt });
+  const id = invoice(who, [{ unitPrice: "1050" }], { amountsIncludeTax: true });
+  applyAllCredit(b, u, "customer", id);
   assert.deepEqual([dueOn(id), pluck("SELECT tax_minor FROM sales_invoices WHERE id = ?", id), ledger("customer_id", who)], [0, 5_000, 0]);
   assert.equal(advanceInvoiceStart(b, u, receipt), null, "none of it is unused any more");
 
@@ -443,6 +444,7 @@ test("money before there is an invoice: the invoice opens over it, on the one op
   const advance = receive(who, null, "2100");
   const onOrder = advanceInvoiceStart(b, u, advance)!;
   assert.equal(onOrder.ids.orderId, order);
-  const posted = invoices.createInvoice(b, u, { ...onOrder.start!.initial, invoiceDate: today, dueDate: today, applyAvailableCredit: true, applyCreditReceiptId: advance, lines: onOrder.start!.initial.lines.map((line) => ({ ...line, salesAccountId: line.salesAccountId || INCOME })) } as never, "post");
+  const posted = invoices.createInvoice(b, u, { ...onOrder.start!.initial, invoiceDate: today, dueDate: today, lines: onOrder.start!.initial.lines.map((line) => ({ ...line, salesAccountId: line.salesAccountId || INCOME })) } as never, "post");
+  assert.equal(applyAllCredit(b, u, "customer", posted).used[0].sourceId, advance);
   assert.deepEqual([pluck("SELECT total_minor FROM sales_invoices WHERE id = ?", posted), dueOn(posted)], [210_000, 0]);
 });
