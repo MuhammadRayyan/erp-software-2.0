@@ -115,7 +115,7 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   beforeVoidLine?: (sqlite: Sqlite, line: VoidLine, locationId: string) => void;
   /** Runs after the reversing movements (e.g. reverse the journal). */
   afterVoidMovements?: (sqlite: Sqlite, header: VoidHeader & { id: string }) => void;
-  /** Runs last when a posted document's stock was posted again or taken back; `invoiceIds`: the invoices it is and was on. */
+  /** Runs last when a document was posted, posted again or taken back, also one on paper only; `invoiceIds`: the invoices it is and was on. */
   afterStockChanged?: (sqlite: Sqlite, invoiceIds: readonly string[]) => void;
   /** Runs after that whenever stock moved (the first time too), or went to another invoice or order; `links`: those it is and was on. */
   afterGoodsMoved?: (sqlite: Sqlite, actor: { businessId: string; userId: string }, links: { invoiceIds: readonly (string | null)[]; orderIds: readonly (string | null)[] }) => void;
@@ -325,7 +325,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       if (!kept) config.post(sqlite, posting, stockLines, wasPosted);
       else moveToProjects(config, sqlite, posting, kept);
       sqlite.prepare(`UPDATE ${config.table} SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?`).run(now, id);
-      if (wasPosted && !kept) config.afterStockChanged?.(sqlite, [...new Set([previousInvoiceId, invoiceId])].filter((value): value is string => Boolean(value)));
+      if (!kept) config.afterStockChanged?.(sqlite, [...new Set([previousInvoiceId, invoiceId])].filter((value): value is string => Boolean(value)));
       if (kept ? previousInvoiceId !== invoiceId || previousOrderId !== orderId : stockLines.length || movedStock) {
         config.afterGoodsMoved?.(sqlite, { businessId, userId }, { invoiceIds: [previousInvoiceId, invoiceId], orderIds: [previousOrderId, orderId] });
       }
@@ -456,8 +456,9 @@ export function voidStockDocument<Data extends StockInput, Line extends StockLin
     config.afterVoidMovements?.(sqlite, { ...header, id: documentId });
     sqlite.prepare(`UPDATE ${config.table} SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?`).run(now, now, documentId);
     const { invoiceId, orderId } = linksOf(sqlite, config, documentId);
+    // Also when it was on paper only: the bill's other receipts have more of the bill now.
+    if (invoiceId) config.afterStockChanged?.(sqlite, [invoiceId]);
     if (moved.length) {
-      if (invoiceId) config.afterStockChanged?.(sqlite, [invoiceId]);
       config.afterGoodsMoved?.(sqlite, { businessId, userId }, { invoiceIds: [invoiceId], orderIds: [orderId] });
     }
     settleStock(sqlite, { businessId, userId }, { itemIds: lines.map((line) => line.item_id), ...(config.sourceType === "goods_receipt" ? { received: true, billIds: [invoiceId], orderIds: [orderId] } : {}) });

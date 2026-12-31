@@ -66,9 +66,9 @@ function allowed(item: string): { least: number; most: number; open: boolean; do
     const assets = billed.filter((row) => row.stock);
     const inStock = came.filter((row) => row.stock);
     const paper = Math.max(0, sum(came.filter((row) => !row.stock)) - sum(billed.filter((row) => !row.stock)));
-    // More billed than ordered, at another price: billed by amount, where the quantities say nothing (`itemsBilledByAmount`).
+    // More billed than ordered, or one piece, at another price: billed by amount, where the quantities say nothing (`itemsBilledByAmount`).
     const ordered = sqlite.prepare("SELECT quantity_micros AS micros, (net_amount_minor + document_discount_net_minor) * 1.0 / quantity_micros AS rate FROM purchase_order_lines WHERE purchase_order_id = ? AND item_id = ?").get(flow, item) as { micros: number; rate: number } | undefined;
-    if (ordered && sum(billed) > ordered.micros && billed.some((row) => Math.abs(row.rate / ordered.rate - 1) > 0.009)) { result.least = -Infinity; result.most = Infinity; continue; }
+    if (ordered && billed.some((row) => Math.abs(row.rate / ordered.rate - 1) > 0.009 && (sum(billed) > ordered.micros || (row.micros === 10_000 && ordered.micros > 10_000)))) { result.least = -Infinity; result.most = Infinity; continue; }
     const missing = sum(assets) - sum(inStock) - paper;
     const prices = [...[...assets, ...inStock].map((row) => row.minor / row.micros), ...inStock.map((row) => row.ownPrice)];
     const low = Math.min(...prices), high = Math.max(...prices);

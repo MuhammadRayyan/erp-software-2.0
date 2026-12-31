@@ -198,14 +198,14 @@ test("goods received on the order count, less what its other bills wait for; the
   assert.deepEqual(since(), [0, 0, 0]);
   assert.equal(pluck("SELECT purchase_invoice_id FROM goods_receipts WHERE id = ?", receiptId), null);
 
-  // Received at 40 on the order, all delivered, billed at 55: named until it is on the bill, and then nothing is left in Inventory.
+  // Received at 40 on the order, all delivered, billed at 55: nothing is left in Inventory, the dearer price is a cost at once. The receipt is named until it is on the bill.
   const priced = watch();
   const used = newItem("Dearer on the bill");
   const second = order(used, "10", "40");
   const came = receive({ orderId: second }, "10");
   deliveries.saveDeliveryNote(b, u, { customerId, date: today, locationId: location, updatesStock: true, lines: [{ itemId: used, description: "Out", quantity: "10" }] } as never, "post");
   const billId = idOf(bills.savePurchaseInvoice(b, u, { supplierId, purchaseOrderId: second, supplierInvoiceNumber: `DNG-${++number}`, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [line(used, "10", "55")] } as never, "post"));
-  assert.deepEqual([listReceiptsLeftOff(b, u, billId).map(({ id }) => id), priced()[0]], [[came], 15_000]);
+  assert.deepEqual([listReceiptsLeftOff(b, u, billId).map(({ id }) => id), priced()], [[came], [0, 0, 55_000]]);
   addDeliveriesToInvoice(b, u, "goods-receipt", billId, [came]);
   assert.deepEqual([listReceiptsLeftOff(b, u, billId), priced()], [[], [0, 0, 55_000]]);
 });

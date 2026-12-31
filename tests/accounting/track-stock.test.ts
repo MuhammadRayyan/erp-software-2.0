@@ -318,7 +318,7 @@ test("migration: on for goods that moved, also with none left, and for goods bil
     for (const quantity of moved) move.run(randomUUID(), id, quantity, quantity / 10, randomUUID());
   }
   // Billed for stock and not received yet: 5 of 5, 2 of 5, none, and none but debited in full.
-  db.pragma("foreign_keys = OFF");
+  db.exec("INSERT INTO suppliers (id, name, created_at, updated_at) VALUES ('s', 'Supplier', '', '')");
   for (const [id, received, debited] of [["waiting", 0, 0], ["partly", 30_000, 0], ["came", 50_000, 0], ["debited", 0, 1]] as const) {
     add.run(id, id, "G");
     db.exec(`INSERT INTO purchase_invoices (id, internal_number, supplier_id, supplier_invoice_number, invoice_date, tax_date, due_date, document_status, subtotal_minor, tax_minor, total_minor, base_subtotal_minor, base_tax_minor, base_total_minor, created_by, created_at, updated_at)
