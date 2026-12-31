@@ -40,12 +40,13 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     // Print CSS: the sheet around the frame drops its shadow and fills the printed page.
     await expect(page.locator('.print-document-paper').filter({ has: documentPaperFrame(page) })).toBeVisible();
     const paperSheet = documentPaper(page);
-    const invoiceNumber = (await page.locator('h1.page-title').textContent())!.trim();
+    // "Draft" on the paper until it is posted.
+    const invoiceNumber = (await page.locator('h1.page-title').textContent())!.trim().replace(/^Draft .*/, "Draft");
 
     // 3. Paper header: business name, document title, number, customer label, date
     await expect(paperSheet.locator('.l-company').first()).not.toBeEmpty(); // Company Name
     await expect(paperSheet.locator('.l-title').first()).toContainText(/INVOICE/); // Document title (e.g. TAX INVOICE)
-    await expect(paperSheet).toContainText(invoiceNumber.replace(/^Draft .*/, "Draft")); // Document number, "Draft" until it is posted
+    await expect(paperSheet).toContainText(invoiceNumber);
     await expect(paperSheet).toContainText('BILL TO'); // Customer label
     await expect(paperSheet).toContainText('Date');
 

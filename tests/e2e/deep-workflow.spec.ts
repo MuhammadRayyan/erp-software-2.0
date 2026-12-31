@@ -33,6 +33,8 @@ test.describe('Deep Workflow Testing', () => {
     // 3. Create a Sales Quote
     await page.getByRole('link', { name: 'Sales quotes', exact: true }).click();
     await page.getByRole('link', { name: 'New Quote' }).first().click();
+    // The list has a customer filter too; the form comes a moment later.
+    await expect(page.getByRole('heading', { name: 'New sales quote' })).toBeVisible({ timeout: 15000 });
     await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customerName);
     await selectComboboxOption(page, page.getByLabel(/Line 1 inventory item/i), itemName);
     await page.getByLabel(/Line 1 quantity/i).fill('2');

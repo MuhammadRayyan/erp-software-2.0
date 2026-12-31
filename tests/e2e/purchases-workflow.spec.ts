@@ -33,6 +33,8 @@ test.describe('Purchases Deep Workflow Testing', () => {
     // 3. Create a Purchase Quote (omitting Expiry Date)
     await page.getByRole('link', { name: 'Purchase quotes', exact: true }).click();
     await page.getByRole('link', { name: 'New Purchase Quote' }).first().click();
+    // The list has a supplier filter too; the form comes a moment later.
+    await expect(page.getByRole('heading', { name: 'New purchase quote' })).toBeVisible({ timeout: 15000 });
     await selectComboboxOption(page, page.getByLabel(/supplier/i).first(), supplierName);
     await selectComboboxOption(page, page.getByLabel(/Line 1 inventory item/i), itemName);
     await page.getByLabel(/Line 1 quantity/i).fill('5');
