@@ -146,7 +146,7 @@ for (const side of ["sales", "purchases"] as const) {
 }
 
 for (const side of ["sales", "purchases"] as const) {
-  const { make, post, remove, number, config } = sides[side];
+  const { make, post, remove, config } = sides[side];
   const again = (id: string) => { if (side === "sales") cheques.depositPdc(b, user, id, ago(4)); else cheques.reopenPdc(b, user, id); };
   const open = (id: string) => getOpenState(sqlite, config, id)!.foreign_open_minor;
 
