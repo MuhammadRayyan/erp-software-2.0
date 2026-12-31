@@ -300,13 +300,11 @@ export function approveDocumentRequest(
 
     // Finalize the underlying document atomically (posts GL / VAT / inventory or issues operational doc)
     DOCUMENTS[entityType].post(businessId, userId, entityId);
-    if (entityType === "purchase_order") {
-      // Approval gave it its number in place of the draft reference.
-      const issued = sqlite.prepare("SELECT order_number FROM purchase_orders WHERE id = ?").get(entityId) as { order_number: string } | undefined;
-      if (issued && issued.order_number !== entityNumber) {
-        entityNumber = issued.order_number;
-        sqlite.prepare("UPDATE approval_requests SET entity_number = ? WHERE id = ?").run(entityNumber, requestId);
-      }
+    // Posting gave it its number in place of the draft reference.
+    const issued = sqlite.prepare(`SELECT ${cfg.numberColumn} AS number FROM ${cfg.table} WHERE id = ?`).get(entityId) as { number: string } | undefined;
+    if (issued && issued.number !== entityNumber) {
+      entityNumber = issued.number;
+      sqlite.prepare("UPDATE approval_requests SET entity_number = ? WHERE id = ?").run(entityNumber, requestId);
     }
 
     notifyMakerDecisionInTransaction(sqlite, {

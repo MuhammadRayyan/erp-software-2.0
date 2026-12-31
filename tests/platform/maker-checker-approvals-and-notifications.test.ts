@@ -122,6 +122,9 @@ test("selectable per-user requiresApproval routes to queue, notifies approvers, 
   const checkerNotifs = listNotificationsForUser(businessId, checker.userId, { unreadOnly: true });
   const invNotif = checkerNotifs.find((n) => n.entityId === invId && n.type === "approval_requested");
   assert.ok(invNotif, "Checker must receive approval_requested notification");
+  // A draft has no number of its own: neither the list nor the email shows the reference it is filed under.
+  assert.equal(invNotif.title, "Approval required: sales invoice");
+  assert.match(invNotif.message, / submitted a sales invoice \(AED\s[\d,.]+\) for approval\.$/);
 
   const queue = listApprovalRequests(businessId, checker.userId, { status: "pending" });
   const invReq = queue.find((r) => r.entityId === invId)!;
@@ -147,6 +150,10 @@ test("selectable per-user requiresApproval routes to queue, notifies approvers, 
     (n) => n.entityId === invId && n.type === "approval_approved",
   );
   assert.ok(backToMaker, "Maker must receive approval_approved notification back");
+  // Posting gave it its number; the queue and the message go by that.
+  assert.match(postedInv.invoice.invoiceNumber, /^(?!DRAFT)/);
+  assert.equal(approved.entityNumber, postedInv.invoice.invoiceNumber);
+  assert.equal(backToMaker.title, `Approved: ${postedInv.invoice.invoiceNumber}`);
   markNotificationRead(businessId, maker.userId, backToMaker.id);
 
   // 5. Maker submits a Receipt for the approved invoice -> pending_approval (balance not reduced yet)
@@ -178,7 +185,8 @@ test("selectable per-user requiresApproval routes to queue, notifies approvers, 
     (n) => n.entityId === receiptRes.id && n.type === "approval_rejected",
   );
   assert.ok(makerRejectNotif, "Maker must receive approval_rejected notification back");
-  assert.ok(makerRejectNotif.message.includes("Attach bank transfer advice"));
+  assert.equal(makerRejectNotif.title, "Rejected: receipt");
+  assert.match(makerRejectNotif.message, / returned your receipt to draft: Attach bank transfer advice\.$/);
 
   // 7. Admin toggles Maker permission to "Can proceed without approval" (requiresApproval=false + post)
   const makerMembership = listBusinessUsers(businessId, adminId).find((u) => u.user.id === maker.userId)!;
