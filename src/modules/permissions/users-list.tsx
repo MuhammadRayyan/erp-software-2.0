@@ -214,7 +214,7 @@ function AddUserDialog({
               capabilities={capabilities}
               allowedModules={allowedModules}
               copySources={copySources}
-              onChange={(next, rights) => { setRole(next); if (rights) setCapabilities(rights); }}
+              onChange={(next, rights) => { setRole(next); if (rights) setCapabilities(rights); setError(""); }}
             />
             {role === "standard" && approvalsEnabled && <CheckboxField id="add-user-approval" className="w-fit" checked={alwaysApproval} onCheckedChange={(v) => setAlwaysApproval(v === true)} label="Always needs approval" />}
 
