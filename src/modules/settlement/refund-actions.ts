@@ -58,7 +58,8 @@ export async function recordMoneyFromSupplierAction(businessId: string, input: u
     return { error: actionErrorMessage(error, "The receipt could not be posted."), links: errorLinks(error) };
   }
   revalidateBusinessDocument(businessId, "purchases/refunds", [], ["sales/receipts", ...APPROVALS_AND_OVERVIEW, ...TARGETS.supplier.related]);
-  return openSaved(businessId, { path: `/b/${businessId}/${made.path}`, notice: made.documentStatus === "pending_approval" ? "Submitted for approval" : "Receipt posted", created: true });
+  const posted = made.parts ? `Two receipts posted, ${made.parts.join(" and ")}` : "Receipt posted";
+  return openSaved(businessId, { path: `/b/${businessId}/${made.path}`, notice: made.documentStatus === "pending_approval" ? "Submitted for approval" : posted, created: true });
 }
 
 /** The side comes from the browser. */
