@@ -25,6 +25,8 @@ const { creditNoteInputSchema } = await import("../../src/modules/sales-credit-n
 const { invoiceInputSchema } = await import("../../src/modules/sales-invoices/invoice-input");
 const { purchaseInvoiceInputSchema } = await import("../../src/modules/purchase-invoices/purchase-invoice-input");
 const { debitNoteInputSchema } = await import("../../src/modules/debit-notes/debit-note-input");
+const { isEmptyLine } = await import("../../src/modules/documents/empty-lines");
+const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 
 const seeded = await seedDemoData();
@@ -75,4 +77,49 @@ test("purchase documents (never e-invoiced by us) allow a blank description", ()
   assert.ok(bill.success || !bill.error.issues.some((i) => i.path.join(".") === "lines.0.description"), "no description issue on a bill line");
   const debit = debitNoteInputSchema.safeParse({ supplierId, date: today, lines: [billLine] });
   assert.ok(debit.success || !debit.error.issues.some((i) => i.path.join(".") === "lines.0.description"), "no description issue on a debit note line");
+});
+
+test("empty lines are dropped on saving, in every document; a draft of only empty lines is kept with one", () => {
+  const supplierId = createSupplier(businessId, userId, { name: "Empty Lines Supplies LLC", isActive: true });
+  const empty = { itemId: "", description: " ", quantity: "1", unitPrice: "0.00", discountType: "none", discountValue: "0", taxCodeId: vat5, salesAccountId: income, projectId: "", customFields: { note: "" } };
+  const work = { ...empty, description: "Survey", unitPrice: "100" };
+  const invoice = (lines: object[], intent: "draft" | "post", id?: string) => {
+    const input = { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines } as never;
+    return id ? (invoices.updateInvoice(businessId, userId, id, input, intent), id) : invoices.createInvoice(businessId, userId, input, intent) as unknown as string;
+  };
+  const words = (id: string) => invoices.getInvoice(businessId, userId, id)!.lines.map((entry) => entry.description);
+  assert.deepEqual(words(invoice([empty, work, empty], "draft")), ["Survey"]);
+
+  const nothing = invoice([empty, { ...empty, quantity: "3" }], "draft");
+  assert.deepEqual(words(nothing), [""]);
+  assert.equal(invoices.getInvoice(businessId, userId, nothing)!.invoice.totalMinor, 0);
+  const SAYS_NOTHING = /at least one line with a description/;
+  assert.throws(() => invoices.postInvoice(businessId, userId, nothing), SAYS_NOTHING);
+  assert.throws(() => invoice([empty], "post"), SAYS_NOTHING);
+  invoice([empty, work], "post", nothing);
+  assert.deepEqual(words(nothing), ["Survey"]);
+  assert.throws(() => invoice([empty], "draft", nothing), SAYS_NOTHING, "a posted invoice can't be emptied");
+
+  const quoteId = quotes.saveSalesQuote(businessId, userId, { customerId, date: today, lines: [line("Survey"), empty] } as never, "draft");
+  assert.deepEqual(quotes.getSalesQuote(businessId, userId, quoteId)!.lines.map((entry) => entry.description), ["Survey"]);
+
+  const bill = (intent: "draft" | "post", lines: object[]) => savePurchaseInvoice(businessId, userId, { supplierId, supplierInvoiceNumber: `E-${intent}-${lines.length}`, invoiceDate: today, dueDate: today, currencyCode: "AED",
+    lines: lines.map((entry) => ({ ...entry, expenseAccountId: expense, taxCodeId: purchaseVat })) } as never, intent) as unknown as string;
+  assert.ok(bill("draft", [empty]));
+  assert.throws(() => bill("post", [empty]), SAYS_NOTHING);
+  assert.ok(bill("post", [{ ...empty, unitPrice: "20" }]), "a price without words says something on a bill");
+});
+
+test("what a line says decides, and a mistake keeps its place in the form", () => {
+  const empty = { description: "", quantity: "1", unitPrice: "" };
+  for (const filled of [{ itemId: "i1" }, { description: "x" }, { unitPrice: "-5" }, { unitPrice: "abc" }, { unitCost: "3" }, { discountType: "percentage" }, { customFields: { size: "L" } }, { salesInvoiceLineId: "l1" }]) {
+    assert.equal(isEmptyLine({ ...empty, ...filled }), false, JSON.stringify(filled));
+  }
+  for (const still of [{}, { unitPrice: "0.000" }, { quantity: "7" }, { projectId: "p1" }, { customFields: { done: "false" } }, { discountType: "none", discountValue: "5" }]) {
+    assert.equal(isEmptyLine({ ...empty, ...still }), true, JSON.stringify(still));
+  }
+  const parsed = invoiceInputSchema.safeParse({ customerId, invoiceDate: today, dueDate: today, currencyCode: "AED",
+    lines: [{ ...empty, salesAccountId: income, taxCodeId: vat5 }, { ...empty, unitPrice: "10", salesAccountId: "", taxCodeId: vat5 }] });
+  assert.deepEqual(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join(".")), ["lines.1.salesAccountId"]);
+  assert.ok(!invoiceInputSchema.safeParse({ customerId, invoiceDate: today, dueDate: today, lines: [] }).success);
 });

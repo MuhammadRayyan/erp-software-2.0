@@ -12,7 +12,7 @@ process.env.AUTH_SECRET = "unused-money-secret-that-is-longer-than-32-chars";
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
-const { createCustomer } = await import("../../src/modules/customers/customer-service");
+const { createCustomer, listCustomersPaginated } = await import("../../src/modules/customers/customer-service");
 const { createSupplier, listSuppliersPaginated } = await import("../../src/modules/suppliers/supplier-service");
 const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
@@ -81,6 +81,24 @@ test("what a customer owes and what we owe a supplier is what the ledger says, i
     }
   }
   tiesOut("after paying at another rate");
+});
+
+test("the customers list says what each owes, after unused money, with the total of all it matches", () => {
+  const owes = party("customer", "List owes", "AED"), paidMore = party("customer", "List paid more", "AED"), nothing = party("customer", "List nothing", "AED");
+  sqlite.prepare("UPDATE customers SET is_active = 0 WHERE id = ?").run(paidMore);
+  const aed = { currencyCode: "AED", exchangeRateToBase: "1", exchangeRateDate: "2026-03-01", exchangeRateSource: "Base" };
+  const bill = (customerId: string, intent: "post" | "draft") => createInvoice(b, u, { customerId, invoiceDate: "2026-03-01", taxDate: "2026-03-01", dueDate: "2026-03-01", ...aed,
+    lines: [{ description: "Work", quantity: "1", unitPrice: "1000", taxCodeId: "tax-out-of-scope", salesAccountId: settings.sales }] } as never, intent);
+  bill(owes, "post");
+  bill(nothing, "draft");
+  for (const [customerId, amount] of [[owes, "250.50"], [paidMore, "80"]]) createReceipt(b, u, { customerId, date: "2026-03-02", bankAccountId: settings.bank, amount, allocations: [], ...aed } as never);
+  const list = (filters = {}) => listCustomersPaginated(b, u, { includeInactive: true, q: "List ", ...filters });
+  assert.deepEqual(list().rows.map((row) => [row.name, row.balanceMinor]), [["List nothing", 0], ["List owes", 74_950], ["List paid more", -8_000]]);
+  assert.equal(list().summary.totalOwedMinor, 66_950);
+  assert.deepEqual(list({ sort: "outstanding", dir: "desc", pageSize: 1 }).rows.map((row) => row.name), ["List owes"]);
+  assert.equal(list({ pageSize: 1, page: 3 }).summary.totalOwedMinor, 66_950, "the total is of every page");
+  assert.equal(list({ status: "active" }).summary.totalOwedMinor, 74_950);
+  for (const row of listCustomersPaginated(b, u, { includeInactive: true, pageSize: 100 }).rows) assert.equal(row.balanceMinor, owed("customer", row.id), row.name);
 });
 
 test("the figure on the party's page is what is owed without the unused money, which has its own line", () => {

@@ -51,7 +51,8 @@ test("a delivery note of free text only needs no item, location or stock, and po
 });
 
 test("a line needs an item or a description", () => {
-  assert.throws(() => deliveries.saveDeliveryNote(businessId, userId, note({ lines: [{ description: " ", quantity: "1" }] }), "draft"), /Enter a description/);
+  assert.throws(() => deliveries.saveDeliveryNote(businessId, userId, note({ lines: [{ description: " ", quantity: "1", unitPrice: "5" }] }), "draft"), /Enter a description/);
+  assert.throws(() => deliveries.saveDeliveryNote(businessId, userId, note({ lines: [{ description: " ", quantity: "1" }] }), "post"), /at least one line with a description/);
 });
 
 test("item lines move stock only while Update stock is on", () => {

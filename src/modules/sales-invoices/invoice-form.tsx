@@ -80,6 +80,7 @@ export function InvoiceForm({
   partOf,
   paymentTerms,
   salesAccounts,
+  defaultSalesAccountId,
   taxCodes,
   taxDefaults,
   projects,
@@ -115,6 +116,8 @@ export function InvoiceForm({
   /** The due date of a draft follows its date and customer. */
   paymentTerms?: PaymentTermRules;
   salesAccounts: AccountOption[];
+  /** What a new line posts to (`defaultInvoiceLineAccountId`); the Account column shows only when a line differs. */
+  defaultSalesAccountId: string;
   taxCodes: TaxCodeOption[];
   /** New invoices only: the default tax follows the date. */
   taxDefaults?: TaxDefaults;
@@ -168,7 +171,7 @@ export function InvoiceForm({
   const meanwhile = useMadeMeanwhile<InvoicePartOf | null>({ setValue, orderField: "salesOrderId", setLines: replace, onFilled: () => { partBusy.current = ""; setServerError(""); } });
   const part = meanwhile.partOf ?? partOf;
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
-  const colVis = useDocumentColumnVisibility({ lines: initial.lines });
+  const colVis = useDocumentColumnVisibility({ defaultSalesAccountId, lines: initial.lines });
 
   function duplicateLine(index: number) {
     const currentLine = getValues(`lines.${index}`);
@@ -221,7 +224,6 @@ export function InvoiceForm({
   );
 
   const cancelHref = invoiceId ? `/b/${businessId}/sales/invoices/${invoiceId}` : `/b/${businessId}/sales/invoices`;
-  const defaultSalesAccountId = salesAccounts[0]?.id ?? "";
 
   function handleCustomerChange(newCustomerId: string, sourceCustomers = customerList) {
     if (documentStatus === "draft" && newCustomerId) {

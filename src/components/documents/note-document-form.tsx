@@ -157,6 +157,7 @@ export function NoteDocumentForm({
   parties,
   invoices,
   accounts: allAccounts,
+  defaultSalesAccountId,
   taxCodes: allTaxCodes,
   taxDefaults,
   projects,
@@ -181,6 +182,8 @@ export function NoteDocumentForm({
   parties: Option[];
   invoices: NoteDocumentInvoice[];
   accounts: Option[];
+  /** Credit notes: what a new line posts to; the Account column shows only when a line differs. */
+  defaultSalesAccountId?: string;
   taxCodes: TaxOption[];
   /** New notes only: the default tax follows the date and the supplier. */
   taxDefaults?: TaxDefaults;
@@ -236,7 +239,7 @@ export function NoteDocumentForm({
   } = form;
   const { fields, append, remove, insert, move, replace } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
-  const colVis = useDocumentColumnVisibility({ lineTaxCodes: true, lines: initial.lines });
+  const colVis = useDocumentColumnVisibility({ lineTaxCodes: true, defaultSalesAccountId, lines: initial.lines });
 
   function duplicateLine(index: number) {
     const currentLine = getValues(`lines.${index}`);
@@ -268,7 +271,7 @@ export function NoteDocumentForm({
     selected?.exchangeRateSource ||
     "Base";
   const minorUnit = selected?.minorUnit ?? getCurrencyMinorUnit(currencyCode);
-  const defaultAccount = accounts[0]?.id ?? "";
+  const defaultAccount = defaultSalesAccountId ?? accounts[0]?.id ?? "";
 
   const partyChoices = useMemo(() => partyOptions(partyList), [partyList]);
   const invoiceOptions = useMemo<ComboboxOption[]>(

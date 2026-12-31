@@ -1,3 +1,4 @@
+import { assertHasLines } from "@/modules/documents/document-lines";
 import { keepVersion } from "@/modules/history/history-service";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -219,6 +220,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
   if (asSaved) assertPostDraftPermission(businessId, userId, config.scope, false);
   else assertSavePermission(businessId, userId, config.scope, documentId, intent);
   const data = config.schema.parse(input);
+  if (intent === "post") assertHasLines(data.lines);
   const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
   const id = documentId ?? randomUUID();
@@ -254,6 +256,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       number = current.number;
       wasPosted = current.document_status === "posted";
       shouldPost = wasPosted || intent === "post";
+      if (wasPosted) assertHasLines(data.lines);
       if (wasPosted) {
         movedStock = hasMovedStock(sqlite, config.sourceType, documentId);
         kept = movedStock ? postedStockOf(config, sqlite, documentId, data, stockLines) : null;

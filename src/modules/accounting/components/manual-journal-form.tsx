@@ -193,10 +193,10 @@ export function ManualJournalForm({ businessId, journalId, status = "draft", cur
   }, focusFirstInvalidField);
 
   return (
-    <form className="space-y-7" noValidate onSubmit={(event) => event.preventDefault()}>
+    <form className="space-y-5" noValidate onSubmit={(event) => event.preventDefault()}>
       <UnfinishedBanner unfinished={form.unfinished} />
       {serverError && <FormError message={serverError} />}
-      <section className="grid gap-5 border-b border-border pb-7 md:grid-cols-3">
+      <section className="form-section grid gap-5 md:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="date" required>Date</Label>
           <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} />
@@ -213,7 +213,7 @@ export function ManualJournalForm({ businessId, journalId, status = "draft", cur
         </FormRevealField>
       </section>
 
-      <section className="space-y-4">
+      <section className="form-section space-y-4">
         <DocumentGrid<Line>
           columns={columns}
           fields={fields}

@@ -1,6 +1,7 @@
 import { versionInput } from "@/modules/shared/record-version-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
+import { documentLines } from "@/modules/documents/document-lines";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
   itemIdField,
@@ -59,7 +60,7 @@ export const purchaseInvoiceInputSchema = z.object({
   applyAvailablePrepayment: z.boolean().optional().default(false),
   applyPrepaymentPaymentId: z.string().optional().default(""),
   applyPrepaymentAmount: z.string().optional().default(""),
-  lines: z.array(purchaseInvoiceLineSchema).min(1, "Add at least one line").max(100),
+  lines: documentLines(purchaseInvoiceLineSchema),
 });
 
 export type PurchaseInvoiceInput = z.input<typeof purchaseInvoiceInputSchema>;

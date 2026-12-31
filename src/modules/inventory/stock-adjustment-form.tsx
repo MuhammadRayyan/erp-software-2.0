@@ -96,11 +96,11 @@ export function StockAdjustmentForm({
   }
 
   return (
-    <form className="space-y-7 max-w-none" noValidate>
+    <form className="space-y-5 max-w-none" noValidate>
       <UnfinishedBanner unfinished={form.unfinished} />
       {serverError && <FormError message={serverError} />}
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Adjustment details</h2>
         <div className="mt-5 grid gap-5 md:grid-cols-3">
           <div className="space-y-1.5">

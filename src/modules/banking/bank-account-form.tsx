@@ -67,11 +67,11 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result.error) setServerError(result.error);
   }
-  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7 max-w-4xl" noValidate>
+  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-5 max-w-4xl" noValidate>
     <UnfinishedBanner unfinished={form.unfinished} />
     {question}
     {serverError && <FormError message={serverError} />}
-    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Account details</h2><div className="mt-5 space-y-5">
+    <section className="form-section"><h2 className="text-base font-semibold">Account details</h2><div className="mt-5 space-y-5">
       <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="name" required>Account name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
       <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="currencyCode" required={!currencyLocked}>Currency</Label>{currencyLocked
         ? <Input id="currencyCode" readOnly className="bg-surface-muted" {...register("currencyCode")} />
@@ -118,8 +118,8 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
           </FormRevealField>
         </>
       )}
+      <div className="flex flex-wrap gap-5"><Controller control={control} name="isActive" render={({ field }) => <CheckboxField checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(Boolean(c))} label="Active" />} /></div>
     </div></section>
-    <div className="flex flex-wrap gap-5"><Controller control={control} name="isActive" render={({ field }) => <CheckboxField checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(Boolean(c))} label="Active" />} /></div>
     <DocumentFormFooter cancelHref={accountId ? `/b/${businessId}/banking/accounts/${accountId}` : `/b/${businessId}/banking/accounts`}><Button permission={"save"} type="submit" loading={isSubmitting}>{accountId ? "Save changes" : isCash ? "Create cash account" : "Create bank account"}</Button></DocumentFormFooter>
   </form>;
 }

@@ -1,3 +1,4 @@
+import { assertHasLines } from "@/modules/documents/document-lines";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
@@ -228,6 +229,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   const context = getBusinessDb(businessId, userId);
   const existingNote = noteId ? context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get() : undefined;
   const posted = existingNote?.documentStatus === "posted";
+  if (posted || intent === "post") assertHasLines(data.lines);
   if (posted && (existingNote.purchaseInvoiceId ?? null) !== (data.purchaseInvoiceId || null)) {
     assertNoteEditable(context.sqlite, PURCHASE_NOTES, editedNote(existingNote), { posting: "none", invoiceId: data.purchaseInvoiceId || null, partyChanged: false, dateChanged: false, totalMinor: existingNote.totalMinor });
   }

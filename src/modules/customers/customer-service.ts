@@ -1,7 +1,7 @@
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, or, sql, type SQL } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { customers } from "@/core/db/business-schema";
 import { saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
@@ -21,6 +21,7 @@ import {
 import type Database from "better-sqlite3";
 import { agreedTermColumns } from "@/modules/payment-terms/payment-terms-service";
 import { runBatch } from "@/modules/shared/batch";
+import { partyBalancesSql } from "@/modules/shared/party-balances";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 export function listCustomers(businessId: string, userId: string, includeInactive = false) {
@@ -58,9 +59,10 @@ export type DirectoryListSummary = {
 /** Result of `listCustomersPaginated`. The `rows` slice is just the rows for the requested
  *  page; `total` is the filtered count across the database. */
 export type PaginatedCustomers = {
-  rows: ReturnType<typeof listCustomers>;
+  /** With what each owes in the business's own currency, as on its page; below zero when we owe them. */
+  rows: (ReturnType<typeof listCustomers>[number] & { balanceMinor: number })[];
   total: number;
-  summary: DirectoryListSummary;
+  summary: DirectoryListSummary & { totalOwedMinor: number };
   /** 1-indexed page number actually returned (clamped to the last valid page). */
   page: number;
   /** Rows per page that were requested. */
@@ -70,7 +72,7 @@ export type PaginatedCustomers = {
 };
 
 /**
- * Paginated customer list with SQL filtering, sorting, and DB-wide counts.
+ * Paginated customer list with SQL filtering, sorting, and what all of them owe together.
  */
 export function listCustomersPaginated(
   businessId: string,
@@ -111,15 +113,18 @@ export function listCustomersPaginated(
   const unfilteredRow = sqlite.prepare("SELECT COUNT(*) AS total FROM customers").get() as { total: number };
   const summaryRow = sqlite
     .prepare(
-      `SELECT COUNT(*) AS filtered_total, COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) AS active_count FROM customers ${sqlWhere}`,
+      `SELECT COUNT(*) AS filtered_total, COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) AS active_count,
+        COALESCE(SUM(b.balance_minor), 0) AS total_owed_minor
+      FROM customers LEFT JOIN (${partyBalancesSql("customer")}) b ON b.party_id = customers.id ${sqlWhere}`,
     )
-    .get(...sqlValues) as { filtered_total: number; active_count: number };
+    .get(...sqlValues) as { filtered_total: number; active_count: number; total_owed_minor: number };
 
   const total = summaryRow.filtered_total;
   const maxPage = Math.max(1, Math.ceil(total / pageSize));
   const effectivePage = Math.min(page, maxPage);
   const offset = (effectivePage - 1) * pageSize;
 
+  const balance = sql<number>`COALESCE(b.balance_minor, 0)`;
   const isDesc = filters.dir === "desc";
   const sortOrder = (() => {
     switch (filters.sort) {
@@ -127,6 +132,8 @@ export function listCustomersPaginated(
         return [isDesc ? desc(sql`lower(COALESCE(${customers.email}, ''))`) : asc(sql`lower(COALESCE(${customers.email}, ''))`), asc(customers.name)];
       case "phone":
         return [isDesc ? desc(sql`COALESCE(${customers.phone}, '')`) : asc(sql`COALESCE(${customers.phone}, '')`), asc(customers.name)];
+      case "outstanding":
+        return [isDesc ? desc(balance) : asc(balance), asc(customers.name)];
       case "status":
         return [isDesc ? desc(customers.isActive) : asc(customers.isActive), asc(customers.name)];
       case "name":
@@ -137,8 +144,9 @@ export function listCustomersPaginated(
 
   const whereExpr = drizzleConditions.length ? and(...drizzleConditions) : undefined;
   const rows = db
-    .select()
+    .select({ ...getTableColumns(customers), balanceMinor: balance })
     .from(customers)
+    .leftJoin(sql`(${sql.raw(partyBalancesSql("customer"))}) b`, sql`b.party_id = ${customers.id}`)
     .where(whereExpr)
     .orderBy(...sortOrder)
     .limit(pageSize)
@@ -152,6 +160,7 @@ export function listCustomersPaginated(
       unfilteredTotal: unfilteredRow.total,
       filteredTotal: total,
       activeCount: summaryRow.active_count,
+      totalOwedMinor: summaryRow.total_owed_minor,
     },
     page: effectivePage,
     pageSize,

@@ -5,7 +5,7 @@ import Database from "better-sqlite3";
 import { generateUaeTrnWithChecksum } from "../../src/modules/tax/trn-validation";
 import { login } from "./helpers/session";
 import { selectComboboxOption, selectComboboxByIndex } from "./helpers/combobox";
-import { saveDraftThen } from "./helpers/document-actions";
+import { saveDraftThen, showLineColumn } from "./helpers/document-actions";
 
 type Fixture = {
   businessId: string;
@@ -50,28 +50,28 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await expect(page.getByRole("columnheader", { name: "Change", exact: true })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Change %" })).toBeVisible();
   // The dates it compares stand in the fields.
-  await expect(page.locator('input[name="dateFrom"]')).toHaveValue(/^\d{4}-\d\d-01$/);
+  await expect(page.getByLabel("From", { exact: true })).toHaveValue(/^01 \w+ \d{4}$/);
 
   // Custom date inputs toggle immediately client-side before submitting & submit cleanly
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "custom");
-  await expect(page.locator('input[name="compareDateFrom"]')).toBeVisible();
-  await expect(page.locator('input[name="compareDateTo"]')).toBeVisible();
-  await page.locator('input[name="compareDateFrom"]').fill("2025-01-01");
-  await page.locator('input[name="compareDateTo"]').fill("2025-12-31");
+  await expect(page.getByLabel("Compare from", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Compare to", { exact: true })).toBeVisible();
+  await page.getByLabel("Compare from", { exact: true }).fill("2025-01-01");
+  await page.getByLabel("Compare to", { exact: true }).fill("2025-12-31");
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page).toHaveURL(/compareMode=custom/);
   await expect(page).toHaveURL(/compareDateFrom=2025-01-01/);
   await expect(page.getByRole("columnheader", { name: "1 Jan to 31 Dec 2025" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Change", exact: true })).toBeVisible();
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "prior_period");
-  await expect(page.locator('input[name="compareDateFrom"]')).toHaveCount(0);
+  await expect(page.getByLabel("Compare from", { exact: true })).toHaveCount(0);
 
   // Balance Sheet custom date input toggles immediately client-side & submits cleanly
   await page.goto(`/b/${f.businessId}/reports/balance-sheet`);
   await expect(page.getByRole("heading", { name: "Balance sheet", exact: true })).toBeVisible();
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "custom");
-  await expect(page.locator('input[name="compareThroughDate"]')).toBeVisible();
-  await page.locator('input[name="compareThroughDate"]').fill("2025-12-31");
+  await expect(page.getByLabel("Compare as of", { exact: true })).toBeVisible();
+  await page.getByLabel("Compare as of", { exact: true }).fill("2025-12-31");
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page).toHaveURL(/compareMode=custom/);
   await expect(page).toHaveURL(/compareThroughDate=2025-12-31/);
@@ -154,6 +154,7 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await page.getByLabel("Line 1 description", { exact: true }).fill("Line CF Equipment");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("300.00");
+  await showLineColumn(page, "Account");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
   await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
   await page.getByLabel("Line 1 Serial E2E", { exact: true }).fill("SN-E2E-777");

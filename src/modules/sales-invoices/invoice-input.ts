@@ -1,6 +1,7 @@
 import { versionInput } from "@/modules/shared/record-version-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
+import { documentLines } from "@/modules/documents/document-lines";
 import { DOCUMENT_TERMS_MAX } from "@/modules/document-sections/sections";
 import { PAYMENT_MEANS_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
 import { emirates } from "@/modules/tax/uae-vat-config";
@@ -18,7 +19,6 @@ amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValu
 const invoiceLineSchema = z.object({
   itemId: itemIdField,
   ...lineDescriptionShape,
-  description: lineDescriptionShape.description.min(1, "Enter a description"),
   quantity: quantitySchema,
   ...linePartShape,
   discountType: discountTypeSchema,
@@ -60,7 +60,7 @@ export const invoiceInputSchema = z.object({
   applyAvailableCredit: z.boolean().optional().default(false),
   applyCreditReceiptId: z.string().optional().default(""),
   applyCreditAmount: z.string().optional().default(""),
-  lines: z.array(invoiceLineSchema).min(1, "Add at least one line").max(100),
+  lines: documentLines(invoiceLineSchema, (line) => Boolean(line.description)),
 });
 
 export type InvoiceInput = z.input<typeof invoiceInputSchema>;

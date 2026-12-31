@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { selectComboboxOption } from "./helpers/combobox";
-import { saveDraftThen } from "./helpers/document-actions";
+import { saveDraftThen, showLineColumn } from "./helpers/document-actions";
 import { login } from "./helpers/session";
 import config from "../../playwright.config";
 import { browserServerTmpDir } from "./browser-data-dir";
@@ -88,6 +88,7 @@ test.describe("switched off", () => {
     await page.getByLabel("Line 1 description", { exact: true }).fill("Posted without anyone else");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("120.00");
+    await showLineColumn(page, "Account");
     await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
     await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
@@ -175,6 +176,7 @@ test.describe("switched on", () => {
     await page.getByLabel("Line 1 description", { exact: true }).fill("Maker Approval E2E Service");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("750.00");
+    await showLineColumn(page, "Account");
     await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
     await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
@@ -241,6 +243,7 @@ test.describe("switched on", () => {
     await page.getByLabel("Line 1 description", { exact: true }).fill("Reject-Resubmit E2E Service");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("250.00");
+    await showLineColumn(page, "Account");
     await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
     await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
@@ -280,6 +283,7 @@ test.describe("switched on", () => {
     await page.getByLabel("Line 1 description", { exact: true }).fill("Batch Approval Draft Line");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("150.00");
+    await showLineColumn(page, "Account");
     await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
     await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
