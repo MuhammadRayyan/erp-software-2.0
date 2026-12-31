@@ -20,6 +20,8 @@ import {
   revalidateBusinessDocument,
   recordStatus,
 } from "@/modules/documents/engine/document-action-helpers";
+import { getBusinessDb } from "@/core/db/business";
+import { putOnCopyText } from "@/modules/settlement/copy-credit";
 import { invoiceInputSchema } from "./invoice-input";
 import {
   createInvoice,
@@ -41,6 +43,8 @@ export type InvoiceActionResult = {
   links?: DocumentLink[];
   fieldErrors?: Record<string, string[]>;
   documentStatus?: "draft" | "pending_approval" | "posted" | "void";
+  /** The money of a cancelled original that posting put on it. */
+  said?: string;
   /** Stopped because its order, quote or pro forma was used while the form was open. */
   meanwhile?: MadeMeanwhile<unknown, InvoicePartOf>;
 };
@@ -98,7 +102,7 @@ export async function createInvoiceAction(
   }
   const created = getInvoice(businessId, userId, invoiceId);
   const status = created?.invoice.documentStatus;
-  const notice = documentNotice("Invoice", undefined, status, appliedCredit ? "posted, advance credit used" : "posted");
+  const notice = documentNotice("Invoice", undefined, status, appliedCredit ? "posted, unused money used" : "posted");
   revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
   const basePath = businessPath(businessId, SECTION);
   if (afterSave === "new") {
@@ -135,7 +139,8 @@ export async function updateInvoiceAction(
     return { error: actionErrorMessage(error, "The invoice could not be updated. Your entries are still here."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) };
   }
   const updated = getInvoice(businessId, userId, invoiceId);
-  const notice = documentNotice("Invoice", before, updated?.invoice.documentStatus);
+  const taken = before === "posted" ? null : putOnCopyText(getBusinessDb(businessId, userId).sqlite, "customer", invoiceId);
+  const notice = documentNotice("Invoice", before, updated?.invoice.documentStatus, taken ? `posted. ${taken}` : "posted");
   revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
   return openSaved(businessId, { path: `${businessPath(businessId, SECTION)}/${invoiceId}`, notice });
 }
@@ -149,7 +154,7 @@ export async function postInvoiceAction(
     const { user } = await requirePostDraftPermission(businessId, "sales", intent);
     const documentStatus = postInvoice(businessId, user.id, invoiceId, intent);
     revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
-    return { documentStatus };
+    return { documentStatus, said: documentStatus === "posted" ? putOnCopyText(getBusinessDb(businessId, user.id).sqlite, "customer", invoiceId) ?? undefined : undefined };
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be posted.") };
   }

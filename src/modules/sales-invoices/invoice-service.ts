@@ -1,6 +1,8 @@
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { countEdits, keepVersion } from "@/modules/history/history-service";
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
+import { payCopyFromOriginal } from "@/modules/settlement/copy-credit";
+import { applyPartyCredit } from "@/modules/settlement/party-credit-service";
 import { openInvoicesToday } from "@/modules/reports/aging-service";
 import { reportEnd } from "@/modules/reports/report-periods";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
@@ -987,13 +989,7 @@ export function createInvoice(
                 ? parseCurrencyAmountToMinor(data.applyCreditAmount, rate.currencyMinorUnit)
                 : maxApplicable;
               const allocMinor = Math.min(customAmountMinor, maxApplicable);
-              if (allocMinor > 0) {
-                applySettlementCredit(context.sqlite, receiptConfig, {
-                  paymentId: target.receiptId,
-                  documentId: id,
-                  amount: allocMinor,
-                });
-              }
+              if (allocMinor > 0) applyPartyCredit(businessId, userId, "customer", { sourceKind: "payment", sourceId: target.receiptId, documentId: id, amount: minorToCurrencyInput(allocMinor, rate.currencyMinorUnit) });
             }
           } else {
             // Auto-allocate FIFO across candidate credits
@@ -1090,7 +1086,7 @@ export function updateInvoice(
     || current.exchangeRateToBase !== rate.exchangeRateToBase
     || current.exchangeRateDate !== rate.exchangeRateDate
     || current.exchangeRateSource !== rate.exchangeRateSource
-  )) throw new Error(`The currency and exchange rate of a posted invoice stay. Use ${CANCEL_OR_CORRECT} for another one.`);
+  )) throw new Error(`The currency and exchange rate of a posted invoice stay. Use ${REFUND_OR_CANCEL} for another one.`);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...keptProjectIds, ...keptOf(context.sqlite, data, invoiceId).projectIds] });
   // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.
   const calculationVersion = calculationVersionFor(current);
@@ -1371,6 +1367,7 @@ export function updateInvoice(
         // A lower one no longer needs all of what was closed without money.
         takeBackClosedRests(businessId, userId, context.sqlite, receiptConfig, invoiceId);
       }
+      if (!isPostedAmendment) payCopyFromOriginal(businessId, userId, context.sqlite, "customer", invoiceId);
     }
     if (buyer.changed) logBuyerDetails(context.sqlite, businessId, { userId }, "sales_invoice", invoiceId, documentNumber);
     if (projectsBefore) moveNotesWithInvoice(context.sqlite, { businessId, userId }, SALES_NOTES, invoiceId, projectsBefore);
@@ -1562,7 +1559,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   const noteBlock = noteVoidBlock(context.sqlite, SALES_NOTES, invoice);
   if (noteBlock) throw new Error(noteBlock);
   if (allocatedForInvoice(context.sqlite, invoiceId) > 0) {
-    throw new Error(`Receipts or credit are applied to it. Use ${CANCEL_OR_CORRECT} on ${invoice.invoiceNumber}.`);
+    throw new Error(`Receipts or credit are applied to it. Use ${REFUND_OR_CANCEL} on ${invoice.invoiceNumber}.`);
   }
   const deliveryBlock = deliveryVoidBlock(context.sqlite, SALES_FULFILMENT, invoiceId);
   if (deliveryBlock) throw new Error(deliveryBlock.message);
@@ -1573,7 +1570,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void");
     assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate);
     const due = overdueVatReturn(context.sqlite, invoice.taxDate, getBusinessTodayIso());
-    if (due) throw new Error(`The VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed. Use ${CANCEL_OR_CORRECT} on ${invoice.invoiceNumber} for a credit note.`);
+    if (due) throw new Error(`The VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed. Use ${REFUND_OR_CANCEL} on ${invoice.invoiceNumber} for a credit note.`);
     keepVersion(context.sqlite, { type: "sales_invoice", id: invoiceId, action: "voided", reason: options.reason });
     removePosting(context.sqlite, "sales_invoice", invoiceId);
     context.sqlite
@@ -1784,8 +1781,8 @@ export function batchVoidInvoices(businessId: string, userId: string, invoiceIds
         result.errors.push({ id, number: record.invoice.invoiceNumber, error: "Only posted invoices can be voided. Delete drafts instead." });
         continue;
       }
-      // Here nobody is asked whether the customer has the invoice, as Cancel or correct does.
-      if (wasEmailed(getBusinessDb(businessId, userId).sqlite, id)) throw new Error(`It was emailed to the customer. Use ${CANCEL_OR_CORRECT} on ${record.invoice.invoiceNumber}.`);
+      // Here nobody is asked whether the customer has the invoice, as Refund or cancel does.
+      if (wasEmailed(getBusinessDb(businessId, userId).sqlite, id)) throw new Error(`It was emailed to the customer. Use ${REFUND_OR_CANCEL} on ${record.invoice.invoiceNumber}.`);
       voidInvoice(businessId, userId, id);
       result.successCount++;
     } catch (err) {

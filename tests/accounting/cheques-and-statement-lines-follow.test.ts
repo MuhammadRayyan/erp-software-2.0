@@ -181,7 +181,8 @@ for (const side of ["sales", "purchases"] as const) {
     const first = cancelOrCorrectInvoice(b, user, side, id, { choice: "copy", way: side === "sales" ? "note" : "void", reason: "Wrong text" }).copyId!;
     assert.equal(chequeNow(paid).invoiceNumber, number(id), "paid, it stays with what it paid");
     post(first);
-    const copy = correct(side, first);
+    // The money is on that copy now, so a credit note cancels it as well.
+    const copy = side === "sales" ? cancelOrCorrectInvoice(b, user, side, first, { choice: "copy", way: "note", reason: "Wrong text" }).copyId! : correct(side, first);
     const voidPaid = (entry: string) => (side === "sales" ? voidReceipt : voidSupplierPayment)(b, user, chequeNow(entry).settlementId!);
     voidPaid(paid);
     assert.equal(chequeNow(paid).invoiceNumber, number(copy), "the copy of the copy");
