@@ -658,7 +658,7 @@ const { createProject } = await import("../../src/modules/projects/project-servi
 
 test("every kind of document says its reference, its project and who made it", async () => {
   const kinds = ["sales-quote", "sales-order", "sales-proforma", "sales-invoice", "sales-credit-note", "delivery-note", "sales-receipt", "customer-refund", "purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt", "supplier-payment", "supplier-refund"] as const;
-  for (const kind of kinds) assert.deepEqual(documentFacts(b, u, kind, "nobody"), { reference: null, projects: [], madeBy: null }, kind);
+  for (const kind of kinds) assert.deepEqual(documentFacts(b, u, kind, "nobody"), { reference: null, ourNumber: null, projects: [], madeBy: null }, kind);
   const name = `Tower ${randomUUID().slice(0, 6)}`;
   const projectId = idOf(createProject(b, u, { code: name.slice(-6), name, status: "active", customerId: "" } as never));
   for (const side of SIDES) {
@@ -666,7 +666,8 @@ test("every kind of document says its reference, its project and who made it", a
     const partyId = s.party();
     const quoteId = s.quote(partyId, { reference: " LPO-7781 ", projectId });
     const facts = documentFacts(b, u, side === "sales" ? "sales-quote" : "purchase-quote", quoteId);
-    assert.deepEqual([facts.reference, facts.projects.map((project) => project.name), Boolean(facts.madeBy)], ["LPO-7781", [name], true], side);
+    // The number of a supplier's quote is its title; ours stands in the line instead.
+    assert.deepEqual([facts.reference, facts.ourNumber?.slice(0, 3) ?? null, facts.projects.map((project) => project.name), Boolean(facts.madeBy)], [side === "sales" ? "LPO-7781" : null, side === "sales" ? null : "PQ-", [name], true], side);
     assert.deepEqual(documentFacts(b, u, side === "sales" ? "sales-quote" : "purchase-quote", s.quote(partyId)).projects, []);
     assert.equal(passed<string>(await open(s.quotePage(), { quoteId }), "madeBy"), facts.madeBy);
   }

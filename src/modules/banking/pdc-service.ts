@@ -1,3 +1,4 @@
+import { shownNumberSql } from "@/lib/document-name";
 import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
@@ -139,7 +140,7 @@ const PDC_SELECT = `
         c.name AS customer_name,
         s.name AS supplier_name,
         ba.name AS bank_account_name,
-        COALESCE(si.invoice_number, ${purchaseDocumentNameSql("pi")}) AS invoice_number,
+        COALESCE(${shownNumberSql("si.invoice_number")}, ${purchaseDocumentNameSql("pi")}) AS invoice_number,
         COALESCE(r.receipt_number, sp.payment_number) AS settlement_number,
         (${LEGACY_SQL("p.id")}) AS is_legacy
       FROM post_dated_cheques p
