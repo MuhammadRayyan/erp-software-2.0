@@ -602,8 +602,11 @@ export function getReceiptSourceLines(
     `).all(source.invoiceId) as Record<string, unknown>[];
     const received = suppliedOnInvoice(sqlite, PURCHASE_FULFILMENT, source.invoiceId, lines.map((line) => ({ id: String(line.source_line_id), item_id: line.item_id as string | null, quantity_micros: Number(line.quantity_micros) })));
     // A part of the agreement is about the whole goods: they cost what was agreed.
-    const whole = (line: Record<string, unknown>, column: string) => goodsWorth(Number(line[column]), line as unknown as GoodsWorthRow);
-    return lines.map((line): Record<string, unknown> => ({ ...line, net_amount_minor: whole(line, "net_amount_minor"), tax_amount_minor: whole(line, "tax_amount_minor"), completed_micros: received.get(String(line.source_line_id)) ?? 0 }));
+    return lines.map((line): Record<string, unknown> => {
+      const { all_pieces, line_micros, line_price, part_micros, part_price, already_minor, line_base, ...row } = line as Record<string, unknown> & GoodsWorthRow;
+      const whole = (minor: unknown) => goodsWorth(Number(minor), { all_pieces, line_micros, line_price, part_micros, part_price, already_minor, line_base });
+      return { ...row, net_amount_minor: whole(row.net_amount_minor), tax_amount_minor: whole(row.tax_amount_minor), completed_micros: received.get(String(row.source_line_id)) ?? 0 };
+    });
   }
   return [];
 }
