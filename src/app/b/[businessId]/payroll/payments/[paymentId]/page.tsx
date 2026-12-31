@@ -1,3 +1,4 @@
+import { salaryPaymentName } from "@/modules/documents/record-names";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DetailsTable } from "@/components/documents/document-details";
@@ -35,17 +36,18 @@ export default async function SalaryPaymentPage({ params }: { params: Promise<{ 
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
   const [files] = attachmentsTab(businessId, user.id, access, "salary_payment", paymentId);
 
+  const name = salaryPaymentName(lines.map((line) => line.period));
+
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: "Salary payments", href: `${base}/payments` }, { label: payment.paymentNumber }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: "Salary payments", href: `${base}/payments` }, { label: name }]} />
       <PageHeader
         stacked
-        title={payment.paymentNumber}
-        titleClassName="tabular"
+        title={name}
         badges={<><StatusBadge status={payment.status} /><AmendedBadge times={edits} /></>}
         meta={
           <>
-            <p className="mt-1 text-sm text-muted-foreground">{formatDate(payment.date)}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{formatDate(payment.date)} · <span className="tabular">{payment.paymentNumber}</span></p>
             <p className="money mt-3 text-xl font-semibold">{money(payment.totalMinor)}</p>
           </>
         }

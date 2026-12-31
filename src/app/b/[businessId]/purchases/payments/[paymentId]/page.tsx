@@ -1,3 +1,5 @@
+import { isDraftNumber } from "@/lib/document-name";
+import { paymentName } from "@/modules/documents/record-names";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
 import { DetourLink } from "@/components/detour-link";
@@ -103,22 +105,17 @@ export default async function SupplierPaymentViewPage({ params }: {
         businessId={businessId}
         items={[
           { label: "Payments", href: `/b/${businessId}/purchases/payments` },
-          { label: number },
+          { label: paymentName(String(payment.supplier_name)) },
         ]}
       />
       <PageHeader
         stacked
-        title={number}
-        titleClassName="tabular"
+        title={<>{paymentName("")}<DetourLink href={`/b/${businessId}/suppliers/${String(payment.supplier_id)}`} className="hover:text-primary hover:underline transition-colors">{String(payment.supplier_name)}</DetourLink></>}
         badges={<StatusBadge status={status} />}
         meta={<>
-          <p className="mt-2 font-medium">
-            <DetourLink href={`/b/${businessId}/suppliers/${String(payment.supplier_id)}`} className="hover:text-primary hover:underline transition-colors">
-              {String(payment.supplier_name)}
-            </DetourLink>
-          </p>
           <DocumentFactLine businessId={businessId} userId={user.id} kind="supplier-payment" id={paymentId} facts={facts} edits={record.edits}>
             {formatDate(String(payment.date))}
+            {!isDraftNumber(number) && number}
           </DocumentFactLine>
           <p className="money mt-3 text-xl font-semibold">
             {formatMoney(Number(payment.amount_minor), String(payment.currency_code))}

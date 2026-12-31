@@ -1,5 +1,6 @@
 "use client";
 
+import { payslipName } from "@/modules/documents/record-names";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useDetour } from "@/hooks/use-way-back";
@@ -58,12 +59,13 @@ export function PayslipTable({ businessId, currency, list, serverSnapshot, emplo
       accessorKey: key, header, meta: { numeric: true },
       cell: ({ row }: any) => (row.original[key] ? <span className="money">{sign}{formatMoney(row.original[key], currency)}</span> : <span className="text-muted-foreground">—</span>),
     });
+    const open = (row: PayslipListRow, text: string) => <Link href={`${base}/payslips/${row.id}`} className="font-medium text-primary hover:underline">{text}</Link>;
     return [
-      selectionColumn<PayslipListRow>((row) => row.number),
-      { accessorKey: "number", header: "Payslip", enableHiding: false, cell: ({ row }: any) => <Link href={`${base}/payslips/${row.original.id}`} className="tabular font-medium text-primary hover:underline">{row.original.number}</Link> },
-      { accessorKey: "period", header: "Month", meta: { name: Boolean(employeeId) }, cell: ({ row }: any) => periodLabel(row.original.period) },
+      selectionColumn<PayslipListRow>((row) => payslipName(row.employeeName, row.period)),
+      ...(employeeId ? [] : [{ accessorKey: "employeeName", header: "Employee", meta: { name: true }, enableHiding: false, cell: ({ row }: any) => open(row.original, row.original.employeeName) }]),
+      { accessorKey: "period", header: "Month", meta: { name: Boolean(employeeId) }, enableHiding: !employeeId, cell: ({ row }: any) => (employeeId ? open(row.original, periodLabel(row.original.period)) : periodLabel(row.original.period)) },
       { accessorKey: "date", header: "Date", cell: ({ row }: any) => formatDate(row.original.date) },
-      ...(employeeId ? [] : [{ accessorKey: "employeeName", header: "Employee", meta: { name: true }, cell: ({ row }: any) => <Link href={`${base}/employees/${row.original.employeeId}`} className="hover:text-primary hover:underline">{row.original.employeeName}</Link> }]),
+      { accessorKey: "number", header: "Payslip", meta: { className: "tabular text-muted-foreground", defaultHidden: true } },
       money("grossMinor", "Gross"),
       money("deductionsMinor", "Deductions", "-"),
       money("netMinor", "Net pay"),

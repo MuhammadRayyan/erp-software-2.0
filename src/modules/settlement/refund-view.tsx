@@ -1,3 +1,4 @@
+import { refundName } from "@/modules/documents/record-names";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
 import { DetourLink } from "@/components/detour-link";
@@ -100,18 +101,15 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
 
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: `${text.list.numberHeader}s`, href: listHref }, { label: number }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: `${text.list.numberHeader}s`, href: listHref }, { label: refundName(side, refund.party_name) }]} />
       <PageHeader
         stacked
-        title={number}
-        titleClassName="tabular"
+        title={<>{refundName(side, "")}<DetourLink href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</DetourLink></>}
         badges={<StatusBadge status={status} />}
         meta={<>
-          <p className="mt-2 font-medium">
-            <DetourLink href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</DetourLink>
-          </p>
           <DocumentFactLine businessId={businessId} userId={userId} kind={text.document} id={refundId} facts={facts} edits={record.edits}>
             {formatDate(refund.date)}
+            {number}
             <>
               Refund of{" "}
               {credits.map((credit, index) => (

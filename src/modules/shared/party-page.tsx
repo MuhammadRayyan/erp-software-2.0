@@ -1,3 +1,4 @@
+import { shownNumber } from "@/lib/document-name";
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import Link from "@/components/ui/link";
@@ -196,5 +197,5 @@ export function PartyDocumentList<T extends { id: string }>({
 
 /** The number cell of a document list: the link that opens it. */
 export function DocumentNumberLink({ href, children }: { href: string; children: ReactNode }) {
-  return <Link href={href} className="tabular font-medium text-primary hover:underline">{children}</Link>;
+  return <Link href={href} className="tabular font-medium text-primary hover:underline">{typeof children === "string" ? shownNumber(children) : children}</Link>;
 }
