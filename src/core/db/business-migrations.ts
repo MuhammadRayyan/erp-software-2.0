@@ -1143,12 +1143,27 @@ export function finishWalkthrough(sqlite: Database.Database) {
 
 /**
  * inventory_items.track_stock: on for goods that ever moved (opening stock is
- * a movement too), off for the others and for services. Entries, movements and
- * the accounts of posted lines stay as they are.
+ * a movement too) and for goods that a posted bill put on the inventory account
+ * and no receipt brought yet, or what they cost would stay there. Off for the
+ * others and for services. Entries, movements and the accounts of posted lines
+ * stay as they are.
  */
 export function migrateTrackStock(sqlite: Database.Database) {
   addColumnIfMissing(sqlite, "inventory_items", "track_stock", "INTEGER NOT NULL DEFAULT 0");
-  sqlite.exec("UPDATE inventory_items SET track_stock = 1 WHERE item_type <> 'S' AND EXISTS (SELECT 1 FROM inventory_movements m WHERE m.item_id = inventory_items.id)");
+  sqlite.exec(`UPDATE inventory_items SET track_stock = 1 WHERE item_type <> 'S' AND EXISTS (SELECT 1 FROM inventory_movements m WHERE m.item_id = inventory_items.id);
+    WITH billed AS (
+      SELECT l.item_id, COALESCE(pi.purchase_order_id, pi.id) AS flow, SUM(l.quantity_micros) AS micros
+      FROM purchase_invoice_lines l INNER JOIN purchase_invoices pi ON pi.id = l.purchase_invoice_id INNER JOIN accounts a ON a.id = l.expense_account_id AND a.type = 'asset'
+      WHERE l.item_id IS NOT NULL AND pi.document_status = 'posted'
+        AND NOT (pi.total_minor > 0 AND pi.total_minor <= COALESCE((SELECT SUM(n.total_minor) FROM debit_notes n WHERE n.purchase_invoice_id = pi.id AND n.document_status = 'posted'), 0))
+      GROUP BY 1, 2
+    ), received AS (
+      SELECT l.item_id, COALESCE(gr.purchase_order_id, pi.purchase_order_id, pi.id) AS flow, SUM(l.quantity_micros) AS micros
+      FROM goods_receipt_lines l INNER JOIN goods_receipts gr ON gr.id = l.goods_receipt_id LEFT JOIN purchase_invoices pi ON pi.id = gr.purchase_invoice_id AND pi.document_status = 'posted'
+      WHERE l.item_id IS NOT NULL AND gr.document_status = 'posted' GROUP BY 1, 2
+    )
+    UPDATE inventory_items SET track_stock = 1 WHERE item_type <> 'S' AND track_stock = 0 AND EXISTS (SELECT 1 FROM billed b
+      WHERE b.item_id = inventory_items.id AND b.micros > COALESCE((SELECT r.micros FROM received r WHERE r.item_id = b.item_id AND r.flow = b.flow), 0));`);
 }
 
 /**
