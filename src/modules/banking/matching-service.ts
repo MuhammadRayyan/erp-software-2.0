@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { maySeePay, payrollSourceSql } from "@/modules/accounting/services/payroll-privacy";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -230,7 +231,9 @@ export function suggestMatches(businessId: string, userId: string, statementLine
 
 /**
  * Every unmatched book movement in a bank account up to `throughDate`, for the
- * reconciliation workspace. Positive amounts are money in.
+ * reconciliation workspace. Positive amounts are money in. Whoever may not see
+ * what each person earns gets payroll only where a line of the bank's own
+ * statement waits with the same amount.
  */
 export function listUnmatchedMovements(businessId: string, userId: string, bankAccountId: string, throughDate?: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -238,6 +241,8 @@ export function listUnmatchedMovements(businessId: string, userId: string, bankA
     SELECT movements.* FROM (${movementSql()}) movements
     WHERE movements.bank_account_id = ? AND (? = '' OR movements.date <= ?)
       AND ${MOVEMENT_UNMATCHED}
+      ${maySeePay(businessId, userId) ? "" : `AND (NOT ${payrollSourceSql("movements.source_type")} OR (movements.bank_account_id, movements.amount_minor) IN
+        (SELECT bank_account_id, amount_minor FROM bank_statement_lines WHERE match_status = 'unmatched'))`}
     ORDER BY movements.date DESC, movements.source_number DESC
     LIMIT 500
   `).all(bankAccountId, throughDate ?? "", throughDate ?? "") as {

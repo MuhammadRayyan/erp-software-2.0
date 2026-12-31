@@ -53,6 +53,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
   const [unitQuestion, setUnitQuestion] = useState<{ next: string; answer: (agreed: boolean) => void } | null>(null);
   // Opening stock is posted with the new item; an existing item takes a stock adjustment.
   const canPost = useActionPermission("post");
+  const mayPrice = useActionPermission("view", "costs");
   async function save(values: InventoryItemInput) {
     setServerError("");
     if (stock && values.unitId !== initial.unitId) {
@@ -87,7 +88,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
       </div>
       <div className="flex flex-wrap gap-5">
         <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="salesPrice">Sales price</Label><Input id="salesPrice" inputMode="decimal" className="money text-right" {...register("salesPrice")} {...fieldErrorProps("salesPrice", errors.salesPrice)} /><FieldError name="salesPrice" message={errors.salesPrice?.message} /></div>
-        <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="purchasePrice">Purchase price</Label><Input id="purchasePrice" inputMode="decimal" className="money text-right" {...register("purchasePrice")} {...fieldErrorProps("purchasePrice", errors.purchasePrice)} /><FieldError name="purchasePrice" message={errors.purchasePrice?.message} /></div>
+        {mayPrice && <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="purchasePrice">Purchase price</Label><Input id="purchasePrice" inputMode="decimal" className="money text-right" {...register("purchasePrice")} {...fieldErrorProps("purchasePrice", errors.purchasePrice)} /><FieldError name="purchasePrice" message={errors.purchasePrice?.message} /></div>}
       </div>
       {!itemId && canPost && offersOpeningStock && itemType !== "S" && <FormRevealField control={control} setValue={setValue} names={["openingQuantity", "openingUnitCost", "openingDate", "openingLocationId"]} emptyValues={{ openingDate: initial.openingDate, openingLocationId: initial.openingLocationId }} label="Opening stock" contentClassName="flex flex-wrap gap-5">
         <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="openingQuantity">Quantity</Label><Input id="openingQuantity" inputMode="decimal" {...register("openingQuantity")} {...fieldErrorProps("openingQuantity", errors.openingQuantity)} /><FieldError name="openingQuantity" message={errors.openingQuantity?.message} /></div>

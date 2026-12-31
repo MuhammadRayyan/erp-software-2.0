@@ -11,7 +11,7 @@ import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requirePermission, requirePostDraftPermission, requireSavePermission } from "@/core/permissions/require-module";
+import { requirePermission, requirePostDraftPermission, requireSavePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import {
   APPROVALS_AND_OVERVIEW,
   actionErrorMessage,
@@ -162,7 +162,7 @@ export async function postInvoiceAction(
 
 export async function deleteInvoiceAction(businessId: string, invoiceId: string) {
   try {
-    const { user } = await requirePermission(businessId, "sales", "delete");
+    const { user } = await requireDeleteDraftPermission(businessId, "sales", invoiceId);
     deleteInvoice(businessId, user.id, invoiceId);
     revalidateBusinessDocument(businessId, SECTION);
     return {};

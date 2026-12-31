@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireInputSavePermission, requirePermission } from "@/core/permissions/require-module";
+import { requireInputSavePermission, requirePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { zodActionError } from "@/lib/zod-errors";
 import { matchRecordedLine, watchBankMatch } from "@/modules/banking/matching-service";
@@ -267,7 +267,7 @@ export async function voidPayslipAction(businessId: string, id: string): Promise
 
 export async function deleteDraftPayslipAction(businessId: string, id: string): Promise<ActionResult> {
   try {
-    const { user } = await requirePermission(businessId, "payroll", "delete");
+    const { user } = await requireDeleteDraftPermission(businessId, "payroll", id);
     deleteDraftPayslip(businessId, user.id, id);
     refresh(businessId);
     return {};
@@ -366,7 +366,7 @@ export async function voidAdvanceAction(businessId: string, id: string): Promise
 
 export async function deleteDraftAdvanceAction(businessId: string, id: string): Promise<ActionResult> {
   try {
-    const { user } = await requirePermission(businessId, "payroll", "delete");
+    const { user } = await requireDeleteDraftPermission(businessId, "payroll", id);
     deleteDraftAdvance(businessId, user.id, id);
     refresh(businessId);
     return {};
@@ -466,7 +466,7 @@ export async function voidSalaryPaymentAction(businessId: string, id: string): P
 
 export async function deleteDraftSalaryPaymentAction(businessId: string, id: string): Promise<ActionResult> {
   try {
-    const { user } = await requirePermission(businessId, "payroll", "delete");
+    const { user } = await requireDeleteDraftPermission(businessId, "payroll", id);
     deleteDraftSalaryPayment(businessId, user.id, id);
     refresh(businessId);
     return {};

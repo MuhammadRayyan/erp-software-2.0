@@ -6,6 +6,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { EditLockNotice } from "@/components/documents/held-fields";
 import { requireModule } from "@/core/permissions/require-module";
+import { maySeeCosts, withoutCosts } from "@/modules/inventory/item-costs";
 import { getGoodsReceipt, goodsReceiptToInput } from "@/modules/inventory/goods-receipt-service";
 import { StockDocumentForm } from "@/modules/inventory/stock-document-form";
 import { getStockDocumentFormOptions } from "@/modules/inventory/stock-document-form-data";
@@ -15,7 +16,7 @@ export default async function EditGoodsReceiptPage({ params }: { params: Promise
   const { user } = await requireModule(businessId, "goods-receipts");
   const record = getGoodsReceipt(businessId, user.id, receiptId);
   if (!record || record.receipt.document_status === "void") notFound();
-  const initial = { ...goodsReceiptToInput(record), version: recordVersion(businessId, user.id, "goods_receipts", receiptId), known: TOLD_NOTHING };
+  const initial = { ...(maySeeCosts(businessId, user.id) ? goodsReceiptToInput(record) : withoutCosts(goodsReceiptToInput(record))), version: recordVersion(businessId, user.id, "goods_receipts", receiptId), known: TOLD_NOTHING };
   const number = supplierPaperName({ reference: record.receipt.reference as string | null, number: String(record.receipt.receipt_number) });
   return (
     <div className="page-container">

@@ -12,7 +12,7 @@ import { JournalLinesTable } from "@/modules/accounting/components/journal-lines
 import { ManualJournalActions } from "@/modules/accounting/components/manual-journal-actions-menu";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { openableLinks } from "@/modules/accounting/services/source-links";
-import { getJournalEntry, listDocumentJournals } from "@/modules/accounting/services/journal-query-service";
+import { getJournalEntry, isPayrollEntry, listDocumentJournals } from "@/modules/accounting/services/journal-query-service";
 import { getManualJournal } from "@/modules/accounting/services/manual-journal-service";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 
@@ -63,6 +63,7 @@ export default async function JournalEntryPage({ params }: { params: Promise<{ b
     );
   }
 
+  if (isPayrollEntry(businessId, user.id, journalEntryId)) await requireModule(businessId, "payroll");
   const record = getJournalEntry(businessId, user.id, journalEntryId);
   if (!record) notFound();
   const { entry, lines } = record;

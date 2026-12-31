@@ -1,5 +1,6 @@
 "use client";
 
+import { useActionPermission } from "@/components/permissions-provider";
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
@@ -47,6 +48,7 @@ export function StockAdjustmentTable({
   serverSnapshot?: ColumnVisibility;
 }) {
   const { density } = useTableDensity();
+  const costs = useActionPermission("view", "costs");
   const {
     query,
     status,
@@ -109,14 +111,14 @@ export function StockAdjustmentTable({
           </span>
         ),
       },
-      {
+      ...(costs ? [{
         accessorKey: "value_minor",
         header: "Value",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: StockAdjustmentRow } }) => (
           <span className="money">{formatMoney(Number(row.original.value_minor), currency)}</span>
         ),
-      },
+      }] : []),
       {
         accessorKey: "document_status",
         header: "Status",
@@ -131,7 +133,7 @@ export function StockAdjustmentTable({
         cell: ({ row: { original: row } }: { row: { original: StockAdjustmentRow } }) => <DocumentRowMenu row={{ id: row.id, number: row.adjustment_number, status: row.document_status }} />,
       },
     ],
-    [businessId, currency, usesLocations],
+    [businessId, currency, usesLocations, costs],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
@@ -196,7 +198,7 @@ export function StockAdjustmentTable({
               ...(usesLocations ? [{ header: "Location", accessorKey: "location_code" as const }] : []),
               { header: "Reason", accessorKey: "reason" },
               { header: "Quantity Delta", accessorFn: (r: StockAdjustmentRow) => formatQuantityMicros(Number(r.quantity_delta_micros)) },
-              { header: "Value Impact", accessorFn: (r: StockAdjustmentRow) => minorToDecimalString(Number(r.value_minor || 0), currency) },
+              ...(costs ? [{ header: "Value Impact", accessorFn: (r: StockAdjustmentRow) => minorToDecimalString(Number(r.value_minor || 0), currency) }] : []),
               { header: "Status", accessorKey: "document_status" },
             ]}
           />

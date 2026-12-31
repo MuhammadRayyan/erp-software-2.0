@@ -8,6 +8,7 @@ import type { TradeDocumentRow } from "@/components/documents/trade-document-tab
 import { sanitizePageSize, type DocumentListQuery } from "@/lib/list-query-params";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { manualJournalWordsSql } from "@/modules/accounting/services/journal-words-sql";
+import { isPayrollSource, PAYROLL_DAY, payrollSourceSql } from "@/modules/accounting/services/payroll-privacy";
 import type { JournalEntryRow } from "@/modules/accounting/components/journal-table";
 import type { PermissionScope } from "@/core/permissions/module-access";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
@@ -261,25 +262,33 @@ function stockList({ scope, table, numberColumn, party, side, invoiceName, their
   };
 }
 
-/** Every posted entry, and the drafts of entries made by hand. */
-const JOURNAL_ENTRIES = `(
+/**
+ * Every posted entry, and the drafts of entries made by hand. Whoever may not
+ * see what each person earns gets the payroll of a day as one entry.
+ */
+const journalEntries = (pay: boolean) => `(
   SELECT je.id, je.entry_number, je.date, je.source_type, CASE WHEN mj.id IS NULL THEN je.description ELSE ${manualJournalWordsSql("mj")} END AS description, COALESCE(mj.document_status, 'posted') AS status, mj.id AS manual_journal_id
   FROM journal_entries je LEFT JOIN manual_journals mj ON je.source_type = 'manual_journal' AND mj.id = je.source_id
-  WHERE je.status = 'posted'
+  WHERE je.status = 'posted'${pay ? "" : ` AND NOT ${payrollSourceSql("je.source_type")}
+  UNION ALL
+  SELECT '${PAYROLL_DAY}-' || date, '', date, '${PAYROLL_DAY}', '', 'posted', NULL FROM journal_entries WHERE status = 'posted' AND ${payrollSourceSql("source_type")} GROUP BY date`}
   UNION ALL
   SELECT id, journal_number, date, 'manual_journal', COALESCE(narration, ''), 'draft', id FROM manual_journals WHERE document_status = 'draft'
 )`;
 const journalAmount = (side: "debit" | "credit") => `COALESCE(CASE WHEN d.status = 'draft'
   THEN (SELECT SUM(l.${side}_minor) FROM manual_journal_lines l WHERE l.manual_journal_id = d.id)
+  WHEN d.source_type = '${PAYROLL_DAY}' THEN (SELECT SUM(l.${side}_minor) FROM journal_entries e INNER JOIN journal_lines l ON l.journal_entry_id = e.id
+    WHERE e.date = d.date AND e.status = 'posted' AND ${payrollSourceSql("e.source_type")})
   ELSE (SELECT SUM(l.${side}_minor) FROM journal_lines l WHERE l.journal_entry_id = d.id) END, 0)`;
 
 const journalList: DocumentListSource<JournalEntryRow> = {
   scope: "accounting",
-  table: JOURNAL_ENTRIES,
+  table: (may) => journalEntries(may("payroll")),
   joins: "INNER JOIN source ON source.type = d.source_type",
   // The source's name is worked out in code, and searched and listed by it.
-  lookup: (sqlite) => {
-    const types = (sqlite.prepare("SELECT DISTINCT source_type AS type FROM journal_entries UNION SELECT 'manual_journal' FROM manual_journals").all() as { type: string }[]).map(({ type }) => [type, journalSourceLabel(type)]);
+  lookup: (sqlite, may) => {
+    const used = sqlite.prepare("SELECT DISTINCT source_type FROM journal_entries UNION SELECT 'manual_journal' FROM manual_journals").pluck().all() as string[];
+    const types = [...new Set(used.map((type) => (isPayrollSource(type) && !may("payroll") ? PAYROLL_DAY : type)))].map((type) => [type, journalSourceLabel(type)]);
     return { sql: "WITH source AS MATERIALIZED (SELECT CAST(value ->> 0 AS TEXT) AS type, value ->> 1 AS label FROM json_each(?))", params: [JSON.stringify(types)] };
   },
   columns: {
@@ -324,10 +333,10 @@ const settlementArm = (kind: "customer" | "supplier", table: string, numberColum
   SELECT m.id, '${kind}' AS kind, m.${numberColumn} AS number, m.${kind}_id AS party_id, p.name AS party_name, m.description, m.date, m.bank_account_id AS ledger_id,
     m.reference, m.amount_minor, m.base_amount_minor, m.currency_code, m.document_status, m.created_at, m.rowid AS position
   FROM ${table} m INNER JOIN ${kind}s p ON p.id = m.${kind}_id`;
-const otherArm = (type: "money_in" | "money_out") => `
+const otherArm = (type: "money_in" | "money_out", onlyMadeBy?: string) => `
   SELECT m.id, 'other' AS kind, m.transaction_number AS number, NULL AS party_id, m.contact_name AS party_name, m.description, m.date, b.ledger_account_id AS ledger_id,
     m.reference, m.total_minor AS amount_minor, m.base_total_minor AS base_amount_minor, b.currency_code, m.document_status, m.created_at, m.rowid AS position
-  FROM bank_transactions m INNER JOIN bank_accounts b ON b.id = m.bank_account_id WHERE m.type = '${type}'`;
+  FROM bank_transactions m INNER JOIN bank_accounts b ON b.id = m.bank_account_id WHERE m.type = '${type}'${onlyMadeBy ? ` AND m.created_by = '${onlyMadeBy.replaceAll("'", "''")}'` : ""}`;
 
 /**
  * The Receipts and Payments lists: one line for every document that brought
@@ -348,10 +357,10 @@ function moneyList({ customer, supplier, other, entity, ids }: {
   const account = "COALESCE(ba.name, a.name)";
   return {
     scope: "payments",
-    table: (may) => `(${[
+    table: (may, userId) => `(${[
       may("sales") && settlementArm("customer", ...customer),
       may("purchases") && settlementArm("supplier", ...supplier),
-      may("banking") && otherArm(other),
+      may("banking") ? otherArm(other) : other === "money_out" && may("purchases") && otherArm(other, userId),
     ].filter(Boolean).join(" UNION ALL ")})`,
     joins: `INNER JOIN accounts a ON a.id = d.ledger_id LEFT JOIN bank_accounts ba ON ba.ledger_account_id = d.ledger_id ${CURRENCY_JOIN}`,
     columns: {

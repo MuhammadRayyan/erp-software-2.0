@@ -26,7 +26,7 @@ import { cancelledWithNotes, notFullyCredited, PURCHASE_ORDER_SIDE } from "@/mod
 import { assertNoteNotNeeded, assertSettledStillFits, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { linkProformaToInvoice, PURCHASE_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { getPurchaseSettlement } from "./purchase-balance";
 import { randomUUID } from "node:crypto";
@@ -1095,7 +1095,7 @@ export function duplicatePurchaseInvoice(
 }
 
 export function deletePurchaseInvoice(businessId: string, userId: string, invoiceId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "delete");
+  assertDeleteDraftPermission(businessId, userId, "purchases", invoiceId);
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).get();
   if (!invoice) throw new Error("Purchase invoice not found.");

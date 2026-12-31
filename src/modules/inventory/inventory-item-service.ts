@@ -14,6 +14,7 @@ import { FieldInputError } from "@/lib/action-result";
 import { formatQuantityMicros } from "./inventory-format";
 import { averageUnitCostMicros } from "./inventory-valuation";
 import { REFUND_OR_CANCEL } from "@/lib/undo-words";
+import { maySeeCosts } from "./item-costs";
 import { billedNotReceived } from "./billed-goods";
 import { stockItemSql } from "./stock-items";
 import { keepsStock } from "./stock-use";
@@ -55,10 +56,11 @@ export function listInventoryItems(
     conditions.push("(i.name LIKE ? OR i.sku LIKE ?)");
     values.push(`%${options.search.trim()}%`, `%${options.search.trim()}%`);
   }
+  const costs = maySeeCosts(businessId, userId);
   const rows = sqlite.prepare(`
     SELECT i.*, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
       COALESCE(SUM(m.quantity_delta_micros), 0) AS quantity_micros,
-      COALESCE(SUM(m.value_delta_minor), 0) AS value_minor
+      ${costs ? "COALESCE(SUM(m.value_delta_minor), 0)" : "0"} AS value_minor
     FROM inventory_items i
     LEFT JOIN inventory_movements m ON m.item_id = i.id
     ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
@@ -70,6 +72,7 @@ export function listInventoryItems(
   const toDeliver = options?.withOutstanding === false ? new Map<string, number>() : outstandingByItem(sqlite, SALES_FULFILMENT);
   return rows.map((row) => ({
     ...row,
+    ...(costs ? {} : { purchase_price_minor: null }),
     average_unit_cost_micros: averageUnitCostMicros(row.value_minor, row.quantity_micros),
     to_receive_micros: toReceive.get(String(row.id)) ?? 0,
     to_deliver_micros: toDeliver.get(String(row.id)) ?? 0,
@@ -112,10 +115,12 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
     WHERE i.id = ?
   `).get(itemId) as Record<string, unknown> | undefined;
   if (!item) return null;
+  const costs = maySeeCosts(businessId, userId);
+  if (!costs) item.purchase_price_minor = null;
   const locations = sqlite.prepare(`
     SELECT l.id, l.code, l.name, l.is_active,
       COALESCE(SUM(m.quantity_delta_micros), 0) AS quantity_micros,
-      COALESCE(SUM(m.value_delta_minor), 0) AS value_minor
+      ${costs ? "COALESCE(SUM(m.value_delta_minor), 0)" : "0"} AS value_minor
     FROM inventory_locations l
     LEFT JOIN inventory_movements m ON m.location_id = l.id AND m.item_id = ?
     GROUP BY l.id HAVING quantity_micros <> 0 OR value_minor <> 0 OR l.is_active = 1
@@ -126,6 +131,7 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
     FROM inventory_movements m INNER JOIN inventory_locations l ON l.id = m.location_id
     WHERE m.item_id = ? ORDER BY m.date DESC, m.created_at DESC, m.rowid DESC LIMIT 100
   `).all(itemId) as Record<string, unknown>[];
+  if (!costs) for (const movement of movements) movement.value_delta_minor = movement.unit_cost_micros = 0;
   // Received per order line as the order's page shows it (receipts made from its bills count too).
   const receivedByLine = itemOrderLinesFulfilment(sqlite, PURCHASE_FULFILMENT, itemId);
   const purchases = (sqlite.prepare(`
@@ -151,6 +157,8 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
   const totalValue = locations.reduce((sum, row) => sum + row.value_minor, 0);
   return {
     item,
+    /** Off: this person sees quantities only (`maySeeCosts`). */
+    showsCosts: costs,
     /** Whether its page speaks of stock at all (`stock-use`). */
     inStock: keepsStock(businessId, userId) && (item.item_type !== "S" || movements.length > 0),
     locations: locations.map((row) => ({ ...row, average_unit_cost_micros: averageUnitCostMicros(row.value_minor, row.quantity_micros) })),
@@ -203,6 +211,10 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
   if (!unitId) throw new Error(`Unknown unit "${data.unitId}". Add it in Settings > Units of Measure.`);
   const now = new Date().toISOString();
   const id = itemId ?? randomUUID();
+  // Whoever may not see what an item costs neither reads nor changes it.
+  const costs = maySeeCosts(businessId, userId);
+  const purchasePriceMinor = costs ? price(data.purchasePrice, "Purchase price")
+    : itemId ? sqlite.prepare("SELECT purchase_price_minor FROM inventory_items WHERE id = ?").pluck().get(itemId) as number | null : null;
   sqlite.transaction(() => {
     if (itemId) {
       const current = sqlite.prepare(`SELECT name, item_type, (SELECT u.code FROM units_of_measure u WHERE u.id = unit_id) AS unit,
@@ -222,14 +234,14 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
         service_accounting_code = ?, sales_price_minor = ?, purchase_price_minor = ?, sales_account_id = ?, inventory_asset_account_id = ?,
         cost_of_sales_account_id = ?, is_active = ?, updated_at = ? WHERE id = ?`)
         .run(data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, data.serviceAccountingCode || null, price(data.salesPrice, "Sales price"),
-          price(data.purchasePrice, "Purchase price"), data.salesAccountId, data.inventoryAssetAccountId,
+          purchasePriceMinor, data.salesAccountId, data.inventoryAssetAccountId,
           data.costOfSalesAccountId, data.isActive ? 1 : 0, now, itemId);
     } else {
       sqlite.prepare(`INSERT INTO inventory_items (id, sku, name, description, unit_id, item_type, hs_code, service_accounting_code, sales_price_minor,
         purchase_price_minor, sales_account_id, inventory_asset_account_id, cost_of_sales_account_id,
         is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, data.serviceAccountingCode || null, price(data.salesPrice, "Sales price"),
-          price(data.purchasePrice, "Purchase price"), data.salesAccountId, data.inventoryAssetAccountId,
+          purchasePriceMinor, data.salesAccountId, data.inventoryAssetAccountId,
           data.costOfSalesAccountId, data.isActive ? 1 : 0, now, now);
     }
 
@@ -240,7 +252,7 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
       entityId: id,
       entityNumber: data.sku || data.name,
       summary: `${itemId ? "Updated" : "Created"} inventory item "${data.name}"${data.sku ? ` (SKU: ${data.sku})` : ""}`,
-      details: { name: data.name, sku: data.sku || null, unitId, salesPrice: data.salesPrice, purchasePrice: data.purchasePrice },
+      details: { name: data.name, sku: data.sku || null, unitId, salesPrice: data.salesPrice, ...(costs ? { purchasePrice: data.purchasePrice } : {}) },
       sqlite,
     });
 

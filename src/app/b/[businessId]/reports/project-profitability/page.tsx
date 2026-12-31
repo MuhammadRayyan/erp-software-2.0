@@ -32,7 +32,7 @@ import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 export default async function ProjectProfitabilityPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<{ dateFrom?: string; dateTo?: string; status?: string; customerId?: string; projectId?: string; viewId?: string }> }) {
   const { businessId } = await params;
   const filters = await searchParams;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "financials");
   const links = openableLinks(businessId, user.id);
   const customers = listCustomers(businessId, user.id);
   const projects = listProjects(businessId, user.id);

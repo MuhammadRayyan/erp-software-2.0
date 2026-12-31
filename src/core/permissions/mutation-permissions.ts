@@ -1,5 +1,6 @@
 import { READ_ONLY_ACTIONS } from "@/core/admin/plans";
 import { hasPermission, permissionRefusal } from "./module-access";
+import { mayChangeOwnDraft } from "./own-drafts";
 import { accountReadOnlyError, getBusinessAccess, hasActionPermission, type ActionKey, type BusinessAccess, type PermissionScope } from "./permissions";
 
 /**
@@ -34,10 +35,15 @@ export function assertSavePermission(
   if (!["draft", "submit_approval", "post", "issue"].includes(intent)) {
     throw new Error("Invalid document save intent.");
   }
-  assertMutationPermission(businessId, userId, module, id ? "edit" : "create");
+  assertMutationPermission(businessId, userId, module, !id || mayChangeOwnDraft(businessId, userId, module, id) ? "create" : "edit");
   if (intent === "post" || intent === "issue") {
     assertMutationPermission(businessId, userId, module, intent === "issue" ? "approve" : "post");
   }
+}
+
+/** Deleting a draft: the right to delete, or that to create on a draft one made oneself. */
+export function assertDeleteDraftPermission(businessId: string, userId: string, module: PermissionScope, id: string) {
+  assertMutationPermission(businessId, userId, module, mayChangeOwnDraft(businessId, userId, module, id) ? "create" : "delete");
 }
 
 /**

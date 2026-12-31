@@ -23,7 +23,7 @@ import { invoiceLineProjects, moveNotesWithInvoice } from "@/modules/documents/e
 import { assertEditBillsOnce, assertKnowsJob, invoiceJob, salesInvoiceLinks } from "@/modules/documents/engine/job-documents";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertNoteNotNeeded, assertSettledStillFits, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
@@ -1447,7 +1447,7 @@ export function updateInvoice(
 }
 
 export function deleteInvoice(businessId: string, userId: string, invoiceId: string) {
-  assertMutationPermission(businessId, userId, "sales", "delete");
+  assertDeleteDraftPermission(businessId, userId, "sales", invoiceId);
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
   if (!invoice) throw new Error("Invoice not found.");

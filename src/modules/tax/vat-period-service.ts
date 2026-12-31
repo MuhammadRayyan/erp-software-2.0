@@ -1,4 +1,5 @@
-import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
+import { assertBusinessAdministrator, assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { getBusinessAccess, hasActionPermission } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMoney } from "@/core/format";
@@ -190,8 +191,16 @@ function assertPeriodFits(sqlite: Sqlite, data: { periodReference: string; start
   }
 }
 
+/** The bookkeeper makes the VAT return, as an administrator does; that it was filed, and opening it again, is for an administrator to say. */
+export const mayPrepareVat = (businessId: string, userId: string) =>
+  getBusinessAccess(businessId, userId)?.membership.role === "administrator" ? hasActionPermission(businessId, userId, "settings", "edit") : hasActionPermission(businessId, userId, "accounting", "post");
+export function assertMayPrepareVat(businessId: string, userId: string) {
+  if (getBusinessAccess(businessId, userId)?.membership.role === "administrator") assertBusinessAdministrator(businessId, userId);
+  else assertMutationPermission(businessId, userId, "accounting", "post");
+}
+
 export function createVatPeriod(businessId: string, userId: string, input: VatPeriodInput) {
-  assertBusinessAdministrator(businessId, userId);
+  assertMayPrepareVat(businessId, userId);
   const data = vatPeriodInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   const id = randomUUID();
@@ -212,7 +221,7 @@ const FINALIZED_ONCE = "This VAT period was finalized before, so its dates stay 
 
 /** Its name, dates and due date, until it is finalized for the first time. Adjustments stay with it. */
 export function updateVatPeriod(businessId: string, userId: string, periodId: string, input: VatPeriodInput) {
-  assertBusinessAdministrator(businessId, userId);
+  assertMayPrepareVat(businessId, userId);
   const data = vatPeriodInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   sqlite.transaction(() => {
@@ -234,7 +243,7 @@ export function updateVatPeriod(businessId: string, userId: string, periodId: st
 
 /** Takes away a period that was never finalized, with its adjustments. The documents in it stay as they are. */
 export function deleteVatPeriod(businessId: string, userId: string, periodId: string) {
-  assertBusinessAdministrator(businessId, userId);
+  assertMayPrepareVat(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
   sqlite.transaction(() => {
     const period = readPeriod(sqlite, periodId);
@@ -260,7 +269,7 @@ const adjustmentText = (row: AdjustmentRow, currency: string) =>
 
 /** Takes back an adjustment while the return is open or reopened. The history keeps that it was there. */
 export function removeVatAdjustment(businessId: string, userId: string, periodId: string, adjustmentId: string) {
-  assertBusinessAdministrator(businessId, userId);
+  assertMayPrepareVat(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
   sqlite.transaction(() => {
     const period = readPeriod(sqlite, periodId);
@@ -273,7 +282,7 @@ export function removeVatAdjustment(businessId: string, userId: string, periodId
 }
 
 export function markVatPeriodPrepared(businessId: string, userId: string, periodId: string) {
-  assertBusinessAdministrator(businessId, userId);
+  assertMayPrepareVat(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
   sqlite.transaction(() => {
     const period = sqlite.prepare("SELECT status FROM vat_periods WHERE id = ?").get(periodId) as { status: string } | undefined;
@@ -284,7 +293,7 @@ export function markVatPeriodPrepared(businessId: string, userId: string, period
 }
 
 export function addVatAdjustment(businessId: string, userId: string, periodId: string, input: VatAdjustmentInput) {
-  assertBusinessAdministrator(businessId, userId);
+  assertMayPrepareVat(businessId, userId);
   const data = vatAdjustmentInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   sqlite.transaction(() => {
@@ -302,7 +311,7 @@ export function addVatAdjustment(businessId: string, userId: string, periodId: s
 }
 
 export function finalizeVatPeriod(businessId: string, userId: string, periodId: string) {
-  assertBusinessAdministrator(businessId, userId);
+  assertMayPrepareVat(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
   const snapshot = buildVatSnapshot(businessId, userId, periodId);
   if (snapshot.reviewCount > 0) throw new Error("Resolve the VAT Data Review items in this period before finalizing.");

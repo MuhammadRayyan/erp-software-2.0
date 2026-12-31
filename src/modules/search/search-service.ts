@@ -4,6 +4,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMoney } from "@/core/format";
 import type { PermissionScope } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
+import { payrollSourceSql } from "@/modules/accounting/services/payroll-privacy";
 
 /** One thing found: what it is, its name or number, and its page inside the business (employees share their list). */
 export type SearchResult = { id: string; kind: string; label: string; detail: string; path: string };
@@ -81,8 +82,10 @@ export function searchBusiness(businessId: string, userId: string, text: string)
   };
 
   const found = SOURCES.filter((source) => may(source.scope)).flatMap((source, order) => {
-    const { columns, table, party, date, total, detail, where } = source;
+    const { columns, table, party, date, total, detail } = source;
     const named = RECORD_NAMES[table];
+    // An entry of payroll opens only for who may see what each person earns.
+    const where = table === "journal_entries" && !may("payroll") ? `NOT ${payrollSourceSql("d.source_type")}` : source.where;
     const matches = columns.map((column) => `d.${column} LIKE @any ESCAPE '\\'`).join(" OR ");
     const rows = sqlite.prepare(`
       SELECT d.id, d.${columns[0]} AS number,${named ? ` ${named.columns},` : ""}

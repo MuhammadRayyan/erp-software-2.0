@@ -6,6 +6,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { getSystemDb } from "@/core/db/system";
 import { users } from "@/core/db/system-schema";
 import { getBusinessAccess } from "@/core/permissions/permissions";
+import { maySeePay, payrollSourceSql } from "@/modules/accounting/services/payroll-privacy";
 import { listBusinessUsers } from "@/core/permissions/membership-service";
 import { recordAuditEvent, reportAuditWriteFailure } from "@/core/admin/audit-service";
 import type { ListSortDir } from "@/lib/list-query-params";
@@ -188,6 +189,9 @@ export function recordActivity(
  * - Administrators can see logs from ALL users or filter by any user.
  * - Standard users can ONLY ever see their OWN activity logs.
  */
+/** What somebody did in payroll while having the right to it goes with the right. */
+const NOT_PAYROLL = `NOT (${payrollSourceSql("entity_type")} OR entity_type IN ('employee', 'gratuity_accrual'))`;
+
 export function listActivityLogs(
   businessId: string,
   requestingUserId: string,
@@ -212,6 +216,7 @@ export function listActivityLogs(
     params.push(effectiveUserId);
   }
 
+  if (!maySeePay(businessId, requestingUserId)) conditions.push(NOT_PAYROLL);
   if (filters.action) {
     conditions.push("action = ?");
     params.push(filters.action);
@@ -301,7 +306,7 @@ export function listActivityLogValues(businessId: string, requestingUserId: stri
   const sqlite = getBusinessDb(businessId, requestingUserId).sqlite;
   const distinct = (column: "entity_type" | "action") =>
     sqlite
-      .prepare(`SELECT DISTINCT ${column} FROM activity_logs WHERE business_id = ?${isAdmin ? "" : " AND user_id = ?"}`)
+      .prepare(`SELECT DISTINCT ${column} FROM activity_logs WHERE business_id = ?${isAdmin ? "" : " AND user_id = ?"}${maySeePay(businessId, requestingUserId) ? "" : ` AND ${NOT_PAYROLL}`}`)
       .pluck()
       .all(...(isAdmin ? [businessId] : [businessId, requestingUserId])) as string[];
   return { types: distinct("entity_type"), actions: distinct("action") };

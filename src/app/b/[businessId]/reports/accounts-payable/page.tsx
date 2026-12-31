@@ -16,7 +16,7 @@ export default async function AccountsPayablePage({
 }) {
   const { businessId } = await params;
   const query = await searchParams;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "purchase-reports");
   const report = getPayablesAging(businessId, user.id, query.asOf);
   const changedRevaluations = access.modules.includes("accounting")
     ? new Set(report.tieOut.revaluations.filter((run) => getFxRevaluationChange(businessId, user.id, run.id)).map((run) => run.id))

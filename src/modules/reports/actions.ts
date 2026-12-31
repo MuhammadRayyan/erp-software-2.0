@@ -16,7 +16,7 @@ export async function saveCustomReportViewAction(
   existingId?: string,
 ): Promise<{ data?: SavedReportRecord; error?: string }> {
   try {
-    const { user } = await requirePermission(businessId, "reports", "view");
+    const { user } = await requirePermission(businessId, "any-report", "view");
     const saved = saveCustomReportView(businessId, user.id, input, existingId);
     revalidatePath(`/b/${businessId}/reports`);
     return { data: saved };
@@ -30,7 +30,7 @@ export async function deleteCustomReportViewAction(
   id: string,
 ): Promise<{ error?: string }> {
   try {
-    const { user } = await requirePermission(businessId, "reports", "view");
+    const { user } = await requirePermission(businessId, "any-report", "view");
     deleteCustomReportView(businessId, user.id, id);
     revalidatePath(`/b/${businessId}/reports`);
     return {};

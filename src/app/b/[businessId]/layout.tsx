@@ -15,6 +15,7 @@ import { touchBusiness } from "@/core/businesses/business-service";
 import { recordSuperAdminBusinessVisit } from "@/core/admin/tenant-service";
 import { clientIpFromHeaders } from "@/core/auth/client-ip";
 import { getBusinessAccess } from "@/core/permissions/permissions";
+import { listOwnDrafts, mayChangeOwnDraft } from "@/core/permissions/own-drafts";
 import { rightsToOpen, scopeModules } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { NoticeToast } from "@/components/notice-toast";
@@ -77,7 +78,8 @@ export default async function BusinessLayout({ children, params }: { children: R
   const closed = needed?.scopes.find((scope) => !scopeModules(scope).some((entry) => access.modules.includes(entry)));
   if (closed) redirect(`/b/${businessId}/forbidden?module=${closed}`);
   // What the form on this page asks for and this person may not do.
-  const missingRight = needed?.actions.find((action) => action !== "view" && !hasActionPermission(businessId, user.id, needed.scopes[0], action));
+  const missingRight = needed?.actions.find((action) => action !== "view" && !hasActionPermission(businessId, user.id, needed.scopes[0], action)
+    && !(action === "edit" && pathname.split("/").some((part) => mayChangeOwnDraft(businessId, user.id, needed.scopes[0], part))));
 
   // touchBusiness has its own in-memory throttle to prevent DB thrashing
   touchBusiness(businessId, user.id);
@@ -153,6 +155,7 @@ export default async function BusinessLayout({ children, params }: { children: R
       {/* Trial or read-only account: one slim line under the header (the platform admin sees it too). */}
       {!isSuspended && <AccountBanner account={access.account} />}
       <PermissionsProvider
+        ownDrafts={listOwnDrafts(businessId, user.id)}
         capabilities={access.capabilities}
         isAdministrator={access.membership.role === "administrator"}
         isSuperAdmin={isSuper}

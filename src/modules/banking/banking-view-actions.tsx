@@ -22,7 +22,7 @@ export function BankingDocumentActions({ businessId, id, number, voidNote, ...do
   const router = useRouter();
   const detour = useDetour();
   const mayEdit = useMayEditDocument();
-  const canPost = useActionPermission("post", "banking");
+  const canPost = useActionPermission("post");
   const draft = document.kind === "transaction" && document.status === "draft" ? document : null;
   const label = document.kind === "transfer" ? "Bank transfer" : document.type === "money_in" ? "Receipt" : "Payment";
   const pdfHref = document.kind === "transaction" ? `/api/businesses/${businessId}/documents/${document.type === "money_in" ? "money-in" : "money-out"}/${id}/pdf` : undefined;
@@ -35,7 +35,7 @@ export function BankingDocumentActions({ businessId, id, number, voidNote, ...do
       editHref={document.status !== "void" && mayEdit(document.status) ? `/b/${businessId}/banking/${document.kind === "transfer" ? "transfers" : "transactions"}/${id}/edit` : undefined}
       // Its form opens filled in; nothing is saved until it is posted or kept as a draft.
       onDuplicate={async () => router.push(detour(copyHref, "cancel"))}
-      hint={draft?.needsApproval ? ASK_APPROVER_TO_POST : draft && !canPost ? someoneElseCan("banking", "Post") : undefined}
+      hint={draft?.needsApproval ? ASK_APPROVER_TO_POST : draft && !canPost ? someoneElseCan(draft.type === "money_out" ? "expenses" : "banking", "Post") : undefined}
       extraPrimaryActions={draft && canPost && !draft.needsApproval && <PostDocumentButton label={draft.type === "money_in" ? "Post receipt" : "Post payment"} success={`${label} posted`} action={() => postDraftBankTransactionAction(businessId, id)} />}
       onDelete={draft ? {
         label: "Delete draft",

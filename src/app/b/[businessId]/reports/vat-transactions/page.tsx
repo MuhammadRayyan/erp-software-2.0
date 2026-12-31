@@ -44,7 +44,7 @@ export default async function VatTransactionsPage({
 }) {
   const { businessId } = await params;
   const { page, pageSize, ...query } = await searchParams;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "financials");
   const found = getVatTransactionDetail(businessId, user.id, query);
   const totals = vatDetailTotals(found);
   const { rows, info, searchParams: pageParams } = pageRows(found, { ...query, page, pageSize });

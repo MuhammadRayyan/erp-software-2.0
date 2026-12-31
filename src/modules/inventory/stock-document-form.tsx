@@ -14,6 +14,7 @@ import { useMadeMeanwhile } from "@/components/documents/use-made-meanwhile";
 import { useFillFrom, type FillSource } from "@/hooks/use-fill-from";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { DocumentLineTable, DocumentWorkspaceLayout, LineColumnsMenu, useDocumentColumnVisibility } from "@/components/documents";
+import { useActionPermission } from "@/components/permissions-provider";
 import { plainAmountMinor } from "@/components/documents/document-line-table";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { Button } from "@/components/ui/button";
@@ -148,6 +149,8 @@ export function StockDocumentForm({
   const { party, links } = config;
   // Without stock the cost of goods received says nothing, so it is left to the Columns menu.
   const price = { ...config.price, optional: config.price.optional || !stockKept };
+  // A storekeeper receives quantities; what they cost is found when the receipt is saved.
+  const mayPrice = useActionPermission("view", "costs") || kind === "delivery-note";
   const [serverError, setServerError] = useState("");
   const extras = useDocumentFormExtras(formExtras);
   const form = useSaveForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "", updatesStock: stockKept && initial.updatesStock !== false } }, { beside: extras.beside });
@@ -160,7 +163,7 @@ export function StockDocumentForm({
   const orderList = orderSince && !orders.some((order) => order.id === orderSince.id) ? [...orders, { ...orderSince, date: "" }] : orders;
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions, behindMore: kind === "goods-receipt" });
   const columns = useDocumentColumnVisibility({ lines: initial.lines, discounts: false, lineTaxCodes: false });
-  const [pricesShown, setPricesShown] = useState(!price.optional);
+  const [pricesShown, setPricesShown] = useState(!price.optional && mayPrice);
   const plainPrice = useMemo(() => ({ field: price.field, label: price.label, shown: pricesShown }), [price.field, price.label, pricesShown]);
 
   const partyId: string = useWatch({ control, name: party.field }) || "";
@@ -176,7 +179,7 @@ export function StockDocumentForm({
     if (!item) return;
     setValue(`lines.${index}.description`, itemLineText(item), { shouldDirty: true, shouldTouch: true });
     const minor = item[price.itemPrice];
-    if (minor != null && (pricesShown || !price.optional)) setValue(`lines.${index}.${price.field}`, itemPriceInput(minor, minorUnit, currencyCode === baseCurrency ? "1" : ""), { shouldDirty: true, shouldTouch: true });
+    if (minor != null && (pricesShown || (!price.optional && mayPrice))) setValue(`lines.${index}.${price.field}`, itemPriceInput(minor, minorUnit, currencyCode === baseCurrency ? "1" : ""), { shouldDirty: true, shouldTouch: true });
   }
 
   async function save(values: any, intent: "draft" | "post") {
@@ -344,7 +347,7 @@ export function StockDocumentForm({
           onShowDescriptionChange={columns.setShowDescription}
           showLineProjects={columns.showLineProjects}
           onShowLineProjectsChange={columns.setShowLineProjects}
-          {...(price.optional ? { showPrices: pricesShown, onShowPricesChange: setPricesShown } : {})}
+          {...(price.optional && mayPrice ? { showPrices: pricesShown, onShowPricesChange: setPricesShown } : {})}
         />
       }
       lines={
