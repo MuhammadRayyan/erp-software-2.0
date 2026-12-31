@@ -1,3 +1,4 @@
+import { advanceName } from "@/modules/documents/record-names";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DetailsTable } from "@/components/documents/document-details";
@@ -49,16 +50,14 @@ export default async function AdvancePage({ params }: { params: Promise<{ busine
 
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: "Advances", href: `${base}/advances` }, { label: advance.advanceNumber }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: "Advances", href: `${base}/advances` }, { label: advanceName(advance.employeeName) }]} />
       <PageHeader
         stacked
-        title={advance.advanceNumber}
-        titleClassName="tabular"
+        title={<>{advanceName("")}<Link href={`${base}/employees/${advance.employeeId}?tab=advances`} className="hover:text-primary hover:underline">{advance.employeeName}</Link></>}
         badges={<><StatusBadge status={status} /><AmendedBadge times={edits} /></>}
         meta={
           <>
-            <p className="mt-2 font-medium"><Link href={`${base}/employees/${advance.employeeId}?tab=advances`} className="hover:text-primary hover:underline">{advance.employeeName}</Link></p>
-            <p className="mt-1 text-sm text-muted-foreground">{formatDate(advance.date)}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{formatDate(advance.date)} · <span className="tabular">{advance.advanceNumber}</span></p>
           </>
         }
       >

@@ -1,4 +1,5 @@
 "use client";
+import { askedNumber } from "@/lib/document-name";
 import { LinkedText } from "@/components/linked-text";
 import type { DocumentLink } from "@/lib/document-links";
 import { keepWord } from "@/lib/undo-words";
@@ -299,7 +300,7 @@ export function DocumentViewActions({
         onOpenChange={(open) => {
           if (!open && !pending) setAsking(false);
         }}
-        title={asked && (asked.held ? `${documentNumber} can't be voided now` : `${asked.label} ${documentNumber}${asked.action ? "?" : ""}`)}
+        title={asked && (asked.held ? `${documentNumber} can't be voided now` : `${asked.label}${askedNumber(documentNumber)}${asked.action ? "?" : ""}`)}
         description={asked && (asked.held ?? <LinkedText text={asked.description} links={asked.links} />)}
         confirmLabel={asked?.action ? asked.confirmLabel ?? asked.label : null}
         cancelLabel={asked?.held ? undefined : asked?.keep}

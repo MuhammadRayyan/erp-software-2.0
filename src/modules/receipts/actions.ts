@@ -51,7 +51,7 @@ export async function submitOrPostDraftReceiptAction(
 }
 
 export async function deleteDraftReceiptAction(businessId: string, receiptId: string): Promise<ActionResult> {
-  return deleteDraftSettlementDocumentAction(RECEIPTS, businessId, (userId) => deleteDraftReceipt(businessId, userId, receiptId));
+  return deleteDraftSettlementDocumentAction(RECEIPTS, businessId, receiptId, (userId) => deleteDraftReceipt(businessId, userId, receiptId));
 }
 
 export async function batchDeleteDraftReceiptsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {

@@ -9,7 +9,7 @@ import { actionFieldErrors } from "@/lib/action-result";
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
-import { requireSavePermission, requirePermission, requirePostDraftPermission } from "@/core/permissions/require-module";
+import { requireSavePermission, requirePermission, requirePostDraftPermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import {
   APPROVALS_AND_OVERVIEW,
   actionErrorMessage,
@@ -18,6 +18,8 @@ import {
   revalidateBusinessDocument,
   recordStatus,
 } from "@/modules/documents/engine/document-action-helpers";
+import { getBusinessDb } from "@/core/db/business";
+import { putOnCopyText } from "@/modules/settlement/copy-credit";
 import { purchaseInvoiceInputSchema } from "./purchase-invoice-input";
 import {
   deletePurchaseInvoice,
@@ -82,7 +84,8 @@ export async function savePurchaseInvoiceAction(
     }
   } catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be saved."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) }; }
   const saved = getPurchaseInvoice(businessId, userId, id);
-  const notice = documentNotice("Purchase invoice", before, saved?.invoice.documentStatus, appliedPrepayment ? "posted, prepayment used" : "posted");
+  const taken = before === "posted" ? null : putOnCopyText(getBusinessDb(businessId, userId).sqlite, "supplier", id);
+  const notice = documentNotice("Purchase invoice", before, saved?.invoice.documentStatus, taken ? `posted. ${taken}` : appliedPrepayment ? "posted, prepayment used" : "posted");
   revalidateBusinessDocument(businessId, SECTION, [id], APPROVALS_AND_OVERVIEW);
   const basePath = businessPath(businessId, SECTION);
   if (!invoiceId && afterSave === "new") {
@@ -110,7 +113,7 @@ export async function duplicatePurchaseInvoiceAction(businessId: string, invoice
 
 export async function deletePurchaseInvoiceAction(businessId: string, invoiceId: string) {
   try {
-    const { user } = await requirePermission(businessId, "purchases", "delete");
+    const { user } = await requireDeleteDraftPermission(businessId, "purchases", invoiceId);
     deletePurchaseInvoice(businessId, user.id, invoiceId);
     revalidateBusinessDocument(businessId, SECTION);
     return {};
@@ -123,12 +126,12 @@ export async function postPurchaseInvoiceAction(
   businessId: string,
   invoiceId: string,
   intent: "post" | "submit_approval" = "post",
-): Promise<{ error?: string; documentStatus?: "draft" | "pending_approval" | "posted" | "void" }> {
+): Promise<{ error?: string; documentStatus?: "draft" | "pending_approval" | "posted" | "void"; /** The money of a cancelled original that posting put on it. */ said?: string }> {
   try {
     const { user } = await requirePostDraftPermission(businessId, "purchases", intent);
     const documentStatus = postPurchaseInvoiceDoc(businessId, user.id, invoiceId, intent);
     revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
-    return { documentStatus };
+    return { documentStatus, said: documentStatus === "posted" ? putOnCopyText(getBusinessDb(businessId, user.id).sqlite, "supplier", invoiceId) ?? undefined : undefined };
   } catch (error) {
     return { error: actionErrorMessage(error, "The purchase invoice could not be posted.") };
   }

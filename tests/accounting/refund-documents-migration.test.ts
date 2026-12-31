@@ -75,6 +75,11 @@ test("refunds made before keep their figures and get a line each", () => {
   const voided = credit.createCustomerRefund(b, u, refund("80.00", receipt));
   credit.voidCustomerRefund(b, u, voided.id);
   credit.createSupplierRefund(b, u, refund("300.00", payment));
+  // Refunds had series of their own then.
+  for (const [table, prefix] of [["customer_refunds", "CRF-"], ["supplier_refunds", "SRF-"]]) {
+    sqlite.prepare(`SELECT id FROM ${table} ORDER BY refund_number`).pluck().all().forEach((refundId, index) => sqlite.prepare(`UPDATE ${table} SET refund_number = ? WHERE id = ?`).run(`${prefix}000${index + 1}`, refundId));
+  }
+  sqlite.prepare("UPDATE business_accounting_settings SET customer_refund_next_number = 3, supplier_refund_next_number = 2").run();
   const before = figures();
   const rows = sqlite.prepare("SELECT id, refund_number, amount_minor, document_status FROM customer_refunds ORDER BY refund_number").all();
 

@@ -1,3 +1,4 @@
+import { assertHasLines } from "@/modules/documents/document-lines";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
@@ -7,7 +8,7 @@ import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertBillStillHoldsNumber, getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { syncPurchaseOrderOfBill } from "@/modules/purchase-orders/order-billing";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
@@ -228,6 +229,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   const context = getBusinessDb(businessId, userId);
   const existingNote = noteId ? context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get() : undefined;
   const posted = existingNote?.documentStatus === "posted";
+  if (posted || intent === "post") assertHasLines(data.lines);
   if (posted && (existingNote.purchaseInvoiceId ?? null) !== (data.purchaseInvoiceId || null)) {
     assertNoteEditable(context.sqlite, PURCHASE_NOTES, editedNote(existingNote), { posting: "none", invoiceId: data.purchaseInvoiceId || null, partyChanged: false, dateChanged: false, totalMinor: existingNote.totalMinor });
   }
@@ -542,7 +544,7 @@ export function keepDebitedGoods(businessId: string, userId: string, noteId: str
 }
 
 export function deleteDebitNote(businessId: string, userId: string, noteId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "delete");
+  assertDeleteDraftPermission(businessId, userId, "purchases", noteId);
   const context = getBusinessDb(businessId, userId); 
   const note = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
   if (!note) throw new Error("Debit note not found."); 
@@ -606,7 +608,7 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
  * finalized, or its period closed). Refused for stock lines: a debit note
  * doesn't take goods off the inventory account. Returns the debit note's id.
  */
-export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: string, invoiceId: string, options: { reason?: string } = {}) {
+export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: string, invoiceId: string, options: { reason?: string; /** The number of the supplier's credit note. */ reference?: string } = {}) {
   assertMutationPermission(businessId, userId, "purchases", "post");
   const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite.transaction(() => {
@@ -632,7 +634,7 @@ export function cancelPurchaseInvoiceWithDebitNote(businessId: string, userId: s
       // Never before the bill it takes back.
       date: invoice.invoiceDate > today ? invoice.invoiceDate : today,
       taxDate: invoice.taxDate > today ? invoice.taxDate : today,
-      reference: "",
+      reference: options.reference ?? "",
       lines: carryLineFields(businessId, userId, "debit_note_line", start.lines).map(({ accountId, ...line }) => ({ ...line, expenseAccountId: accountId })),
     } as DebitNoteInput, "post");
     carryHeaderFields(businessId, userId, { documentType: "debit-note", documentId: noteId }, [{ documentType: "purchase-invoice", documentId: invoiceId }]);

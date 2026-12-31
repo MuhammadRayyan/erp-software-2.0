@@ -934,7 +934,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
     // Invariant guard: Paid invoice CANNOT be voided
     assert.throws(
       () => voidInvoice(businessId, userId, invId),
-      /applied to it\. Use Cancel or correct/,
+      /applied to it\. Use Refund or cancel/,
       "Cannot void an invoice that has payment allocations"
     );
 
@@ -998,7 +998,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
     // Invariant guard: Paid bill CANNOT be voided
     assert.throws(
       () => voidPurchaseInvoice(businessId, userId, billId),
-      /applied to it\. Use Cancel or correct/,
+      /applied to it\. Use Refund or cancel/,
       "Cannot void a purchase invoice that has payment allocations"
     );
 

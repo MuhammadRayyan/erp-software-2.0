@@ -1,3 +1,4 @@
+import { payslipName } from "@/modules/documents/record-names";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DetailsSection, DetailsTable, DocumentDetails } from "@/components/documents/document-details";
@@ -14,7 +15,6 @@ import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { PayrollViewActions } from "@/modules/payroll/components/payroll-view-actions";
-import { periodLabel } from "@/modules/payroll/payroll-periods";
 import { getPayslipWithLines } from "@/modules/payroll/services/payslip-service";
 
 export default async function PayslipPage({ params }: {
@@ -32,17 +32,15 @@ export default async function PayslipPage({ params }: {
 
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: "Payslips", href: `${base}/payslips` }, { label: payslip.payslipNumber }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: "Payslips", href: `${base}/payslips` }, { label: payslipName(employee.name, payslip.period) }]} />
       <PageHeader
         stacked
         className="print:hidden!"
-        title={payslip.payslipNumber}
-        titleClassName="tabular"
+        title={<><Link href={`${base}/employees/${employee.id}`} className="hover:text-primary hover:underline">{employee.name}</Link>{payslipName("", payslip.period)}</>}
         badges={<><StatusBadge status={payslip.payStatus} /><AmendedBadge times={edits} /></>}
         meta={
           <>
-            <p className="mt-2 font-medium"><Link href={`${base}/employees/${employee.id}`} className="hover:text-primary hover:underline">{employee.name}</Link></p>
-            <p className="mt-1 text-sm text-muted-foreground">{payslip.lastDay && "Final payslip, "}{periodLabel(payslip.period)}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{payslip.lastDay && "Final payslip · "}<span className="tabular">{payslip.payslipNumber}</span></p>
             <p className="money mt-3 text-xl font-semibold">{money(payslip.netAmountMinor)}</p>
             {payslip.payStatus === "partially_paid" && <p className="mt-1 text-sm text-muted-foreground">{money(payslip.balanceMinor)} to pay</p>}
             {payments.filter((payment) => payment.isDraft).map((payment) => <p key={payment.id} className="mt-1 text-sm"><Link href={`${base}/payments/${payment.id}`} className="text-primary hover:underline">Draft payment {payment.paymentNumber}</Link></p>)}

@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
-import { useForm, type FieldValues, type UseFormProps, type UseFormReturn } from "react-hook-form";
+import { useForm, type FieldValues, type Path, type UseFormProps, type UseFormReturn } from "react-hook-form";
 import { useUnfinished, type Unfinished } from "@/hooks/use-unfinished";
 import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
+import { withoutEmptyLines } from "@/modules/documents/empty-lines";
 
 /** What a form holds outside react-hook-form (custom fields, template choice): kept and put back with it. */
 export type TypedBeside = { dirty: boolean; values: Record<string, unknown>; restore: (values: Record<string, unknown>) => void };
@@ -39,7 +40,7 @@ export function useSaveForm<TFieldValues extends FieldValues = FieldValues, TCon
   // The ref stops a click that comes before the busy button is drawn.
   const locked = useRef(false);
   const [saved, setSaved] = useState(false);
-  const { getValues, reset } = form;
+  const { getValues, reset, setValue } = form;
   const unfinished = useUnfinished({
     keep,
     dirty: (ownState.isDirty || Boolean(beside?.dirty)) && !saved,
@@ -61,6 +62,12 @@ export function useSaveForm<TFieldValues extends FieldValues = FieldValues, TCon
       try {
         await submitForm(async (values, submitEvent) => {
           try {
+            // The empty lines the document drops leave the form too, so that what the server says about a line lands on it.
+            const typed = getValues("lines" as Path<TFieldValues>) as unknown;
+            const sent = (values as { lines?: unknown }).lines;
+            if (Array.isArray(typed) && Array.isArray(sent) && sent.length < typed.length && withoutEmptyLines(typed).length === sent.length) {
+              setValue("lines" as Path<TFieldValues>, withoutEmptyLines(typed) as never);
+            }
             done = (await onValid(values, submitEvent)) === true;
           } catch (error) {
             done = isRedirectError(error);
@@ -79,7 +86,7 @@ export function useSaveForm<TFieldValues extends FieldValues = FieldValues, TCon
         if (!done) locked.current = false;
       }
     },
-    [submitForm, forget],
+    [submitForm, forget, getValues, setValue],
   );
 
   const formState = useMemo<typeof ownState>(

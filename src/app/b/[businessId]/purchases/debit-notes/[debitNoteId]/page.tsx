@@ -1,3 +1,5 @@
+import { documentTitle } from "@/lib/document-name";
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { DocumentHistory } from "@/modules/history/components/document-history";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
@@ -26,8 +28,8 @@ import { DocumentDetails } from "@/components/documents/document-details";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getNoteCreditPanelData } from "@/modules/settlement/party-credit-service";
-import { UnusedMoney, UsedFor } from "@/modules/settlement/party-credit-panel";
-import { getBusinessTodayIso } from "@/core/format";
+import { UnusedMoney } from "@/modules/settlement/unused-money";
+import { UsedFor } from "@/modules/settlement/used-for";
 
 export default async function DebitNoteViewPage({ params }: {
   params: Promise<{ businessId: string; debitNoteId: string }>;
@@ -49,7 +51,7 @@ export default async function DebitNoteViewPage({ params }: {
       ? [{
           key: "invoice",
           label: "Purchase invoice",
-          documentNumber: note.purchaseInvoiceNumber ?? undefined,
+          documentNumber: note.purchaseInvoiceNumber ? purchaseDocumentName({ supplierInvoiceNumber: note.supplierInvoiceNumber, internalNumber: note.purchaseInvoiceNumber }) : undefined,
           href: `/b/${businessId}/purchases/invoices/${note.purchaseInvoiceId}`,
           state: "completed" as const,
         }]
@@ -89,21 +91,22 @@ export default async function DebitNoteViewPage({ params }: {
 
   const facts = documentFacts(businessId, user.id, "debit-note", debitNoteId);
 
+  const title = documentTitle(note.debitNoteNumber, "debit note");
   return (
     <div className="page-container">
       <Breadcrumbs
         businessId={businessId}
         items={[
           { label: "Debit notes", href: `/b/${businessId}/purchases/debit-notes` },
-          { label: note.debitNoteNumber },
+          { label: title },
         ]}
       />
       <PageHeader
         stacked
-        title={note.debitNoteNumber}
+        title={title}
         titleClassName="tabular"
         badges={<>
-          <StatusBadge status={note.documentStatus} />
+          {(title === note.debitNoteNumber || note.documentStatus !== "draft") && <StatusBadge status={note.documentStatus} />}
         </>}
         meta={<>
           <p className="mt-2 text-base font-medium">
@@ -144,7 +147,7 @@ export default async function DebitNoteViewPage({ params }: {
           })}
         </Callout>
       )}
-      {creditPanel && <UnusedMoney businessId={businessId} side="supplier" today={getBusinessTodayIso()} {...creditPanel} />}
+      {creditPanel && <UnusedMoney businessId={businessId} side="supplier" of={{ partyId: creditPanel.partyId, currencyCode: creditPanel.currencyCode, source: { kind: creditPanel.kind, sourceId: creditPanel.sourceId } }} minorUnit={creditPanel.minorUnit} unusedMinor={creditPanel.unallocatedMinor} canUse={creditPanel.canUse} />}
 
       <DocumentViewLayout
         data={viewBundle.data}

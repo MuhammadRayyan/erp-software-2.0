@@ -15,7 +15,8 @@ type Option = { id: string; name: string; isActive?: boolean };
 
 export type InvoiceOption = {
   id: string;
-  internalNumber: string;
+  /** The supplier's number, or ours. */
+  name: string;
   supplierId: string;
   invoiceDate: string;
   dueDate: string;
@@ -59,7 +60,7 @@ export function SupplierPaymentForm({
   statementLineId?: string;
 }) {
   const documents = useMemo(
-    () => invoices.map((invoice) => ({ ...invoice, documentNumber: invoice.internalNumber, counterpartyId: invoice.supplierId })),
+    () => invoices.map((invoice) => ({ ...invoice, documentNumber: invoice.name, counterpartyId: invoice.supplierId })),
     [invoices],
   );
   const formInitial = useMemo(

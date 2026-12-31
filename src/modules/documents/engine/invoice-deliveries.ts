@@ -1,4 +1,5 @@
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { deliveryNameSql } from "@/modules/documents/record-names";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import "server-only";
 
 import type Database from "better-sqlite3";
@@ -64,7 +65,7 @@ export function deliveryEditLock(sqlite: Sqlite, side: FulfilmentSide, invoiceId
       ORDER BY made_first, d.date, d.created_at, d.rowid LIMIT 1`).get(invoiceId) as { number: string; made_first: number } | undefined;
   if (!row) return null;
   if (side === SALES_FULFILMENT) return `${words.title} ${row.number} moved stock for this ${words.invoice}, so its items, their quantities and the sales order stay. To change those, void the ${words.label} first.`;
-  return `${words.title} ${row.number} moved stock for this ${words.invoice}. Only the due date, reference and wording can be changed. For the rest, ${row.made_first ? `make a corrected copy with ${CANCEL_OR_CORRECT}` : `void the ${words.label} first`}.`;
+  return `${words.title} ${row.number} moved stock for this ${words.invoice}. Only the due date, reference and wording can be changed. For the rest, ${row.made_first ? `make a corrected copy with ${REFUND_OR_CANCEL}` : `void the ${words.label} first`}.`;
 }
 
 /**
@@ -93,8 +94,8 @@ export function assertCanBeInvoiced(sqlite: Sqlite, side: FulfilmentSide, delive
   if (!row.free) {
     const copy = liveCopyOf(sqlite, side.order, row.invoiceId!);
     const freed = copy ? ""
-      : cancelledInvoiceOf(sqlite, side, deliveryId)?.canCopy ? ` That invoice is cancelled: make a corrected copy of it with ${CANCEL_OR_CORRECT}.`
-      : row.invoiceStatus === "posted" ? ` Use ${CANCEL_OR_CORRECT} on that invoice first.` : row.invoiceStatus === "draft" ? ` Delete that draft to invoice it again.` : "";
+      : cancelledInvoiceOf(sqlite, side, deliveryId)?.canCopy ? ` That invoice is cancelled: make a corrected copy of it with ${REFUND_OR_CANCEL}.`
+      : row.invoiceStatus === "posted" ? ` Use ${REFUND_OR_CANCEL} on that invoice first.` : row.invoiceStatus === "draft" ? ` Delete that draft to invoice it again.` : "";
     throw new Error(`${words.title} ${row.number} is already on ${words.invoice} ${row.invoiceNumber}${copy ? `, which has a corrected copy, ${copy.number}` : ""}.${freed}`);
   }
   return { number: row.number, partyId: row.partyId };
@@ -112,7 +113,7 @@ export function cancelledInvoiceOf(sqlite: Sqlite, side: FulfilmentSide, deliver
     WHERE d.id = ? AND d.document_status <> 'void' AND si.document_status = 'posted' AND NOT ${notFullyCredited(order)}`).pluck().get(deliveryId) as string | undefined;
   if (!invoiceId || liveCopyOf(sqlite, order, invoiceId)) return null;
   const canCopy = side.documents !== "goods_receipts" || !debitNoteStockBlock(sqlite, invoiceId);
-  return { canCopy, advice: `To invoice these goods again, ${canCopy ? "make a corrected copy of it" : `void its debit note, then use ${CANCEL_OR_CORRECT} on it`}.` };
+  return { canCopy, advice: `To invoice these goods again, ${canCopy ? "make a corrected copy of it" : `void its debit note, then use ${REFUND_OR_CANCEL} on it`}.` };
 }
 
 /** A delivery note's form holds its invoice and order: one that is open must not put the old ones back (`assertUnchanged`). */
@@ -258,7 +259,7 @@ export type InvoiceDelivery = { id: string; number: string; date: string; status
 
 /** The deliveries on an invoice, void ones too, newest first. */
 export function listInvoiceDeliveries(sqlite: Sqlite, side: FulfilmentSide, invoiceId: string): InvoiceDelivery[] {
-  const rows = sqlite.prepare(`SELECT d.id, d.${side.documentNumber} AS number, d.date, d.document_status AS status,
+  const rows = sqlite.prepare(`SELECT d.id, ${deliveryNameSql(side, "d")} AS number, d.date, d.document_status AS status,
       (si.document_status <> 'void' AND d.document_status <> 'void' AND NOT ${holdsInvoice(side)}) AS removable
     FROM ${side.documents} d INNER JOIN ${side.order.invoices} si ON si.id = d.${side.documentInvoice}
     WHERE si.id = ? ORDER BY d.date DESC, d.created_at DESC, d.rowid DESC`).all(invoiceId) as (Omit<InvoiceDelivery, "removable"> & { removable: number })[];
@@ -274,7 +275,7 @@ export function takeOffInvoice(sqlite: Sqlite, side: FulfilmentSide, deliveryId:
   if (row.status === "void") throw new Error(`${words.title} ${row.number} is void.`);
   if (row.held) {
     throw new Error(row.madeFirst
-      ? `${words.title} ${row.number} took its stock cost from this ${words.invoice}, so it stays on it. Use ${CANCEL_OR_CORRECT} on the ${words.invoice} to free it.`
+      ? `${words.title} ${row.number} took its stock cost from this ${words.invoice}, so it stays on it. Use ${REFUND_OR_CANCEL} on the ${words.invoice} to free it.`
       : `${words.title} ${row.number} moved stock for this ${words.invoice}, so it stays on it. Void the ${words.label} instead.`);
   }
   sqlite.prepare(`UPDATE ${side.documentLines} SET ${side.documentInvoiceLine} = NULL WHERE ${side.documentLineParent} = ?`).run(deliveryId);

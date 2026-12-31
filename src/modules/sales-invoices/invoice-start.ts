@@ -112,8 +112,10 @@ function inputOf(businessId: string, userId: string, basis: Basis, part: Pick<Pa
 
 export type SalesInvoiceStart = InvoiceStart<ReturnType<typeof inputOf>>;
 
-export function salesInvoiceStart(businessId: string, userId: string, ids: InvoiceSourceIds): SalesInvoiceStart | null {
-  const basis = basisOf(businessId, userId, ids);
+/** `choice`: another part of it than the one it would start with. */
+export function salesInvoiceStart(businessId: string, userId: string, ids: InvoiceSourceIds, choice?: OrderInvoiceChoice): SalesInvoiceStart | null {
+  const found = basisOf(businessId, userId, ids);
+  const basis = found && choice ? { ...found, start: choice } : found;
   if (!basis) return null;
   let part: Part | null = null;
   let { notice } = basis;

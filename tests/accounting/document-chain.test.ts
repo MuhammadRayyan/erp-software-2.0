@@ -374,12 +374,10 @@ test("the corrected copy of a paid invoice: page, PDF, email, statement and orde
     const orderId = books.sales.order(partyId, "");
     const original = books.sales.invoiceOrder(orderId);
     books.sales.pay(partyId, original, paid);
-    const { noteId, copyId } = cancelOrCorrectInvoice(b, u, "sales", original, { choice: "copy", way: "note", reason: "Address" });
+    const { copyId } = cancelOrCorrectInvoice(b, u, "sales", original, { choice: "copy", way: "note", reason: "Address" });
     const totals = () => getDocumentViewData(b, u, "Chain", "AED", "sales-invoice", copyId!).data.extraTotals?.map((row) => [row.label, row.value.replace(/[^\d.-]/g, "")]);
     invoices.postInvoice(b, u, copyId!);
-    assert.equal(totals(), undefined, "until the credit is used on it, the whole amount is due");
-    books.sales.credit(noteId!, copyId!, paid);
-
+    // Posting it put the money of the original on it.
     assert.deepEqual(totals(), [["Credited", paid], ["Balance due", due]]);
     const page = await open(PAGES.invoice, { invoiceId: copyId });
     assert.match(plain(passed<{ messageHtml: string }>(page, "emailDefaults").messageHtml), new RegExp(`Left: AED ${due.replace(".", "\\.")}`));
@@ -418,9 +416,8 @@ test("Credited on an order is what its own credit or debit notes took off; credi
   books.purchases.pay(partyId, original, "1050.00");
   setFinancialLockDate(b, u, earlier);
   try {
-    const { noteId, copyId } = cancelOrCorrectInvoice(b, u, "purchases", original, { choice: "copy", way: "note", reason: "Wrong account" });
+    const { copyId } = cancelOrCorrectInvoice(b, u, "purchases", original, { choice: "copy", way: "note", reason: "Wrong account" });
     books.purchases.post(copyId!);
-    books.purchases.credit(noteId!, copyId!, "1050.00");
     const payments = passed<{ receivedMinor: number; creditedMinor: number; dueMinor: number }>(await open(PAGES.purchaseOrder, { orderId }), "payments");
     assert.deepEqual([payments.receivedMinor, payments.creditedMinor, payments.dueMinor], [105_000, 0, 0]);
   } finally {
@@ -658,7 +655,7 @@ const { createProject } = await import("../../src/modules/projects/project-servi
 
 test("every kind of document says its reference, its project and who made it", async () => {
   const kinds = ["sales-quote", "sales-order", "sales-proforma", "sales-invoice", "sales-credit-note", "delivery-note", "sales-receipt", "customer-refund", "purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt", "supplier-payment", "supplier-refund"] as const;
-  for (const kind of kinds) assert.deepEqual(documentFacts(b, u, kind, "nobody"), { reference: null, projects: [], madeBy: null }, kind);
+  for (const kind of kinds) assert.deepEqual(documentFacts(b, u, kind, "nobody"), { reference: null, ourNumber: null, projects: [], madeBy: null }, kind);
   const name = `Tower ${randomUUID().slice(0, 6)}`;
   const projectId = idOf(createProject(b, u, { code: name.slice(-6), name, status: "active", customerId: "" } as never));
   for (const side of SIDES) {
@@ -666,7 +663,8 @@ test("every kind of document says its reference, its project and who made it", a
     const partyId = s.party();
     const quoteId = s.quote(partyId, { reference: " LPO-7781 ", projectId });
     const facts = documentFacts(b, u, side === "sales" ? "sales-quote" : "purchase-quote", quoteId);
-    assert.deepEqual([facts.reference, facts.projects.map((project) => project.name), Boolean(facts.madeBy)], ["LPO-7781", [name], true], side);
+    // The number of a supplier's quote is its title; ours stands in the line instead.
+    assert.deepEqual([facts.reference, facts.ourNumber?.slice(0, 3) ?? null, facts.projects.map((project) => project.name), Boolean(facts.madeBy)], [side === "sales" ? "LPO-7781" : null, side === "sales" ? null : "PQ-", [name], true], side);
     assert.deepEqual(documentFacts(b, u, side === "sales" ? "sales-quote" : "purchase-quote", s.quote(partyId)).projects, []);
     assert.equal(passed<string>(await open(s.quotePage(), { quoteId }), "madeBy"), facts.madeBy);
   }

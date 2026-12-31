@@ -51,6 +51,7 @@ export function salaryPaymentFormData(businessId: string, userId: string, option
   const isPosted = record?.payment.status === "posted";
   return {
     payment: record?.payment ?? null,
+    lines: record?.lines ?? [],
     form: {
       businessId, paymentId: options.paymentId, status: isPosted ? "posted" as const : "draft" as const, lockDate, closed: isPosted ? closedNote(sqlite, record!.payment.date, "Reference and notes") : null, rows, currency: currency.code, minorUnit: currency.minor_unit, approvalLimit: approvalLimit(businessId, userId, "supplier_payment"),
       bankAccounts: accounts.map((account) => ({ value: account.id, label: account.name })),

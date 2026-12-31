@@ -1,6 +1,6 @@
 import "server-only";
 
-import { Children, type ReactNode } from "react";
+import { Children, Fragment, type ReactNode } from "react";
 import Link from "@/components/ui/link";
 import { AmendedNote } from "@/components/documents/posting-history";
 import { hasActionPermission } from "@/core/permissions/permissions";
@@ -29,6 +29,7 @@ export function DocumentFactLine({ businessId, userId, kind, id, facts, referenc
   const entries = [
     ...Children.toArray(children),
     facts.reference && (referenceLabel ? `${referenceLabel}: ${facts.reference}` : facts.reference),
+    facts.ourNumber && <Fragment key="ours">Our no. <span className="tabular">{facts.ourNumber}</span></Fragment>,
     ...facts.projects.map((project) => mayOpenProjects
       ? <Link key={project.id} href={`/b/${businessId}/projects/${project.id}`} className="text-primary hover:underline">{project.name}</Link>
       : project.name),

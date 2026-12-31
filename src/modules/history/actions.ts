@@ -17,7 +17,7 @@ function known(type: DeletableType) {
 
 export async function deletePostedDocumentAction(businessId: string, type: DeletableType, id: string): Promise<ActionResult & { links?: DocumentLink[] }> {
   try {
-    const { user } = await requirePermission(businessId, known(type).module, "delete");
+    const { user } = await requirePermission(businessId, type === "bank_transaction" ? "expenses" : known(type).module, "delete");
     deletePostedDocument(businessId, user.id, type, id);
     // What it settled is open again, and the books have less: every page of the business may show it.
     revalidatePath(`/b/${businessId}`, "layout");

@@ -33,7 +33,7 @@ export function ManualJournalActions({ businessId, journalId, number, status, va
   const canDelete = useActionPermission("delete");
   const canPost = useActionPermission("post");
   const listHref = `/b/${businessId}/accounting/journal`;
-  const canEdit = useMayEditDocument()(status) && status !== "void";
+  const canEdit = useMayEditDocument()(status, "accounting", journalId) && status !== "void";
 
   async function run() {
     setPending(true);

@@ -1,7 +1,11 @@
+import { assertHasLines } from "@/modules/documents/document-lines";
+import { supplierPaperNameSql } from "@/modules/documents/record-names";
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { LinkedError } from "@/lib/document-links";
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
+import { payCopyFromOriginal } from "@/modules/settlement/copy-credit";
 import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
 import { dueDateFor } from "@/modules/payment-terms/terms";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -23,11 +27,10 @@ import { cancelledWithNotes, notFullyCredited, PURCHASE_ORDER_SIDE } from "@/mod
 import { assertNoteNotNeeded, assertSettledStillFits, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { linkProformaToInvoice, PURCHASE_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { getPurchaseSettlement } from "./purchase-balance";
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { purchaseInvoiceLines, purchaseInvoices, suppliers } from "@/core/db/business-schema";
@@ -83,6 +86,19 @@ export function paidForPurchaseInvoice(sqlite: ReturnType<typeof getBusinessDb>[
 }
 
 
+/** Another live bill of the same supplier, date and amount, when one of the two has no supplier number to tell them apart. A hint, never a refusal. */
+function sameBill(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string) {
+  return sqlite.prepare(`
+    SELECT si.id, ${purchaseDocumentNameSql("si")} AS name FROM purchase_invoices this
+    INNER JOIN purchase_invoices si ON si.supplier_id = this.supplier_id AND si.id <> this.id AND si.invoice_date = this.invoice_date
+      AND si.total_minor = this.total_minor AND si.currency_code = this.currency_code
+    WHERE this.id = ? AND this.document_status <> 'void' AND si.document_status <> 'void' AND this.total_minor <> 0
+      AND (TRIM(this.supplier_invoice_number) = '' OR TRIM(si.supplier_invoice_number) = '')
+      AND COALESCE(this.replaces_invoice_id, '') <> si.id AND COALESCE(si.replaces_invoice_id, '') <> this.id AND ${notFullyCredited(PURCHASE_ORDER_SIDE)}
+    ORDER BY si.created_at LIMIT 1
+  `).get(invoiceId) as { id: string; name: string } | undefined;
+}
+
 /** A void bill, or one its debit notes cancel in full, no longer holds its number: a corrected copy takes it over. */
 function assertSupplierInvoiceNumberAvailable(
   sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
@@ -90,6 +106,8 @@ function assertSupplierInvoiceNumberAvailable(
   supplierInvoiceNumber: string,
   excludeInvoiceId?: string,
 ) {
+  // A till receipt has none; `sameBill` hints at one entered twice.
+  if (!supplierInvoiceNumber.trim()) return;
   const duplicate = sqlite.prepare(`
     SELECT si.id, si.internal_number FROM purchase_invoices si
     WHERE si.supplier_id = ? AND upper(trim(si.supplier_invoice_number)) = upper(trim(?))
@@ -376,9 +394,9 @@ export function listPurchaseInvoices(
   const businessToday = getBusinessTodayIso();
   const { where, values } = buildPurchaseInvoiceWhere(filters, businessToday);
   const sortColumns: Record<string, string> = {
-    internal_number: "pi.internal_number",
+    internal_number: purchaseDocumentNameSql("pi"),
     supplier_name: "s.name",
-    supplierInvoice: "COALESCE(pi.supplier_invoice_number, '')",
+    ourNumber: "pi.internal_number",
     orderNumber: "COALESCE((SELECT po.order_number FROM purchase_orders po WHERE po.id = pi.purchase_order_id), '')",
     date: "pi.invoice_date",
     due: "pi.due_date",
@@ -527,9 +545,10 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     /** What the stock of its goods couldn't take of its price, booked as cost of sales (base currency). */
     stockDifferences: header.invoice.documentStatus === "posted" ? stockDifferenceNotes(context.sqlite, invoiceId) : [],
     linkedQuote: header.invoice.purchaseOrderId
-      ? (context.sqlite.prepare("SELECT pq.id, pq.quote_number, pq.document_status FROM purchase_quotes pq INNER JOIN purchase_orders po ON po.purchase_quote_id = pq.id WHERE po.id = ?").get(header.invoice.purchaseOrderId) as { id: string; quote_number: string; document_status: string } | undefined)
+      ? (context.sqlite.prepare(`SELECT pq.id, ${supplierPaperNameSql("pq", "quote_number")} AS quote_number, pq.document_status FROM purchase_quotes pq INNER JOIN purchase_orders po ON po.purchase_quote_id = pq.id WHERE po.id = ?`).get(header.invoice.purchaseOrderId) as { id: string; quote_number: string; document_status: string } | undefined)
       : undefined,
-    /** Why only its due date, reference and wording can be edited, or null. */
+    sameAs: sameBill(context.sqlite, invoiceId),
+    /** Why only its due date and wording can be edited, or null. */
     editLock: invoiceEditLock(context.sqlite, PURCHASE_FULFILMENT, header.invoice),
     goodsReceipts: listInvoiceDeliveries(context.sqlite, PURCHASE_FULFILMENT, invoiceId),
     /** Debit notes issued against the bill or applied to it, drafts and voided ones too. */
@@ -568,21 +587,20 @@ export function savePurchaseInvoice(
   input: PurchaseInvoiceInput,
   intent: PurchaseInvoiceIntent,
   invoiceId?: string,
-  options?: { bypassApprovalPolicy?: boolean; /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean; /** A copy waits, as a draft, for its own supplier invoice number. */ withoutSupplierNumber?: boolean; /** A corrected copy: the bill it replaces. */ replacesInvoiceId?: string; /** A copy: what the bill `copiedFrom` uses stays usable. */ copiedFrom?: string },
+  options?: { bypassApprovalPolicy?: boolean; /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean; /** A corrected copy: the bill it replaces. */ replacesInvoiceId?: string; /** A copy: what the bill `copiedFrom` uses stays usable. */ copiedFrom?: string },
 ) {
   if (options?.bypassApprovalPolicy || (options?.asSaved && invoiceId)) {
     assertMutationPermission(businessId, userId, "purchases", "post");
   } else {
     assertSavePermission(businessId, userId, "purchases", invoiceId, "draft");
   }
-  const data = (options?.withoutSupplierNumber && intent === "draft"
-    ? purchaseInvoiceInputSchema.extend({ supplierInvoiceNumber: z.literal("") })
-    : purchaseInvoiceInputSchema).parse(input);
+  const data = purchaseInvoiceInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
   const supplier = context.db.select().from(suppliers).where(eq(suppliers.id, data.supplierId)).get();
   const currentHeader = invoiceId
     ? context.db.select().from(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).get()
     : undefined;
+  if (intent !== "draft" || currentHeader?.documentStatus === "posted") assertHasLines(data.lines);
   // The posted bill itself, or for a corrected copy the one it replaces: what that uses may be inactive since.
   const posted = postedVersionOf(context.sqlite, currentHeader?.documentStatus === "posted" ? invoiceId : currentHeader ? currentHeader.replacesInvoiceId : options?.replacesInvoiceId);
   const kept = keptRecords(context.sqlite, [
@@ -618,7 +636,7 @@ export function savePurchaseInvoice(
     || currentHeader.exchangeRateToBase !== rate.exchangeRateToBase
     || currentHeader.exchangeRateDate !== rate.exchangeRateDate
     || currentHeader.exchangeRateSource !== rate.exchangeRateSource
-  )) throw new Error(`The currency and exchange rate of a posted purchase invoice stay. Use ${CANCEL_OR_CORRECT} for another one.`);
+  )) throw new Error(`The currency and exchange rate of a posted purchase invoice stay. Use ${REFUND_OR_CANCEL} for another one.`);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...posted.projectIds, ...kept.projectIds] });
   if (data.purchaseOrderId) assertPurchaseOrderBillable(context.sqlite, data.purchaseOrderId, { supplierId: data.supplierId, currencyCode: rate.currencyCode, keptLinkOf: currentHeader?.purchaseOrderId === data.purchaseOrderId });
   // The order is linked by its field only; a number typed in the reference never links.
@@ -774,7 +792,7 @@ export function savePurchaseInvoice(
       assertDocumentCapacity(businessId, context.sqlite, "purchase_invoices");
       internalNumber = allocateDocumentNumber(context.sqlite, "purchaseInvoice", shouldPost);
       recordedNumber = internalNumber;
-      if (data.supplierInvoiceNumber) assertSupplierInvoiceNumberAvailable(context.sqlite, data.supplierId, data.supplierInvoiceNumber);
+      assertSupplierInvoiceNumberAvailable(context.sqlite, data.supplierId, data.supplierInvoiceNumber);
       const resolvedOrderId = data.purchaseOrderId || null;
       effectiveOrderId = resolvedOrderId;
       context.sqlite.prepare(`
@@ -875,6 +893,7 @@ export function savePurchaseInvoice(
         // A lower one no longer needs all of what was closed without money.
         takeBackClosedRests(businessId, userId, context.sqlite, supplierPaymentConfig, id);
       }
+      if (!replace && currentHeader) payCopyFromOriginal(businessId, userId, context.sqlite, "supplier", id);
 
       if (!invoiceId && data.applyAvailablePrepayment) {
         const availablePrepayments: SupplierUnallocatedPrepayment[] = getSupplierUnallocatedCredit(businessId, userId, data.supplierId)
@@ -1046,7 +1065,7 @@ export function duplicatePurchaseInvoice(
     exchangeRateSource: record.invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
     // With its dates it keeps its rate: the bill was posted with it on that day.
     ...(keepDates ? {} : correctedCopyRate(context.sqlite, record.invoice, taxDate, { replaces: corrects })),
-    // Every other bill has a number of its own: typed before the copy can be posted.
+    // Every other bill has a number of its own.
     supplierInvoiceNumber: corrects ? record.invoice.supplierInvoiceNumber : "",
     invoiceDate: keepDates ? record.invoice.invoiceDate : today,
     taxDate,
@@ -1074,11 +1093,11 @@ export function duplicatePurchaseInvoice(
       customFields: line.customFields ?? {},
       unitId: line.unitId ?? "",
     })),
-  }, "draft", undefined, { withoutSupplierNumber: !corrects, replacesInvoiceId: options.replacesInvoiceId, copiedFrom: invoiceId });
+  }, "draft", undefined, { replacesInvoiceId: options.replacesInvoiceId, copiedFrom: invoiceId });
 }
 
 export function deletePurchaseInvoice(businessId: string, userId: string, invoiceId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "delete");
+  assertDeleteDraftPermission(businessId, userId, "purchases", invoiceId);
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).get();
   if (!invoice) throw new Error("Purchase invoice not found.");
@@ -1123,7 +1142,7 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
   if (invoice.documentStatus !== "posted") throw new Error("Only posted purchase invoices can be voided.");
   const noteBlock = noteVoidBlock(context.sqlite, PURCHASE_NOTES, invoice);
   if (noteBlock) throw new Error(noteBlock);
-  if (paidForPurchaseInvoice(context.sqlite, invoiceId) > 0) throw new Error(`Payments or credit are applied to it. Use ${CANCEL_OR_CORRECT} on ${invoice.internalNumber}.`);
+  if (paidForPurchaseInvoice(context.sqlite, invoiceId) > 0) throw new Error(`Payments or credit are applied to it. Use ${REFUND_OR_CANCEL} on ${invoice.internalNumber}.`);
   const deliveryBlock = deliveryVoidBlock(context.sqlite, PURCHASE_FULFILMENT, invoiceId);
   if (deliveryBlock) throw new Error(deliveryBlock.message);
   const now = new Date().toISOString();
@@ -1210,7 +1229,6 @@ export function postPurchaseInvoiceDoc(
   if (record.invoice.documentStatus === "pending_approval") {
     throw new Error("This purchase invoice is pending approval and must be finalized through the approval queue.");
   }
-  if (!record.invoice.supplierInvoiceNumber) throw new Error("Enter the supplier invoice number first.");
 
   savePurchaseInvoice(businessId, userId, buildPurchaseInvoiceInputFromRecord(context, record), forApproval ? "submit_approval" : "post", invoiceId, { asSaved: !forApproval });
   return forApproval ? "pending_approval" : "posted";

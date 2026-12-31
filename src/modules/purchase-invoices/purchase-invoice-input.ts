@@ -1,6 +1,7 @@
 import { versionInput } from "@/modules/shared/record-version-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
+import { documentLines } from "@/modules/documents/document-lines";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
   itemIdField,
@@ -36,13 +37,15 @@ export const purchaseInvoiceInputSchema = z.object({
   ...exchangeRateInputShape,
   supplierId: z.string().uuid("Choose a supplier"),
   projectId: projectIdField,
-  supplierInvoiceNumber: z.string().trim().min(1, "Enter the supplier invoice number").max(100),
+  /** Empty for a till receipt, which has none. */
+  supplierInvoiceNumber: z.string().trim().max(100).optional().default(""),
   invoiceDate: z.iso.date("Enter a valid invoice date"),
   taxDate: z.union([z.literal(""), z.iso.date("Enter a valid tax date")]).optional().default(""),
   amountsIncludeTax: amountsIncludeTaxSchema,
   ...documentDiscountShape,
   ...documentSectionsShape,
   dueDate: z.iso.date("Enter a valid due date"),
+  /** Only bills from before have one; the form no longer asks. */
   reference: z.string().trim().max(100).optional().default(""),
   subject: z.string().trim().max(200, "Keep the subject under 200 characters").optional().default(""),
   notes: z.string().trim().max(1_000).optional().default(""),
@@ -57,7 +60,7 @@ export const purchaseInvoiceInputSchema = z.object({
   applyAvailablePrepayment: z.boolean().optional().default(false),
   applyPrepaymentPaymentId: z.string().optional().default(""),
   applyPrepaymentAmount: z.string().optional().default(""),
-  lines: z.array(purchaseInvoiceLineSchema).min(1, "Add at least one line").max(100),
+  lines: documentLines(purchaseInvoiceLineSchema),
 });
 
 export type PurchaseInvoiceInput = z.input<typeof purchaseInvoiceInputSchema>;

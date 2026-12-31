@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { getBusinessDb } from "@/core/db/business";
+import { permissionRefusal, reportFileScope, reportScope, type PermissionScope } from "@/core/permissions/module-access";
+import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { actionErrorMessage } from "@/lib/action-result";
 import { formatCsv } from "@/lib/csv-utils";
@@ -18,18 +20,18 @@ export const reportRefusal = (message: string, status: number) =>
 /** A report's file, for the filters in its page's address: who may have it, its tables, and `make` for the file itself. */
 export async function reportFile(request: Request, { params }: RouteParams, file: { extension: "pdf" | "csv"; type: string; make: (asked: Asked) => Promise<BodyInit | NextResponse> | BodyInit | NextResponse }) {
   const { businessId, report: key } = await params;
-  const { session, access, error: authError } = await requireApiAuth(request, { businessId, module: "reports", action: "export" });
+  const { session, access, error: authError } = await requireApiAuth(request, { businessId, module: "any-report", action: "export" });
   if (authError || !session || !access) return authError ?? NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isReportPrint(key)) return reportRefusal("This report does not exist.", 404);
-  const entry = REPORT_PRINTS[key];
-  if ("module" in entry && !access.modules.includes(entry.module)) return reportRefusal("You can't open this report.", 403);
+  const may = (scope: PermissionScope, action: "view" | "export") => hasActionPermission(businessId, session.user.id, scope, action);
+  if (!may(reportScope(key), "view") || !may(reportFileScope(key), "export")) return reportRefusal(permissionRefusal(reportFileScope(key), "export"), 403);
   try {
     const query: Record<string, string> = Object.fromEntries(new URL(request.url).searchParams);
     if (datesReversed(query)) return reportRefusal(`${FROM_AFTER_TO}.`, 422);
     // A spreadsheet could read 05/01/2026 as May, so only the PDF follows the business's date format.
     const written = file.extension === "pdf" ? documentDates(getBusinessDb(businessId, session.user.id).sqlite) : formatDate;
     const day = (iso: string) => written(iso).replaceAll(" ", "\u00a0");
-    const report = entry.build({ businessId, userId: session.user.id, currency: access.business.currency, query, day, startMonth: access.business.financialYearStartMonth });
+    const report = REPORT_PRINTS[key].build({ businessId, userId: session.user.id, currency: access.business.currency, query, day, startMonth: access.business.financialYearStartMonth });
     const body = await file.make({ businessId, userId: session.user.id, businessName: access.business.name, report });
     if (body instanceof NextResponse) return body;
     return new NextResponse(body, {

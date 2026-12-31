@@ -420,11 +420,11 @@ test("crediting a fully paid invoice leaves customer credit that can be applied 
     /is unused/,
   );
   const refund = createCustomerRefund(businessId, adminId, { noteId, date: "2034-08-07", bankAccountId: settings.bank, amount: "300.00", reference: "REF-1" });
-  assert.match(refund.refundNumber, /^CRF-\d{4}$/);
+  assert.match(refund.refundNumber, /^PAY-\d{4}$/);
   assert.equal(arGap(), gapBefore, "AR control equals the subledger after the refund");
   assert.equal(glBalance(settings.bank) - bankBefore, 100_000 - 30_000);
   assert.equal(listPartyNoteCredits(businessId, adminId, "customer", aedCustomer.id).some((row) => row.noteId === noteId), false);
-  assert.throws(() => voidCreditNote(businessId, adminId, noteId), /is used on INV-\d+ and paid back with CRF-\d+\. Take it off there and delete the refund first\./);
+  assert.throws(() => voidCreditNote(businessId, adminId, noteId), /is used on INV-\d+ and paid back with PAY-\d+\. Take it off there and delete the refund first\./);
   assert.match(lastActivity(noteId).summary, /Refunded AED 300\.00 to customer/);
 
   voidCustomerRefund(businessId, adminId, refund.id);
@@ -487,10 +487,10 @@ test("debiting a fully paid purchase invoice leaves supplier credit that can be 
   );
 
   const refund = createSupplierRefund(businessId, adminId, { noteId, date: "2034-08-08", bankAccountId: settings.bank, amount: "150.00" });
-  assert.match(refund.refundNumber, /^SRF-\d{4}$/);
+  assert.match(refund.refundNumber, /^REC-\d{4}$/);
   assert.equal(apGap(), gapBefore, "AP control equals the subledger after the refund");
   assert.equal(glBalance(settings.bank) - bankBefore, -50_000 + 15_000);
-  assert.throws(() => voidDebitNote(businessId, adminId, noteId), /is used on PI-\d+ and paid back with SRF-\d+\. Take it off there and delete the refund first\./);
+  assert.throws(() => voidDebitNote(businessId, adminId, noteId), /is used on PI-\d+ and paid back with REC-\d+\. Take it off there and delete the refund first\./);
   voidSupplierRefund(businessId, adminId, refund.id);
   assert.equal(apGap(), gapBefore);
 });

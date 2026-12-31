@@ -2,6 +2,7 @@ import type { DocumentVersion } from "@/modules/history/history-service";
 import { notYetOf } from "./matching-service";
 import { MATCH_SOURCE_TYPES } from "./matching-types";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { isPayrollSource, maySeePay, onePayrollRow, PAYROLL_DAY } from "@/modules/accounting/services/payroll-privacy";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate } from "@/core/format";
@@ -218,6 +219,32 @@ function changedSince(sqlite: Sqlite, ledgerAccountId: string, asOf: string): Kn
   }
   return [...found.values()];
 }
+
+/**
+ * The same for a person: without the right to see what each person earns, the
+ * payroll of a day is one entry, and a matched one says nothing beside the
+ * bank's own line.
+ */
+export function getReconciliationSnapshot(...asked: Parameters<typeof readSnapshot>): ReconciliationSnapshot | null {
+  const [businessId, userId] = asked;
+  const snapshot = readSnapshot(...asked);
+  if (!snapshot || maySeePay(businessId, userId)) return snapshot;
+  const inOne = (rows: SnapshotEntry[]) => onePayrollRow(rows, (row) => ({ sourceType: row.source_type, key: dayOf(row) }), (own) => ({
+    ...own[0], ...NO_DOCUMENT, journal_entry_id: dayOf(own[0]), source_type: PAYROLL_DAY, source_id: "", doc_id: "", description: null,
+    amount_minor: own.reduce((total, row) => total + row.amount_minor, 0),
+  }));
+  return {
+    ...snapshot,
+    beforeFirst: { ...snapshot.beforeFirst, entries: inOne(snapshot.beforeFirst.entries) },
+    outstanding: inOne(snapshot.outstanding),
+    ticked: inOne(snapshot.ticked),
+    cleared: snapshot.cleared.map((line) => (isPayrollSource(line.matched_source_type) ? { ...line, ...NO_DOCUMENT, entry_description: null } : line)),
+  };
+}
+/** The id of the row a payroll entry is in; what can be ticked stands apart from what can't. */
+const dayOf = (row: SnapshotEntry) => `${PAYROLL_DAY}-${row.date}-${row.is_before}${row.matched_later}`;
+const NO_DOCUMENT = { entry_number: "", number: null, name: null, reference: null };
+
 /** Whose name and words stay in payroll. */
 const PAYROLL_SOURCES = new Set(["salary_payment", "employee_advance", "employee_advance_repayment"]);
 
@@ -251,7 +278,7 @@ const TICKED = `EXISTS (
  * booked, edited or matched later: what was imported and posted by then counts.
  * Which of the old entries were not paid yet is in its activity log entry.
  */
-export function getReconciliationSnapshot(
+function readSnapshot(
   businessId: string,
   userId: string,
   reconciliationId: string,
@@ -404,27 +431,30 @@ export function getReconciliationSnapshot(
 
 /** Whether an entry of `outstanding` can be ticked by hand: not what lies before a first statement (that has its own say), nor what a later bank line shows. */
 export const canTick = (snapshot: Pick<ReconciliationSnapshot, "previous">, entry: SnapshotEntry) =>
-  (MATCH_SOURCE_TYPES as readonly string[]).includes(entry.source_type) && !entry.booked_later && !entry.matched_later && (!entry.is_before || Boolean(snapshot.previous));
+  (entry.source_type === PAYROLL_DAY || (MATCH_SOURCE_TYPES as readonly string[]).includes(entry.source_type)) && !entry.booked_later && !entry.matched_later && (!entry.is_before || Boolean(snapshot.previous));
 
 /** Ticks entries of an open reconciliation as being on the bank's statement, or takes the tick off. */
 export function tickEntries(businessId: string, userId: string, bankAccountId: string, reconciliationId: string, journalEntryIds: readonly string[], ticked: boolean) {
   assertMutationPermission(businessId, userId, "banking", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
   sqlite.transaction(() => {
-    const snapshot = getReconciliationSnapshot(businessId, userId, reconciliationId, bankAccountId);
+    const snapshot = readSnapshot(businessId, userId, reconciliationId, bankAccountId);
     if (!snapshot) throw new Error("Reconciliation not found.");
     if (snapshot.reconciliation.status !== "draft") throw new Error("This reconciliation is completed. Undo it first.");
+    // The payroll of a day, for whoever sees only its sum, is ticked as a whole.
+    const days = Map.groupBy((ticked ? snapshot.outstanding : snapshot.ticked).filter((entry) => isPayrollSource(entry.source_type) && (!ticked || canTick(snapshot, entry))), dayOf);
+    const ids = journalEntryIds.flatMap((id) => days.get(id)?.map((entry) => entry.journal_entry_id) ?? [id]);
     if (ticked) {
       const open = new Map(snapshot.outstanding.map((entry) => [entry.journal_entry_id, entry]));
       const insert = sqlite.prepare("INSERT OR IGNORE INTO bank_reconciliation_items (id, reconciliation_id, statement_line_id, journal_entry_id, created_at) VALUES (?, ?, NULL, ?, ?)");
-      for (const id of journalEntryIds) {
+      for (const id of ids) {
         const entry = open.get(id);
         if (entry && canTick(snapshot, entry)) insert.run(randomUUID(), reconciliationId, id, new Date().toISOString());
         else if (!snapshot.ticked.some((row) => row.journal_entry_id === id)) throw new Error("This entry changed. Load the page again.");
       }
     } else {
       const remove = sqlite.prepare("DELETE FROM bank_reconciliation_items WHERE reconciliation_id = ? AND journal_entry_id = ? AND statement_line_id IS NULL");
-      for (const id of journalEntryIds) remove.run(reconciliationId, id);
+      for (const id of ids) remove.run(reconciliationId, id);
     }
   }).immediate();
 }
@@ -439,7 +469,7 @@ export function completeReconciliation(
   assertMutationPermission(businessId, userId, "banking", "post");
   const context = getBusinessDb(businessId, userId);
   context.sqlite.transaction(() => {
-    const snapshot = getReconciliationSnapshot(businessId, userId, reconciliationId, bankAccountId, notYet);
+    const snapshot = readSnapshot(businessId, userId, reconciliationId, bankAccountId, notYet);
     if (!snapshot) throw new Error("Reconciliation not found.");
     if (snapshot.reconciliation.status !== "draft") throw new Error("This reconciliation is completed already.");
     const { bank_account_name: accountName, statement_date: statementDate } = snapshot.reconciliation;

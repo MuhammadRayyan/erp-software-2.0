@@ -44,7 +44,7 @@ export default async function GeneralLedgerPage({
   const { businessId } = await params;
   const query = await searchParams;
   const filters = ledgerFilters(query);
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "financials");
   const accounts = listAccounts(businessId, user.id);
   const projects = access.modules.includes("projects") ? listProjects(businessId, user.id) : [];
   // Balances run over every line; the page shows a part of them.

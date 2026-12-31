@@ -20,10 +20,13 @@ import { exportDocumentListAction } from "@/modules/documents/lists/document-lis
 import type { DocumentListPage } from "@/modules/documents/lists/document-list-query";
 import { periodLabel } from "../payroll-periods";
 
+type ListLead = { accessorKey: string; header: string; enableSorting?: boolean; meta?: { name?: boolean }; text: (row: any) => string };
+const BY_DATE: ListLead = { accessorKey: "date", header: "Date", text: (row) => formatDate(row.date) };
+
 type Metric = { label: string; key: string; tone?: "primary" | "danger" };
 
 /** The list of advances or of salary payments, all of them or one employee's: the same bar, filters, totals and pages, with columns of their own. */
-export function PayrollMoneyTable<Row extends { id: string; status: string }>({ businessId, currency, list, serverSnapshot, kind, storageKey, noun, path, statuses, columns, csv, metrics, employeeId, openId = (row) => row.id }: {
+export function PayrollMoneyTable<Row extends { id: string; status: string }>({ businessId, currency, list, serverSnapshot, kind, storageKey, noun, path, statuses, lead = BY_DATE, columns, csv, metrics, employeeId, openId = (row) => row.id }: {
   businessId: string;
   currency: string;
   list: DocumentListPage<Row>;
@@ -34,6 +37,8 @@ export function PayrollMoneyTable<Row extends { id: string; status: string }>({ 
   noun: string;
   path: string;
   statuses: string[];
+  /** The first column, which opens the document: whose it is or its month; its date when the list is one employee's. */
+  lead?: ListLead;
   columns: any[];
   csv: CsvColumn<Row>[];
   metrics: Metric[];
@@ -45,11 +50,12 @@ export function PayrollMoneyTable<Row extends { id: string; status: string }>({ 
   const { state, query, status, type: period, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = useUrlListState({ server: true });
   const base = `/b/${businessId}/payroll/${path}`;
   const all: any[] = useMemo(() => [
-    { accessorKey: "number", header: "Number", enableHiding: false, cell: ({ row }: any) => <Link href={`${base}/${openId(row.original)}`} className="tabular font-medium text-primary hover:underline">{row.original.number}</Link> },
-    { accessorKey: "date", header: "Date", cell: ({ row }: any) => formatDate(row.original.date) },
+    { ...lead, enableHiding: false, cell: ({ row }: any) => <Link href={`${base}/${openId(row.original)}`} className="font-medium text-primary hover:underline">{lead.text(row.original)}</Link> },
+    ...(lead.accessorKey === "date" ? [] : [{ accessorKey: "date", header: "Date", cell: ({ row }: any) => formatDate(row.original.date) }]),
     ...columns,
+    { accessorKey: "number", header: "Number", meta: { className: "tabular text-muted-foreground" } },
     { accessorKey: "status", header: "Status", cell: ({ row }: any) => <StatusBadge status={row.original.status} /> },
-    // `openId` only picks a field of the row.
+    // `openId` and `lead` only read the row.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [base, columns]);
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey, businessId, serverSnapshot, columns: all });

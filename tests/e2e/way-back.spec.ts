@@ -95,7 +95,9 @@ test("Edit from a list goes back to the list with its filters, and an address ou
 test("Back loses nothing: the text of a form made from an invoice is offered again", async ({ page }) => {
   await page.goto(`${own.base}/sales/invoices/${own.invoiceId}`);
   await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "New credit note" }).click();
+  await page.getByRole("menuitem", { name: "Refund or cancel" }).click();
+  await page.getByRole("dialog").getByRole("radio", { name: "Goods came back" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Open full form" }).click();
   await page.getByLabel("Line 1 description").fill("Typed before Back");
   await page.goBack();
   await at(page, `/sales/invoices/${own.invoiceId}`);
@@ -388,11 +390,11 @@ test("a list opened while a new form is still starting stays open", async ({ pag
     await cdp.send("Emulation.setCPUThrottlingRate", { rate });
     for (let round = 0; round < 3; round++) {
       await page.goto(`${own.base}/sales/invoices/new`, { waitUntil: "domcontentloaded" });
-      const account = page.getByLabel("Line 1 sales account", { exact: true });
-      await account.click();
-      await expect(account).toHaveAttribute("aria-expanded", "true");
+      const tax = page.getByLabel("Default tax", { exact: true });
+      await tax.click();
+      await expect(tax).toHaveAttribute("aria-expanded", "true");
       await page.waitForTimeout(1_000);
-      await expect(account).toHaveAttribute("aria-expanded", "true");
+      await expect(tax).toHaveAttribute("aria-expanded", "true");
     }
   }
 });

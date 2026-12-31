@@ -7,6 +7,8 @@ import { moduleForBusinessPath } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { pageSearch } from "@/lib/open-saved";
 import { wayBackOf } from "@/lib/way-back";
+import { documentTitle, isDraftNumber } from "@/lib/document-name";
+import { RECORD_NAMES } from "@/modules/documents/record-names";
 import { SETTINGS_GROUPS } from "@/modules/settings/settings-registry";
 
 type RecordPage = { table: string; column: string; noun: string; /** Whose it is: the table and the column that points to it. */ of?: [table: string, key: string]; /** Said before a name that alone says too little. */ named?: string };
@@ -76,10 +78,14 @@ const SHARED = new Map(primaryNav.flatMap((group) => group.items).flatMap((item)
 
 function recordName(businessId: string, userId: string, page: RecordPage, id: string) {
   const [table, key] = page.of ?? [];
-  const sql = table
-    ? `SELECT r.${page.column} AS name, o.name AS owner FROM ${page.table} r LEFT JOIN ${table} o ON o.id = r.${key} WHERE r.id = ?`
-    : `SELECT ${page.column} AS name, NULL AS owner FROM ${page.table} WHERE id = ?`;
-  return getBusinessDb(businessId, userId).sqlite.prepare(sql).get(id) as { name: string | null; owner: string | null } | undefined;
+  const named = RECORD_NAMES[page.table];
+  const sql = `SELECT d.${page.column} AS number, ${table ? "p.name" : "NULL"} AS owner${named ? `, ${named.columns}` : ""}
+    FROM ${page.table} d ${table ? `LEFT JOIN ${table} p ON p.id = d.${key}` : ""} WHERE d.id = ?`;
+  const row = getBusinessDb(businessId, userId).sqlite.prepare(sql).get(id) as (Record<string, string | null> & { number: string | null; owner: string | null }) | undefined;
+  if (!row?.number) return undefined;
+  const name = named ? named.name(row) : documentTitle(row.number, page.noun);
+  // A name that says whose it is has the number behind it, a number whose it is.
+  return { name, behind: row.owner && !name.includes(row.owner) ? row.owner : named && !isDraftNumber(row.number) && row.number !== name ? row.number : null };
 }
 
 /**
@@ -98,7 +104,7 @@ async function placeOf(businessId: string, pathname: string) {
   const scope = moduleForBusinessPath(pathname);
   const found = session?.user && (!scope || hasActionPermission(businessId, session.user.id, scope.module, "view"))
     ? recordName(businessId, session.user.id, record, id) : undefined;
-  return { path, record, part, found: found?.name ? { name: found.name, owner: found.owner } : undefined };
+  return { path, record, part, found };
 }
 
 /**
@@ -115,7 +121,7 @@ export async function pageTitle(businessId: string, pathname: string): Promise<s
     if (part === "edit") return `Edit ${found.name}`;
     if (part) return `${PARTS[part]} · ${found.name}`;
     if (record.named) return `${record.named} · ${found.name}`;
-    return [found.name, found.owner].filter(Boolean).join(" · ");
+    return [found.name, found.behind].filter(Boolean).join(" · ");
   }
   const last = path.split("/").pop()!;
   if (/^[0-9a-f]{8}-/.test(last)) return undefined;

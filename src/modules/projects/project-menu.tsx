@@ -23,7 +23,7 @@ export function ProjectMenu({ businessId, project, onPage = false }: { businessI
   const canDelete = useActionPermission("delete", "projects");
   const canSell = useActionPermission("create", "sales");
   const canBuy = useActionPermission("create", "purchases");
-  const canReport = useActionPermission("view", "reports");
+  const canReport = useActionPermission("view", "financials");
   if (!canEdit && !canDelete && !canSell && !canBuy && !canReport) return null;
   const done = project.status === "completed" || project.status === "cancelled";
 
@@ -69,7 +69,7 @@ export function ProjectMenu({ businessId, project, onPage = false }: { businessI
           <DropdownMenuItem permission="create" permissionModule="purchases" asChild>
             <DetourLink back="cancel" href={`/b/${businessId}/purchases/invoices/new?projectId=${project.id}`}><FileInput className="size-4 text-muted-foreground" /> New purchase invoice</DetourLink>
           </DropdownMenuItem>
-          <DropdownMenuItem permission="view" permissionModule="reports" asChild>
+          <DropdownMenuItem permission="view" permissionModule="financials" asChild>
             <Link href={`/b/${businessId}/reports/project-profitability?projectId=${project.id}`}><BarChart3 className="size-4 text-muted-foreground" /> Profitability report</Link>
           </DropdownMenuItem>
           <DropdownMenuItem permission="edit" permissionModule="projects" disabled={pending} onSelect={() => void setCompleted(!done)}>

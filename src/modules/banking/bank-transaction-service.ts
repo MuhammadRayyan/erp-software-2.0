@@ -2,7 +2,8 @@ import { removePosting } from "@/modules/accounting/services/posting-amendment-s
 import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { otherMoneyScope, scopeOfOtherMoney } from "./other-money-rights";
+import { assertSavePermission, assertMutationPermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { minorToDecimalString } from "@/core/format";
@@ -171,9 +172,10 @@ export function saveBankTransaction(
   transactionId?: string,
   options?: { /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean },
 ) {
-  if (options?.asSaved && transactionId) assertMutationPermission(businessId, userId, "banking", "post");
-  else assertSavePermission(businessId, userId, "banking", transactionId, intent);
   const data = bankTransactionInputSchema.parse(input);
+  const scope = otherMoneyScope(businessId, userId, data.type, transactionId);
+  if (options?.asSaved && transactionId) assertMutationPermission(businessId, userId, scope, "post");
+  else assertSavePermission(businessId, userId, scope, transactionId, intent);
   const { sqlite } = getBusinessDb(businessId, userId);
   const id = transactionId ?? randomUUID();
   const now = new Date().toISOString();
@@ -186,7 +188,7 @@ export function saveBankTransaction(
     if (current) assertUnchanged(sqlite, "bank_transactions", id, data.version, noun);
     if (current?.document_status === "void") throw new Error(`A void ${noun} can’t be edited. Duplicate it instead.`);
     const posted = current?.document_status === "posted";
-    if (posted) assertMutationPermission(businessId, userId, "banking", "post");
+    if (posted) assertMutationPermission(businessId, userId, scope, "post");
     const post = posted || intent === "post";
 
     const bank = sqlite.prepare(`
@@ -407,7 +409,7 @@ export function bankTransactionToInput(record: NonNullable<ReturnType<typeof get
 
 /** Posts a draft as it was saved (from its page). */
 export function postDraftBankTransaction(businessId: string, userId: string, transactionId: string) {
-  assertMutationPermission(businessId, userId, "banking", "post");
+  assertMutationPermission(businessId, userId, scopeOfOtherMoney(businessId, userId, transactionId), "post");
   const record = getBankTransaction(businessId, userId, transactionId);
   if (!record) throw new Error("Bank transaction not found.");
   if (record.transaction.document_status !== "draft") throw new Error("Only a draft bank transaction can be posted.");
@@ -415,7 +417,7 @@ export function postDraftBankTransaction(businessId: string, userId: string, tra
 }
 
 export function voidBankTransaction(businessId: string, userId: string, transactionId: string) {
-  assertMutationPermission(businessId, userId, "banking", "delete");
+  assertMutationPermission(businessId, userId, scopeOfOtherMoney(businessId, userId, transactionId), "delete");
   const context = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
   context.sqlite.transaction(() => {
@@ -447,7 +449,7 @@ export function voidBankTransaction(businessId: string, userId: string, transact
 
 /** Deletes a draft and its attachments. A statement line it was made from can be used again. */
 export function deleteDraftBankTransaction(businessId: string, userId: string, transactionId: string) {
-  assertMutationPermission(businessId, userId, "banking", "delete");
+  assertDeleteDraftPermission(businessId, userId, scopeOfOtherMoney(businessId, userId, transactionId), transactionId);
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   let files: string[] = [];
   sqlite.transaction(() => {

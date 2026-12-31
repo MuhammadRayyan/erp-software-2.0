@@ -68,7 +68,7 @@ for (const choice of ["cancel", "copy"] as const) test(`invoice 1,000, 600 paid,
   const receipt = receive(c, id, "600.00", "write_off");
   assert.equal(onEntry(receipt, "Small differences"), 40_000);
   const plan = linesOf("sales", id, "note");
-  assert.ok(plan.lines.some((text) => /600\.00 already applied to it becomes customer credit/.test(text)), plan.lines.join("|"));
+  assert.equal(plan.freedMinor, 60_000);
   assert.ok(plan.lines.some((text) => /400\.00 closed as a small difference was never paid and is taken back/.test(text)));
   const { noteId } = cancel("sales", id, "note", choice);
   assert.equal(credit("customer", c), 60_000);
@@ -215,7 +215,7 @@ test("supplier: cancelled, corrected or debited, only what was paid is credit", 
     const payment = pay(s, id, "600.00", "write_off");
     assert.equal(onEntry(payment, "Small differences"), -40_000);
     const plan = linesOf("purchases", id, "void");
-    assert.ok(plan.lines.some((text) => /600\.00 already applied to it stays as supplier credit/.test(text)), plan.lines.join("|"));
+    assert.equal(plan.freedMinor, 60_000);
     cancel("purchases", id, "void", choice);
     assert.deepEqual([credit("supplier", s), onEntry(payment, "Small differences"), net("supplier_id", s, ap)], [60_000, 0, 60_000]);
   }

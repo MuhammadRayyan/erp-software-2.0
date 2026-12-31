@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import Link from "@/components/ui/link";
+import { EntryLink } from "@/modules/banking/entry-link";
 import { useTable } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
@@ -34,7 +34,8 @@ export type JournalEntryRow = {
   manual_journal_id: string | null;
 };
 
-const entryHref = (businessId: string, row: JournalEntryRow) => `/b/${businessId}/accounting/journal/${row.manual_journal_id ?? row.id}`;
+/** None for the payroll of a day: a sum, not an entry. */
+const entryHref = (businessId: string, row: JournalEntryRow) => (row.source_type === "payroll" ? undefined : `/b/${businessId}/accounting/journal/${row.manual_journal_id ?? row.id}`);
 
 export function JournalTable({
   businessId,
@@ -70,9 +71,9 @@ export function JournalTable({
         header: "Entry",
         enableHiding: false,
         cell: ({ row }: { row: { original: JournalEntryRow } }) => (
-          <Link href={entryHref(businessId, row.original)} className="tabular font-medium text-primary hover:underline">
+          <EntryLink href={entryHref(businessId, row.original) ?? null} className="tabular font-medium text-primary hover:underline">
             {row.original.entry_number}
-          </Link>
+          </EntryLink>
         ),
       },
       {

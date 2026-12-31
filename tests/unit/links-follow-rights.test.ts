@@ -11,7 +11,7 @@ import Link from "../../src/components/ui/link";
 import { getEmptyCapabilities, getFullCapabilities, mayOpen, moduleKeys, rightsToOpen, rightToAskFor, type ActionKey, type ModuleCapabilities, type ModuleKey } from "../../src/core/permissions/module-access";
 import { capabilitiesForPreset, PERMISSION_PRESETS } from "../../src/core/permissions/permission-presets";
 import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "../../src/modules/inventory/stock-document-menu-item";
-import { startedFrom } from "../../src/modules/permissions/permission-editor";
+import { roleName, roleOfRights } from "../../src/modules/permissions/permission-editor";
 import { actionErrorMessage, NO_LONGER_ACCESS } from "../../src/lib/action-result";
 import { withMade } from "../../src/lib/way-back";
 
@@ -112,17 +112,19 @@ test("every ready-made role, and every single module: the menu holds only pages 
   assert.equal(resolveDefaultLandingPath(["/approvals"], new Set([])), "/settings/profile");
 });
 
-test("Start from names the role until a tick changes, and the user it was copied from", () => {
+test("a role keeps its name until a right changes, and the user it was copied from", () => {
   const all = [...moduleKeys];
   const sales = capabilitiesForPreset("sales", all);
   const users = [{ id: "u1", name: "Sara", capabilities: rights({ banking: ["view", "create"] }) }];
-  assert.equal(startedFrom(sales, "", all, []), "preset:sales", "what the window opens with");
-  assert.equal(startedFrom({ ...sales, banking: ["view"] }, "preset:sales", all, []), "", "a tick more");
-  assert.equal(startedFrom(sales, "preset:accountant", all, []), "preset:sales", "ticked back by hand");
-  assert.equal(startedFrom(users[0].capabilities, "user:u1", all, users), "user:u1");
-  assert.equal(startedFrom(users[0].capabilities, "", all, users), "", "nobody was chosen");
-  assert.equal(startedFrom({ ...sales, sales: [...sales.sales].reverse() }, "", all, []), "preset:sales", "the order they were stored in doesn't count");
-  assert.equal(startedFrom(getEmptyCapabilities(), "", all, []), "");
+  assert.equal(roleOfRights(sales, "", all, []), "preset:sales", "as it was given");
+  assert.equal(roleOfRights({ ...sales, banking: ["view"] }, "preset:sales", all, []), "", "a tick more");
+  assert.equal(roleOfRights(sales, "preset:accountant", all, []), "preset:sales", "ticked back by hand");
+  assert.equal(roleOfRights(users[0].capabilities, "user:u1", all, users), "user:u1");
+  assert.equal(roleOfRights(users[0].capabilities, "", all, users), "", "nobody was chosen");
+  assert.equal(roleOfRights({ ...sales, sales: [...sales.sales].reverse() }, "", all, []), "preset:sales", "the order they were stored in doesn't count");
+  assert.equal(roleOfRights(getEmptyCapabilities(), "", all, []), "");
+  assert.equal(roleName(sales, all), "Sales");
+  assert.equal(roleName({ ...sales, reports: ["view"] }, all), "Custom", "somebody added before keeps the rights, not the name");
 });
 
 test("the record just made is chosen, never instead of one the address names", () => {

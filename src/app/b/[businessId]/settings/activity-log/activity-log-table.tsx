@@ -1,5 +1,6 @@
 "use client";
 
+import { nameDraft } from "@/lib/document-name";
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
 import { LogList } from "@/components/log-list";
@@ -13,7 +14,7 @@ import { activityAction, activityEntityHref, activityEntityLabel } from "@/modul
 import type { ActivityLogItem } from "@/modules/activity-log/activity-log-service";
 
 /** The entry's own words, with its dates (2026-12-22) as the app writes them. */
-const details = (row: ActivityLogItem) => row.summary.replace(/(?<![\w-])\d{4}-\d{2}-\d{2}(?![\w-])/g, (date) => formatDate(date));
+const details = (row: ActivityLogItem) => nameDraft(row.summary).text.replace(/(?<![\w-])\d{4}-\d{2}-\d{2}(?![\w-])/g, (date) => formatDate(date));
 
 const CSV: CsvColumn<ActivityLogItem>[] = [
   { header: "Time", accessorFn: (row) => formatDateTime(row.createdAt) },

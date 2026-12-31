@@ -1,3 +1,5 @@
+import { shownNumber } from "@/lib/document-name";
+import { ownPurchaseNumber, purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
@@ -73,7 +75,7 @@ export default async function EditDebitNotePage({
         businessId={businessId}
         items={[
           { label: "Debit notes", href: `/b/${businessId}/purchases/debit-notes` },
-          { label: record.note.debitNoteNumber, href: `/b/${businessId}/purchases/debit-notes/${debitNoteId}` },
+          { label: shownNumber(record.note.debitNoteNumber), href: `/b/${businessId}/purchases/debit-notes/${debitNoteId}` },
           { label: "Edit" },
         ]}
       />
@@ -88,8 +90,8 @@ export default async function EditDebitNotePage({
         suppliers={suppliers}
         invoices={eligibleInvoices.map((inv) => ({
           id: inv.id,
-          invoiceNumber: inv.internal_number,
-          theirNumber: inv.supplier_invoice_number,
+          invoiceNumber: purchaseDocumentName({ supplierInvoiceNumber: inv.supplier_invoice_number, internalNumber: inv.internal_number }),
+          otherNumber: ownPurchaseNumber({ supplierInvoiceNumber: inv.supplier_invoice_number, internalNumber: inv.internal_number }),
           supplierId: inv.supplier_id,
           balanceMinor: debitable.get(inv.id) ?? 0,
           currencyCode: inv.currency_code,

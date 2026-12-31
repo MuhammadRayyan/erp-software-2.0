@@ -58,6 +58,8 @@ export type StockDocumentTableConfig = {
   /** Date filter aria prefix, e.g. "Delivery". */
   dateLabel: string;
   referenceLabel: string;
+  /** Shown only when switched on under Columns. */
+  referenceHidden?: boolean;
 };
 
 export type StockDocumentTableProps = {
@@ -97,7 +99,7 @@ export function StockDocumentTable({ config, businessId, list, usesLocations, se
       },
       { id: "linked_to", accessorKey: "linkedTo", header: "Linked to", meta: { className: "tabular" } },
       ...(usesLocations ? [{ id: "location_code", accessorKey: "locationCode", header: "Location", meta: { className: "tabular" } }] : []),
-      { accessorKey: "reference", header: config.referenceLabel, cell: ({ row }: { row: { original: StockDocumentRow } }) => row.original.reference || "—" },
+      { accessorKey: "reference", header: config.referenceLabel, meta: { defaultHidden: config.referenceHidden }, cell: ({ row }: { row: { original: StockDocumentRow } }) => row.original.reference || "—" },
       {
         id: "document_status",
         accessorKey: "status",

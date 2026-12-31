@@ -16,7 +16,7 @@ type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategor
 type InvoiceOption = {
   id: string;
   invoiceNumber: string;
-  theirNumber?: string | null;
+  otherNumber?: string | null;
   supplierId: string;
   balanceMinor: number;
   currencyCode: string;

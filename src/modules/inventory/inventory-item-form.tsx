@@ -53,6 +53,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
   const [unitQuestion, setUnitQuestion] = useState<{ next: string; answer: (agreed: boolean) => void } | null>(null);
   // Opening stock is posted with the new item; an existing item takes a stock adjustment.
   const canPost = useActionPermission("post");
+  const mayPrice = useActionPermission("view", "costs");
   async function save(values: InventoryItemInput) {
     setServerError("");
     if (stock && values.unitId !== initial.unitId) {
@@ -64,7 +65,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result.error) setServerError(result.error);
   }
-  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
+  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-5" noValidate>
     <ConfirmDialog
       open={Boolean(unitQuestion)}
       onOpenChange={(open) => { if (!open) unitQuestion?.answer(false); }}
@@ -76,7 +77,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
     />
     <UnfinishedBanner unfinished={form.unfinished} />
     {serverError && <FormError message={serverError} />}
-    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Item details</h2><div className="mt-5 space-y-5">
+    <section className="form-section"><h2 className="text-base font-semibold">Item details</h2><div className="mt-5 space-y-5">
       <div className="flex flex-wrap gap-5">
         <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="sku">SKU</Label><Input id="sku" {...register("sku")} {...fieldErrorProps("sku", errors.sku)} /><FieldError name="sku" message={errors.sku?.message} /></div>
         <div className={cn("min-w-0 flex-1 space-y-1.5", FIELD_WIDTH.lg)}><Label htmlFor="name" required>Item name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
@@ -87,7 +88,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
       </div>
       <div className="flex flex-wrap gap-5">
         <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="salesPrice">Sales price</Label><Input id="salesPrice" inputMode="decimal" className="money text-right" {...register("salesPrice")} {...fieldErrorProps("salesPrice", errors.salesPrice)} /><FieldError name="salesPrice" message={errors.salesPrice?.message} /></div>
-        <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="purchasePrice">Purchase price</Label><Input id="purchasePrice" inputMode="decimal" className="money text-right" {...register("purchasePrice")} {...fieldErrorProps("purchasePrice", errors.purchasePrice)} /><FieldError name="purchasePrice" message={errors.purchasePrice?.message} /></div>
+        {mayPrice && <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="purchasePrice">Purchase price</Label><Input id="purchasePrice" inputMode="decimal" className="money text-right" {...register("purchasePrice")} {...fieldErrorProps("purchasePrice", errors.purchasePrice)} /><FieldError name="purchasePrice" message={errors.purchasePrice?.message} /></div>}
       </div>
       {!itemId && canPost && offersOpeningStock && itemType !== "S" && <FormRevealField control={control} setValue={setValue} names={["openingQuantity", "openingUnitCost", "openingDate", "openingLocationId"]} emptyValues={{ openingDate: initial.openingDate, openingLocationId: initial.openingLocationId }} label="Opening stock" contentClassName="flex flex-wrap gap-5">
         <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="openingQuantity">Quantity</Label><Input id="openingQuantity" inputMode="decimal" {...register("openingQuantity")} {...fieldErrorProps("openingQuantity", errors.openingQuantity)} /><FieldError name="openingQuantity" message={errors.openingQuantity?.message} /></div>

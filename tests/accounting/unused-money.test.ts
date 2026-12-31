@@ -12,7 +12,7 @@ process.env.AUTH_SECRET = "unused-money-secret-that-is-longer-than-32-chars";
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
-const { createCustomer } = await import("../../src/modules/customers/customer-service");
+const { createCustomer, listCustomersPaginated } = await import("../../src/modules/customers/customer-service");
 const { createSupplier, listSuppliersPaginated } = await import("../../src/modules/suppliers/supplier-service");
 const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
@@ -23,7 +23,7 @@ const { getCustomerAccountingSummary } = await import("../../src/modules/reports
 const { getSupplierAccountingSummary } = await import("../../src/modules/reports/supplier-statement-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { settlementFormInitial } = await import("../../src/components/documents/settlement-form-initial");
-const { owedFigures } = await import("../../src/modules/shared/party-page");
+const { owedFigure } = await import("../../src/modules/shared/party-page");
 const { applyAllCredit, applyPartyCredit, createCustomerRefund, getCreditActivity, getCreditState, removeCreditAllocation, undoAppliedCredit } = await import("../../src/modules/settlement/party-credit-service");
 const { createRefund, deleteDraftRefund, updateRefund, voidRefund } = await import("../../src/modules/settlement/refund-service");
 const { reverseTransaction } = await import("../../src/modules/accounting/services/posting-service");
@@ -83,12 +83,30 @@ test("what a customer owes and what we owe a supplier is what the ledger says, i
   tiesOut("after paying at another rate");
 });
 
-test("one figure on the party's page, two only when there is both", () => {
-  const figures = (balanceMinor: number, unusedMinor: number) => owedFigures("Owes you", { balanceMinor, unusedMinor, currency: "AED", owedHref: "/s", unusedHref: "/c" }).map(({ label, value, href }) => [label, String(value).replace(/\s/g, " "), Boolean(href)]);
-  assert.deepEqual(figures(0, 0), [["Owes you", "AED 0.00", false]]);
-  assert.deepEqual(figures(10_000, 0), [["Owes you", "AED 100.00", true]]);
-  assert.deepEqual(figures(-52_500, 52_500), [["Unused", "AED 525.00", true]]);
-  assert.deepEqual(figures(47_500, 52_500), [["Owes you", "AED 1,000.00", true], ["Unused", "AED 525.00", true]]);
+test("the customers list says what each owes, after unused money, with the total of all it matches", () => {
+  const owes = party("customer", "List owes", "AED"), paidMore = party("customer", "List paid more", "AED"), nothing = party("customer", "List nothing", "AED");
+  sqlite.prepare("UPDATE customers SET is_active = 0 WHERE id = ?").run(paidMore);
+  const aed = { currencyCode: "AED", exchangeRateToBase: "1", exchangeRateDate: "2026-03-01", exchangeRateSource: "Base" };
+  const bill = (customerId: string, intent: "post" | "draft") => createInvoice(b, u, { customerId, invoiceDate: "2026-03-01", taxDate: "2026-03-01", dueDate: "2026-03-01", ...aed,
+    lines: [{ description: "Work", quantity: "1", unitPrice: "1000", taxCodeId: "tax-out-of-scope", salesAccountId: settings.sales }] } as never, intent);
+  bill(owes, "post");
+  bill(nothing, "draft");
+  for (const [customerId, amount] of [[owes, "250.50"], [paidMore, "80"]]) createReceipt(b, u, { customerId, date: "2026-03-02", bankAccountId: settings.bank, amount, allocations: [], ...aed } as never);
+  const list = (filters = {}) => listCustomersPaginated(b, u, { includeInactive: true, q: "List ", ...filters });
+  assert.deepEqual(list().rows.map((row) => [row.name, row.balanceMinor]), [["List nothing", 0], ["List owes", 74_950], ["List paid more", -8_000]]);
+  assert.equal(list().summary.totalOwedMinor, 66_950);
+  assert.deepEqual(list({ sort: "outstanding", dir: "desc", pageSize: 1 }).rows.map((row) => row.name), ["List owes"]);
+  assert.equal(list({ pageSize: 1, page: 3 }).summary.totalOwedMinor, 66_950, "the total is of every page");
+  assert.equal(list({ status: "active" }).summary.totalOwedMinor, 74_950);
+  for (const row of listCustomersPaginated(b, u, { includeInactive: true, pageSize: 100 }).rows) assert.equal(row.balanceMinor, owed("customer", row.id), row.name);
+});
+
+test("the figure on the party's page is what is owed without the unused money, which has its own line", () => {
+  const figure = (balanceMinor: number, unusedMinor: number) => {
+    const { value, href } = owedFigure("Owes you", { balanceMinor, unusedMinor, currency: "AED", owedHref: "/s" });
+    return [String(value).replace(/\s/g, " "), Boolean(href)];
+  };
+  assert.deepEqual([figure(0, 0), figure(10_000, 0), figure(-52_500, 52_500), figure(47_500, 52_500)], [["AED 0.00", false], ["AED 100.00", true], ["AED 0.00", false], ["AED 1,000.00", true]]);
 });
 
 test("more of a receipt or payment on an invoice it paid in part: the exchange differences add up, and all of it can be taken off", () => {

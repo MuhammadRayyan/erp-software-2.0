@@ -22,7 +22,7 @@ const documentModules = {
   "customer-refund": "sales",
   "supplier-refund": "purchases",
   "money-in": "banking",
-  "money-out": "banking",
+  "money-out": "expenses",
   "payslip": "payroll",
   "employee-advance": "payroll",
   "customer-statement": "sales",

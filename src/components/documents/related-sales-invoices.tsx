@@ -1,3 +1,4 @@
+import { shownNumber } from "@/lib/document-name";
 import Link from "@/components/ui/link";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney } from "@/core/format";
@@ -17,7 +18,7 @@ export function RelatedSalesInvoices({ businessId, rows, showOrder = false }: { 
             <tbody>
               {rows.map((invoice) => (
                 <tr key={invoice.id}>
-                  <td><Link href={`/b/${businessId}/sales/invoices/${invoice.id}`} className="tabular font-medium text-primary hover:underline">{invoice.invoice_number}</Link></td>
+                  <td><Link href={`/b/${businessId}/sales/invoices/${invoice.id}`} className="tabular font-medium text-primary hover:underline">{shownNumber(invoice.invoice_number)}</Link></td>
                   {showOrder ? (
                     <td>{invoice.order_id && invoice.order_number ? <Link href={`/b/${businessId}/sales/orders/${invoice.order_id}`} className="tabular text-primary hover:underline">{invoice.order_number}</Link> : "—"}</td>
                   ) : null}

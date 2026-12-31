@@ -144,7 +144,7 @@ test.describe("Manager-style UI", () => {
     // Saved multi-line descriptions keep their line breaks on the document.
     await page.getByLabel("Line 1 unit price").fill("100");
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^SQ-\d+$/);
     const sheet = documentPaper(page);
     await expect(sheet).toContainText("Second line: labour");
     // Each line of the description starts on its own line on the paper.
@@ -251,7 +251,7 @@ test.describe("Manager-style UI", () => {
     for (const path of ["/sales/quotes/new", "/purchases/quotes/new"]) {
       await page.goto(`/b/${businessId}${path}`);
       await expect(page.locator("main").getByRole("checkbox", { name: "Valid until" })).toHaveCount(0);
-      await expect(page.locator("main input[type=date]").nth(1)).toBeVisible();
+      await expect(page.locator("main input[data-date]").nth(1)).toBeVisible();
       await expect(page.locator("main").getByText("Valid until", { exact: true })).toBeVisible();
     }
     for (const [path, boxes] of forms) {

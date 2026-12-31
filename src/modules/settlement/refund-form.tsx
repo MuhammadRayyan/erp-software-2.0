@@ -1,14 +1,16 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import { SettlementAllocationForm } from "@/components/documents/settlement-allocation-form";
 import { settlementFormInitial, settlementPayloadFields } from "@/components/documents/settlement-form-initial";
+import { safeParseMinorAmount } from "@/components/documents/settlement-allocation-math";
 import { MONEY_LISTS, MONEY_DOCUMENTS } from "@/components/documents/settlement-document-config";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import type { MoneyLock } from "./settlement-edit-lock";
 import type { RefundInput } from "./party-credit-input";
-import { createRefundAction, updateRefundAction } from "./refund-actions";
+import { createRefundAction, recordMoneyFromSupplierAction, updateRefundAction } from "./refund-actions";
+import { SupplierMoneyFor, type MoneyFor } from "./supplier-money-for";
 
 type Option = { id: string; name: string };
 export type CreditOption = {
@@ -49,8 +51,13 @@ export function RefundForm({ businessId, side, currency, parties, credits, bankA
     [initial, currency],
   );
 
+  // More than a supplier owes: what is the rest for?
+  const [rest, setRest] = useState<MoneyFor>({ for: "invoice", documentId: "" });
+  const asksRest = side === "supplier" && !editing;
+
   return (
     <SettlementAllocationForm
+      restField={asksRest ? (over) => <SupplierMoneyFor key={`${over.partyId}|${over.currencyCode}`} businessId={businessId} {...over} value={rest} onChange={setRest} /> : undefined}
       kind={side === "customer" ? "customer_refund" : "supplier_refund"}
       choice={choice}
       businessId={businessId}
@@ -73,6 +80,9 @@ export function RefundForm({ businessId, side, currency, parties, credits, bankA
           statementLineId,
           lines: allocations.map(({ invoiceId, amount }) => ({ sourceKind: credits.find((credit) => credit.sourceId === invoiceId)?.kind, sourceId: invoiceId, amount })),
         };
+        const owedMinor = documents.reduce((sum, credit) => sum + (credit.counterpartyId === payload.counterpartyId && credit.currencyCode === payload.currencyCode ? credit.balanceMinor : 0), 0);
+        const minorUnit = currencies.find((entry) => entry.code === payload.currencyCode)?.minorUnit ?? 2;
+        if (asksRest && safeParseMinorAmount(payload.amount, minorUnit) > owedMinor) return (await recordMoneyFromSupplierAction(businessId, { ...input, rest })) ?? {};
         return (editing ? await updateRefundAction(businessId, side, editing.id, { ...input, version: editing.version }) : await createRefundAction(businessId, side, input)) ?? {};
       }}
     />

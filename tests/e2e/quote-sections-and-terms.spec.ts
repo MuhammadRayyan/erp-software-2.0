@@ -125,7 +125,7 @@ test.describe("Custom sections and terms & conditions", () => {
     await shot(page, "04-quote-filled");
 
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SO-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
     const orderUrl = page.url();
 
     // The document view shows the sections and terms (the paper view is the PDF's own HTML in a frame).

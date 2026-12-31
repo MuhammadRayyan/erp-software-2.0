@@ -6,6 +6,10 @@ import { cleanNumberText, wholeNumberText } from "@/lib/number-text";
 const numberField = (target: EventTarget | null) =>
   target instanceof HTMLInputElement && (target.inputMode === "decimal" || target.dataset.number !== undefined) && !target.readOnly && !target.disabled ? target : null;
 
+/** A field whose content is marked on reaching it: numbers, and dates. */
+const markedField = (target: EventTarget | null) =>
+  numberField(target) ?? (target instanceof HTMLInputElement && target.dataset.date !== undefined && !target.readOnly && !target.disabled ? target : null);
+
 /** Past React's own setter, or React would think it already knew this value and tell nobody. */
 const setValue = (input: HTMLInputElement, value: string) => Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
 
@@ -20,10 +24,10 @@ export function NumberFieldAssist() {
     // The field the pointer has just entered: browsers set the cursor after the focus, so it is marked when the pointer lets go.
     let entered: { input: HTMLInputElement; x: number } | null = null;
     const onPointerDown = (event: PointerEvent) => {
-      const input = numberField(event.target);
+      const input = markedField(event.target);
       entered = input && document.activeElement !== input ? { input, x: event.clientX } : null;
     };
-    const onFocus = (event: FocusEvent) => numberField(event.target)?.select();
+    const onFocus = (event: FocusEvent) => markedField(event.target)?.select();
     const onRelease = (event: MouseEvent) => {
       // Dragging over part of the number chooses that part.
       if (entered && event.target === entered.input && Math.abs(event.clientX - entered.x) < 5) {

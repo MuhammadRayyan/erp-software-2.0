@@ -106,7 +106,7 @@ test("the employee list shows a row menu and tick boxes only to who can use them
 });
 
 test("customers keep their row menu, for the statement", () => {
-  const list = createElement(CustomerTable, { businessId: "b", customers: [{ id: "c1", name: "Gulf", email: null, phone: null, isActive: true }], summary: summary as never });
+  const list = createElement(CustomerTable, { businessId: "b", currency: "AED", customers: [{ id: "c1", name: "Gulf", email: null, phone: null, isActive: true, balanceMinor: 0 }], summary: { ...(summary as object), totalOwedMinor: 0 } as never });
   const shown = (actions: string[]) => {
     const html = render(list, "/b/b/customers", { sales: actions });
     return [/Actions for Gulf/.test(html), /Select Gulf/.test(html)];

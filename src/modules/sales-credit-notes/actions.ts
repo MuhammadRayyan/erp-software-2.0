@@ -5,7 +5,7 @@ import { openSaved } from "@/lib/open-saved";
 import { documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
 
-import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
+import { requireSavePermission, requirePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import {
   actionErrorMessage,
   businessPath,
@@ -46,7 +46,7 @@ export async function saveCreditNoteAction(
 
 export async function deleteCreditNoteAction(businessId: string, noteId: string) {
   try {
-    const { user } = await requirePermission(businessId, "sales", "delete");
+    const { user } = await requireDeleteDraftPermission(businessId, "sales", noteId);
     deleteCreditNote(businessId, user.id, noteId);
     revalidateBusinessDocument(businessId, SECTION);
     return {};

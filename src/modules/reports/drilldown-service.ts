@@ -1,8 +1,10 @@
 import { getBusinessDb } from "@/core/db/business";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
+import { maySeePay, onePayrollRow, PAYROLL_DAY, PAYROLL_DAY_WORDS } from "@/modules/accounting/services/payroll-privacy";
 import { openableLinks } from "@/modules/accounting/services/source-links";
 import { describeEntries, getGeneralLedger, ledgerWords } from "./report-service";
 import { hasActionPermission } from "@/core/permissions/permissions";
+import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getProjectLedgerLines } from "@/modules/projects/project-view-service";
 import { getVatTransactionDetail } from "@/modules/tax/vat-report-service";
 import { emirateLabels, vatReportBuckets, type Emirate } from "@/modules/tax/uae-vat-config";
@@ -67,11 +69,22 @@ export type DrilldownParams = {
   lineKey?: string;
 };
 
-export function getReportDrilldown(
-  businessId: string,
-  userId: string,
-  params: DrilldownParams,
-): DrilldownResult {
+/** What an amount in a report is made of. Whoever may not see what each person earns gets the payroll of a day in one row. */
+export function getReportDrilldown(businessId: string, userId: string, params: DrilldownParams): DrilldownResult {
+  assertMutationPermission(businessId, userId, params.kind === "sales" ? "sales-reports" : params.kind === "purchases" ? "purchase-reports" : "financials", "view");
+  const result = drilldown(businessId, userId, params);
+  if (maySeePay(businessId, userId)) return result;
+  return {
+    ...result,
+    rows: onePayrollRow(result.rows, (row) => ({ sourceType: row.sourceType, key: row.date }), (rows) => ({
+      ...rows.at(-1)!,
+      id: `${PAYROLL_DAY}-${rows[0].date}`, documentNumber: "", sourceType: PAYROLL_DAY, sourceLabel: PAYROLL_DAY_WORDS, href: null, name: "", description: "",
+      debitMinor: addMinor(rows.map((row) => row.debitMinor)), creditMinor: addMinor(rows.map((row) => row.creditMinor)), netMinor: addMinor(rows.map((row) => row.netMinor)),
+    })),
+  };
+}
+
+function drilldown(businessId: string, userId: string, params: DrilldownParams): DrilldownResult {
   const { sqlite } = getBusinessDb(businessId, userId);
   const links = openableLinks(businessId, userId);
   const dateFrom = validIsoDate(params.dateFrom);
@@ -130,7 +143,7 @@ export function getReportDrilldown(
       INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id INNER JOIN accounts a ON a.id = jl.account_id
       WHERE je.date >= ? AND je.date <= ? AND je.source_type NOT IN ('sales_invoice', 'purchase_invoice') AND ${movedMoneySql("a")}
     `).pluck().all(from, to) as string[]);
-    const rows = ledgerRows(getGeneralLedger(businessId, userId, { accountId: account.id, dateFrom, dateTo }).filter((row) => moved.has(row.journal_entry_id)));
+    const rows = ledgerRows(getGeneralLedger(businessId, userId, { accountId: account.id, dateFrom, dateTo }, moved));
 
     // 2. Receipts, payments and refunds, each for the part of its invoice or note on this account
     for (const { sourceType, side, rows: lines } of listCashAllocationsOf(sqlite, account.id, from, to)) {

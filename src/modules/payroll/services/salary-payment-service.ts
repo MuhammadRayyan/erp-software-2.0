@@ -4,7 +4,7 @@ import { assertUnchanged } from "@/modules/shared/record-version";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
@@ -289,7 +289,7 @@ export function voidSalaryPayment(businessId: string, userId: string, id: string
 }
 
 export function deleteDraftSalaryPayment(businessId: string, userId: string, id: string) {
-  assertMutationPermission(businessId, userId, "payroll", "delete");
+  assertDeleteDraftPermission(businessId, userId, "payroll", id);
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   let files: string[] = [];
   sqlite.transaction(() => {

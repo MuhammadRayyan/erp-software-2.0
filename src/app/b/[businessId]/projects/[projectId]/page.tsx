@@ -1,3 +1,4 @@
+import { shownNumber } from "@/lib/document-name";
 import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
@@ -65,7 +66,7 @@ function DocumentTable({ businessId, rows, kind, partyLabel }: { businessId: str
         <tbody>
           {rows.map((row) => (
             <tr key={row.id}>
-              <td><Link href={`/b/${businessId}/${kind}/${row.id}`} className="tabular font-medium text-primary hover:underline">{row.number}</Link></td>
+              <td><Link href={`/b/${businessId}/${kind}/${row.id}`} className="tabular font-medium text-primary hover:underline">{shownNumber(row.number)}</Link></td>
               <td>{formatDate(row.date)}</td>
               <td>{row.party}</td>
               <td><StatusBadge status={row.status} /></td>
@@ -97,7 +98,7 @@ function SettlementTable({ businessId, rows, side, currency }: { businessId: str
         <tbody>
           {rows.map((row) => (
             <tr key={`${row.kind}-${row.id}-${row.against.id}`}>
-              <td><Link href={`/b/${businessId}/${paths[row.kind]}/${row.id}`} className="tabular font-medium text-primary hover:underline">{row.number}</Link></td>
+              <td><Link href={`/b/${businessId}/${paths[row.kind]}/${row.id}`} className="tabular font-medium text-primary hover:underline">{shownNumber(row.number)}</Link></td>
               <td>{formatDate(row.date)}</td>
               <td><Link href={`/b/${businessId}/${paths[row.against.kind]}/${row.against.id}`} className="tabular text-primary hover:underline">{row.against.number}</Link></td>
               <td className="money text-right">{formatMoney(row.allocated_minor, currency)}</td>
@@ -137,7 +138,7 @@ function OtherResults({ title, results: { rows, leftOut }, links, currency }: { 
               const href = links.source(row.sourceType, row.sourceId);
               return (
                 <tr key={`${row.sourceType}-${row.sourceId}`}>
-                  <td>{href ? <Link href={href} className="tabular font-medium text-primary hover:underline">{row.number}</Link> : <span className="tabular font-medium">{row.number}</span>}</td>
+                  <td>{href ? <Link href={href} className="tabular font-medium text-primary hover:underline">{shownNumber(row.number)}</Link> : <span className="tabular font-medium">{row.number}</span>}</td>
                   <td>{formatDate(row.date)}</td>
                   <td>{journalSourceLabel(row.sourceType)}</td>
                   <td>{row.accountNames.replaceAll(",", ", ")}</td>
@@ -161,7 +162,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
   // Sales and purchase documents are shown only to people who may view them.
   const canViewSales = hasActionPermission(businessId, user.id, "sales", "view");
   const canViewPurchases = hasActionPermission(businessId, user.id, "purchases", "view");
-  const canViewReports = hasActionPermission(businessId, user.id, "reports", "view");
+  const canViewReports = hasActionPermission(businessId, user.id, "financials", "view");
   const tabs = TABS.filter(([key]) => (key !== "sales" || canViewSales) && (key !== "purchases" || canViewPurchases));
   const tab: Tab = tabs.some(([key]) => key === tabParam) ? (tabParam as Tab) : "overview";
   const project = getProject(businessId, user.id, projectId);

@@ -51,22 +51,10 @@ export function NumberingForm({ businessId, showStock, initial }: { businessId: 
           paddingKey: "padding",
         },
         {
-          label: "Sales invoice drafts",
-          prefixKey: "invoiceDraftPrefix",
-          nextKey: "invoiceDraftNextNumber",
-          paddingKey: "invoiceDraftPadding",
-        },
-        {
           label: "Sales credit notes",
           prefixKey: "creditNotePrefix",
           nextKey: "creditNoteNextNumber",
           paddingKey: "creditNotePadding",
-        },
-        {
-          label: "Sales credit note drafts",
-          prefixKey: "creditNoteDraftPrefix",
-          nextKey: "creditNoteDraftNextNumber",
-          paddingKey: "creditNoteDraftPadding",
         },
         {
           label: "Sales quotes",
@@ -75,22 +63,10 @@ export function NumberingForm({ businessId, showStock, initial }: { businessId: 
           paddingKey: "salesQuotePadding",
         },
         {
-          label: "Sales quote drafts",
-          prefixKey: "salesQuoteDraftPrefix",
-          nextKey: "salesQuoteDraftNextNumber",
-          paddingKey: "salesQuoteDraftPadding",
-        },
-        {
           label: "Sales orders",
           prefixKey: "salesOrderPrefix",
           nextKey: "salesOrderNextNumber",
           paddingKey: "salesOrderPadding",
-        },
-        {
-          label: "Sales order drafts",
-          prefixKey: "salesOrderDraftPrefix",
-          nextKey: "salesOrderDraftNextNumber",
-          paddingKey: "salesOrderDraftPadding",
         },
         {
           label: "Pro forma invoices",
@@ -99,28 +75,10 @@ export function NumberingForm({ businessId, showStock, initial }: { businessId: 
           paddingKey: "salesProformaPadding",
         },
         {
-          label: "Pro forma invoice drafts",
-          prefixKey: "salesProformaDraftPrefix",
-          nextKey: "salesProformaDraftNextNumber",
-          paddingKey: "salesProformaDraftPadding",
-        },
-        {
           label: "Customer receipts",
           prefixKey: "receiptPrefix",
           nextKey: "receiptNextNumber",
           paddingKey: "receiptPadding",
-        },
-        {
-          label: "Customer receipt drafts",
-          prefixKey: "receiptDraftPrefix",
-          nextKey: "receiptDraftNextNumber",
-          paddingKey: "receiptDraftPadding",
-        },
-        {
-          label: "Customer refunds",
-          prefixKey: "customerRefundPrefix",
-          nextKey: "customerRefundNextNumber",
-          paddingKey: "customerRefundPadding",
         },
       ],
     },
@@ -135,22 +93,10 @@ export function NumberingForm({ businessId, showStock, initial }: { businessId: 
           paddingKey: "purchaseInvoicePadding",
         },
         {
-          label: "Purchase invoice drafts",
-          prefixKey: "purchaseInvoiceDraftPrefix",
-          nextKey: "purchaseInvoiceDraftNextNumber",
-          paddingKey: "purchaseInvoiceDraftPadding",
-        },
-        {
           label: "Supplier debit notes",
           prefixKey: "debitNotePrefix",
           nextKey: "debitNoteNextNumber",
           paddingKey: "debitNotePadding",
-        },
-        {
-          label: "Supplier debit note drafts",
-          prefixKey: "debitNoteDraftPrefix",
-          nextKey: "debitNoteDraftNextNumber",
-          paddingKey: "debitNoteDraftPadding",
         },
         {
           label: "Purchase orders",
@@ -159,22 +105,10 @@ export function NumberingForm({ businessId, showStock, initial }: { businessId: 
           paddingKey: "purchaseOrderPadding",
         },
         {
-          label: "Purchase order drafts",
-          prefixKey: "purchaseOrderDraftPrefix",
-          nextKey: "purchaseOrderDraftNextNumber",
-          paddingKey: "purchaseOrderDraftPadding",
-        },
-        {
           label: "Supplier pro formas",
           prefixKey: "purchaseProformaPrefix",
           nextKey: "purchaseProformaNextNumber",
           paddingKey: "purchaseProformaPadding",
-        },
-        {
-          label: "Supplier pro forma drafts",
-          prefixKey: "purchaseProformaDraftPrefix",
-          nextKey: "purchaseProformaDraftNextNumber",
-          paddingKey: "purchaseProformaDraftPadding",
         },
         {
           label: "Purchase quotes",
@@ -183,28 +117,10 @@ export function NumberingForm({ businessId, showStock, initial }: { businessId: 
           paddingKey: "purchaseQuotePadding",
         },
         {
-          label: "Purchase quote drafts",
-          prefixKey: "purchaseQuoteDraftPrefix",
-          nextKey: "purchaseQuoteDraftNextNumber",
-          paddingKey: "purchaseQuoteDraftPadding",
-        },
-        {
           label: "Payments",
           prefixKey: "supplierPaymentPrefix",
           nextKey: "supplierPaymentNextNumber",
           paddingKey: "supplierPaymentPadding",
-        },
-        {
-          label: "Payment drafts",
-          prefixKey: "supplierPaymentDraftPrefix",
-          nextKey: "supplierPaymentDraftNextNumber",
-          paddingKey: "supplierPaymentDraftPadding",
-        },
-        {
-          label: "Supplier refunds",
-          prefixKey: "supplierRefundPrefix",
-          nextKey: "supplierRefundNextNumber",
-          paddingKey: "supplierRefundPadding",
         },
       ],
     },
@@ -371,9 +287,8 @@ export function NumberingForm({ businessId, showStock, initial }: { businessId: 
       <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
         Numbers are given out automatically when documents are created.
         <InfoTip label="How document numbers work">
-          Invoices, credit and debit notes, receipts and payments get a draft
-          reference first; their real number is given when they are posted, so deleted drafts leave no gaps. Their next
-          number can&apos;t be set at or below a number already issued. Changing a next number never changes existing
+          Invoices, credit and debit notes, receipts and payments get their number when they are posted, so deleted
+          drafts leave no gaps. A next number can&apos;t be set at or below a number already issued. Changing a next number never changes existing
           documents.
         </InfoTip>
       </p>

@@ -16,7 +16,7 @@ export default async function AccountsReceivablePage({
 }) {
   const { businessId } = await params;
   const query = await searchParams;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "sales-reports");
   const report = getReceivablesAging(businessId, user.id, query.asOf);
   const changedRevaluations = access.modules.includes("accounting")
     ? new Set(report.tieOut.revaluations.filter((run) => getFxRevaluationChange(businessId, user.id, run.id)).map((run) => run.id))

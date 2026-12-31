@@ -1,3 +1,4 @@
+import { withoutEmptyLines } from "@/modules/documents/empty-lines";
 import { FieldInputError } from "@/lib/action-result";
 import { LinkedError } from "@/lib/document-links";
 import type { CancelBlock } from "@/modules/documents/engine/order-cancel";
@@ -14,7 +15,7 @@ import type Database from "better-sqlite3";
 import type { z } from "zod";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { getBusinessTodayIso, moneyText } from "@/core/format";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import { createDocumentRevision, deleteDraftRevision, type RevisionEngineConfig } from "@/core/versioning/revision-engine";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting, hasDraftReference } from "@/modules/accounting/services/numbering-service";
@@ -392,8 +393,8 @@ function retakeSource(sqlite: Sqlite, config: TradeDocumentConfig, target: Row, 
 }
 
 /**
- * Replaces a draft reference with the document's number when it is issued
- * (no-op once numbered). A new quote family takes the number as its base.
+ * The document's number when it is issued. An older draft gets it only now,
+ * in place of its draft reference; a new quote family takes it as its base.
  */
 function assignIssuedNumber(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string) {
   const number = assignFiscalNumberAtPosting(sqlite, config.numbering, documentId);
@@ -490,10 +491,12 @@ function saveWordsOfClosed(config: TradeDocumentConfig, businessId: string, user
     assertCurrentRevision(config, current);
     if (current[config.statusColumn] !== config.statuses.closed) throw new Error(WORDS_ONLY);
     const minorUnit = documentCurrencyMinorUnit(sqlite, current.currency_code as string);
-    const stored = sqlite.prepare(`SELECT item_id, tax_code_id, quantity_micros, unit_price_minor FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ? ORDER BY position`).raw().all(documentId);
+    const stored = sqlite.prepare(`SELECT item_id AS itemId, tax_code_id AS taxCodeId, quantity_micros AS quantity, unit_price_minor AS unitPrice, description FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ? ORDER BY position`).all(documentId) as { itemId: string | null; taxCodeId: string; quantity: number; unitPrice: number; description: string }[];
+    // An empty line of older days is no change: the form no longer sends it.
+    const agreed = withoutEmptyLines(stored).map((line) => [line.itemId, line.taxCodeId, line.quantity, line.unitPrice]);
     const typed = (data.lines as unknown as { itemId?: string; taxCodeId: string; quantity: string; unitPrice: string }[])
       .map((line) => [line.itemId || null, line.taxCodeId, parseQuantityToMicros(line.quantity), parseCurrencyAmountToMinor(line.unitPrice, minorUnit)]);
-    if (data[config.party.field] !== current[config.party.column] || data.date !== current[config.dateColumn] || JSON.stringify(stored) !== JSON.stringify(typed)) throw new Error(WORDS_ONLY);
+    if (data[config.party.field] !== current[config.party.column] || data.date !== current[config.dateColumn] || JSON.stringify(agreed) !== JSON.stringify(typed)) throw new Error(WORDS_ONLY);
     const wording = documentSectionColumns(data);
     updateRow(sqlite, config.table, documentId, {
       [config.expected.column]: (data[config.expected.field] as string) || config.expected.empty,
@@ -654,7 +657,7 @@ export function saveTradeDocument(
       sqlite.prepare(`DELETE FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).run(documentId);
     } else {
       finalStatus = nextStatus(config, null, effectiveIntent);
-      // A draft gets a draft reference; the number is assigned when it is issued.
+      // The number is final from the first save; `draft_number` repeats it until the document is issued.
       const issuedNow = finalStatus === config.statuses.open;
       assertDocumentCapacity(businessId, sqlite, config.table);
       number = allocateDocumentNumber(sqlite, config.numbering, issuedNow);
@@ -1005,7 +1008,7 @@ export function cancelTradeDocument(config: TradeDocumentConfig, businessId: str
  * is in force after a draft revision went. Requires delete.
  */
 export function deleteTradeDocument(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string): string | undefined {
-  assertMutationPermission(businessId, userId, config.module, "delete");
+  assertDeleteDraftPermission(businessId, userId, config.module, documentId);
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   const source = config.source;
   let number = "";

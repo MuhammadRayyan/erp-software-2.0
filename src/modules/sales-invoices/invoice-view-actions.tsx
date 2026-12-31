@@ -1,7 +1,6 @@
 "use client";
 
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
-import { DetourLink } from "@/components/detour-link";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
 import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useCallback, useState } from "react";
@@ -15,7 +14,7 @@ import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email
 import { useActionPermission } from "@/components/permissions-provider";
 import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import type { StepName } from "@/modules/documents/document-steps";
-import { CancelOrCorrectDialog } from "@/components/documents/cancel-or-correct-dialog";
+import { RefundOrCancelDialog } from "@/components/documents/refund-or-cancel-lazy";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 import { useOpenedBy } from "@/hooks/use-opened-by";
 import { COMPOSE_EMAIL } from "@/lib/open-window";
@@ -69,7 +68,6 @@ export function InvoiceViewActions({
   const showCancel = documentStatus === "posted" && (live ? has("correct") : cancelledState === "cancelled" && canCreate);
   const showReceive = has("pay") && balanceMinor > 0;
   const issue = stepOf("issue");
-  const note = stepOf("note");
 
   const handlePost = async () => {
     setPosting(true);
@@ -108,15 +106,10 @@ export function InvoiceViewActions({
           ) : undefined
         }
         extraActions={
-          goodsToDeliver || canAddDeliveries || (has("note") && live) || (canViewAccounting && (journalEntryId || reversalJournalEntryId)) ? (
+          goodsToDeliver || canAddDeliveries || (canViewAccounting && (journalEntryId || reversalJournalEntryId)) ? (
             <>
               {goodsToDeliver && <StockDocumentMenuItem kind="delivery-note" businessId={businessId} source={{ invoiceId }} />}
               {canAddDeliveries && <AddDeliveriesMenuItem kind="delivery-note" onSelect={() => setAddDeliveriesOpen(true)} />}
-              {has("note") && live && (
-                <DropdownMenuItem asChild>
-                  <DetourLink back="cancel" href={`/b/${businessId}${note.form!(invoiceId)}`}><note.icon className="size-4" /> {note.label}</DetourLink>
-                </DropdownMenuItem>
-              )}
               {canViewAccounting && journalEntryId && (
                 <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
                   <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View journal entry</Link>
@@ -130,7 +123,7 @@ export function InvoiceViewActions({
             </>
           ) : undefined
         }
-        moreEndings={showCancel ? <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> {CANCEL_OR_CORRECT}</DropdownMenuItem> : undefined}
+        moreEndings={showCancel ? <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> {REFUND_OR_CANCEL}</DropdownMenuItem> : undefined}
       />
       <DocumentEmailDialog
         open={emailOpen}
@@ -142,7 +135,7 @@ export function InvoiceViewActions({
         defaults={emailDefaults}
         pdfAvailable
       />
-      {cancelOpen && <CancelOrCorrectDialog businessId={businessId} side="sales" invoiceId={invoiceId} invoiceNumber={invoiceNumber} onClose={() => setCancelOpen(false)} />}
+      {cancelOpen && <RefundOrCancelDialog businessId={businessId} side="sales" invoiceId={invoiceId} invoiceNumber={invoiceNumber} onClose={() => setCancelOpen(false)} />}
       {addDeliveriesOpen && <AddDeliveriesDialog businessId={businessId} kind="delivery-note" invoiceId={invoiceId} onClose={() => setAddDeliveriesOpen(false)} />}
       {showReceive ? (
         <RecordPaymentSheet businessId={businessId} kind="receipt" documentId={invoiceId} open={paymentOpen} onOpenChange={setPaymentOpen} />

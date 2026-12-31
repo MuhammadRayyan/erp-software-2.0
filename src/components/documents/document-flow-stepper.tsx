@@ -1,3 +1,4 @@
+import { shownNumber } from "@/lib/document-name";
 import Link from "@/components/ui/link";
 import { Check, ChevronRight, CircleDot, X } from "lucide-react";
 import { statusLabel } from "@/components/status-badge";
@@ -84,17 +85,17 @@ export function DocumentFlowStepper({
                   </span>
                   <div className="flex items-center gap-1.5">
                     {step.documents && step.documents.length > 1 ? (
-                      <FlowStepDocumentsMenu label={step.documentNumber || `${step.documents.length}`} documents={step.documents} />
+                      <FlowStepDocumentsMenu label={shownNumber(step.documentNumber ?? "") || `${step.documents.length}`} documents={step.documents} />
                     ) : step.href && !isCurrent ? (
                       <Link
                         href={step.href}
                         className="tabular font-medium text-primary hover:underline hover:text-primary/90"
                       >
-                        {step.documentNumber || "View"}
+                        {shownNumber(step.documentNumber ?? "") || "View"}
                       </Link>
                     ) : (
                       <span className={`tabular font-medium ${isError ? "text-danger" : isCurrent ? "text-primary" : ""}`}>
-                        {step.documentNumber || (isSkipped ? "None" : isCurrent ? "Active" : "Pending")}
+                        {shownNumber(step.documentNumber ?? "") || (isSkipped ? "None" : isCurrent ? "Active" : "Pending")}
                       </span>
                     )}
                     {step.statusLabel && (

@@ -1,3 +1,4 @@
+import { assertHasLines } from "@/modules/documents/document-lines";
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { keepVersion } from "@/modules/history/history-service";
 import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
@@ -11,7 +12,7 @@ import { buyerIsHeld, buyerOnSave, logBuyerDetails } from "@/modules/documents/e
 import { assertNoteEditable, noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { noteStart, restUnclear, settleNoteLines } from "@/modules/documents/engine/note-rest";
 import { syncSalesOrderOfInvoice } from "@/modules/sales-orders/order-invoicing";
-import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
@@ -266,6 +267,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   const context = getBusinessDb(businessId, userId);
   const existingNote = noteId ? context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get() : undefined;
   const posted = existingNote?.documentStatus === "posted";
+  if (posted || intent === "post") assertHasLines(data.lines);
   if (posted && existingNote.sourceInvoiceId !== data.sourceInvoiceId) assertNoteEditable(context.sqlite, SALES_NOTES, editedNote(existingNote), { posting: "none", invoiceId: data.sourceInvoiceId, partyChanged: false, dateChanged: false, totalMinor: existingNote.totalMinor });
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, data.sourceInvoiceId)).get();
   if (!invoice || invoice.documentStatus !== "posted" || invoice.customerId !== data.customerId) throw new Error("Choose a posted invoice belonging to this customer.");
@@ -531,7 +533,7 @@ export function postDraftCreditNote(businessId: string, userId: string, noteId: 
 }
 
 export function deleteCreditNote(businessId: string, userId: string, noteId: string) {
-  assertMutationPermission(businessId, userId, "sales", "delete");
+  assertDeleteDraftPermission(businessId, userId, "sales", noteId);
   const context = getBusinessDb(businessId, userId); const note = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
   if (!note) throw new Error("Credit note not found."); if (note.documentStatus !== "draft") throw new Error("Only draft credit notes can be deleted.");
   assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "delete", { businessId, userId });

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { countLabel, formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { cn } from "@/lib/cn";
-import { journalSourceHref } from "@/modules/accounting/journal-source";
+import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getBankAccount } from "@/modules/banking/bank-account-service";
 import { EntryName, EntryType } from "@/modules/banking/entry-cells";
 import { CompleteReconciliationButton, ReconciliationStartForm, StartAgainButton } from "@/modules/banking/reconciliation-controls";
@@ -99,11 +99,11 @@ export default async function ReconcilePage({ params, searchParams }: { params: 
 
         <EntrySection title={NOT_ON_STATEMENT} count={snapshot.outstanding.length} rows={snapshot.outstanding} businessId={businessId} money={money}
           empty="Everything up to this date is on the statement."
-          tick={tickIds.size > 0 ? { all: tick([...tickIds], false, "Tick all"), one: (entry) => tickIds.has(entry.journal_entry_id) && tick([entry.journal_entry_id], false, `On the statement: ${entry.number ?? entry.entry_number}`) } : undefined}
-          action={(entry) => (open && !previous && entry.is_before && !entry.matched_later ? <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={sayNotYet(entry.doc_id, `-${entry.doc_id}`)}>At the bank before</Link></Button> : null)}
+          tick={tickIds.size > 0 ? { all: tick([...tickIds], false, "Tick all"), one: (entry) => tickIds.has(entry.journal_entry_id) && tick([entry.journal_entry_id], false, `On the statement: ${entry.number ?? (entry.entry_number || journalSourceLabel(entry.source_type))}`) } : undefined}
+          action={(entry) => (open && !previous && entry.doc_id && entry.is_before && !entry.matched_later ? <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={sayNotYet(entry.doc_id, `-${entry.doc_id}`)}>At the bank before</Link></Button> : null)}
           last={snapshot.olderNetMinor ? { label: "Older entries", amountMinor: snapshot.olderNetMinor } : undefined} />
         {snapshot.ticked.length > 0 && <EntrySection title="On the statement" count={snapshot.ticked.length} rows={snapshot.ticked} businessId={businessId} money={money} empty=""
-          tick={open ? { all: tick(tickedIds, true, "Take off all"), one: (entry) => tick([entry.journal_entry_id], true, `On the statement: ${entry.number ?? entry.entry_number}`) } : undefined} />}
+          tick={open ? { all: tick(tickedIds, true, "Take off all"), one: (entry) => tick([entry.journal_entry_id], true, `On the statement: ${entry.number ?? (entry.entry_number || journalSourceLabel(entry.source_type))}`) } : undefined} />}
       </div>
     </div>
   );
@@ -128,7 +128,7 @@ function BeforeFirstEntries({ businessId, beforeFirst, money, notYetHref }: { bu
     <details className="min-w-0 basis-full">
       <summary className="cursor-pointer text-sm text-muted-foreground">{countLabel(beforeFirst.count, "entry", "entries")}</summary>
       <div className="mt-3">
-        <EntryTable businessId={businessId} rows={beforeFirst.entries} money={money} action={notYetHref && ((entry) => (entry.source_type === "opening_balance" ? null
+        <EntryTable businessId={businessId} rows={beforeFirst.entries} money={money} action={notYetHref && ((entry) => (entry.source_type === "opening_balance" || !entry.doc_id ? null
           : <Button press asChild size="sm" variant="ghost"><Link scroll={false} replace href={notYetHref(entry.doc_id)}>{NOT_ON_STATEMENT}</Link></Button>))} />
         {beforeFirst.count > beforeFirst.entries.length && <p className="mt-2 text-xs text-muted-foreground">The newest {beforeFirst.entries.length} of {beforeFirst.count}</p>}
       </div>

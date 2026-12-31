@@ -1,5 +1,6 @@
 "use client";
 
+import { askedNumber, shownNumber } from "@/lib/document-name";
 import { createContext, use, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { MoreHorizontal } from "lucide-react";
@@ -29,15 +30,16 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
   const submits = useSubmitsForApproval(may(steps.issue?.permission, module)) && Boolean(steps.issue?.approvable);
   const page = (id: string) => `/b/${businessId}${path}/${id}`;
 
-  function offered(name: StepName, status: string): boolean {
+  /** `id`: in a list, whose own page says nothing about the row. */
+  function offered(name: StepName, status: string, id?: string): boolean {
     const step = steps[name];
     if (!step || !offersOf(kind, status).includes(name)) return false;
-    if (name === "edit") return mayEdit(status, module);
+    if (name === "edit") return mayEdit(status, module, id);
     if (name === "pay") return canRecordPayment;
     if (name === "correct") return may("delete", module) || may("post", module);
     if (name === "issue" && submits) return may("edit", module);
     if (name === "email" && !emailOn) return false;
-    return may(step.permission, step.module ?? module);
+    return may(step.permission, step.module ?? module, id);
   }
   const stepOf = (name: StepName): Step => (name === "issue" && submits ? { ...steps.issue!, label: "Submit for approval", permission: "edit" } : steps[name]!);
 
@@ -58,7 +60,7 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
     if (answer.error) {
       if (!options.quiet) {
         const made = answer.made;
-        toast.error(answer.error, made ? { action: { label: `Open ${made.number}`, onClick: () => router.push(made.href) } } : undefined);
+        toast.error(answer.error, made ? { action: { label: `Open${askedNumber(made.number) || " draft"}`, onClick: () => router.push(made.href) } } : undefined);
         // The page is behind: it shows the document now.
         if (made) router.refresh();
       }
@@ -134,7 +136,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, on
     const step = stepOf(name);
     const content = <><step.icon className="size-4 text-muted-foreground" /> {step.label}</>;
     if (name === "edit") return <DropdownMenuItem key={name} asChild><DetourLink href={`${page(row.id)}/edit`}>{content}</DetourLink></DropdownMenuItem>;
-    if (name === "pdf") return <DropdownMenuItem key={name} asChild><a href={`/api/businesses/${businessId}/documents/${kind}/${row.id}/pdf`} target="_blank" rel="noreferrer">{content}</a></DropdownMenuItem>;
+    if (name === "pdf") return <DropdownMenuItem key={name} asChild><a href={`/api/businesses/${businessId}/documents/${DOCUMENT_STEPS[kind].paper ?? kind}/${row.id}/pdf`} target="_blank" rel="noreferrer">{content}</a></DropdownMenuItem>;
     if (step.form) return <DropdownMenuItem key={name} asChild><DetourLink back="cancel" href={`/b/${businessId}${step.form(row.id)}`}>{content}</DetourLink></DropdownMenuItem>;
     const danger = ["cancel", "void", "deleteDraft", "delete"].includes(name);
     return (
@@ -147,14 +149,14 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, on
   const menu = (row: Row) => {
     if (only && !only(row)) return around(row as never);
     const left = without?.(row) ?? [];
-    const groups = STEP_GROUPS.map((names) => names.filter((name) => !left.includes(name) && offered(name, row.status)));
+    const groups = STEP_GROUPS.map((names) => names.filter((name) => !left.includes(name) && offered(name, row.status, row.id)));
     if (groups.every((names) => !names.length)) return null;
     const entries = () => groups.map((names) => names.map((name) => item(name, row))).filter((group) => group.length).map((group, index) => [index > 0 && <DropdownMenuSeparator key={`line-${index}`} />, ...group]);
     return (
       <div className="flex items-center justify-end gap-1">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${row.number}`}>
+            <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${shownNumber(row.number)}`}>
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -174,7 +176,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, on
         <ConfirmDialog
           open={asking}
           onOpenChange={(open) => { if (!open && !pending) setAsking(false); }}
-          title={`${step.label} ${asked.row.number}${refusal ? "" : "?"}`}
+          title={`${step.label}${askedNumber(asked.row.number)}${refusal ? "" : "?"}`}
           description={refusal ? <LinkedText text={refusal.error} links={refusal.links} /> : step.asks?.description}
           confirmLabel={refusal ? null : step.label}
           cancelLabel={refusal ? "Close" : step.asks?.tone === "primary" ? "Cancel" : keepWord(step.label)}

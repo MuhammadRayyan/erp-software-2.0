@@ -1,4 +1,5 @@
 import "server-only";
+import { deliveryNameSql } from "@/modules/documents/record-names";
 import { goodsMicrosSql, goodsTogether, namesAllPiecesSql } from "@/modules/documents/line-part";
 
 import type Database from "better-sqlite3";
@@ -189,7 +190,7 @@ function fulfilOrders(sqlite: Sqlite, side: FulfilmentSide, orderWhere: string, 
  */
 export function getOrderFulfilment(sqlite: Sqlite, side: FulfilmentSide, orderId: string) {
   const { doneByLine, overByLine, surplusByParent } = fulfilOrders(sqlite, side, "o.id = ?", [orderId], { typed: true });
-  const documents = sqlite.prepare(`SELECT d.id, d.${side.documentNumber} AS number, d.date, d.document_status AS status
+  const documents = sqlite.prepare(`SELECT d.id, ${deliveryNameSql(side, "d")} AS number, d.date, d.document_status AS status
       FROM ${side.documents} d
       LEFT JOIN ${side.order.invoices} inv ON inv.id = d.${side.documentInvoice} AND inv.document_status <> 'void'
       WHERE d.document_status <> 'void' AND COALESCE(d.${side.documentOrder}, inv.${side.order.invoiceOrder}) = ?

@@ -1,5 +1,6 @@
 "use server";
 
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { requirePermission } from "@/core/permissions/require-module";
 import { actionErrorMessage } from "@/lib/action-result";
 import { getBusinessTodayIso } from "@/core/format";
@@ -62,7 +63,7 @@ export async function getRecordPaymentContextAction(
       : (() => {
           const record = getPurchaseInvoice(businessId, user.id, documentId);
           return record && {
-            number: record.invoice.internalNumber,
+            number: purchaseDocumentName(record.invoice),
             partyId: record.supplier.id,
             partyName: record.supplier.name,
             currencyCode: record.invoice.currencyCode,

@@ -1,3 +1,7 @@
+import { isPriceRequest, purchaseQuoteStatusLabel } from "@/modules/purchase-quotes/price-request";
+import { supplierPaperTab } from "@/modules/attachments/supplier-paper-tab";
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
+import { supplierPaperName } from "@/modules/documents/record-names";
 import { RelatedDocuments } from "@/components/documents/related-documents";
 import { listQuoteDeliveries } from "@/modules/documents/quote-deliveries";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
@@ -71,11 +75,14 @@ export default async function PurchaseQuoteViewPage({ params }: {
     : [];
   const invoiceRows = listPurchaseQuoteInvoices(businessId, user.id, quoteId);
   const deliveries = listQuoteDeliveries(businessId, user.id, "purchases", quoteId);
+  const request = isPriceRequest(quote);
+  const shownStatus = quoteStatus(quote.documentStatus, quote.expiryDate);
+  const name = supplierPaperName({ reference: quote.reference, number: quote.quoteNumber });
   const flowSteps: (FlowStep | null)[] = [
     {
       key: "quote",
       label: "Purchase quote",
-      documentNumber: quote.quoteNumber,
+      documentNumber: name,
       state: "current",
     },
     linkedDocumentsFlowStep(
@@ -85,7 +92,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
     proformaFlowStep(proformas, "purchases", businessId, formatMoney),
     goodsFlowStep(deliveries.map((note) => ({ ...note, href: `/b/${businessId}/purchases/goods-receipts/${note.id}` })), { kind: "receipt", complete: null }),
     linkedDocumentsFlowStep(
-      invoiceRows.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, href: `/b/${businessId}/purchases/invoices/${invoice.id}`, status: invoice.payment_status ?? invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+      invoiceRows.map((invoice) => ({ id: invoice.id, number: purchaseDocumentName({ supplierInvoiceNumber: invoice.supplier_invoice_number, internalNumber: invoice.internal_number }), href: `/b/${businessId}/purchases/invoices/${invoice.id}`, status: invoice.payment_status ?? invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
       { key: "invoice", label: "Purchase invoice", many: "invoices" },
     ),
   ];
@@ -96,7 +103,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
         businessId={businessId}
         items={[
           { label: "Purchase quotes", href: `/b/${businessId}/purchases/quotes` },
-          { label: quote.quoteNumber },
+          { label: name },
         ]}
       />
 
@@ -104,11 +111,11 @@ export default async function PurchaseQuoteViewPage({ params }: {
 
       <PageHeader
         stacked
-        title={quote.quoteNumber}
+        title={name}
         titleClassName="tabular"
         badges={<>
           <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/purchases/quotes`} revisions={revisions} />
-          <StatusBadge status={quoteStatus(quote.documentStatus, quote.expiryDate)} />
+          <StatusBadge status={shownStatus} label={shownStatus === quote.documentStatus ? purchaseQuoteStatusLabel(quote.documentStatus, quote) : undefined} />
         </>}
         meta={<>
           <p className="mt-2 text-base font-medium">
@@ -120,17 +127,18 @@ export default async function PurchaseQuoteViewPage({ params }: {
             {`Quote date: ${formatDate(quote.quoteDate)}`}
             {quote.expiryDate && `Valid until: ${formatDate(quote.expiryDate)}`}
           </DocumentFactLine>
-          <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-            <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
-          </div>
+          {request
+            ? <p className="mt-3 text-sm font-medium">Request for prices</p>
+            : <p className="money mt-3 text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</p>}
           <AlreadyMade documents={carriedOn} rest={ALREADY_MADE.changesThere} className="mt-2 text-sm text-muted-foreground" />
         </>}
       >
         <PurchaseQuoteViewActions
           businessId={businessId}
           quoteId={quote.id}
-          quoteNumber={quote.quoteNumber}
+          quoteNumber={name}
           documentStatus={quote.documentStatus}
+          request={request}
           emailDefaults={emailDefaults}
           hasOrders={record.linkedOrders.length > 0}
           state={record.state}
@@ -143,7 +151,8 @@ export default async function PurchaseQuoteViewPage({ params }: {
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
-        documentNumber={quote.quoteNumber}
+        documentNumber={name}
+        leadTab={supplierPaperTab(businessId, user.id, "purchase_quote", quoteId)}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_quote", quoteId)}
       >
         <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>

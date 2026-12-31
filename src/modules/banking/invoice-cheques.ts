@@ -67,6 +67,9 @@ export const chequeOfPayment = (sqlite: Sqlite, paymentId: string) => sqlite.pre
 
 /** Its receipt or payment was voided, so it can bring money again: to the corrected copy, when its invoice got one meanwhile. */
 export function followToCopy(businessId: string, userId: string, sqlite: Sqlite, cheque: PaidCheque) {
-  const copy = cheque.invoiceId && liveCopyOf(sqlite, (cheque.received ? SALES_NOTES : PURCHASE_NOTES).order, cheque.invoiceId);
+  const copyOf = (id: string) => liveCopyOf(sqlite, (cheque.received ? SALES_NOTES : PURCHASE_NOTES).order, id);
+  let copy = cheque.invoiceId ? copyOf(cheque.invoiceId) : undefined;
+  // That one may have been cancelled by a credit note and corrected as well.
+  for (let next = copy; next; next = copyOf(next.id)) copy = next;
   if (copy) move(businessId, userId, sqlite, cheque.received ? "sales_invoice_id" : "purchase_invoice_id", [cheque], copy.id, `from ${cheque.invoiceNumber} to its corrected copy ${copy.number}`);
 }

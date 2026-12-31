@@ -223,7 +223,7 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
     await expect(page.getByRole('heading', { name: 'Record Receipt' })).toBeVisible({ timeout: 15000 });
     await page.getByRole('button', { name: /post receipt/i }).click();
     await page.waitForURL((url) => !url.pathname.includes('/receipts/new'), { timeout: 15000 });
-    await expect(page.getByRole('heading', { name: /REC-\d+|INV-\d+/ })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: /^Receipt from |INV-\d+/ })).toBeVisible({ timeout: 15000 });
 
     // Verify receipt allocation is created in SQLite
     const receiptDb = getFreshDb();
@@ -294,7 +294,7 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
     await expect(page.getByRole('heading', { name: 'Record payment' })).toBeVisible({ timeout: 15000 });
     await page.getByRole('button', { name: /post payment/i }).click();
     await page.waitForURL((url) => !url.pathname.includes('/payments/new'), { timeout: 15000 });
-    await expect(page.getByRole('heading', { name: /PAY-\d+|PI-\d+/ })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: /^Payment to |PI-\d+/ })).toBeVisible({ timeout: 15000 });
 
     // Verify Payment allocation in DB
     const paymentDb = getFreshDb();

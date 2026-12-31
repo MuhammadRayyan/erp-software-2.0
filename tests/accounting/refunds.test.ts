@@ -120,7 +120,7 @@ test("one refund pays back an overpayment and a credit note: a line for each, on
   const before = balance(main.ledger);
 
   const created = refund("customer", [from("payment", receipt.id, "200.00"), from("note", note, "100.50")], { amount: "300.50", reference: "TT-9", description: "Back to you" });
-  assert.match(created.refundNumber, /^CRF-\d{4}$/);
+  assert.match(created.refundNumber, /^PAY-\d+$/);
   assert.equal(created.documentStatus, "posted");
   assert.deepEqual([left("customer", "payment", receipt.id), left("customer", "note", note)], [0, 1_950]);
   assert.equal(balance(main.ledger) - before, -30_050);
@@ -142,7 +142,7 @@ test("one refund pays back an overpayment and a credit note: a line for each, on
   assert.throws(() => receipts.voidReceipt(b, u, receipt.id), /Delete the refund first/);
   refunds.voidRefund(b, u, "customer", created.id);
   assert.deepEqual([left("customer", "payment", receipt.id), left("customer", "note", note), balance(main.ledger) - before], [20_000, 12_000, 0]);
-  assert.match(summaries(note).at(-1)!, /^Voided refund CRF-\d+ \(AED 100\.50\)/);
+  assert.match(summaries(note).at(-1)!, /^Voided refund PAY-\d+ \(AED 100\.50\)/);
   assert.throws(() => refunds.voidRefund(b, u, "customer", created.id), /Only a posted refund/);
 });
 
@@ -366,15 +366,21 @@ approvalTest("approval: a refund to a customer follows the rule of payments, one
   rule("receipt", false);
 });
 
-test("numbers come from Settings → Numbering, one series for each refund", () => {
-  const who = customer("Numbers");
+test("refunds take the numbers of payments and receipts: no number twice, a draft reference until it is posted, old numbers stay", () => {
+  const [who, theirs] = [customer("Numbers"), supplier("Numbers")];
   const receipt = pays(who, "100.00");
+  const paid = paysSupplier(theirs, "100.00");
   const now = getAccountingSettings(b, u);
   const base = { ...now, prefix: now.invoicePrefix, nextNumber: now.invoiceNextNumber, padding: now.invoicePadding } as never as Parameters<typeof updateInvoiceNumbering>[2];
-  updateInvoiceNumbering(b, u, { ...base, customerRefundPrefix: "RF/", customerRefundNextNumber: 41, customerRefundPadding: 3 });
-  assert.deepEqual([1, 2].map(() => refund("customer", [from("payment", receipt.id, "1.00")]).refundNumber), ["RF/041", "RF/042"]);
-  assert.throws(() => updateInvoiceNumbering(b, u, { ...base, customerRefundPrefix: "SRF-", supplierRefundPrefix: "SRF-" }), /already used by/);
-  assert.throws(() => updateInvoiceNumbering(b, u, { ...base, supplierRefundPrefix: "REC-" }), /already used by/);
+  updateInvoiceNumbering(b, u, { ...base, supplierPaymentPrefix: "OUT/", supplierPaymentNextNumber: 41, supplierPaymentPadding: 3, receiptPrefix: "IN/", receiptNextNumber: 7, receiptPadding: 2 });
+  const give = () => refund("customer", [from("payment", receipt.id, "1.00")]).refundNumber;
+  assert.equal(give(), "OUT/041");
+  assert.equal(sqlite.prepare("SELECT payment_number FROM supplier_payments WHERE id = ?").pluck().get(paysSupplier(theirs, "5.00").id), "OUT/042");
+  assert.equal(give(), "OUT/043");
+  assert.equal(refund("supplier", [from("payment", paid.id, "1.00")]).refundNumber, "IN/07");
+  // Setting the next number back below one that a refund has is refused, as for payments themselves.
+  assert.throws(() => updateInvoiceNumbering(b, u, { ...base, supplierPaymentPrefix: "OUT/", supplierPaymentNextNumber: 43, supplierPaymentPadding: 3, receiptPrefix: "IN/", receiptNextNumber: 8, receiptPadding: 2 }), /43/);
+  updateInvoiceNumbering(b, u, base);
 });
 
 test("closed periods: neither posting, editing nor voiding a refund reaches into one", () => {

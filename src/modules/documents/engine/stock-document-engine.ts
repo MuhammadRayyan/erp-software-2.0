@@ -1,3 +1,4 @@
+import { assertHasLines } from "@/modules/documents/document-lines";
 import { keepVersion } from "@/modules/history/history-service";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -7,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
 import { parseQuantityToMicros } from "@/modules/accounting/calculations/money";
 import { allocateNumber, type NumberKind } from "@/modules/accounting/services/numbering-service";
 import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
@@ -219,6 +220,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
   if (asSaved) assertPostDraftPermission(businessId, userId, config.scope, false);
   else assertSavePermission(businessId, userId, config.scope, documentId, intent);
   const data = config.schema.parse(input);
+  if (intent === "post") assertHasLines(data.lines);
   const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
   const id = documentId ?? randomUUID();
@@ -254,6 +256,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       number = current.number;
       wasPosted = current.document_status === "posted";
       shouldPost = wasPosted || intent === "post";
+      if (wasPosted) assertHasLines(data.lines);
       if (wasPosted) {
         movedStock = hasMovedStock(sqlite, config.sourceType, documentId);
         kept = movedStock ? postedStockOf(config, sqlite, documentId, data, stockLines) : null;
@@ -471,7 +474,7 @@ export function deleteStockDocument<Data extends StockInput, Line extends StockL
   userId: string,
   documentId: string,
 ) {
-  assertMutationPermission(businessId, userId, config.scope, "delete");
+  assertDeleteDraftPermission(businessId, userId, config.scope, documentId);
   const { sqlite, paths } = getBusinessDb(businessId, userId);
   const row = sqlite.prepare(`SELECT document_status, ${config.numberColumn} AS number FROM ${config.table} WHERE id = ?`).get(documentId) as { document_status: string; number: string } | undefined;
   if (!row) throw new Error(`${config.label} not found.`);

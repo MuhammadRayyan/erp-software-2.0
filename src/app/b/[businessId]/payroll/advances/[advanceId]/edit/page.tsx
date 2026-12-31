@@ -1,3 +1,4 @@
+import { advanceName } from "@/modules/documents/record-names";
 import { notFound, redirect } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
@@ -13,11 +14,11 @@ export default async function EditAdvancePage({ params }: { params: Promise<{ bu
   if (!data) notFound();
   const listHref = `/b/${businessId}/payroll/advances`;
   if (data.advance!.status === "void") redirect(`${listHref}/${advanceId}`);
-  const number = data.advance!.advanceNumber;
+  const name = advanceName(data.advance!.employeeName);
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: "Advances", href: listHref }, { label: number, href: `${listHref}/${advanceId}` }, { label: "Edit" }]} />
-      <PageHeader title={`Edit ${number}`} />
+      <Breadcrumbs businessId={businessId} items={[{ label: "Advances", href: listHref }, { label: name, href: `${listHref}/${advanceId}` }, { label: "Edit" }]} />
+      <PageHeader title="Edit advance" />
       <BankMatchNote businessId={businessId} userId={user.id} type="employee_advance" id={advanceId} />
       <AdvanceForm {...data.form} />
     </div>

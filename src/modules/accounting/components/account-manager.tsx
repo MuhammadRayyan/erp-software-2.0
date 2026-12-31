@@ -100,7 +100,7 @@ export function AccountManager({
   const router = useRouter();
   const { density } = useTableDensity();
   const canEdit = useActionPermission("edit");
-  const canViewReports = useActionPermission("view", "reports");
+  const canViewReports = useActionPermission("view", "financials");
   const hasAccountMenu = canEdit || canViewReports;
   const { ask, dialog: confirmDialog } = useConfirmDialog();
   const [editing, setEditing] = useState<AccountRow | null | undefined>(undefined);
@@ -366,7 +366,7 @@ export function AccountManager({
                 reserveMenuSpace={hasAccountMenu}
                 menu={hasAccountMenu ? (
                   <>
-                    <DropdownMenuItem permission="view" permissionModule="reports" asChild>
+                    <DropdownMenuItem permission="view" permissionModule="financials" asChild>
                       <Link href={ledgerHref(account)}>
                         <BookOpenText className="size-4 text-muted-foreground" /> General ledger
                       </Link>

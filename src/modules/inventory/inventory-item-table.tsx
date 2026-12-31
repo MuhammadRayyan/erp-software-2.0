@@ -1,5 +1,6 @@
 "use client";
 
+import { useActionPermission } from "@/components/permissions-provider";
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
 import { useTable } from "@tanstack/react-table";
@@ -52,6 +53,7 @@ export function InventoryItemTable({
   serverSnapshot?: ColumnVisibility;
 }) {
   const { density } = useTableDensity();
+  const costs = useActionPermission("view", "costs");
   const {
     query,
     status,
@@ -105,14 +107,14 @@ export function InventoryItemTable({
           <span className="money">{row.original.sales_price_minor == null ? "—" : formatMoney(Number(row.original.sales_price_minor), currency)}</span>
         ),
       },
-      {
+      ...(costs ? [{
         accessorKey: "purchase_price_minor",
         header: "Purchase price",
         meta: { numeric: true, defaultHidden: showStock },
         cell: ({ row }: { row: { original: InventoryItemRow } }) => (
           <span className="money">{row.original.purchase_price_minor == null ? "—" : formatMoney(Number(row.original.purchase_price_minor), currency)}</span>
         ),
-      },
+      }] : []),
       ...(showStock ? [{
         accessorKey: "quantity_micros",
         header: "On hand",
@@ -123,7 +125,7 @@ export function InventoryItemTable({
           </span>
         ),
       },
-      {
+      ...(costs ? [{
         accessorKey: "average_unit_cost_micros",
         header: "Avg cost",
         meta: { numeric: true },
@@ -138,7 +140,7 @@ export function InventoryItemTable({
         cell: ({ row }: { row: { original: InventoryItemRow } }) => (
           <span className="money">{noStock(row.original) ? "—" : formatMoney(Number(row.original.value_minor), currency)}</span>
         ),
-      },
+      }] : []),
       {
         accessorKey: "to_receive_micros",
         header: "To receive",
@@ -173,7 +175,7 @@ export function InventoryItemTable({
         ),
       },
     ],
-    [businessId, currency, showStock],
+    [businessId, currency, showStock, costs],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
@@ -218,10 +220,10 @@ export function InventoryItemTable({
               { header: "Item Name", accessorKey: "name" },
               { header: "Unit", accessorKey: "unit_name" },
               { header: "Sales Price", accessorFn: (r: InventoryItemRow) => (r.sales_price_minor == null ? "" : minorToDecimalString(Number(r.sales_price_minor), currency)) },
-              { header: "Purchase Price", accessorFn: (r: InventoryItemRow) => (r.purchase_price_minor == null ? "" : minorToDecimalString(Number(r.purchase_price_minor), currency)) },
+              ...(costs ? [{ header: "Purchase Price", accessorFn: (r: InventoryItemRow) => (r.purchase_price_minor == null ? "" : minorToDecimalString(Number(r.purchase_price_minor), currency)) }] : []),
               ...(showStock ? [
                 { header: "On Hand", accessorFn: (r: InventoryItemRow) => formatQuantityMicros(Number(r.quantity_micros)) },
-                { header: "Valuation", accessorFn: (r: InventoryItemRow) => minorToDecimalString(Number(r.value_minor || 0), currency) },
+                ...(costs ? [{ header: "Valuation", accessorFn: (r: InventoryItemRow) => minorToDecimalString(Number(r.value_minor || 0), currency) }] : []),
               ] : []),
               { header: "Status", accessorFn: (r: InventoryItemRow) => (r.is_active ? "Active" : "Inactive") },
             ]}
@@ -251,7 +253,7 @@ export function InventoryItemTable({
             itemLabel="items"
             metrics={[
               { label: "Active", value: String(activeCount), tone: "success" },
-              ...(showStock ? [{ label: "Total value", value: formatMoney(totalValue, currency), tone: "primary" as const }] : []),
+              ...(showStock && costs ? [{ label: "Total value", value: formatMoney(totalValue, currency), tone: "primary" as const }] : []),
             ]}
           />
         )}

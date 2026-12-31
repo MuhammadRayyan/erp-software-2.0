@@ -1,3 +1,7 @@
+import { isPriceRequest } from "@/modules/purchase-quotes/price-request";
+import { documentTitle, isDraftNumber, shownNumber } from "@/lib/document-name";
+import { hasActionPermission } from "@/core/permissions/permissions";
+import { scopeOfOtherMoney } from "@/modules/banking/other-money-rights";
 import { sellerTrnOn } from "@/modules/shared/document-party-snapshot";
 import { canPrint, canonicalDocumentType, isPurchase, type DocumentCapability } from "./document-capabilities";
 import { paidPart } from "@/modules/settlement/closed-rest";
@@ -33,6 +37,7 @@ import { getSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
 import { getGoodsReceipt } from "@/modules/inventory/goods-receipt-service";
 import { getDeliveryNote } from "@/modules/inventory/delivery-note-service";
+import { maySeeCosts } from "@/modules/inventory/item-costs";
 import { SUPPLIER_NOTE_NUMBER } from "@/modules/debit-notes/debit-note-input";
 import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { getReceipt } from "@/modules/receipts/receipt-service";
@@ -223,7 +228,10 @@ export function buildDocumentTemplateData(
   const formatDate = documentDates(getBusinessDb(businessId, userId).sqlite);
   let currency = baseCurrency;
   let title = "";
+  /** Our number, by which the file is saved. */
   let number = "";
+  /** What stands on the paper: the supplier's number on his papers. */
+  let printedNumber: string | undefined;
   let partyLabel = "BILL TO";
   let partyName = "";
   let partyAddress: string | undefined = undefined;
@@ -266,6 +274,8 @@ export function buildDocumentTemplateData(
   // A pro forma: the advance asked for, under the totals (or in their place), and the amount spelt out.
   let extraTotals: DocumentTemplateData["extraTotals"];
   let onlyExtraTotals = false;
+  /** This person may not see what goods were bought for: no amount leaves here, whatever the template or the document switches on. */
+  let costsHidden = false;
   let titleNote: string | undefined = undefined;
   let wordsMinor: number | null = null;
   // Unit codes for line units (unit_id on every document line table).
@@ -367,6 +377,12 @@ export function buildDocumentTemplateData(
   let customFields: { name: string; value: string }[] = [];
   // The customer's own numbers and our linked documents, printed under the dates.
   const references: NonNullable<DocumentTemplateData["references"]> = [];
+  /** A paper the supplier numbered: his number stands on top, ours below. */
+  const supplierPaper = (theirNumber: unknown) => {
+    if (typeof theirNumber !== "string" || !theirNumber.trim()) return;
+    printedNumber = theirNumber.trim();
+    addReference("Our no.", number);
+  };
   const addReference = (label: string, value: unknown, own = false) => {
     const text = typeof value === "string" ? value.trim() : "";
     if (text) references.push({ label, value: text, ...(own ? { own } : {}) });
@@ -440,8 +456,9 @@ export function buildDocumentTemplateData(
     supplyDateLabel = "Tax date";
     dueLabel = "Due date";
     dueValue = formatDate(record.invoice.dueDate);
-    // The supplier's numbers and our order, under the dates.
-    addReference("Supplier invoice no.", record.invoice.supplierInvoiceNumber);
+    // Our number and our order, under the dates.
+    printedNumber = purchaseDocumentName(record.invoice);
+    addReference("Our no.", ownPurchaseNumber(record.invoice));
     addReference("PO no.", record.order?.orderNumber);
     addReference("Reference", record.invoice.reference);
     foreignDetail = inBase({ rate: record.invoice.exchangeRateToBase, rateSource: { source: record.invoice.exchangeRateSource, date: formatDate(record.invoice.exchangeRateDate) }, baseTotalMinor: record.invoice.baseTotalMinor, baseTaxMinor: record.invoice.baseTotalMinor - record.invoice.baseSubtotalMinor });
@@ -619,7 +636,8 @@ export function buildDocumentTemplateData(
       dueLabel = "Valid until";
       dueValue = formatDate(proforma.expiryDate);
     }
-    addReference(sales ? "Your PO no." : "Supplier pro forma no.", proforma.reference);
+    if (sales) addReference("Your PO no.", proforma.reference);
+    else supplierPaper(proforma.reference);
     if (sales) addOwnReferences(record.links.quote?.number, record.links.order?.number);
     else {
       addReference("Our PO no.", record.links.order?.number);
@@ -678,9 +696,9 @@ export function buildDocumentTemplateData(
     const record = getPurchaseQuote(businessId, userId, documentId);
     if (!record) throw new Error("Purchase quote not found");
     currency = record.quote.currencyCode;
-    title = "PURCHASE QUOTE";
+    title = isPriceRequest(record.quote) ? "REQUEST FOR QUOTATION" : "PURCHASE QUOTE";
     number = record.quote.quoteNumber;
-    addReference("Supplier quote no.", record.quote.reference);
+    supplierPaper(record.quote.reference);
     docSubject = record.quote.subject || undefined;
     status = (record.quote as any).documentStatus;
     partyLabel = "SUPPLIER";
@@ -722,10 +740,11 @@ export function buildDocumentTemplateData(
     partyEmail = party?.email || undefined;
     partyPhone = party?.phone || undefined;
     dateLabel = formatDate(String(header.date));
-    addReference(sales ? "PO no." : "Delivery note no.", header.reference);
+    if (sales) addReference("PO no.", header.reference);
+    else supplierPaper(header.reference);
     if (sales) addOwnReferences(header.quote_number, header.order_number);
     else {
-      addReference("Quote no.", header.quote_number);
+      addReference("Quote no.", header.quote_name);
       addReference("PO no.", header.order_number);
     }
     // It can be on an invoice that is still a draft: a draft number is not printed.
@@ -737,9 +756,10 @@ export function buildDocumentTemplateData(
     ({ contentSections, termsSections } = printableDocumentSections({ contentSections: header.content_sections, termsSections: header.terms_sections }));
     taxMinor = 0;
     const lineFields = getLineCustomFieldPairsByLineId(businessId, userId, sales ? "delivery_note_line" : "goods_receipt_line", lines.map((line) => String(line.id)), { forPdf: true });
-    // Prices as typed on the lines (off on the PDF until ticked); never what the stock cost.
+    // Prices as typed on the lines (off on the PDF until ticked); never what the stock cost. Those of a goods receipt are purchase prices.
+    costsHidden = !sales && !maySeeCosts(businessId, userId);
     rows = lines.map((line) => {
-      const price = sales ? line.unit_price_minor : line.unit_cost_minor;
+      const price = sales ? line.unit_price_minor : costsHidden ? null : line.unit_cost_minor;
       const priceMinor = price == null ? null : Number(price);
       const amountMinor = priceMinor == null ? 0 : multiplyMoneyByQuantity(priceMinor, Number(line.quantity_micros));
       totalMinor += amountMinor;
@@ -871,7 +891,7 @@ export function buildDocumentTemplateData(
   } else if (documentType === "money-in" || documentType === "money-out") {
     const moneyIn = documentType === "money-in";
     const record = getBankTransaction(businessId, userId, documentId);
-    if (!record || record.transaction.type !== (moneyIn ? "money_in" : "money_out")) throw new Error("Bank transaction not found");
+    if (!record || record.transaction.type !== (moneyIn ? "money_in" : "money_out") || !hasActionPermission(businessId, userId, scopeOfOtherMoney(businessId, userId, documentId), "view")) throw new Error("Bank transaction not found");
     const { transaction } = record;
     currency = String(transaction.currency_code ?? baseCurrency);
     title = moneyIn ? "RECEIPT" : "PAYMENT";
@@ -1075,7 +1095,7 @@ export function buildDocumentTemplateData(
   const data: DocumentTemplateData = {
     ...company,
     invoiceTitle: title,
-    invoiceNumber: number,
+    invoiceNumber: printedNumber ?? shownNumber(number),
     customerLabel: partyLabel,
     customerName: partyName,
     customerAddress: partyAddress,
@@ -1107,6 +1127,7 @@ export function buildDocumentTemplateData(
         : {}),
     tax: formatMoney(taxMinor, currency),
     total: formatMoney(totalMinor, currency),
+    ...(costsHidden ? { subtotal: "", tax: "", total: "" } : {}),
     // Stock documents carry no amount to spell out.
     totalInWords: printable("amountInWords", true) ? amountInWords(wordsMinor ?? totalMinor, currency, getCurrencyMinorUnit(currency)) : undefined,
     extraTotals,
@@ -1131,7 +1152,7 @@ export function buildDocumentTemplateData(
 
   return {
     data,
-    filename: `${number}.pdf`,
+    filename: `${isDraftNumber(number) ? documentTitle(number, title.toLowerCase()) : number}.pdf`,
     number,
     currency,
     title,

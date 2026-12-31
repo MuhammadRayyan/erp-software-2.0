@@ -680,6 +680,8 @@ html[data-grabbing], html[data-grabbing] * { cursor: grabbing !important; user-s
   background: var(--surface-raised);
   padding: 16px 20px;
 }
+/* In a window the window is the card. */
+[role="dialog"] .form-section { border-width: 0 0 1px; border-radius: 0; background: none; padding: 0 0 20px; }
 
 input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"], button[role="combobox"][aria-invalid="true"] {
   border-color: var(--danger) !important;
@@ -843,10 +845,10 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
   .data-table tr { break-inside: avoid; }
 
   /* The filters of a report print as the period and what it is narrowed to. */
-  .report-filters label:has(input[type="date"]:is(:not([value]), [value=""]), button[data-value=""]) { display: none; }
+  .report-filters label:has(input[data-date]:is(:not([value]), [value=""]), button[data-value=""]) { display: none; }
   .report-filters button[role="combobox"][data-value] { display: flex !important; }
   .report-filters :is(input, button) { border: 0 !important; box-shadow: none !important; padding: 0 !important; background: transparent !important; }
-  .report-filters button svg, .report-filters input::-webkit-calendar-picker-indicator { display: none !important; }
+  .report-filters button svg { display: none !important; }
 
   main:has(.print-document-paper) :not(:has(.print-document-paper), .print-document-paper, .print-document-paper *) { display: none !important; }
   body:has(.print-document-paper), body:has(.print-document-paper) *:has(.print-document-paper) {

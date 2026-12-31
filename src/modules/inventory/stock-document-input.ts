@@ -31,4 +31,3 @@ export const stockDocumentLineShape = {
 
 /** A line says what it is: an item, or a description. */
 export const lineNeedsText = (line: { itemId: string; description: string }) => Boolean(line.itemId || line.description);
-export const LINE_NEEDS_TEXT = { path: ["description"], message: "Enter a description" };

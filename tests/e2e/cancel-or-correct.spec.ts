@@ -47,14 +47,14 @@ async function services() {
 
 async function openDialog(page: Page) {
   await page.getByRole("button", { name: /^More/ }).first().click();
-  await page.getByRole("menuitem", { name: "Cancel or correct" }).click();
+  await page.getByRole("menuitem", { name: "Refund or cancel" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading")).toContainText(/Cancel or correct|corrected copy/);
+  await expect(dialog.getByRole("heading")).toContainText(/Refund or cancel|corrected copy/);
   await expect(dialog.getByLabel("Loading")).toHaveCount(0);
   return dialog;
 }
 
-test.describe("Cancel or correct", () => {
+test.describe("Refund or cancel", () => {
   test.beforeEach(async ({ page }) => { await openDemoBusiness(page); });
 
   test("an unpaid invoice asks whether the customer has it, and is voided when not", async ({ page }) => {
@@ -66,8 +66,10 @@ test.describe("Cancel or correct", () => {
     const question = dialog.getByRole("radiogroup", { name: "Does the customer have this invoice?" }).or(dialog.getByRole("group", { name: "Does the customer have this invoice?" }));
     await question.getByText("Yes", { exact: true }).click();
     await expect(dialog).toContainText("A credit note for the full AED 1,050.00 is issued today.");
+    await dialog.getByLabel("Reason").fill("");
     await dialog.getByRole("button", { name: "Issue credit note" }).click();
     await expect(dialog.getByText("Enter a reason.")).toBeVisible();
+    await dialog.getByLabel("Reason").fill("Job cancelled");
     await question.getByText("No", { exact: true }).click();
     await expect(dialog).toContainText("is voided");
     await dialog.getByRole("button", { name: "Void invoice" }).click();
@@ -86,8 +88,10 @@ test.describe("Cancel or correct", () => {
     await expect(dialog).toContainText("receipts or credit are applied to it");
     await expect(dialog.getByText("Does the customer have this invoice?")).toHaveCount(0);
     await shot(page, "cancel-paid");
+    await expect(dialog).toContainText("What about the AED 1,050.00?");
     await dialog.getByLabel("Reason").fill("Ordered twice");
-    await dialog.getByRole("button", { name: "Issue credit note" }).click();
+    await dialog.getByText("Leave it unused", { exact: true }).click();
+    await dialog.getByRole("button", { name: "Issue credit note", exact: true }).click();
     // One stays on the invoice; the credit note is a link there.
     await expect(page.getByText(/^Cancelled with credit note/)).toBeVisible();
     await expect(page.getByText(/unused/)).toBeVisible();
@@ -99,7 +103,7 @@ test.describe("Cancel or correct", () => {
     await page.goto(`${s.base}/sales/invoices/${id}`);
     await shot(page, "cancelled-invoice");
     await page.getByRole("button", { name: /^More/ }).first().click();
-    await expect(page.getByRole("menuitem", { name: "Cancel or correct" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Refund or cancel" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: /New (credit|delivery) note/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
     dialog = await openDialog(page);
@@ -114,13 +118,31 @@ test.describe("Cancel or correct", () => {
     await shot(page, "corrected-copy");
   });
 
+  test("goods that came back: the credit note and the money back in one step", async ({ page }) => {
+    const s = await services();
+    const id = s.invoice();
+    s.receipt(id);
+    await page.goto(`${s.base}/sales/invoices/${id}`);
+    const dialog = await openDialog(page);
+    await dialog.getByRole("radio", { name: "Goods came back" }).click();
+    const back = dialog.getByLabel(/^Came back: AC maintenance/);
+    await back.fill("2");
+    await expect(dialog).toContainText("Only 1 of AC maintenance can come back.");
+    await back.fill("0.5");
+    await expect(dialog).toContainText("What about the AED 525.00?");
+    await shot(page, "goods-back");
+    await dialog.getByRole("button", { name: "Issue credit note and refund AED 525.00" }).click();
+    await expect(page.getByText(/issued, AED 525\.00 refunded \(PAY-/)).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
   test("a paid bill is voided and its payment stays as credit", async ({ page }) => {
     const s = await services();
     const id = s.bill();
     s.payment(id);
     await page.goto(`${s.base}/purchases/invoices/${id}`);
     const dialog = await openDialog(page);
-    await expect(dialog).toContainText("AED 525.00 already applied to it stays as supplier credit.");
+    await expect(dialog).toContainText("What about the AED 525.00?");
     await shot(page, "cancel-paid-bill");
     await dialog.getByRole("button", { name: "Void purchase invoice" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -174,7 +196,7 @@ test.describe("Cancel or correct", () => {
     const number = s.cancelWithNote(id);
     await page.goto(`${s.base}/sales/invoices?q=${number}`);
     await page.getByRole("button", { name: `Actions for ${number}` }).click();
-    await expect(page.getByRole("menuitem", { name: "Cancel or correct" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Refund or cancel" })).toBeVisible();
     for (const name of ["Edit", "Email", "New credit note"]) await expect(page.getByRole("menuitem", { name, exact: true })).toHaveCount(0);
     await page.goto(`${s.base}/sales/invoices/${id}?composeEmail=1`);
     await expect(page.getByText(`${number} is cancelled with a credit note. Email the credit note instead.`)).toBeVisible();

@@ -53,7 +53,7 @@ test.describe("Partial invoicing of a sales order", () => {
     const inclusive = page.getByRole("checkbox", { name: "Prices include VAT" });
     if (await inclusive.isChecked()) await inclusive.click();
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SO-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
     await page.getByRole("button", { name: "Issue order" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
     const orderUrl = page.url().split("?")[0];
@@ -225,18 +225,17 @@ test.describe("Partial invoicing of a sales order", () => {
     await second.getByLabel("Invoice date").fill("2026-01-15");
     await convert(page, "Percentage", "30", "15000.00");
     await saveDraft(page);
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-INV-\d+$/);
-    const first = (await page.locator("h1.page-title").textContent())!.trim();
+    await expect(page.locator("h1.page-title")).toHaveText("Draft invoice");
 
     await saveDraft(second);
-    const told = second.getByText(`${first} was made from this order after you opened this form.`);
-    await expect(second.getByRole("link", { name: first })).toBeVisible();
+    const told = second.getByText(`A draft was made from this order after you opened this form.`);
+    await expect(second.getByRole("link", { name: "draft", exact: true })).toBeVisible();
     await second.getByRole("button", { name: "Fill in what is left" }).click();
     await expect(second.getByLabel("Line 1 unit price")).toHaveValue("35000.00");
-    await expect(second.getByLabel("Invoice date")).toHaveValue("2026-01-15");
+    await expect(second.getByLabel("Invoice date")).toHaveValue("15 Jan 2026");
     await expect(told).toHaveCount(0);
     await saveDraft(second);
-    await expect(second.locator("h1.page-title")).toHaveText(/^DRAFT-INV-\d+$/);
+    await expect(second.locator("h1.page-title")).toHaveText("Draft invoice");
     await second.close();
   });
 
@@ -261,7 +260,7 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(page).toHaveURL(/orderId=/);
     await expect(page.getByLabel("Line 1 description")).not.toHaveValue("");
     await expect(page.getByRole("textbox", { name: "Section title" }).first()).toHaveValue("Site access");
-    await expect(page.getByLabel("Invoice date")).toHaveValue("2026-01-15");
+    await expect(page.getByLabel("Invoice date")).toHaveValue("15 Jan 2026");
     await expect(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Second phase");
   });
 });

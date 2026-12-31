@@ -195,7 +195,7 @@ const OTHERS: Form[] = [
       await page.locator("#amount").fill("5");
       await page.locator("#reference").fill(mark);
     },
-    button: "Post refund",
+    button: "Post receipt",
     saved: "SELECT count(*) AS n FROM supplier_refunds WHERE reference = ?",
   },
   {
@@ -332,7 +332,7 @@ test("refund of a receipt: clicking until the dialog is gone posts one refund", 
   // Part of the receipt, so a second refund would not be refused for its amount.
   await dialog.getByLabel(/^Amount/).fill("5");
   await dialog.getByLabel("Reference").fill(mark);
-  await keepClicking(dialog.getByRole("button", { name: "Post refund", exact: true }));
+  await keepClicking(dialog.getByRole("button", { name: "Refund", exact: true }));
   await expect(dialog).toBeHidden();
   await page.waitForTimeout(SECOND_SAVE_MS);
   expect(count("SELECT count(*) AS n FROM customer_refunds WHERE reference = ?", mark)).toBe(1);

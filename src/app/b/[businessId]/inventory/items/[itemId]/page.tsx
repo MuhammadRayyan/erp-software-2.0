@@ -1,3 +1,4 @@
+import { shownNumber } from "@/lib/document-name";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
@@ -39,7 +40,7 @@ function DocumentsTable({ businessId, path, headings, rows, inStock }: {
         <tbody>
           {rows.map((row) => (
             <tr key={row.lineId}>
-              <td><Link href={`/b/${businessId}/${path}/${row.id}`} className="tabular font-medium text-primary hover:underline">{row.number}</Link></td>
+              <td><Link href={`/b/${businessId}/${path}/${row.id}`} className="tabular font-medium text-primary hover:underline">{shownNumber(row.number)}</Link></td>
               <td>{row.party}</td>
               <td><StatusBadge status={row.status} /></td>
               <td className="money text-right">{formatQuantityMicros(row.quantityMicros)}</td>
@@ -58,7 +59,7 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
   const { user, access } = await requireModule(businessId, "inventory");
   const record = getInventoryItem(businessId, user.id, itemId);
   if (!record) notFound();
-  const { item, inStock } = record;
+  const { item, inStock, showsCosts } = record;
   const { currency } = access.business;
   const unit = String(item.unit_name);
   const price = (minor: unknown) => (minor == null ? "Not set" : formatMoney(Number(minor), currency));
@@ -67,13 +68,15 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
   const hasTransfers = record.movements.some((movement) => movement.source_type === STOCK_TRANSFER_SOURCE);
   const cards = [
     { label: "Sales price", value: price(item.sales_price_minor) },
-    { label: "Purchase price", value: price(item.purchase_price_minor) },
+    ...(showsCosts ? [{ label: "Purchase price", value: price(item.purchase_price_minor) }] : []),
     ...(inStock ? [
       { label: "On hand", value: `${formatQuantityMicros(record.quantityMicros)} ${unit}` },
       { label: "To receive", value: `${formatQuantityMicros(record.toReceiveMicros)} ${unit}` },
       { label: "To deliver", value: `${formatQuantityMicros(record.toDeliverMicros)} ${unit}` },
-      { label: "Average cost", value: formatUnitCostMicros(record.averageUnitCostMicros, currency) },
-      { label: "Inventory value", value: formatMoney(record.valueMinor, currency) },
+      ...(showsCosts ? [
+        { label: "Average cost", value: formatUnitCostMicros(record.averageUnitCostMicros, currency) },
+        { label: "Inventory value", value: formatMoney(record.valueMinor, currency) },
+      ] : []),
     ] : []),
   ];
 
@@ -121,14 +124,16 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
             <h2 className="text-sm font-semibold">Stock by location</h2>
             <div className="mt-3 overflow-x-auto rounded-md border border-border">
               <table className="data-table min-w-table-md">
-                <thead><tr><th>Location</th><th className="text-right!">Quantity</th><th className="text-right!">Average cost</th><th className="text-right!">Value</th><th className="w-12"><span className="sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th>Location</th><th className="text-right!">Quantity</th>{showsCosts && <><th className="text-right!">Average cost</th><th className="text-right!">Value</th></>}<th className="w-12"><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                   {record.locations.map((row) => (
                     <tr key={row.id}>
                       <td><Link href={`/b/${businessId}/inventory/locations/${row.id}`} className="font-medium text-primary hover:underline">{row.code} · {row.name}</Link></td>
                       <td className="money text-right">{formatQuantityMicros(row.quantity_micros)} {unit}</td>
-                      <td className="money text-right">{formatUnitCostMicros(row.average_unit_cost_micros, currency)}</td>
-                      <td className="money text-right">{formatMoney(row.value_minor, currency)}</td>
+                      {showsCosts && <>
+                        <td className="money text-right">{formatUnitCostMicros(row.average_unit_cost_micros, currency)}</td>
+                        <td className="money text-right">{formatMoney(row.value_minor, currency)}</td>
+                      </>}
                       <td><StockAtLocationActions businessId={businessId} item={transferItem} locations={transferLocations} locationId={row.id} /></td>
                     </tr>
                   ))}
@@ -143,7 +148,7 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
             {record.movements.length ? (
               <div className="mt-3 overflow-x-auto rounded-md border border-border">
                 <table className="data-table min-w-table-lg">
-                  <thead><tr><th>Date</th><th>Type</th>{record.usesLocations && <th>Location</th>}<th>Reference</th><th className="text-right!">Quantity</th><th className="text-right!">Unit value</th><th className="text-right!">Value</th>{hasTransfers && <th className="w-12"><span className="sr-only">Actions</span></th>}</tr></thead>
+                  <thead><tr><th>Date</th><th>Type</th>{record.usesLocations && <th>Location</th>}<th>Reference</th><th className="text-right!">Quantity</th>{showsCosts && <><th className="text-right!">Unit value</th><th className="text-right!">Value</th></>}{hasTransfers && <th className="w-12"><span className="sr-only">Actions</span></th>}</tr></thead>
                   <tbody>
                     {record.movements.map((movement) => (
                       <tr key={String(movement.id)}>
@@ -152,8 +157,10 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
                         {record.usesLocations && <td>{String(movement.location_code)}</td>}
                         <td className="text-muted-foreground">{String(movement.description ?? "—")}</td>
                         <td className={`money col-nowrap text-right ${Number(movement.quantity_delta_micros) < 0 ? "text-danger" : ""}`}>{formatQuantityMicros(Number(movement.quantity_delta_micros))} {unit}</td>
-                        <td className="money text-right">{formatUnitCostMicros(Number(movement.unit_cost_micros), currency)}</td>
-                        <td className="money text-right">{formatMoney(Number(movement.value_delta_minor), currency)}</td>
+                        {showsCosts && <>
+                          <td className="money text-right">{formatUnitCostMicros(Number(movement.unit_cost_micros), currency)}</td>
+                          <td className="money text-right">{formatMoney(Number(movement.value_delta_minor), currency)}</td>
+                        </>}
                         {hasTransfers && <td>{movement.source_type === STOCK_TRANSFER_SOURCE && <DeleteStockTransferButton businessId={businessId} transferId={String(movement.source_id)} description={String(movement.description ?? "")} />}</td>}
                       </tr>
                     ))}

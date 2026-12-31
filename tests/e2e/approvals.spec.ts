@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { selectComboboxOption } from "./helpers/combobox";
-import { saveDraftThen } from "./helpers/document-actions";
+import { saveDraftThen, showLineColumn } from "./helpers/document-actions";
 import { login } from "./helpers/session";
 import config from "../../playwright.config";
 import { browserServerTmpDir } from "./browser-data-dir";
@@ -88,6 +88,7 @@ test.describe("switched off", () => {
     await page.getByLabel("Line 1 description", { exact: true }).fill("Posted without anyone else");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("120.00");
+    await showLineColumn(page, "Account");
     await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
     await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
@@ -157,6 +158,7 @@ test.describe("switched on", () => {
     await expect(approvalSelect).toHaveAttribute("data-value", "rules");
     await selectComboboxOption(page, approvalSelect, "always");
     await page.getByRole("tab", { name: "Permissions", exact: true }).click();
+    await page.getByText("Detailed rights", { exact: true }).click();
     await page.getByRole("checkbox", { name: "Purchases: Full access", exact: true }).check();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect(page.getByText(/Saved .* access/i)).toBeVisible();
@@ -174,6 +176,7 @@ test.describe("switched on", () => {
     await page.getByLabel("Line 1 description", { exact: true }).fill("Maker Approval E2E Service");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("750.00");
+    await showLineColumn(page, "Account");
     await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
     await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
@@ -240,6 +243,7 @@ test.describe("switched on", () => {
     await page.getByLabel("Line 1 description", { exact: true }).fill("Reject-Resubmit E2E Service");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("250.00");
+    await showLineColumn(page, "Account");
     await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
     await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
@@ -279,6 +283,7 @@ test.describe("switched on", () => {
     await page.getByLabel("Line 1 description", { exact: true }).fill("Batch Approval Draft Line");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("150.00");
+    await showLineColumn(page, "Account");
     await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
     await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
@@ -302,7 +307,8 @@ test.describe("switched on", () => {
     // 8. Purchase invoice batch submit from list table when Maker requiresApproval=true shows "Submitted 1 draft purchase invoice for approval"
     await page.goto(`/b/${f.businessId}/purchases/invoices/new`);
     await page.waitForLoadState("networkidle");
-    await page.getByLabel(/^Supplier invoice no\./).fill(`SUP-BATCH-${Date.now()}`);
+    const batchBillNum = `SUP-BATCH-${Date.now()}`;
+    await page.getByLabel(/^Supplier invoice no\./).fill(batchBillNum);
     await page.getByLabel("Line 1 description", { exact: true }).fill("Batch Approval Bill Line");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("180.00");
@@ -312,7 +318,6 @@ test.describe("switched on", () => {
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(/\/purchases\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
     const batchBillId = new URL(page.url()).pathname.split("/").pop()!;
-    const batchBillNum = query<{ internal_number: string }>("SELECT internal_number FROM purchase_invoices WHERE id = ?", batchBillId).internal_number;
 
     await page.goto(`/b/${f.businessId}/purchases/invoices`);
     const billRow = page.locator("table.data-table tbody tr", { hasText: batchBillNum });

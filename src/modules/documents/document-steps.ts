@@ -1,10 +1,10 @@
 import type { ComponentType } from "react";
 import {
-  Ban, CheckCircle2, CircleDollarSign, Copy, Download, FileClock, FileEdit, FileMinus2, GitBranch, History, Mail,
+  Ban, CheckCircle2, CircleDollarSign, Copy, Download, FileClock, FileEdit, GitBranch, History, Mail,
   PackageCheck, ReceiptText, RotateCcw, Send, ShoppingCart, ThumbsDown, Trash2, Truck,
 } from "lucide-react";
 import type { ActionKey, PermissionScope } from "@/core/permissions/module-access";
-import { CANCEL_OR_CORRECT, MARK_AS_COMPLETED, NO_LONGER_COUNTS, VOID } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL, MARK_AS_COMPLETED, NO_LONGER_COUNTS, VOID } from "@/lib/undo-words";
 import { deleteDraftBankTransactionAction, postDraftBankTransactionAction } from "@/modules/banking/actions";
 import { deletePostedDocumentAction } from "@/modules/history/actions";
 import { DELETE_POSTED_TEXT, type DeletableType } from "@/modules/history/deletable";
@@ -48,7 +48,7 @@ import {
  */
 export type DocumentKind =
   | "sales-quote" | "sales-order" | "sales-proforma" | "sales-invoice" | "sales-credit-note" | "delivery-note"
-  | "purchase-quote" | "purchase-order" | "purchase-proforma" | "purchase-invoice" | "debit-note" | "goods-receipt" | "stock-adjustment"
+  | "purchase-quote" | "price-request" | "purchase-order" | "purchase-proforma" | "purchase-invoice" | "debit-note" | "goods-receipt" | "stock-adjustment"
   | "sales-receipt" | "supplier-payment" | "customer-refund" | "supplier-refund" | "money-in" | "money-out";
 
 /** What is made from a document (`convertTo`), in the order it is offered. */
@@ -57,7 +57,7 @@ export const CONVERSIONS = ["order", "invoice", "proforma", "deliver"] as const;
 /** In the order they stand in a menu: Edit and what sends the paper out, what is made from it, what ends it. */
 const ORDER = [
   ["edit", "issue", "pay", "email", "pdf"],
-  ["order", "invoice", "proforma", "deliver", "note", "revise", "duplicate"],
+  ["order", "invoice", "proforma", "deliver", "revise", "duplicate"],
   ["accept", "complete", "decline", "current", "reopen", "correct", "cancel", "void", "deleteDraft", "delete"],
 ] as const;
 export type StepName = (typeof ORDER)[number][number];
@@ -84,7 +84,7 @@ export type Step = {
 };
 
 type Steps = Partial<Record<StepName, Step>>;
-type Kind = { path: string; module: PermissionScope; steps: Steps; offers: Record<string, readonly StepName[]> };
+type Kind = { /** The document it prints as, when that is not its own name. */ paper?: DocumentKind; path: string; module: PermissionScope; steps: Steps; offers: Record<string, readonly StepName[]> };
 
 const edit: Step = { label: "Edit", icon: FileEdit, permission: "edit" };
 const email: Step = { label: "Email", icon: Mail, permission: "export" };
@@ -112,7 +112,7 @@ const order = (path: string): Step => ({ label: convertTo("order"), icon: Shoppi
 /** `key`: how the form is told what it is made from. */
 const salesInvoice = (key: string): Step => ({ label: convertTo("invoice"), icon: ReceiptText, permission: "create", module: "sales", form: (id) => `/sales/invoices/new?${key}=${id}` });
 const purchaseInvoice = (key: string): Step => ({ label: convertTo("purchase invoice"), icon: ReceiptText, permission: "create", module: "purchases", form: (id) => `/purchases/invoices/new?${key}=${id}` });
-const correct: Step = { label: CANCEL_OR_CORRECT, icon: Ban, permission: "view" };
+const correct: Step = { label: REFUND_OR_CANCEL, icon: Ban, permission: "view" };
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const quoteOffers = (more: readonly StepName[]) => ({
@@ -131,6 +131,15 @@ const orderOffers = (open: string, done: string) => ({
   superseded: ["email", "pdf", "duplicate", "current"],
   cancelled: ["pdf", "duplicate", "reopen", "delete"],
 } satisfies Record<string, readonly StepName[]>);
+const purchaseQuoteSteps: Steps = {
+  edit, pdf,
+  order: order("purchases"),
+  deliver: receive("quoteId"), proforma: supplierProforma("quoteId"),
+  revise: revise(createPurchaseQuoteRevisionAction, "/purchases/quotes", "quoteId"), duplicate: duplicate(duplicatePurchaseQuoteAction),
+  accept: accept("purchase quote", closePurchaseQuoteAction), decline: decline("purchase quote", declinePurchaseQuoteAction), current: current(makePurchaseQuoteRevisionCurrentAction),
+  reopen: reopen("purchase quote", reopenPurchaseQuoteAction), cancel: cancel("Cancel quote", "purchase quote", cancelPurchaseQuoteAction),
+  deleteDraft: deleteDraft("purchase quote", deletePurchaseQuoteAction), delete: remove("purchase quote", deletePurchaseQuoteAction, true),
+};
 const PROFORMA_OFFERS = {
   draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"],
   sent: ["edit", "email", "pdf", "invoice", "duplicate", "cancel"],
@@ -162,18 +171,31 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
       deleteDraft: deleteDraft("sales quote", deleteSalesQuoteAction), delete: remove("sales quote", deleteSalesQuoteAction, true),
     },
   },
+  /** The offer a supplier made: his paper, so it is recorded and never sent. */
   "purchase-quote": {
-    path: "/purchases/quotes", module: "purchases", offers: quoteOffers([]),
-    steps: {
-      edit, email, pdf,
-      issue: issue("Issue quote", "Purchase quote issued", issuePurchaseQuoteAction),
-      order: order("purchases"),
-      deliver: receive("quoteId"), proforma: supplierProforma("quoteId"),
-      revise: revise(createPurchaseQuoteRevisionAction, "/purchases/quotes", "quoteId"), duplicate: duplicate(duplicatePurchaseQuoteAction),
-      accept: accept("purchase quote", closePurchaseQuoteAction), decline: decline("purchase quote", declinePurchaseQuoteAction), current: current(makePurchaseQuoteRevisionCurrentAction),
-      reopen: reopen("purchase quote", reopenPurchaseQuoteAction), cancel: cancel("Cancel quote", "purchase quote", cancelPurchaseQuoteAction),
-      deleteDraft: deleteDraft("purchase quote", deletePurchaseQuoteAction), delete: remove("purchase quote", deletePurchaseQuoteAction, true),
+    path: "/purchases/quotes", module: "purchases",
+    offers: {
+      draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"],
+      sent: ["edit", "pdf", "order", "deliver", "proforma", "duplicate", "accept", "decline", "cancel"],
+      accepted: ["edit", "pdf", "order", "deliver", "proforma", "duplicate", "reopen"],
+      rejected: ["pdf", "duplicate", "reopen"],
+      superseded: ["pdf", "duplicate", "current"],
+      cancelled: ["pdf", "duplicate", "reopen", "delete"],
     },
+    steps: { ...purchaseQuoteSteps, issue: issue("Record quote", "Purchase quote recorded", issuePurchaseQuoteAction) },
+  },
+  /** A purchase quote without prices (price-request.ts): it goes out, and nothing is made from it before he answers. */
+  "price-request": {
+    paper: "purchase-quote", path: "/purchases/quotes", module: "purchases",
+    offers: {
+      draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"],
+      sent: ["edit", "email", "pdf", "revise", "duplicate", "decline", "cancel"],
+      accepted: ["edit", "email", "pdf", "duplicate", "reopen"],
+      rejected: ["pdf", "duplicate", "reopen"],
+      superseded: ["pdf", "duplicate", "current"],
+      cancelled: ["pdf", "duplicate", "reopen", "delete"],
+    },
+    steps: { ...purchaseQuoteSteps, email, issue: issue("Issue request", "Request for prices issued", issuePurchaseQuoteAction) },
   },
   "sales-order": {
     path: "/sales/orders", module: "sales", offers: orderOffers("active", "completed"),
@@ -210,9 +232,9 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
     },
   },
   "purchase-proforma": {
-    path: "/purchases/proformas", module: "purchases", offers: PROFORMA_OFFERS,
+    path: "/purchases/proformas", module: "purchases", offers: { ...PROFORMA_OFFERS, sent: ["edit", "pdf", "invoice", "duplicate", "cancel"] },
     steps: {
-      edit, email, pdf,
+      edit, pdf,
       issue: issue("Record pro forma", "Supplier pro forma recorded", issuePurchaseProformaAction),
       invoice: purchaseInvoice("proformaId"), duplicate: duplicate(duplicatePurchaseProformaAction),
       reopen: reopen("supplier pro forma", reopenPurchaseProformaAction), cancel: cancel("Cancel pro forma", "supplier pro forma", cancelPurchaseProformaAction),
@@ -221,23 +243,21 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
   },
   "sales-invoice": {
     path: "/sales/invoices", module: "sales",
-    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "email", "pdf", "note", "duplicate", "correct"], void: ["pdf", "duplicate"] },
+    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "email", "pdf", "duplicate", "correct"], void: ["pdf", "duplicate"] },
     steps: {
       edit, email, pdf, correct,
       issue: post("invoice", (businessId, id, submit) => postInvoiceAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }),
       pay: { label: "Record receipt", icon: CircleDollarSign, permission: "create" },
-      note: { label: "New credit note", icon: FileMinus2, permission: "create", form: (id) => `/sales/credit-notes/new?invoiceId=${id}` },
       duplicate: duplicate(duplicateInvoiceAction), deleteDraft: deleteDraft("invoice", deleteInvoiceAction),
     },
   },
   "purchase-invoice": {
     path: "/purchases/invoices", module: "purchases",
-    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "pdf", "note", "duplicate", "correct"], void: ["pdf", "duplicate"] },
+    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "pdf", "duplicate", "correct"], void: ["pdf", "duplicate"] },
     steps: {
       edit, pdf, correct,
       issue: post("purchase invoice", (businessId, id, submit) => postPurchaseInvoiceAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }),
       pay: { label: "Record payment", icon: CircleDollarSign, permission: "create" },
-      note: { label: "New debit note", icon: FileMinus2, permission: "create", form: (id) => `/purchases/debit-notes/new?invoiceId=${id}` },
       duplicate: duplicate(duplicatePurchaseInvoiceAction), deleteDraft: deleteDraft("purchase invoice", deletePurchaseInvoiceAction),
     },
   },

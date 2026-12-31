@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import { goodsMicrosSql, goodsTogether, namesAllPiecesSql } from "@/modules/documents/line-part";
 import { FieldInputError } from "@/lib/action-result";
 import { ITEM_PURCHASE_ACCOUNT_SQL } from "@/modules/accounting/services/document-line-calculator";
@@ -138,7 +138,7 @@ export function notStockedNotice(sqlite: Sqlite, receiptId: string): string | nu
       WHERE gr.id = ? AND gr.document_status = 'posted' AND gr.updates_stock = 1 ORDER BY grl.position`).all(receiptId) as { name: string; bill: string }[];
   if (!rows.length) return null;
   const names = [...new Set(rows.map((row) => row.name))].join(", ");
-  return `${names} didn't go into stock, because purchase invoice ${rows[0].bill} has it as a cost. To stock it, void this goods receipt, use ${CANCEL_OR_CORRECT} on that invoice and receive the copy.`;
+  return `${names} didn't go into stock, because purchase invoice ${rows[0].bill} has it as a cost. To stock it, void this goods receipt, use ${REFUND_OR_CANCEL} on that invoice and receive the copy.`;
 }
 
 /** Goods on posted bills that no receipt brought yet, on the bill, its order or what it was made from: their cost waits on the inventory account. */

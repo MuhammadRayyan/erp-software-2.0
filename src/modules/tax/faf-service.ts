@@ -7,6 +7,8 @@ import { formatCsv } from "@/lib/csv-utils";
 import { validateUaeTrn, type TrnValidationResult } from "./trn-validation";
 import { emirateLabels, type Emirate } from "./uae-vat-config";
 import { getBusinessTodayIso } from "@/core/format";
+import { addMinor } from "@/modules/accounting/calculations/money";
+import { maySeePay, onePayrollRow, PAYROLL_DAY, PAYROLL_DAY_WORDS } from "@/modules/accounting/services/payroll-privacy";
 
 export interface FafAuditOptions {
   periodId?: string;
@@ -99,7 +101,7 @@ export function generateFtaAuditFile(
   userId: string,
   options: FafAuditOptions = {},
 ): FafAuditReport {
-  assertMutationPermission(businessId, userId, "reports", "export");
+  assertMutationPermission(businessId, userId, "financials", "export");
   const { sqlite } = getBusinessDb(businessId, userId);
   const sysAccess = getBusinessForUser(businessId, userId);
   const profile = getBusinessProfile(businessId, userId);
@@ -211,7 +213,7 @@ export function generateFtaAuditFile(
   }
 
   // GL Data within period
-  const glRows = sqlite
+  const glEntries = sqlite
     .prepare(`
       SELECT
         je.date AS transaction_date,
@@ -245,6 +247,13 @@ export function generateFtaAuditFile(
     debit_minor: number;
     credit_minor: number;
   }[];
+
+  // Whoever may not see what each person earns gives the auditor one line of payroll for each day and account.
+  const glRows = maySeePay(businessId, userId) ? glEntries
+    : onePayrollRow(glEntries, (row) => ({ sourceType: row.source_type, key: `${row.transaction_date}:${row.account_code}` }), (rows) => ({
+        ...rows[0], description: PAYROLL_DAY_WORDS, party_name: "", transaction_id: `${PAYROLL_DAY}-${rows[0].transaction_date}`, source_document_id: "", source_type: PAYROLL_DAY,
+        debit_minor: addMinor(rows.map((row) => row.debit_minor)), credit_minor: addMinor(rows.map((row) => row.credit_minor)),
+      }));
 
   let glDebitMinor = 0;
   let glCreditMinor = 0;
