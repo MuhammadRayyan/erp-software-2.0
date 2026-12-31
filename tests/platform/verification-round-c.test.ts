@@ -23,8 +23,6 @@ const invoices = await import("../../src/modules/sales-invoices/invoice-service"
 const creditNotes = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const debitNotes = await import("../../src/modules/debit-notes/debit-note-service");
-const salesQuotes = await import("../../src/modules/sales-quotes/quote-service");
-const SalesQuoteActions = await import("../../src/modules/sales-quotes/actions");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
 const { getPartyCreditOverview } = await import("../../src/modules/settlement/party-credit-service");
 const { saveInventoryItem } = await import("../../src/modules/inventory/inventory-item-service");
@@ -281,25 +279,6 @@ test("a debit note on a bill rounds VAT as the bill did", () => {
   sqlite.prepare("UPDATE purchase_invoice_lines SET tax_amount_minor = 0, gross_amount_minor = 8 WHERE purchase_invoice_id = ?").run(billId);
   const noteId = debitNotes.saveDebitNote(businessId, userId, { supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED", lines: [line, line, line] } as never, "post");
   assert.deepEqual(sqlite.prepare("SELECT total_minor, calculation_version FROM debit_notes WHERE id = ?").get(noteId), { total_minor: 24, calculation_version: 1 });
-});
-
-// ---------------------------------------------------------------- sales quote → order
-
-test("sales quote → order keeps sections and notes from before sections, as purchase quote → order does", async () => {
-  const customerId = createCustomer(businessId, userId, { name: "Quote Notes Customer LLC", isActive: true } as never) as unknown as string;
-  const termsSections = [{ id: "t1", title: "Payment", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "50% upfront" }] }] } }];
-  const quoteId = id(salesQuotes.saveSalesQuote(businessId, userId, {
-    customerId, date: today, currencyCode: "AED", subject: "Office fit-out", termsSections,
-    lines: [{ description: "Fit-out", quantity: "1", unitPrice: "100.00", taxCodeId: VAT5 }],
-  } as never, "issue"));
-  // A quote saved before sections (v60) still has its notes.
-  sqlite.prepare("UPDATE sales_quotes SET notes = 'Deliver after 5pm' WHERE id = ?").run(quoteId);
-  const result = await asAdmin(() => SalesQuoteActions.convertSalesQuoteToOrderAction(businessId, quoteId));
-  assert.equal(result.error, undefined);
-  const order = sqlite.prepare("SELECT notes, subject, terms_sections FROM sales_orders WHERE id = ?").get(result.orderId) as { notes: string; subject: string; terms_sections: string };
-  assert.equal(order.notes, "Deliver after 5pm");
-  assert.equal(order.subject, "Office fit-out");
-  assert.match(order.terms_sections, /50% upfront/);
 });
 
 // ---------------------------------------------------------------- refund banks

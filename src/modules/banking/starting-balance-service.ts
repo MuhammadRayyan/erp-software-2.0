@@ -26,18 +26,32 @@ export function readStartingBalance(sqlite: Database.Database, ledgerId: string 
   return {
     ...empty,
     amount: minorToDecimalString(amountMinor, currency.code, currency.minorUnit),
-    rate: currency.isBase || !amountMinor ? "" : new Decimal(baseMinor).div(new Decimal(10).pow(currency.baseMinorUnit)).div(new Decimal(amountMinor).div(new Decimal(10).pow(currency.minorUnit))).toDecimalPlaces(6).toString(),
+    rate: currency.isBase || !amountMinor ? "" : shortestRate(Math.abs(amountMinor), Math.abs(baseMinor), currency),
   };
+}
+
+/** Only the two amounts are kept, not the rate: the shortest one that gives the same amount is the one that was typed, or as good. */
+function shortestRate(amountMinor: number, baseMinor: number, currency: { minorUnit: number; baseMinorUnit: number }) {
+  const exact = new Decimal(baseMinor).div(new Decimal(10).pow(currency.baseMinorUnit)).div(new Decimal(amountMinor).div(new Decimal(10).pow(currency.minorUnit)));
+  for (let decimals = 0; decimals < 12; decimals++) {
+    const rate = exact.toDecimalPlaces(decimals);
+    if (rate.gt(0) && convertToBase(amountMinor, currency.minorUnit, currency.baseMinorUnit, rate.toFixed()) === baseMinor) return rate.toFixed();
+  }
+  return exact.toDecimalPlaces(12).toFixed();
 }
 
 /** For the account's form: nothing for a person who may not change opening balances. */
 export function getStartingBalanceForForm(businessId: string, userId: string, ledgerId: string | null) {
   if (!hasActionPermission(businessId, userId, "settings", "edit") || !hasActionPermission(businessId, userId, "accounting", "post")) return null;
   const { dayIsShared, ...startingBalance } = readStartingBalance(getBusinessDb(businessId, userId).sqlite, ledgerId);
-  return { startingBalance, dayIsShared };
+  return { startingBalance: { ...startingBalance, opened: startingBalance }, dayIsShared };
 }
 
-/** Puts it into the opening entry, beside what other accounts have there; nothing happens when it is as it was. */
+/**
+ * Puts it into the opening entry, beside what other accounts have there.
+ * Nothing happens when it wasn't changed in the form, and it is refused when
+ * somebody else changed it since the form opened.
+ */
 export function saveStartingBalance(businessId: string, userId: string, ledgerId: string, input: StartingBalanceInput) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const currency = ledgerBankCurrency(sqlite, ledgerId);
@@ -51,6 +65,14 @@ export function saveStartingBalance(businessId: string, userId: string, ledgerId
   const before = readStartingBalance(sqlite, ledgerId);
   const amountMinor = minorOf(input.amount);
   const beforeMinor = minorOf(before.amount);
+  const { opened } = input;
+  if (opened) {
+    const openedMinor = minorOf(opened.amount);
+    if (amountMinor === openedMinor && input.rate.trim() === opened.rate && (input.date === opened.date || !amountMinor)) return;
+    if (beforeMinor !== openedMinor || before.rate !== opened.rate || (beforeMinor && before.date !== opened.date)) {
+      throw new Error("The starting balance was changed after you opened this form. Open the account again to change it.");
+    }
+  }
   if (!amountMinor && !beforeMinor) return;
   const rate = currency.isBase ? "1" : input.rate.trim();
   if (amountMinor === beforeMinor && input.date === before.date && (currency.isBase || rate === before.rate)) return;

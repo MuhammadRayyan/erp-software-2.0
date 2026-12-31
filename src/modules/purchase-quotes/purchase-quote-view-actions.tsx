@@ -1,7 +1,5 @@
 "use client";
 
-import { useActionPermission } from "@/components/permissions-provider";
-import { NewOrderFromQuote } from "@/components/documents/new-order-from-quote";
 import { TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import type { PurchaseQuoteStatus } from "./purchase-quote-service";
@@ -17,8 +15,6 @@ export function PurchaseQuoteViewActions({
   /** Its revisions, the way back and the goods received on it. */
   state: TradeDocumentState;
 }) {
-  const canCreate = useActionPermission("create");
-  const inForce = documentStatus === "sent" || documentStatus === "accepted";
   const delivered = state.delivered.map((receipt) => receipt.number);
   return (
     <TradeDocumentViewActions
@@ -29,7 +25,6 @@ export function PurchaseQuoteViewActions({
       status={documentStatus}
       emailDefaults={emailDefaults}
       without={[
-        hasOrders && "order",
         // Once something beyond a draft is made from it, changes are made there.
         !state.revisable && "revise", !state.reopen && "reopen", Boolean(state.draftRevision) && "deliver",
       ]}
@@ -37,8 +32,8 @@ export function PurchaseQuoteViewActions({
       also={[state.heldByDeliveries && "cancel"]}
       cancelText={delivered.length ? `${andList(delivered)} ${delivered.length === 1 ? "was" : "were"} received on this quote.` : undefined}
       reopenPermission={documentStatus === "cancelled" && state.reopen === "issued" ? "approve" : "edit"}
-      // A further order for the quote (another delivery or batch): starts as a new order filled from it.
-      menuItems={inForce && hasOrders && canCreate ? <NewOrderFromQuote href={`/b/${businessId}/purchases/orders/new?quoteId=${quoteId}`} /> : undefined}
+      // A further order for the quote (another delivery or batch) stands under More.
+      convertNext={!hasOrders}
     />
   );
 }

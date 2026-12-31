@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch, type Control, type FieldErrors, type UseFormGetValues, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
+import { useFillFrom } from "@/hooks/use-fill-from";
 import type { z } from "zod";
 import { ALREADY_MADE, AlreadyMade, type NamedDocument } from "@/components/documents/already-made";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
@@ -90,7 +91,7 @@ export type TradeDocumentItem = {
 export type TradeDocumentSourceQuote = { id: string; quoteNumber: string; date?: string; partyId: string } & QuoteUse;
 
 /** What is already made from a quote: its orders, and what it invoiced, asked for or delivered without one. */
-export type QuoteUse = { orders?: (NamedDocument & { id: string })[]; withoutOrder?: NamedDocument[] };
+export type QuoteUse = { orders?: (NamedDocument & { id: string })[]; withoutOrder?: (NamedDocument & { /** The quote's only order takes it along when it is issued. */ goesAlong: boolean })[] };
 
 export type TradeDocumentSaveIntent = "draft" | "issue";
 
@@ -105,6 +106,8 @@ export type TradeDocumentFormSlot = {
   taxCodes: TradeDocumentTaxCode[];
   currencyCode: string;
   minorUnit: number;
+  /** A chosen order or quote fills in a new form without typed lines (`useFillFrom`). */
+  fillFrom: ReturnType<typeof useFillFrom>;
 };
 
 export type RevisionState = Pick<TradeDocumentState, "revisable" | "revisionWaiting">;
@@ -206,6 +209,7 @@ export function TradeDocumentForm({
   }, { beside: extras.beside });
   const { register, control, handleSubmit, setError, setValue, getValues, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
+  const fillFrom = useFillFrom(form, initial, !documentId);
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
 
@@ -313,7 +317,7 @@ export function TradeDocumentForm({
   const listHref = `/b/${businessId}${config.basePath}`;
   const cancelHref = documentId ? `${listHref}/${documentId}` : listHref;
   const errorMessage = (name: string) => (errors[name]?.message as string | undefined) ?? undefined;
-  const slot: TradeDocumentFormSlot = { control, register, setValue, getValues, errors, partyId, taxCodes, currencyCode, minorUnit };
+  const slot: TradeDocumentFormSlot = { control, register, setValue, getValues, errors, partyId, taxCodes, currencyCode, minorUnit, fillFrom };
   const quoteField = config.sourceQuoteField;
   const expectedDateField = config.expectedDateField ?? "expectedDate";
 
@@ -379,8 +383,9 @@ export function TradeDocumentForm({
                       if (quote) {
                         if (!getValues(partyField)) setValue(partyField, quote.partyId);
                         // A purchase order's reference may carry the quote number; a sales order's is the customer's PO.
-                        if (config.direction === "purchases" && !getValues("reference")) setValue("reference", `Quote ${quote.quoteNumber}`);
+                        if (documentId && config.direction === "purchases" && !getValues("reference")) setValue("reference", `Quote ${quote.quoteNumber}`);
                       }
+                      fillFrom("quoteId", next);
                     }}
                     allowClear
                     clearLabel="No linked quote"
@@ -451,7 +456,8 @@ export function TradeDocumentForm({
           {linkedQuote && (
             <div className="space-y-1 empty:hidden md:col-span-3">
               {!documentId && <AlreadyMade documents={quoteOrders} rest={ALREADY_MADE.fromQuote} />}
-              <AlreadyMade documents={linkedQuote.withoutOrder ?? []} rest={ALREADY_MADE.notOnOrder} />
+              {!documentId && !quoteOrders.length && <AlreadyMade documents={(linkedQuote.withoutOrder ?? []).filter((made) => made.goesAlong)} rest={ALREADY_MADE.willBeOnOrder} className="text-sm text-muted-foreground" />}
+              <AlreadyMade documents={(linkedQuote.withoutOrder ?? []).filter((made) => !made.goesAlong || quoteOrders.length > 0)} rest={ALREADY_MADE.notOnOrder} />
             </div>
           )}
         </div>

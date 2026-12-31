@@ -302,14 +302,28 @@ function rebuildLaterInvoicesOfOrder(
     WHERE changed.id = ? AND changed.sales_order_id IS NOT NULL AND d.status IN ('NeedsData', 'Ready') AND d.attempt_count = 0
       AND NOT EXISTS (SELECT 1 FROM einvoice_submissions e WHERE e.document_id = d.id)
   `).all(invoiceId) as { source_id: string }[];
-  for (const sibling of siblings) {
-    // In its own savepoint: a sibling that cannot be rebuilt keeps its snapshot and never fails this document.
+  rebuildInBackground(sqlite, input, siblings.map((sibling) => sibling.source_id));
+}
+
+function rebuildInBackground(sqlite: Database.Database, input: { businessId: string; userId: string; now: Date }, invoiceIds: readonly string[]) {
+  for (const sourceId of invoiceIds) {
+    // In its own savepoint: one that cannot be rebuilt keeps its snapshot and never fails the document that was changed.
     try {
-      sqlite.transaction(() => buildAndStore(sqlite, { businessId: input.businessId, userId: input.userId, sourceType: "sales_invoice", sourceId: sibling.source_id, reason: "recheck", background: true, now: input.now }))();
+      sqlite.transaction(() => buildAndStore(sqlite, { businessId: input.businessId, userId: input.userId, sourceType: "sales_invoice", sourceId, reason: "recheck", background: true, now: input.now }))();
     } catch (error) {
-      console.error(`[einvoicing] could not rebuild the e-invoice of sales_invoice ${sibling.source_id}:`, error);
+      console.error(`[einvoicing] could not rebuild the e-invoice of sales_invoice ${sourceId}:`, error);
     }
   }
+}
+
+/** Invoices that were put on a sales order or taken off it: their waiting e-invoices, and those of the order's other invoices, name its earlier invoices again. */
+export function rebuildInvoicesMovedToOrder(sqlite: Database.Database, actor: { businessId: string; userId: string }, invoiceIds: readonly string[], orderId: string | null) {
+  const waiting = sqlite.prepare(`
+    SELECT d.source_id FROM sales_invoices i JOIN einvoice_documents d ON d.source_type = 'sales_invoice' AND d.source_id = i.id
+    WHERE i.document_status = 'posted' AND (i.id IN (SELECT value FROM json_each(?)) OR i.sales_order_id = ?) AND d.status IN ('NeedsData', 'Ready') AND d.attempt_count = 0
+      AND NOT EXISTS (SELECT 1 FROM einvoice_submissions e WHERE e.document_id = d.id)
+  `).pluck().all(JSON.stringify(invoiceIds), orderId) as string[];
+  rebuildInBackground(sqlite, { ...actor, now: new Date() }, waiting);
 }
 
 /**

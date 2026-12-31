@@ -106,7 +106,7 @@ test.describe('Deep Inventory Testing', () => {
     const receiptNumber = (await page.locator('h1.page-title').textContent())!.trim();
 
     // The list's row menu offers it too.
-    const newBill = { name: 'New purchase invoice', exact: true };
+    const newBill = { name: 'Convert to purchase invoice', exact: true };
     await page.goto(`${base}/purchases/goods-receipts?q=${receiptNumber}`);
     await page.getByRole('button', { name: `Actions for ${receiptNumber}` }).click();
     await expect(page.getByRole('menuitem', newBill)).toBeVisible();
@@ -128,7 +128,7 @@ test.describe('Deep Inventory Testing', () => {
     await expect(page.getByRole('region', { name: 'Goods receipts', exact: true })).toContainText(receiptNumber);
     await page.getByRole('button', { name: 'More actions' }).click();
     await expect(page.getByRole('menuitem', { name: 'New debit note' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'New goods receipt' })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'Convert to goods receipt' })).toHaveCount(0);
     await page.goto(receiptUrl);
     await expect(page.getByRole('link', { name: 'Edit', exact: true })).toBeVisible();
     await expect(page.getByRole('link', newBill)).toHaveCount(0);

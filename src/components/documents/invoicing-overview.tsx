@@ -9,13 +9,12 @@ function amountText(minor: number, minorUnit: number) {
 /**
  * A sales order's invoicing at a glance: the order, what is invoiced (posted),
  * in draft and left, each excluding VAT, its VAT and the total; optionally
- * this invoice (convert dialog) and what the customer has paid (order page).
+ * what the customer has paid (order page).
  */
 export function InvoicingOverview({
   currencyCode,
   minorUnit,
   amounts,
-  thisInvoice,
   payments,
   paymentLabels = { received: "Received", credited: "Credited" },
   noun = "order",
@@ -23,8 +22,6 @@ export function InvoicingOverview({
   currencyCode: string;
   minorUnit: number;
   amounts: Amounts;
-  /** The invoice about to be made; "pending" while it is worked out. */
-  thisInvoice?: AmountBreakdown | "pending" | null;
   /** Received, credited by credit notes and still due on the posted invoices (order page). */
   payments?: { receivedMinor: number; creditedMinor?: number; dueMinor: number };
   /** Purchases: "Paid" and "Debited" in place of "Received" and "Credited". */
@@ -62,14 +59,6 @@ export function InvoicingOverview({
               {cell(row.value.net)}{cell(row.value.vat)}{cell(row.value.total)}
             </tr>
           ))}
-          {thisInvoice !== undefined && (
-            <tr className="border-t border-border font-semibold">
-              <th scope="row" className="py-1.5 text-left">This invoice</th>
-              {thisInvoice === null || thisInvoice === "pending"
-                ? <td colSpan={3} className="py-1.5 pl-3 text-right text-muted-foreground">{thisInvoice === null ? "—" : "…"}</td>
-                : <>{cell(thisInvoice.net)}{cell(thisInvoice.vat)}{cell(thisInvoice.total)}</>}
-            </tr>
-          )}
           {payments && (
             <>
               <tr className="border-t border-border">

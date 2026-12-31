@@ -4,6 +4,7 @@ import { selectComboboxOption } from './helpers/combobox';
 import { enterPricesExcludingVat } from "./helpers/tax-inclusive";
 import { saveDraftThen } from "./helpers/document-actions";
 import { documentPaper, documentPaperFrame } from "./helpers/paper";
+import { convertTo } from './helpers/convert';
 
 test.describe('Top-Down Visual and Architecture Flow Verification', () => {
   let businessId = '';
@@ -176,9 +177,8 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await page.screenshot({ path: 'test-results/visual/05-quote-flow-paper.png', fullPage: true });
 
     // 4. Convert Quote to Sales Order
-    const convertToOrderBtn = page.getByRole('button', { name: /convert to order/i });
-    await expect(convertToOrderBtn).toBeVisible();
-    await convertToOrderBtn.click();
+    await convertTo(page, 'order');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
 
     // On Order View (as draft)
     await expect(page).toHaveURL(/.*\/sales\/orders\/[a-zA-Z0-9-]{10,}.*/);
@@ -197,10 +197,8 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await page.screenshot({ path: 'test-results/visual/06-order-flow-paper.png', fullPage: true });
 
     // 5. Convert Order to Sales Invoice
-    const convertToInvoiceBtn = page.getByRole('button', { name: /convert to invoice/i });
-    await expect(convertToInvoiceBtn).toBeVisible();
-    await convertToInvoiceBtn.click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Create draft invoice' }).click();
+    await convertTo(page, 'invoice');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
 
     // On Invoice View (as draft)
     await expect(page).toHaveURL(/.*\/sales\/invoices\/[a-zA-Z0-9-]{10,}.*/);

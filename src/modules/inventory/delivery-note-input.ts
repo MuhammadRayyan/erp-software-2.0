@@ -1,10 +1,12 @@
 import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
+import { knownDocumentsShape } from "@/modules/documents/made-meanwhile";
 import { moneySchema } from "@/core/validation/document-schemas";
 import { LINE_NEEDS_TEXT, lineNeedsText, optionalUuid, stockDocumentHeaderShape, stockDocumentLineShape } from "./stock-document-input";
 
 export const deliveryNoteInputSchema = z.object({
   version: versionInput,
+  ...knownDocumentsShape,
   customerId: z.string().uuid("Choose a customer"),
   salesQuoteId: optionalUuid,
   salesOrderId: optionalUuid,

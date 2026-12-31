@@ -240,24 +240,6 @@ test("parts of an order whose prices include VAT add up to its total, whatever e
 
 // ---------------------------------------------------------------- orders and quotes know of each other
 
-test("an order made later names what its quote made without it; the order counts only its own", () => {
-  const quoteId = quote();
-  const invoiceId = createInvoiceFromSalesQuote(b, u, quoteId, { mode: "percentage", value: "40" });
-  const proformaId = spf.saveSalesProforma(b, u, { customerId, date: today, salesQuoteId: quoteId, lines: [{}].map(line(VAT)) } as never, "issue");
-  const noteId = saveDeliveryNote(b, u, { customerId, date: today, salesQuoteId: quoteId, updatesStock: false, lines: [{ description: "Work", quantity: "0.4" }] } as never, "post");
-  const orderId = order([{}], { salesQuoteId: quoteId });
-  const record = () => so.getSalesOrder(b, u, orderId)!;
-  assert.deepEqual(record().notOnOrder.map((entry) => entry.path), [`/sales/invoices/${invoiceId}`, `/sales/proformas/${proformaId}`, `/sales/delivery-notes/${noteId}`]);
-  assert.equal(record().invoicing.amounts.remaining.total, 1_050_000);
-  assert.throws(() => quoteInvoicePart(b, u, quoteId, { mode: "remaining" }), /was already made from this quote. Invoice that order/);
-  // Void, cancelled and put on the order: no longer named.
-  si.deleteInvoice(b, u, invoiceId);
-  spf.cancelSalesProforma(b, u, proformaId);
-  voidDeliveryNote(b, u, noteId);
-  assert.deepEqual(record().notOnOrder, []);
-  assert.deepEqual(so.getSalesOrder(b, u, order())!.notOnOrder, [], "an order without a quote has nothing to say");
-});
-
 test("a second tab makes no second order without a word, on either side", () => {
   const sides = [
     { side: "sales", quoteId: quote(), make: (quoteId: string, ordersKnown?: string[]) => order([{}], { salesQuoteId: quoteId }, "draft", { ordersKnown }) },

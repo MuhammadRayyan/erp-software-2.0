@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
 import { documentPaper, paperField } from "./helpers/paper";
+import { choosePart, convertTo } from "./helpers/convert";
 
 // Set PROFORMA_SHOTS to a folder to save screenshots of each step.
 const shotsDir = process.env.PROFORMA_SHOTS;
@@ -12,11 +13,6 @@ async function shot(page: Page, name: string) {
 async function openDetails(page: Page) {
   const tab = page.getByRole("tab", { name: "Details" });
   if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-}
-
-async function menuItem(page: Page, name: string | RegExp) {
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name }).click();
 }
 
 async function untickInclusive(page: Page) {
@@ -47,7 +43,7 @@ test.describe("Pro forma invoices", () => {
     const orderUrl = page.url().split("?")[0];
 
     // New pro forma from the order: its lines and the customer's PO number come with it.
-    await menuItem(page, "New pro forma invoice");
+    await convertTo(page, "pro forma");
     await expect(page).toHaveURL(/\/sales\/proformas\/new\?orderId=/);
     await expect(page.getByLabel("Customer PO no.")).toHaveValue(po);
     await expect(page.getByLabel("Line 1 unit price")).toHaveValue("60000.00");
@@ -103,12 +99,12 @@ test.describe("Pro forma invoices", () => {
     await openDetails(page);
     await expect(page.locator('section[aria-label="Receipts"]')).toHaveCount(0);
 
-    // Copy to the tax invoice: the dialog opens on what the pro forma asked for.
-    await page.getByRole("button", { name: "Copy to invoice" }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel("Percentage of the order")).toHaveValue("40");
-    await dialog.getByRole("radio", { name: "Full" }).or(dialog.getByRole("button", { name: "Full", exact: true })).first().click();
-    await dialog.getByRole("button", { name: "Create draft invoice" }).click();
+    // The tax invoice's form opens on what the pro forma asked for; here for all of it.
+    await convertTo(page, "invoice");
+    await expect(page.locator("#invoice-part")).toHaveValue("40");
+    await expect(page.getByLabel("Line 1 unit price")).toHaveValue("24000.00");
+    await choosePart(page, "Everything left", undefined, "60000.00");
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${businessId}/sales/invoices/[a-f0-9-]{36}`));
     await expect(documentPaper(page)).toContainText("63,000.00");
     await shot(page, "03-tax-invoice");
@@ -121,7 +117,7 @@ test.describe("Pro forma invoices", () => {
     await expect(page.getByRole("link", { name: /^Invoice: / })).toHaveCount(0);
     // Copied once, a further copy is under More.
     await page.getByRole("button", { name: "More actions" }).click();
-    await expect(page.getByRole("menuitem", { name: "Copy to invoice" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Convert to invoice" })).toBeVisible();
     await page.keyboard.press("Escape");
     await openDetails(page);
     await expect(page.locator('a[href*="/sales/invoices/"]').first()).toBeVisible();
@@ -141,7 +137,7 @@ test.describe("Pro forma invoices", () => {
     await page.getByRole("button", { name: /issue order/i }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^PO-\d+$/);
 
-    await menuItem(page, "New supplier pro forma");
+    await convertTo(page, "supplier pro forma");
     await expect(page).toHaveURL(/\/purchases\/proformas\/new\?orderId=/);
     const supplierNo = `006${Date.now() % 100000}`;
     await page.getByLabel("Supplier pro forma no.").fill(supplierNo);
@@ -159,12 +155,9 @@ test.describe("Pro forma invoices", () => {
     expect(pdf.status()).toBe(200);
     expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
 
-    await page.getByRole("button", { name: "Copy to purchase invoice" }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByRole("radio", { name: "Full" }).or(dialog.getByRole("button", { name: "Full", exact: true })).first().click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
+    await convertTo(page, "purchase invoice");
     await expect(page).toHaveURL(/\/purchases\/invoices\/new\?proformaId=/);
-    await expect(page.getByLabel("Line 1 unit price")).toHaveValue("190.00");
+    await choosePart(page, "Everything left", undefined, "190.00");
     await page.getByLabel(/^Supplier invoice no\./).fill(`ALICO-${Date.now()}`);
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(/\/purchases\/invoices\/[a-f0-9-]{36}/);
@@ -174,7 +167,7 @@ test.describe("Pro forma invoices", () => {
     await page.goto(proformaUrl);
     await expect(page.getByRole("link", { name: /^Invoice: / })).toHaveCount(0);
     await page.getByRole("button", { name: "More actions" }).click();
-    await expect(page.getByRole("menuitem", { name: "Copy to purchase invoice" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Convert to purchase invoice" })).toBeVisible();
     await page.keyboard.press("Escape");
     await openDetails(page);
     await expect(page.locator('a[href*="/purchases/invoices/"]').first()).toBeVisible();

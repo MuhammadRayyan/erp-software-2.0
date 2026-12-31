@@ -161,12 +161,12 @@ test("6 of 10 delivered and invoiced, then the other 4: partly invoiced, then co
   assert.deepEqual([revenue - balance(INCOME), balance(COGS) - cost, stockValue(item)], [12_500, 8_000, 72_000]);
 });
 
-test("an advance invoice first: only the rest of the price, also when that advance was re-issued", () => {
+test("an advance invoice first: the agreed price less what is invoiced, also when that advance was re-issued", () => {
   const item = newItem("Pump");
   const orderId = newOrder([{ itemId: item, description: "Pump", quantity: "10", unitPrice: "100" }]);
   const advance = invoiceOrder(orderId, "50");
   const all = deliver({ orderId }, []);
-  assert.deepEqual([linesOf(all), noticeOf(all)], [[["10", "50.00"]], `${order(orderId).order.orderNumber}: AED 500.00 of these goods is already invoiced on ${invoiceNumber(advance)}.`]);
+  assert.deepEqual([linesOf(all), noticeOf(all)], [[["10", "100.00"]], `${order(orderId).order.orderNumber}: AED 500.00 of these goods is already invoiced on ${invoiceNumber(advance)}.`]);
   invoiceNote(all);
   assert.deepEqual(status(orderId), ["completed", "invoiced", 100_000, 100_000]);
 
@@ -196,7 +196,7 @@ test("an advance invoice first: only the rest of the price, also when that advan
   } finally {
     setFinancialLockDate(businessId, userId, null);
   }
-  assert.deepEqual(linesOf(deliver({ orderId: again }, [])), [["10", "50.00"]]);
+  assert.deepEqual(linesOf(deliver({ orderId: again }, [])), [["10", "100.00"]]);
 });
 
 test("above the order: 12 of 10 are invoiced as 12", () => {

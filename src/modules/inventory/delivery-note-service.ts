@@ -1,5 +1,6 @@
 import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
+import { goodsMicrosSql } from "@/modules/documents/line-part";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import type { BaseStoredLine } from "@/modules/documents/document-types";
 import { getBusinessDb } from "@/core/db/business";
@@ -26,6 +27,7 @@ import {
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
 import { canBeInvoiced, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
 import { keptRecords } from "@/modules/documents/engine/kept-records";
+import { assertKnowsJob, deliveryJob, deliveryNoteLinks } from "@/modules/documents/engine/job-documents";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, assertLinkedQuote, matchSourceLines } from "./stock-document-links";
 import type { InventoryDocumentIntent } from "./inventory-document";
@@ -240,6 +242,7 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
       lineProjectIds: data.lines.map((line) => line.projectId),
       keptProjectIds: keptRecords(sqlite, [["delivery_notes", documentId], ["sales_quotes", data.salesQuoteId], ["sales_orders", data.salesOrderId], ["sales_invoices", data.salesInvoiceId]]).projectIds,
     });
+    if (!documentId && data.known) assertKnowsJob(deliveryJob(sqlite, SALES_FULFILMENT, deliveryNoteLinks(data)), data.known, deliveryNoteLinks(data));
   },
   prepareLine: (line, base, sqlite, data) => ({
     ...base,
@@ -365,7 +368,7 @@ export function getDeliverySourceLines(
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const lines = sqlite.prepare(`
-    SELECT sil.id AS source_line_id, sil.item_id, sil.description, sil.description_rich, sil.quantity_micros, sil.net_amount_minor,
+    SELECT sil.id AS source_line_id, sil.item_id, sil.description, sil.description_rich, ${goodsMicrosSql("sil")} AS quantity_micros, sil.net_amount_minor,
       sil.project_id, si.customer_id, si.project_id AS header_project_id
     FROM sales_invoice_lines sil
     INNER JOIN sales_invoices si ON si.id = sil.invoice_id

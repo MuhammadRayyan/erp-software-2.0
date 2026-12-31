@@ -27,7 +27,7 @@ export const SEE = "see";
 export const ASKED_FIELD = "field";
 
 /** Parameters that say how a page was reached, not which page it is. */
-const PASSING = [RESUME, MADE, "notice", SEE, ASKED_FIELD, "fresh", "composeEmail", "convert"];
+const PASSING = [RESUME, MADE, "notice", SEE, ASKED_FIELD, "fresh", "composeEmail"];
 
 export type WayBack = {
   /** The whole path, with the business. */

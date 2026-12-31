@@ -29,6 +29,10 @@ export type DocumentCapability =
   | "supplyEmirate"
   /** The numbers of the delivery notes on it. */
   | "deliveryNotes"
+  /** The numbers of our own quote and order it was made from, beside the customer's. */
+  | "ownNumbers"
+  /** What was received and the balance due. */
+  | "paid"
   /** A revision's revised date. */
   | "revisions"
   /** The reverse-charge statement. */
@@ -54,10 +58,10 @@ const SALES_TAX = ["buyerTrn", "foreign"] as const;
 export const DOCUMENT_CAPABILITIES: Record<string, ReadonlySet<DocumentCapability>> = {
   "sales-quote": new Set([...PRICED, ...SALES_TAX, "bankAccount", "revisions"]),
   "sales-order": new Set([...PRICED, ...SALES_TAX, "bankAccount", "revisions"]),
-  "sales-proforma": new Set([...PRICED, ...SALES_TAX, "bankAccount"]),
-  "sales-invoice": new Set([...PRICED, ...SALES_TAX, "bankAccount", "supplyDate", "supplyEmirate", "deliveryNotes", "reverseCharge"]),
+  "sales-proforma": new Set([...PRICED, ...SALES_TAX, "bankAccount", "ownNumbers"]),
+  "sales-invoice": new Set([...PRICED, ...SALES_TAX, "bankAccount", "supplyDate", "supplyEmirate", "deliveryNotes", "ownNumbers", "paid", "reverseCharge"]),
   "sales-credit-note": new Set([...PRICED, ...SALES_TAX, "supplyDate", "supplyEmirate", "reverseCharge"]),
-  "delivery-note": new Set(ITEMS),
+  "delivery-note": new Set([...ITEMS, "ownNumbers"]),
   "sales-receipt": new Set(SETTLEMENT),
   "purchase-quote": new Set([...PRICED, "foreign", "revisions", "reverseCharge"]),
   "purchase-order": new Set([...PRICED, "foreign", "revisions", "reverseCharge"]),

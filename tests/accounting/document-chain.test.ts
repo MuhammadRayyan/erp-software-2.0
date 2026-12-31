@@ -45,8 +45,6 @@ const { getCustomerStatement } = await import("../../src/modules/reports/custome
 const { cancelOrCorrectInvoice } = await import("../../src/modules/documents/engine/cancel-or-correct");
 const { saveEmailTemplate } = await import("../../src/modules/email/email-template-service");
 const { createCustomFieldDefinition, customFieldValuesForEntitiesInDb } = await import("../../src/modules/custom-fields/custom-field-service");
-const { convertSalesQuoteToOrderAction } = await import("../../src/modules/sales-quotes/actions");
-const { convertPurchaseQuoteToOrderAction } = await import("../../src/modules/purchase-quotes/actions");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const PAGES = {
   newInvoice: (await import("../../src/app/b/[businessId]/sales/invoices/new/page")).default,
@@ -253,8 +251,10 @@ test("without a live order a pro forma keeps to its own lines; with several, or 
     const alone = s.fromProforma(proformaId, "10");
     assert.deepEqual([alone.orderId, alone.net, alone.noun, alone.notice], [null, 10_000, "pro forma", ""], side);
 
+    // Its only order takes a pro forma along; one asked for once there are two is on neither.
     const two = [s.order(partyId, quoteId), s.order(partyId, quoteId)];
-    const unsure = s.fromProforma(proformaId, "10");
+    assert.equal(s.fromProforma(proformaId, "10").orderId, two[0]);
+    const unsure = s.fromProforma(s.proforma(partyId, quoteId), "10");
     assert.deepEqual([unsure.orderId, unsure.net, unsure.noun], [null, 10_000, "pro forma"]);
     assert.equal(unsure.notice, `This quote has several orders: ${two.map((id) => orderNumber(side, id)).join(", ")}. Choose the one this invoice is for.`);
 
@@ -346,8 +346,8 @@ test("a note of a quote with several orders goes on none, and the notice names t
     const s = books[side];
     const partyId = s.party();
     const quoteId = s.quote(partyId);
-    const note = s.deliver(quoteId);
     const [first, second] = [s.order(partyId, quoteId), s.order(partyId, quoteId)];
+    const note = s.deliver(quoteId);
     assert.deepEqual([s.fromDelivery(note).orderId, s.fromDelivery(note).notice], ["", `This quote has several orders: ${orderNumber(side, first)}, ${orderNumber(side, second)}. Choose the one this invoice is for.`]);
     if (side === "sales") orders.cancelSalesOrder(b, u, first);
     else purchaseOrders.cancelPurchaseOrder(b, u, first);
@@ -380,7 +380,7 @@ test("the corrected copy of a paid invoice: page, PDF, email, statement and orde
     assert.equal(totals(), undefined, "until the credit is used on it, the whole amount is due");
     books.sales.credit(noteId!, copyId!, paid);
 
-    assert.deepEqual(totals(), [["Less: amount received", `-${paid}`], ["Balance due", due]]);
+    assert.deepEqual(totals(), [["Credited", paid], ["Balance due", due]]);
     const page = await open(PAGES.invoice, { invoiceId: copyId });
     assert.match(plain(passed<{ messageHtml: string }>(page, "emailDefaults").messageHtml), new RegExp(`Left: AED ${due.replace(".", "\\.")}`));
     const statement = getCustomerStatement(b, u, partyId);
@@ -616,9 +616,7 @@ test("custom fields go into the field of the same name and type of the next docu
       assert.deepEqual(await inForm("invoice", { proformaId: books.purchases.proforma(party, quote, values("proforma", "Pro", "Forma")) }), ["Pro", "Forma", "", ""], "pro forma to bill, form");
     }
 
-    // From the quote's page, then on from what the order says now.
-    const made = await act(() => (side === "sales" ? convertSalesQuoteToOrderAction : convertPurchaseQuoteToOrderAction)(b, quote));
-    assert.deepEqual(saved("order", made.orderId!), expected, `${side}: quote to order`);
+    // On from what the order says now.
     const own = s.order(party, "", values("order", "Eng. Omar", "Kitchen"));
     for (const kind of ["proforma", "delivery", "invoice"] as const) assert.deepEqual(await inForm(kind, { orderId: own }), ["Eng. Omar", "Kitchen", "", ""], `${side}: order to ${kind}, form`);
 
@@ -639,11 +637,17 @@ test("custom fields go into the field of the same name and type of the next docu
   sqlite.prepare("DELETE FROM custom_field_definitions").run();
 });
 
-test("a required custom field the quote doesn't have never stops its order: the draft waits for it", async () => {
-  const required = createCustomFieldDefinition(b, u, { entityType: "sales_order", name: "Gate pass", fieldType: "text", isRequired: true } as never);
-  const { orderId, error } = await act(() => convertSalesQuoteToOrderAction(b, books.sales.quote(customer())));
-  assert.ok(orderId, error);
-  sqlite.prepare("DELETE FROM custom_field_definitions WHERE id = ?").run(required);
+test("an order's form takes the quote's sections, terms and notes from before there were sections; nothing is stored yet", async () => {
+  for (const side of SIDES) {
+    const s = books[side];
+    const termsSections = [{ id: "t1", title: "Payment", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "50% upfront" }] }] } }];
+    const quoteId = s.quote(s.party(), { termsSections });
+    sqlite.prepare(`UPDATE ${side === "sales" ? "sales" : "purchase"}_quotes SET notes = 'Deliver after 5pm' WHERE id = ?`).run(quoteId);
+    const count = () => pluck<number>(`SELECT COUNT(*) FROM ${side === "sales" ? "sales" : "purchase"}_orders`);
+    const before = count();
+    const initial = passed<Extra & { termsSections: unknown[] }>(await open(side === "sales" ? PAGES.newOrder : PAGES.newPurchaseOrder, {}, { quoteId }), "initial");
+    assert.deepEqual([initial.notes, initial.termsSections.length, JSON.stringify(initial.termsSections).includes("50% upfront"), count() - before], ["Deliver after 5pm", 1, true, 0], side);
+  }
 });
 
 const { documentFacts } = await import("../../src/modules/documents/document-facts");

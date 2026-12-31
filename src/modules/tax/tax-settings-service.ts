@@ -2,6 +2,8 @@ import { assertBusinessAdministrator } from "@/core/permissions/mutation-permiss
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { whatChanged } from "@/modules/activity-log/what-changed";
+import { getBusinessTodayIso } from "@/core/format";
+import { vatRegisteredOn } from "./vat-registration";
 import { emirateLabels } from "./uae-vat-config";
 import { fillMissingSupplyEmirates } from "./tax-entry-service";
 import { taxSettingsInputSchema, type TaxSettingsInput } from "./tax-settings-input";
@@ -120,4 +122,15 @@ export function answerNotVatRegistered(businessId: string, userId: string) {
     vatDeregistrationDate: current.vatDeregistrationDate ?? "",
     defaultSupplyEmirate: (current.defaultSupplyEmirate ?? "") as TaxSettingsInput["defaultSupplyEmirate"],
   });
+}
+
+/** Whether the business is registered for VAT today. */
+export function vatRegisteredToday(businessId: string, userId: string) {
+  const { vatRegistered, vatRegistrationEffectiveDate: effectiveDate, vatDeregistrationDate: deregistrationDate } = getTaxSettings(businessId, userId);
+  return vatRegisteredOn({ vatRegistered, effectiveDate, deregistrationDate }, getBusinessTodayIso());
+}
+
+/** Whether a new document that is made from nothing starts with prices including VAT: as Settings say, and never while the business isn't registered. */
+export function startsWithVatInPrices(businessId: string, userId: string, defaults: { amountsIncludeTax?: boolean }) {
+  return Boolean(defaults.amountsIncludeTax) && vatRegisteredToday(businessId, userId);
 }

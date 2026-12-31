@@ -7,8 +7,8 @@ import { listInvoiceNotes, notesCancelling, SALES_NOTES } from "@/modules/docume
 
 type Sqlite = Database.Database;
 
-/** Where a document that can be emailed keeps its number and status. `postedOnly`: its text says that money moved. */
-const TABLES: Record<string, { table: string; number: string; status?: string; postedOnly?: boolean }> = {
+/** Where a document that can be emailed keeps its number and status. */
+const TABLES: Record<string, { table: string; number: string; status?: string }> = {
   "sales-quote": { table: "sales_quotes", number: "quote_number" },
   "sales-order": { table: "sales_orders", number: "order_number" },
   "sales-proforma": { table: "sales_proformas", number: "proforma_number" },
@@ -21,13 +21,13 @@ const TABLES: Record<string, { table: string; number: string; status?: string; p
   "purchase-invoice": { table: "purchase_invoices", number: "internal_number" },
   "debit-note": { table: "debit_notes", number: "debit_note_number" },
   "goods-receipt": { table: "goods_receipts", number: "receipt_number" },
-  receipt: { table: "receipts", number: "receipt_number", postedOnly: true },
-  "sales-receipt": { table: "receipts", number: "receipt_number", postedOnly: true },
-  "supplier-payment": { table: "supplier_payments", number: "payment_number", postedOnly: true },
-  "purchase-payment": { table: "supplier_payments", number: "payment_number", postedOnly: true },
-  payment: { table: "supplier_payments", number: "payment_number", postedOnly: true },
-  "customer-refund": { table: "customer_refunds", number: "refund_number", postedOnly: true },
-  "supplier-refund": { table: "supplier_refunds", number: "refund_number", postedOnly: true },
+  receipt: { table: "receipts", number: "receipt_number" },
+  "sales-receipt": { table: "receipts", number: "receipt_number" },
+  "supplier-payment": { table: "supplier_payments", number: "payment_number" },
+  "purchase-payment": { table: "supplier_payments", number: "payment_number" },
+  payment: { table: "supplier_payments", number: "payment_number" },
+  "customer-refund": { table: "customer_refunds", number: "refund_number" },
+  "supplier-refund": { table: "supplier_refunds", number: "refund_number" },
 };
 
 /** Statuses after which a document has no Email: nobody should be asked to pay or deliver on it. */
@@ -42,7 +42,11 @@ export function checkDocumentEmail(sqlite: Sqlite, documentType: string, documen
   if (!row) return { number: "", refusal: "This document no longer exists." };
   const { number, status } = row;
   if (isTakenBack(status)) return { number, refusal: `${number} is ${status}, so it can't be emailed.` };
-  if (source.postedOnly && status !== "posted") return { number, refusal: `${number} isn't posted yet. Post it first, then email it.` };
+  // A draft's number stops existing once it is issued, and money on a draft hasn't moved.
+  if (status === "draft" || status === "pending_approval") {
+    const issued = /-(quote|order|proforma)$/.test(documentType);
+    return { number, refusal: `${number} isn't ${issued ? "issued" : "posted"} yet. ${issued ? "Issue" : "Post"} it first, then email it.` };
+  }
   const notes = documentType === "sales-invoice" && status === "posted" ? notesCancelling(listInvoiceNotes(sqlite, SALES_NOTES, documentId), row.total) : [];
   if (notes.length) {
     const names = andList(notes.map((note) => note.number));

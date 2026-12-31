@@ -13,7 +13,7 @@ import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { actionErrorMessage, isRedirectError, saveAnswer } from "@/lib/action-result";
 import { someoneElseCan, type ActionKey } from "@/core/permissions/module-access";
 import type { DocumentLink } from "@/lib/document-links";
-import { COMPOSE_EMAIL, CONVERT } from "@/lib/open-window";
+import { COMPOSE_EMAIL } from "@/lib/open-window";
 import { toast } from "@/lib/toast";
 import { keepWord } from "@/lib/undo-words";
 import { DOCUMENT_STEPS, offersOf, STEP_GROUPS, type DocumentKind, type Step, type StepAnswer, type StepName } from "@/modules/documents/document-steps";
@@ -67,7 +67,7 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
     broadcastLiveRefresh();
     const submitted = (answer.status ?? answer.documentStatus) === "pending_approval";
     if (submitted) toast.success("Submitted for approval");
-    else if (step.success) toast.success(step.success);
+    else if (step.success) toast.success([step.success, answer.said].filter(Boolean).join(". "));
     const opens = step.opens?.(answer) ?? (options.after && typeof answer.currentId === "string" ? page(answer.currentId) : options.after);
     if (opens) router.push(opens.startsWith("/b/") ? opens : `/b/${businessId}${opens}`);
     if (!opens || options.after) router.refresh();
@@ -90,7 +90,7 @@ export const DocumentRowMenu = ({ row }: { row: RowDocument }) => use(RowMenus)(
  * confirmation window for all of them. `without`: steps this row's own figures
  * rule out. `onPay` and `onCorrect` open the windows the table has for them.
  */
-export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, only, without, onPay, onCorrect, more, children }: {
+export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, only, without, onPay, onCorrect, children }: {
   businessId: string;
   kind: DocumentKind;
   /** In a list of several kinds, one inside the other: the rows this one is for. */
@@ -98,13 +98,11 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, on
   without?: (row: Row) => readonly StepName[];
   onPay?: (row: Row) => void;
   onCorrect?: (row: Row) => void;
-  /** Entries of this row alone, among what is made from it. */
-  more?: (row: Row) => { label: string; icon: Step["icon"]; href: string }[];
   children: ReactNode;
 }) {
   const router = useRouter();
   const around = use(RowMenus);
-  const { offered, stepOf, run, page, may } = useDocumentSteps(businessId, kind);
+  const { offered, stepOf, run, page } = useDocumentSteps(businessId, kind);
   const [asked, setAsked] = useState<{ name: StepName; row: Row } | null>(null);
   const [asking, setAsking] = useState(false);
   const [pending, setPending] = useState(false);
@@ -115,7 +113,6 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, on
     if (name === "correct") return onCorrect?.(row);
     if (name === "email") return router.push(`${page(row.id)}?${COMPOSE_EMAIL}=1`);
     const step = stepOf(name);
-    if (!step.run) return router.push(`${page(row.id)}?${CONVERT}=1`);
     if (step.asks) {
       setRefusal(null);
       setAsked({ name, row });
@@ -151,14 +148,8 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, on
     if (only && !only(row)) return around(row as never);
     const left = without?.(row) ?? [];
     const groups = STEP_GROUPS.map((names) => names.filter((name) => !left.includes(name) && offered(name, row.status)));
-    const own = more && may("create") ? more(row) : [];
-    if (!own.length && groups.every((names) => !names.length)) return null;
-    const entries = () => groups.map((names, index) => [
-      ...names.map((name) => item(name, row)),
-      ...(index === 1 ? own.map((entry) => (
-        <DropdownMenuItem key={entry.label} asChild><DetourLink back="cancel" href={entry.href}><entry.icon className="size-4 text-muted-foreground" /> {entry.label}</DetourLink></DropdownMenuItem>
-      )) : []),
-    ]).filter((group) => group.length).map((group, index) => [index > 0 && <DropdownMenuSeparator key={`line-${index}`} />, ...group]);
+    if (groups.every((names) => !names.length)) return null;
+    const entries = () => groups.map((names) => names.map((name) => item(name, row))).filter((group) => group.length).map((group, index) => [index > 0 && <DropdownMenuSeparator key={`line-${index}`} />, ...group]);
     return (
       <div className="flex items-center justify-end gap-1">
         <DropdownMenu>

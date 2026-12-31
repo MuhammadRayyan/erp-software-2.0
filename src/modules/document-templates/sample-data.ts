@@ -96,13 +96,15 @@ export function getSampleData(
     "employee-advance": ["Paid from", "Main bank account"],
   };
   const location = usesLocations ? [{ label: "Location", value: "Main warehouse" }] : [];
-  const referenceMap: Record<string, { label: string; value: string }[]> = {
-    "sales-invoice": [{ label: "PO no.", value: "PO-88213" }],
+  const own = [{ label: "Our quote no.", value: "SQ-2026-0009", own: true }, { label: "Our order no.", value: "SO-2026-0012", own: true }];
+  const referenceMap: Record<string, NonNullable<DocumentTemplateData["references"]>> = {
+    "sales-invoice": [{ label: "PO no.", value: "PO-88213" }, ...own],
+    "sales-proforma": [{ label: "Your PO no.", value: "PO-88213" }, ...own],
     "sales-quote": [{ label: "Your ref.", value: "RFQ-2231" }],
     "sales-order": [{ label: "PO no.", value: "PO-88213" }],
     "purchase-invoice": [{ label: "Supplier invoice no.", value: "SI-5521" }],
     "purchase-order": [{ label: "Your ref.", value: "QT-7710" }],
-    "delivery-note": [{ label: "Order no.", value: "SO-2026-0012" }, ...location],
+    "delivery-note": [{ label: "PO no.", value: "PO-88213" }, ...own, ...location],
     "goods-receipt": [{ label: "PO no.", value: "PO-2026-0031" }, ...location],
     "sales-receipt": [{ label: "Reference", value: "TT-88213" }],
     "supplier-payment": [{ label: "Reference", value: "TT-88213" }],
@@ -172,6 +174,10 @@ export function getSampleData(
     ...(payslip ? { discountLabel: "Deductions", discount: formatMajorMoney("500", currency) } : {}),
     tax: formatMajorMoney(untaxed ? "0" : "1066.25", currency),
     total: formatMajorMoney(untaxed ? "21950" : "22391.25", currency),
+    ...(documentType === "sales-invoice" ? { extraTotals: [
+      { label: DOCUMENT_WORDS.received, value: formatMajorMoney("10000", currency), paid: true },
+      { label: DOCUMENT_WORDS.balanceDue, value: formatMajorMoney("12391.25", currency), strong: true, paid: true },
+    ] } : {}),
     // A tax credit note shows the values it corrects (Art. 60(1)(e)), as real ones do (a business with a TRN).
     creditNoteValues: documentType === "sales-credit-note" && company.sellerTrn
       ? [

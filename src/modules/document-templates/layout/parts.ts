@@ -124,6 +124,7 @@ export type TotalsProps = {
   taxLabel: string;
   showInWords: boolean;
   wordsStyle: "bar" | "light";
+  showPaid: boolean;
   showForeign: boolean;
   showReverseCharge: boolean;
   /** Payslips: the tables under the net pay. */
@@ -157,7 +158,7 @@ export const PART_DEFAULTS: PartProps = {
   SubjectPart: { style: "plain" },
   SectionsPart: { ...TABLE, borders: "grid", placement: "above", headingStyle: "plain" },
   LinesPart: { ...TABLE, numbered: true, showQuantity: true, showUnit: true, showUnitPrice: true, showTax: true, showDiscount: true, showProject: false, showAmount: true, showLineNotes: true, showLineCustomFields: true, showBaseAmount: true, showReference: true, showAging: true },
-  TotalsPart: { placement: "box", width: "half", title: "", subtotalLabel: "", taxLabel: "", showInWords: true, wordsStyle: "light", showForeign: true, showReverseCharge: true, showAdvances: true, showPayments: true, showYearToDate: true },
+  TotalsPart: { placement: "box", width: "half", title: "", subtotalLabel: "", taxLabel: "", showInWords: true, wordsStyle: "light", showPaid: true, showForeign: true, showReverseCharge: true, showAdvances: true, showPayments: true, showYearToDate: true },
   BankPart: { title: "", headingStyle: "underline", box: "none", labelStyle: "table", color: "" },
   NotesPart: { title: "Notes", headingStyle: "plain" },
   TermsPart: { title: "", headingStyle: "plain", headingColor: "#e5e7eb" },
@@ -463,6 +464,7 @@ export function expandItem(item: LayoutItem, page: LayoutItem[]): LayoutItem[] {
             totalLabel: "",
             showInWords: t.showInWords,
             wordsStyle: t.wordsStyle,
+            showPaid: t.showPaid,
             showForeign: t.showForeign,
             showReverseCharge: t.showReverseCharge,
             showAdvances: t.showAdvances,

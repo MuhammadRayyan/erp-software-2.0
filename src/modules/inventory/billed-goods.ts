@@ -1,8 +1,10 @@
 import type Database from "better-sqlite3";
 import { CANCEL_OR_CORRECT } from "@/lib/undo-words";
+import { goodsMicrosSql, goodsTogether, namesAllPiecesSql } from "@/modules/documents/line-part";
 import { FieldInputError } from "@/lib/action-result";
 import { ITEM_PURCHASE_ACCOUNT_SQL } from "@/modules/accounting/services/document-line-calculator";
 import { PURCHASE_FULFILMENT, postedDocumentsOf } from "@/modules/documents/engine/order-fulfilment";
+import { agreedLines, agreementsOf } from "@/modules/documents/engine/invoice-agreement";
 import { notFullyCredited, PURCHASE_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
 import { formatQuantityMicros } from "./inventory-format";
 
@@ -26,18 +28,23 @@ const MOVED = "EXISTS (SELECT 1 FROM inventory_movements m WHERE m.source_type =
 
 /** Quantities per item on a purchase order: on its posted bills (not debited in full) as goods and as a cost, and on its posted receipts into stock and on paper. */
 function orderQuantities(sqlite: Sqlite, orderId: string, except: { billIds?: readonly string[]; receiptId?: string }) {
-  const billed = sqlite.prepare(`SELECT pil.item_id AS itemId, ${onInventorySql("pil")} AS counts, SUM(pil.quantity_micros) AS micros, MIN(si.internal_number) AS number
+  const billed = sqlite.prepare(`SELECT pil.item_id AS itemId, ${onInventorySql("pil")} AS counts, si.id AS invoiceId, ${goodsMicrosSql("pil")} AS micros, ${namesAllPiecesSql("pil")} AS allPieces, si.internal_number AS number
       FROM purchase_invoice_lines pil INNER JOIN purchase_invoices si ON si.id = pil.purchase_invoice_id
       WHERE si.purchase_order_id = ? AND si.document_status = 'posted' AND ${notFullyCredited(PURCHASE_ORDER_SIDE)} AND pil.item_id IS NOT NULL AND si.id NOT IN (SELECT value FROM json_each(?))
-      GROUP BY 1, 2`).all(orderId, JSON.stringify(except.billIds ?? [])) as { itemId: string; counts: number; micros: number; number: string }[];
+      ORDER BY si.internal_number`).all(orderId, JSON.stringify(except.billIds ?? [])) as { itemId: string; counts: number; invoiceId: string; micros: number; allPieces: number; number: string }[];
+  const ordered = sqlite.prepare("SELECT COALESCE(SUM(quantity_micros), 0) FROM purchase_order_lines WHERE purchase_order_id = ? AND item_id = ?").pluck();
+  const onBills = (itemId: string, counts: number) => {
+    const own = billed.filter((row) => row.itemId === itemId && row.counts === counts);
+    return own.length ? goodsTogether(own, ordered.get(orderId, itemId) as number) : 0;
+  };
   const received = sqlite.prepare(`SELECT grl.item_id AS itemId, ${MOVED} AS counts, SUM(grl.quantity_micros) AS micros
       FROM (${postedDocumentsOf(PURCHASE_FULFILMENT)}) x INNER JOIN goods_receipt_lines grl ON grl.goods_receipt_id = x.id
       WHERE x.order_id = ? AND grl.item_id IS NOT NULL AND x.id <> ?
       GROUP BY 1, 2`).all(orderId, except.receiptId ?? "") as { itemId: string; counts: number; micros: number }[];
   const of = (rows: readonly { itemId: string; counts: number; micros: number }[], itemId: string, counts: number) => rows.find((row) => row.itemId === itemId && row.counts === counts)?.micros ?? 0;
   return {
-    asGoods: (itemId: string) => of(billed, itemId, 1),
-    asCost: (itemId: string) => of(billed, itemId, 0),
+    asGoods: (itemId: string) => onBills(itemId, 1),
+    asCost: (itemId: string) => onBills(itemId, 0),
     costBill: (itemId: string) => billed.find((row) => row.itemId === itemId && !row.counts)?.number,
     intoStock: (itemId: string) => of(received, itemId, 1),
     onPaper: (itemId: string) => of(received, itemId, 0),
@@ -134,21 +141,27 @@ export function notStockedNotice(sqlite: Sqlite, receiptId: string): string | nu
   return `${names} didn't go into stock, because purchase invoice ${rows[0].bill} has it as a cost. To stock it, void this goods receipt, use ${CANCEL_OR_CORRECT} on that invoice and receive the copy.`;
 }
 
-/** Goods on posted bills that no receipt brought yet, on the bill or its order: their cost waits on the inventory account. */
+/** Goods on posted bills that no receipt brought yet, on the bill, its order or what it was made from: their cost waits on the inventory account. */
 export function billedNotReceived(sqlite: Sqlite, itemId: string): { number: string; leftMicros: number } | null {
-  const bills = sqlite.prepare(`SELECT si.id, si.internal_number AS number, si.purchase_order_id AS orderId, SUM(pil.quantity_micros) AS micros
+  const bills = sqlite.prepare(`SELECT si.id AS invoiceId, si.internal_number AS number, si.purchase_order_id AS orderId, ${goodsMicrosSql("pil")} AS micros, ${namesAllPiecesSql("pil")} AS allPieces
       FROM purchase_invoice_lines pil INNER JOIN purchase_invoices si ON si.id = pil.purchase_invoice_id
       WHERE pil.item_id = ? AND ${onInventorySql("pil")} AND si.document_status = 'posted' AND ${notFullyCredited(PURCHASE_ORDER_SIDE)}
-      GROUP BY si.id ORDER BY si.invoice_date, si.created_at`).all(itemId) as { id: string; number: string; orderId: string | null; micros: number }[];
+      ORDER BY si.invoice_date, si.created_at`).all(itemId) as { invoiceId: string; number: string; orderId: string | null; micros: number; allPieces: number }[];
   if (!bills.length) return null;
   const receipts = sqlite.prepare(`SELECT x.invoice_id AS billId, x.order_id AS orderId, SUM(grl.quantity_micros) AS micros
       FROM (${postedDocumentsOf(PURCHASE_FULFILMENT)}) x INNER JOIN goods_receipt_lines grl ON grl.goods_receipt_id = x.id
       WHERE grl.item_id = ? GROUP BY x.id`).all(itemId) as { billId: string | null; orderId: string | null; micros: number }[];
-  for (const group of Map.groupBy(bills, (bill) => bill.orderId ?? bill.id).values()) {
-    const ids = new Set(group.map((bill) => bill.id));
-    const orderId = group[0].orderId;
-    const sum = (rows: readonly { micros: number }[]) => rows.reduce((total, row) => total + row.micros, 0);
-    const leftMicros = sum(group) - sum(receipts.filter((row) => (row.billId && ids.has(row.billId)) || (orderId && row.orderId === orderId)));
+  // Parts of the same pieces are counted together, by their order or by what they were made from.
+  const agreements = agreementsOf(sqlite, PURCHASE_FULFILMENT, bills.some((bill) => bill.allPieces && !bill.orderId) ? bills.map((bill) => bill.invoiceId) : []);
+  const sum = (rows: readonly { micros: number }[]) => rows.reduce((total, row) => total + row.micros, 0);
+  const ordered = sqlite.prepare("SELECT quantity_micros AS micros FROM purchase_order_lines WHERE purchase_order_id = ? AND item_id = ?");
+  for (const group of Map.groupBy(bills, (bill) => bill.orderId ?? agreements.get(bill.invoiceId) ?? bill.invoiceId).values()) {
+    const ids = new Set(group.map((bill) => bill.invoiceId));
+    const { orderId, invoiceId } = group[0];
+    const agreement = agreements.get(invoiceId);
+    const agreed = orderId ? sum(ordered.all(orderId, itemId) as { micros: number }[])
+      : agreement ? sum(agreedLines(sqlite, PURCHASE_FULFILMENT, [agreement]).filter((line) => line.itemId === itemId).map((line) => ({ micros: line.quantityMicros }))) : 0;
+    const leftMicros = goodsTogether(group, agreed) - sum(receipts.filter((row) => (row.billId && ids.has(row.billId)) || (orderId && row.orderId === orderId)));
     if (leftMicros > 0) return { number: group[group.length - 1].number, leftMicros };
   }
   return null;

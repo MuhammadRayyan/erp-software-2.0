@@ -10,7 +10,7 @@ import { canPrint, templateTypeOf } from "./document-capabilities";
 import { TYPE_LABELS } from "./template-labels";
 import { PAGE_MODEL, normalizeTemplateSettings, pageModelOf, presetPage, presetByKey } from "./layout/parts";
 import { logger } from "@/core/logger";
-import { PRINT_FIELDS_VERSION, PRINT_OPTIONS, applyTypeFields, fieldStates, printOptionValue, type PrintOptionChoices } from "./print-fields";
+import { BUILTIN_TYPE_FIELDS, PRINT_FIELDS_VERSION, PRINT_OPTIONS, applyTypeFields, fieldStates, printOptionValue, type PrintOptionChoices } from "./print-fields";
 import { gapLabels, templateGaps, type GapChoices } from "./layout/spacing";
 import {
   applyOverrides,
@@ -123,7 +123,7 @@ function parseSettings(json: string | null | undefined): TemplateSettings | null
 }
 
 /** The built-in design: always in the current print-field version (new fields on). */
-const CURRENT_DEFAULTS: TemplateSettings = { ...defaultSettings, fieldsVersion: PRINT_FIELDS_VERSION };
+const CURRENT_DEFAULTS: TemplateSettings = { ...defaultSettings, fieldsVersion: PRINT_FIELDS_VERSION, typeFields: BUILTIN_TYPE_FIELDS };
 
 /** The stored settings of a template (the built-in one is always the built-in design). */
 function storedSettings(row: TemplateRow): TemplateSettings {

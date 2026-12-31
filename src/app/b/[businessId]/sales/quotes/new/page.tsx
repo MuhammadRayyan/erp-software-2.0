@@ -1,3 +1,4 @@
+import { startsWithVatInPrices } from "@/modules/tax/tax-settings-service";
 import { withMade } from "@/lib/way-back";
 import { VatQuestion } from "@/modules/tax/vat-question";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
@@ -102,8 +103,8 @@ export default async function NewQuotePage({
           expectedDate: "",
           reference: "",
           contentSections: [],
-          termsSections: defaultTermsSections(termsOptions, "quotes"),
-          amountsIncludeTax: Boolean(formDefaults.amountsIncludeTax),
+          termsSections: defaultTermsSections(termsOptions),
+          amountsIncludeTax: startsWithVatInPrices(businessId, user.id, formDefaults),
           lines: [
             {
               itemId: "",

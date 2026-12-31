@@ -47,7 +47,7 @@ test.describe('Evaluation Suite D: Document Lifecycle Transitions', () => {
     
     // Create Delivery Note from Invoice
     await page.getByRole('button', { name: /^More/ }).first().click();
-    await page.getByRole('menuitem', { name: 'New delivery note' }).click();
+    await page.getByRole('menuitem', { name: 'Convert to delivery note' }).click();
     await expect(page.getByRole('heading', { name: /New Delivery Note/i })).toBeVisible({ timeout: 15000 });
     await page.waitForTimeout(2000);
     await page.getByRole('button', { name: /Post Delivery/i }).click();

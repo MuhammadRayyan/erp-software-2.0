@@ -561,6 +561,12 @@ export const businessMigrations = [
     name: "finish_walkthrough",
     up: finishWalkthrough,
   },
+  {
+    // An invoice says what part of the agreement each line is, and the pro forma it was made from.
+    version: 99,
+    name: "finish_sales_documents",
+    up: finishSalesDocuments,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -654,6 +660,27 @@ export function migrateDocumentHistory(sqlite: Database.Database) {
   `);
   moveOldVersionsToHistory(sqlite);
   fillEmiratesOnce(sqlite);
+}
+
+/**
+ * v99: a line of an invoice or purchase invoice keeps what part of the agreement it
+ * is (src/modules/documents/line-part.ts), and the invoice the pro forma it was
+ * made from, which itself names its last invoice only. An order names what it
+ * took over from its quote. Those from before say nothing: they stay and print
+ * as they were issued. Only columns are added, so submitted e-invoices are not
+ * touched.
+ */
+export function finishSalesDocuments(sqlite: Database.Database) {
+  for (const table of ["sales_invoice_lines", "purchase_invoice_lines"]) {
+    addColumnIfMissing(sqlite, table, "part_quantity_micros", "INTEGER");
+    addColumnIfMissing(sqlite, table, "part_unit_price_minor", "INTEGER");
+    addColumnIfMissing(sqlite, table, "already_invoiced_minor", "INTEGER NOT NULL DEFAULT 0");
+  }
+  for (const [side, index] of [["sales", "sales_invoices_proforma_idx"], ["purchase", "purchase_invoice_proforma_idx"]]) {
+    addColumnIfMissing(sqlite, `${side}_invoices`, `${side}_proforma_id`, `TEXT REFERENCES "${side}_proformas"("id") ON DELETE SET NULL`);
+    sqlite.exec(`CREATE INDEX IF NOT EXISTS "${index}" ON "${side}_invoices" ("${side}_proforma_id") WHERE "${side}_proforma_id" IS NOT NULL`);
+    addColumnIfMissing(sqlite, `${side}_orders`, "taken_from_quote_json", "TEXT");
+  }
 }
 
 function moveOldVersionsToHistory(sqlite: Database.Database) {

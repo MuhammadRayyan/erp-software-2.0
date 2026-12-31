@@ -94,7 +94,7 @@ export interface DocumentTemplateData {
   /** On a revision: this revision's date (invoiceDate is then the original's). */
   revisedDate?: string;
   /** Printed under the dates: the customer's PO number, our order number… (empty values left out). */
-  references?: Array<{ label: string; value: string }>;
+  references?: Array<{ label: string; value: string; /** Our own quote or order: printed when that is ticked. */ own?: boolean }>;
   /** Sales invoices: the numbers of the delivery notes on it ("DEL-0001, DEL-0002"). */
   deliveryNotes?: string;
   customerLabel?: string;
@@ -123,8 +123,8 @@ export interface DocumentTemplateData {
   taxableAmount?: string;
   tax: string;
   total: string;
-  /** Rows printed after the total (a pro forma: the advance asked for; an invoice: advances received and the balance). */
-  extraTotals?: Array<{ label: string; value: string; strong?: boolean }>;
+  /** Rows printed after the total (a pro forma: the advance asked for; an invoice: what was received and the balance, `paid`). */
+  extraTotals?: Array<{ label: string; value: string; strong?: boolean; paid?: boolean }>;
   /** Print only `extraTotals`, not subtotal, VAT and total (a pro forma asking for the advance alone). */
   onlyExtraTotals?: boolean;
   /**
