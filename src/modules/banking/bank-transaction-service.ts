@@ -20,8 +20,6 @@ import { postStoredBankTransaction, repostBankTransaction } from "./bank-transac
 import { defaultSupplyEmirate, postedSupplyEmirate } from "@/modules/tax/tax-entry-service";
 import { assertVatDateUnlocked, isVatDateLocked, isVatSourceLocked } from "@/modules/tax/tax-lock-service";
 import { recordMatchItems, releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "./matching-service";
-import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
-import { approvalLimit, assertMayPostAlone } from "@/modules/approvals/approval-policy";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { afterOldEntryVoided, assertNotPayrollAccount } from "@/modules/payroll/services/payroll-control-accounts";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
@@ -148,22 +146,6 @@ function insertLines(sqlite: Sqlite, transactionId: string, lines: StoredLine[])
     line.grossAmountMinor, line.position);
 }
 
-/**
- * Other money follows the approval rules too: money out that of payments, money
- * in that of receipts (as refunds do). It has no approval queue: whoever needs
- * approval saves a draft, and someone who doesn't posts it.
- */
-const approvalRuleOf = { money_in: "receipt", money_out: "supplier_payment" } as const;
-
-/** The `approvalLimit` of each kind, for the form. */
-export function bankTransactionApprovalLimits(businessId: string, userId: string) {
-  return { money_in: approvalLimit(businessId, userId, approvalRuleOf.money_in), money_out: approvalLimit(businessId, userId, approvalRuleOf.money_out) };
-}
-
-/** Whether someone else has to post this draft, as `saveBankTransaction` decides it. */
-export const draftBankTransactionNeedsApprover = (businessId: string, userId: string, transaction: Record<string, unknown>) =>
-  !transaction.statement_line_id && reachesApprovalLimit(bankTransactionApprovalLimits(businessId, userId)[transaction.type as "money_in" | "money_out"], Number(transaction.base_total_minor));
-
 export function saveBankTransaction(
   businessId: string,
   userId: string,
@@ -231,7 +213,6 @@ export function saveBankTransaction(
       }, rateInput, false)
       : resolveRateSnapshot(sqlite, rateInput);
     const baseTotalMinor = convertDocumentLinesToBase(lines, rate).baseTotalMinor;
-    // On a statement line the money has moved already, so recording it needs nobody's approval.
     const statementLineId = posted ? current.statement_line_id : data.statementLineId || null;
 
     const store = (number: string, supplyEmirate: string | null = emirate) => {
@@ -272,7 +253,6 @@ export function saveBankTransaction(
         assertDateNotLocked(sqlite, data.date, "Bank transaction");
         assertVatDateUnlocked(sqlite, taxDate, lines.map((line) => line.taxCodeId));
         assertNotPayrollAccount(sqlite, lines.map((line) => line.accountId));
-        assertMayPostAlone(businessId, userId, approvalRuleOf[data.type], Math.max(baseTotalMinor, current.base_total_minor), sqlite, noun);
         releaseStatementMatchesForChange(sqlite, "bank_transaction", id, {
           accountOrAmount: data.bankAccountId !== current.bank_account_id || data.type !== current.type || totalMinor !== current.total_minor, from: current.date, to: data.date,
         });
@@ -302,7 +282,6 @@ export function saveBankTransaction(
     if (post) {
       rememberTypedRate(sqlite, businessId, userId, rate, rateInput);
       assertVatDateUnlocked(sqlite, taxDate, lines.map((line) => line.taxCodeId));
-      if (!statementLineId) assertMayPostAlone(businessId, userId, approvalRuleOf[data.type], baseTotalMinor, sqlite);
     }
     if (statementLineId) validateStatementLine(sqlite, statementLineId, data.bankAccountId, data.type, totalMinor, transactionId);
     const transactionNumber = post ? otherMoneyNumberAtPosting(sqlite, current?.transaction_number ?? null)

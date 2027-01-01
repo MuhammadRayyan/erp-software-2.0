@@ -5,10 +5,8 @@ import { useMemo, useState } from "react";
 import { Controller, useWatch } from "react-hook-form";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
-import { AskApprover } from "@/components/documents/ask-approver";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { FIELD_WIDTH, FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { MonthInput } from "@/components/ui/month-input";
@@ -40,7 +38,7 @@ export type AdvanceFormValues = {
 /** The "account" of an advance given before the books started here. */
 const OPENING = "opening";
 
-export function AdvanceForm({ businessId, advanceId, status = "draft", initial, deductFrom, recoveredMinor, nextSalary, employees: people, bankAccounts, cash, usualAccounts, lockDate, closed, currency, minorUnit, approvalLimit, statementLineId }: {
+export function AdvanceForm({ businessId, advanceId, status = "draft", initial, deductFrom, recoveredMinor, nextSalary, employees: people, bankAccounts, cash, usualAccounts, lockDate, closed, currency, minorUnit, statementLineId }: {
   businessId: string;
   advanceId?: string;
   status?: "draft" | "posted";
@@ -64,7 +62,6 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
   currency: string;
   minorUnit: number;
   /** From this amount on the person can only save a draft; null: never. */
-  approvalLimit: number | null;
   /** The bank statement line it is recorded from. */
   statementLineId?: string;
 }) {
@@ -79,7 +76,6 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
   const employees = useMemo(() => people.map(({ value, label, description }) => ({ value, label, description })), [people]);
   const isAccountTyped = Boolean(dirtyFields.bankAccountId);
   // One given before the books started moves no money now.
-  const needsApproval = !posted && account !== OPENING && reachesApprovalLimit(approvalLimit, amountOf(amount, minorUnit));
   // Busy until the next page is there: a second click would record it twice.
   const busy = isSubmitting;
   const base = `/b/${businessId}/payroll/advances`;
@@ -159,9 +155,8 @@ export function AdvanceForm({ businessId, advanceId, status = "draft", initial, 
       </FormRevealField>
       </section>
       <DocumentFormFooter cancelHref={advanceId ? `${base}/${advanceId}` : base} status={status}>
-        {needsApproval && <AskApprover />}
-        {!posted && <Button press permission="save" type="button" variant={needsApproval ? "primary" : "secondary"} loading={busy && intent === "draft"} disabled={busy} onClick={handleSubmit((values) => submit(values, "draft"), focusFirstInvalidField)}>Save draft</Button>}
-        {!needsApproval && <Button press permission={["save", "post"]} type="submit" loading={busy && intent === "post"} disabled={busy}>{posted ? "Save changes" : "Give advance"}</Button>}
+        {!posted && <Button press permission="save" type="button" variant="secondary" loading={busy && intent === "draft"} disabled={busy} onClick={handleSubmit((values) => submit(values, "draft"), focusFirstInvalidField)}>Save draft</Button>}
+        <Button press permission={["save", "post"]} type="submit" loading={busy && intent === "post"} disabled={busy}>{posted ? "Save changes" : "Give advance"}</Button>
       </DocumentFormFooter>
     </form>
   );

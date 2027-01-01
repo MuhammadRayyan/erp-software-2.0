@@ -1,6 +1,5 @@
 const LABELS: Record<string, string> = {
   draft: "Draft",
-  pending_approval: "Pending approval",
   held: "Held",
   deposited: "Deposited",
   cleared: "Cleared",

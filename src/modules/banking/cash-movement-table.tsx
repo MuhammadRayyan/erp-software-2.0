@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo } from "react";
-import { useStatusOptions } from "@/components/permissions-provider";
 import { SimpleList, type SimpleListFilter } from "@/components/simple-list";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import Link from "@/components/ui/link";
@@ -29,13 +28,12 @@ const csvColumns = (onlyOwnCurrency: CsvColumn<CashMovement>["omit"]): CsvColumn
 
 /** The transfers of every bank and cash account. */
 export function CashMovementTable({ businessId, rows, accounts, serverSnapshot }: { businessId: string; rows: CashMovement[]; accounts: { id: string; name: string }[]; serverSnapshot?: ColumnVisibility }) {
-  const statusOptions = useStatusOptions(STATUSES);
   const onlyOwnCurrency = useOnlyOwnCurrency("currency");
   const csv = useMemo(() => csvColumns(onlyOwnCurrency), [onlyOwnCurrency]);
   const filters = useMemo<SimpleListFilter<CashMovement>[]>(() => [
     { key: "accountId", label: "Account", all: "All accounts", options: accounts.map((account) => ({ value: account.id, label: account.name })), matches: (row, value) => row.accountId === value || row.toAccountId === value },
-    { key: "status", label: "Status", all: "All statuses", options: statusOptions, matches: (row, value) => row.status === value },
-  ], [accounts, statusOptions]);
+    { key: "status", label: "Status", all: "All statuses", options: STATUSES, matches: (row, value) => row.status === value },
+  ], [accounts]);
   const columns = useMemo(() => {
     type Cell = { row: { original: CashMovement } };
     return [

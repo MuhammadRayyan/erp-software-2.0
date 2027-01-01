@@ -100,7 +100,7 @@ type Config = {
 
 /** Version to use when saving a document: drafts move to the current version; issued documents keep theirs. */
 export function calculationVersionFor(current: { documentStatus: string; calculationVersion?: number | null } | null | undefined): CalculationVersion {
-  if (!current || current.documentStatus === "draft" || current.documentStatus === "pending_approval") return CURRENT_CALCULATION_VERSION;
+  if (!current || current.documentStatus === "draft") return CURRENT_CALCULATION_VERSION;
   return current.calculationVersion === 1 ? 1 : 2;
 }
 
@@ -114,7 +114,7 @@ export function calculationVersionForNote(
   current: { documentStatus: string; calculationVersion?: number | null } | null | undefined,
   source: { calculationVersion?: number | null } | null | undefined,
 ): CalculationVersion {
-  if (current && current.documentStatus !== "draft" && current.documentStatus !== "pending_approval") return calculationVersionFor(current);
+  if (current && current.documentStatus !== "draft") return calculationVersionFor(current);
   if (source) return source.calculationVersion === 1 ? 1 : 2;
   return CURRENT_CALCULATION_VERSION;
 }

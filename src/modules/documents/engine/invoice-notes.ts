@@ -2,13 +2,9 @@ import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import "server-only";
 
 import type Database from "better-sqlite3";
-import { getBusinessDb } from "@/core/db/business";
 import { moneyText } from "@/core/format";
 import { LinkedError, type DocumentLink } from "@/lib/document-links";
 import type { PartySide } from "@/modules/settlement/credit-sources";
-import { evaluateApprovalRequirement } from "@/modules/approvals/approval-policy";
-import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
-import { storedRateSnapshot } from "@/modules/currency/validation";
 import { notFullyCredited, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide } from "@/modules/documents/engine/order-invoicing";
 
 /**
@@ -41,22 +37,20 @@ export type NoteSide = {
   /** "invoice" / "purchase invoice". */
   invoiceLabel: string;
   party: PartySide;
-  /** Whose approval rule a note follows: that of the invoice it takes back, or it would be a way to cancel one alone. */
-  approval: "sales_invoice" | "purchase_invoice";
 };
 
 export const SALES_NOTES: NoteSide = {
   order: SALES_ORDER_SIDE,
   notes: "sales_credit_notes", invoiceColumn: "source_invoice_id", numberColumn: "credit_note_number", dateColumn: "date",
   allocations: "sales_credit_note_allocations", allocationNote: "credit_note_id", allocationInvoice: "sales_invoice_id",
-  label: "Credit note", invoiceLabel: "invoice", party: "customer", approval: "sales_invoice",
+  label: "Credit note", invoiceLabel: "invoice", party: "customer",
 };
 
 export const PURCHASE_NOTES: NoteSide = {
   order: PURCHASE_ORDER_SIDE,
   notes: "debit_notes", invoiceColumn: "purchase_invoice_id", numberColumn: "debit_note_number", dateColumn: "debit_note_date",
   allocations: "debit_note_allocations", allocationNote: "debit_note_id", allocationInvoice: "purchase_invoice_id",
-  label: "Debit note", invoiceLabel: "purchase invoice", party: "supplier", approval: "purchase_invoice",
+  label: "Debit note", invoiceLabel: "purchase invoice", party: "supplier",
 };
 
 export type InvoiceNote = {
@@ -71,19 +65,6 @@ export type InvoiceNote = {
   /** Issued against this invoice, not only applied to it. */
   issued: boolean;
 };
-
-type NoteMoney = Parameters<typeof storedRateSnapshot>[1];
-type NoteLines = Parameters<typeof convertDocumentLinesToBase>[0];
-
-/** A stored note's total in the base currency, as approval rules count it. Its `base_total_minor` is what it takes off the ledger, which follows the payments. */
-export const noteBaseTotal = (sqlite: Sqlite, note: NoteMoney, lines: NoteLines) => convertDocumentLinesToBase(lines, storedRateSnapshot(sqlite, note)).baseTotalMinor;
-
-/** Whether this person can't post the draft alone, for its page. */
-export function draftNoteNeedsApprover(businessId: string, userId: string, side: NoteSide, note: NoteMoney & { documentStatus: string }, lines: NoteLines): boolean {
-  if (note.documentStatus !== "draft") return false;
-  const { sqlite } = getBusinessDb(businessId, userId);
-  return evaluateApprovalRequirement(businessId, userId, side.approval, noteBaseTotal(sqlite, note, lines), sqlite).requiresApproval;
-}
 
 /** Every note issued against the invoice or applied to it, newest first, whatever its status. */
 export function listInvoiceNotes(sqlite: Sqlite, side: NoteSide, invoiceId: string): InvoiceNote[] {

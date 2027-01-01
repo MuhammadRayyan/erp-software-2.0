@@ -92,8 +92,8 @@ const keyOf = (start: NoteStart) => createHash("sha256").update(JSON.stringify([
 const latest = (...dates: string[]) => dates.reduce((a, b) => (a > b ? a : b));
 
 function openOn(sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow) {
-  const { waiting, notes } = SIDES[side];
-  const paid = sqlite.prepare(`SELECT COALESCE(SUM(COALESCE(a.foreign_amount_allocated, a.amount_minor)), 0) FROM ${waiting.allocations} a INNER JOIN ${waiting.payments} p ON p.id = a.${waiting.payment} AND p.document_status = 'posted' WHERE a.${waiting.invoice} = ?`).pluck().get(invoice.id) as number;
+  const { paidBy, notes } = SIDES[side];
+  const paid = sqlite.prepare(`SELECT COALESCE(SUM(COALESCE(a.foreign_amount_allocated, a.amount_minor)), 0) FROM ${paidBy.allocations} a INNER JOIN ${paidBy.payments} p ON p.id = a.${paidBy.payment} AND p.document_status = 'posted' WHERE a.${paidBy.invoice} = ?`).pluck().get(invoice.id) as number;
   const [table, column, source] = side === "sales" ? ["sales_credit_note_allocations", "credit_note_id", "sales_invoice_id"] : ["debit_note_allocations", "debit_note_id", "purchase_invoice_id"];
   const noted = sqlite.prepare(`SELECT COALESCE(SUM(a.amount_minor), 0) FROM ${table} a INNER JOIN ${notes.notes} n ON n.id = a.${column} AND n.document_status = 'posted' WHERE a.${source} = ?`).pluck().get(invoice.id) as number;
   return Math.max(0, invoice.totalMinor - paid - noted);
@@ -133,8 +133,8 @@ export function getRefundOrCancelPlan(businessId: string, userId: string, side: 
   const live = invoice.status === "posted" && invoice.notedMinor < invoice.totalMinor;
   const start = live ? noteStart(sqlite, SIDES[side].notes, invoiceId) : null;
   // A refund starts at the account the money of this invoice came in through.
-  const { waiting } = SIDES[side];
-  const paidThrough = sqlite.prepare(`SELECT p.id FROM ${waiting.allocations} a INNER JOIN ${waiting.payments} p ON p.id = a.${waiting.payment} AND p.document_status = 'posted' WHERE a.${waiting.invoice} = ? ORDER BY p.date DESC, p.rowid DESC LIMIT 1`).pluck().get(invoiceId) as string | undefined;
+  const { paidBy } = SIDES[side];
+  const paidThrough = sqlite.prepare(`SELECT p.id FROM ${paidBy.allocations} a INNER JOIN ${paidBy.payments} p ON p.id = a.${paidBy.payment} AND p.document_status = 'posted' WHERE a.${paidBy.invoice} = ? ORDER BY p.date DESC, p.rowid DESC LIMIT 1`).pluck().get(invoiceId) as string | undefined;
   return {
     ...cancel,
     part: start && {
@@ -216,7 +216,7 @@ const changed = (invoice: InvoiceRow) => new Error(`${invoice.number} has change
 export type RefundOrCancelResult = {
   noteId: string | null;
   copyId: string | null;
-  refund: { id: string; number: string; documentStatus: string; amountText: string } | null;
+  refund: { id: string; number: string; amountText: string } | null;
   used: { number: string; amountText: string } | null;
 };
 
@@ -258,7 +258,7 @@ function moveFreed(businessId: string, userId: string, sqlite: Sqlite, side: Inv
       partyId: invoice.partyId, currencyCode: invoice.currencyCode, date: money.date, bankAccountId: money.bankAccountId,
       lines: freed.map((row) => ({ sourceKind: row.kind, sourceId: row.sourceId, amount: minorToCurrencyInput(row.amountMinor, minorUnit) })),
     });
-    return { refund: { id: refund.id, number: refund.refundNumber, documentStatus: refund.documentStatus, amountText: text(freed.reduce((sum, row) => sum + row.amountMinor, 0)) }, used: null };
+    return { refund: { id: refund.id, number: refund.refundNumber, amountText: text(freed.reduce((sum, row) => sum + row.amountMinor, 0)) }, used: null };
   }
   const target = listOpenDocumentsForCredit(sqlite, party, invoice.partyId, invoice.currencyCode).find((row) => row.id === money.documentId);
   if (!target) throw new Error("Nothing is due any more on the invoice you chose. Choose another.");

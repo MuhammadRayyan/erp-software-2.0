@@ -50,7 +50,7 @@ export function assertLinkedInvoice(
   document: { table: "delivery_notes" | "goods_receipts"; column: "sales_invoice_id" | "purchase_invoice_id"; id: string | undefined },
 ) {
   const kept = document.id && sqlite.prepare(`SELECT 1 FROM ${document.table} WHERE id = ? AND ${document.column} = ?`).get(document.id, link.id);
-  assertLinkedDocument(sqlite, { ...link, status: "document_status", allowed: kept ? ["draft", "pending_approval", "posted"] : ["posted"] });
+  assertLinkedDocument(sqlite, { ...link, status: "document_status", allowed: kept ? ["draft", "posted"] : ["posted"] });
 }
 
 /** An invoice of another order can't be linked beside this one: the goods would count on both. */

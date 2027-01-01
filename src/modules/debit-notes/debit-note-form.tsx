@@ -73,7 +73,6 @@ export function DebitNoteForm({
   taxDefaults,
   projects,
   currency,
-  approvalLimit,
   initial,
   held,
   termsOptions = [],
@@ -95,7 +94,6 @@ export function DebitNoteForm({
   taxDefaults?: TaxDefaults;
   projects: ProjectOption[];
   currency: string;
-  approvalLimit: number | null;
   initial: DebitNoteInput;
 }) {
   return (
@@ -112,7 +110,6 @@ export function DebitNoteForm({
       taxDefaults={taxDefaults}
       projects={projects}
       currency={currency}
-      approvalLimit={approvalLimit}
       initial={initial}
       held={held}
       termsOptions={termsOptions}

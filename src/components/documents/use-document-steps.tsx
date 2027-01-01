@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { MoreHorizontal } from "lucide-react";
 import { DetourLink } from "@/components/detour-link";
 import { LinkedText } from "@/components/linked-text";
-import { useAccountFeature, useCanRecordPayment, useMayEditDocument, usePermissionChecker, useSubmitsForApproval } from "@/components/permissions-provider";
+import { useAccountFeature, useCanRecordPayment, useMayEditDocument, usePermissionChecker } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -29,7 +29,6 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
   const mayEdit = useMayEditDocument();
   const canRecordPayment = useCanRecordPayment();
   const emailOn = useAccountFeature("email.send_documents");
-  const submits = useSubmitsForApproval(may(steps.issue?.permission, module)) && Boolean(steps.issue?.approvable);
   const page = (id: string) => `/b/${businessId}${path}/${id}`;
   const editQuestion = useEditQuestion();
 
@@ -40,11 +39,10 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
     if (name === "edit") return mayEdit(status, module, id);
     if (name === "pay") return canRecordPayment;
     if (name === "correct") return may("delete", module) || may("post", module);
-    if (name === "issue" && submits) return may("edit", module);
     if (name === "email" && !emailOn) return false;
     return may(step.permission, step.module ?? module, id);
   }
-  const stepOf = (name: StepName): Step => (name === "issue" && submits ? { ...steps.issue!, label: "Submit for approval", permission: "edit" } : steps[name]!);
+  const stepOf = (name: StepName): Step => steps[name]!;
 
   /** Said on a draft this person can't post or issue. */
   const hintOf = (status: string) => (steps.issue && offersOf(kind, status).includes("issue") && !offered("issue", status) ? someoneElseCan(module, steps.issue.label) : undefined);
@@ -54,11 +52,11 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
     const step = steps[name]!;
     let answer: StepAnswer;
     try {
-      answer = (await saveAnswer(step.run!(businessId, id, submits, options.day))) ?? {};
+      answer = (await saveAnswer(step.run!(businessId, id, options.day))) ?? {};
       if (answer.question) {
         const answers = await editQuestion.ask(answer.question);
         if (!answers) return {};
-        answer = (await saveAnswer(step.run!(businessId, id, submits, options.day, answers))) ?? {};
+        answer = (await saveAnswer(step.run!(businessId, id, options.day, answers))) ?? {};
         if (answer.question) answer = { error: "It has changed meanwhile. Try again." };
       }
     } catch (error) {
@@ -76,9 +74,7 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
       return answer;
     }
     broadcastLiveRefresh();
-    const submitted = (answer.status ?? answer.documentStatus) === "pending_approval";
-    if (submitted) toast.success("Submitted for approval");
-    else if (step.success) toast.success([answer.done || step.success, answer.said].filter(Boolean).join(". "));
+    if (step.success) toast.success([answer.done || step.success, answer.said].filter(Boolean).join(". "));
     const opens = step.opens?.(answer) ?? (options.after && typeof answer.currentId === "string" ? page(answer.currentId) : options.after);
     if (opens) router.push(opens.startsWith("/b/") ? opens : `/b/${businessId}${opens}`);
     if (!opens || options.after) router.refresh();

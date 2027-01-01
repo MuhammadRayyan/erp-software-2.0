@@ -10,9 +10,9 @@ import { deleteDraftBankTransactionAction, postDraftBankTransactionAction } from
 import { deletePostedDocumentAction } from "@/modules/history/actions";
 import { DELETE_POSTED_TEXT, type DeletableType } from "@/modules/history/deletable";
 import { convertTo } from "@/modules/documents/document-words";
-import { deleteDraftReceiptAction, submitOrPostDraftReceiptAction } from "@/modules/receipts/actions";
-import { deleteDraftRefundAction, submitOrPostDraftRefundAction } from "@/modules/settlement/refund-actions";
-import { deleteDraftSupplierPaymentAction, submitOrPostDraftSupplierPaymentAction } from "@/modules/supplier-payments/actions";
+import { deleteDraftReceiptAction, postDraftReceiptAction } from "@/modules/receipts/actions";
+import { deleteDraftRefundAction, postDraftRefundAction } from "@/modules/settlement/refund-actions";
+import { deleteDraftSupplierPaymentAction, postDraftSupplierPaymentAction } from "@/modules/supplier-payments/actions";
 import { deleteDebitNoteAction, postDraftDebitNoteAction, voidDebitNoteAction } from "@/modules/debit-notes/actions";
 import { deleteDeliveryNoteAction, postDeliveryNoteAction, voidDeliveryNoteAction } from "@/modules/inventory/delivery-note-actions";
 import { deleteGoodsReceiptAction, postGoodsReceiptAction, voidGoodsReceiptAction } from "@/modules/inventory/goods-receipt-actions";
@@ -75,14 +75,12 @@ export type Step = {
   module?: PermissionScope;
   /** Asked first, with this text. */
   asks?: { description: string; tone?: "primary" | "danger"; /** The button, when it isn't the label. */ confirm?: string; /** Its window shows the day it leaves the books. */ day?: StepDay };
-  run?: (businessId: string, id: string, submit: boolean, day?: string, answers?: EditAnswers) => Promise<StepAnswer | undefined>;
+  run?: (businessId: string, id: string, day?: string, answers?: EditAnswers) => Promise<StepAnswer | undefined>;
   success?: string;
   /** Opens a page instead: a form that comes back here on Cancel. */
   form?: (id: string) => string;
   /** After running: the document that was made. */
   opens?: (answer: StepAnswer) => string | undefined;
-  /** Goes to an approver where approvals are on and this person can't do it alone. */
-  approvable?: boolean;
 };
 
 type Steps = Partial<Record<StepName, Step>>;
@@ -101,13 +99,13 @@ const decline = (noun: string, run: Step["run"]): Step => ({ label: "Decline", i
 const accept = (noun: string, run: Step["run"]): Step => ({ label: "Accept quote", icon: CheckCircle2, permission: "edit", run, success: `${capital(noun)} accepted` });
 const complete = (noun: string, stays: string, run: Step["run"]): Step => ({ label: MARK_AS_COMPLETED, icon: CheckCircle2, permission: "edit", run, success: `${capital(noun)} completed`, asks: { description: `Nothing more is expected on this order. ${stays} stay.`, tone: "primary" } });
 const cancel = (label: string, noun: string, run: Step["run"]): Step => ({ label, icon: Ban, permission: "delete", run, success: `${capital(noun)} cancelled`, asks: { description: NO_LONGER_COUNTS } });
-const takeBack = (noun: string, type: VoidDayType, action: (businessId: string, id: string, day?: string) => Promise<StepAnswer>, description = NO_LONGER_COUNTS): Step => ({ label: `${VOID} ${noun}`, icon: Ban, permission: "delete", run: (businessId, id, _submit, day) => action(businessId, id, day), success: `${capital(noun)} cancelled`, asks: { description, day: { type } } });
+const takeBack = (noun: string, type: VoidDayType, action: (businessId: string, id: string, day?: string) => Promise<StepAnswer>, description = NO_LONGER_COUNTS): Step => ({ label: `${VOID} ${noun}`, icon: Ban, permission: "delete", run: (businessId, id, day) => action(businessId, id, day), success: `${capital(noun)} cancelled`, asks: { description, day: { type } } });
 const deleteDraft = (noun: string, run: Step["run"]): Step => ({ label: "Delete draft", icon: Trash2, permission: "delete", run, success: `Draft ${noun} deleted`, asks: { description: "This permanently removes the draft." } });
 const remove = (noun: string, run: Step["run"], versions = false): Step => ({ label: "Delete", icon: Trash2, permission: "delete", run, success: `Cancelled ${noun} deleted`, asks: { description: `This permanently removes the cancelled ${noun}${versions ? " and its earlier versions" : ""}.` } });
 /** Money goes for good, also when it was posted: nobody else holds its number. */
-const deletePosted = (noun: string, type: DeletableType): Step => ({ label: "Delete", icon: Trash2, permission: "delete", run: (businessId, id, _submit, day) => deletePostedDocumentAction(businessId, type, id, { day }), success: `${capital(noun)} deleted`, asks: { description: DELETE_POSTED_TEXT, day: { type, deletes: true } } });
+const deletePosted = (noun: string, type: DeletableType): Step => ({ label: "Delete", icon: Trash2, permission: "delete", run: (businessId, id, day) => deletePostedDocumentAction(businessId, type, id, { day }), success: `${capital(noun)} deleted`, asks: { description: DELETE_POSTED_TEXT, day: { type, deletes: true } } });
 /** A bounced payment: it was right on its day, and the bank took it back on another. */
-const cameBack = (type: "receipt" | "supplier_payment"): Step => ({ label: CAME_BACK, icon: Undo2, permission: "delete", run: (businessId, id, _submit, day) => deletePostedDocumentAction(businessId, type, id, { day, cameBack: true }), success: "It came back", asks: { description: "What it paid is open again. It stays in the list as cancelled.", tone: "primary", confirm: "Save", day: { type, cameBack: true } } });
+const cameBack = (type: "receipt" | "supplier_payment"): Step => ({ label: CAME_BACK, icon: Undo2, permission: "delete", run: (businessId, id, day) => deletePostedDocumentAction(businessId, type, id, { day, cameBack: true }), success: "It came back", asks: { description: "What it paid is open again. It stays in the list as cancelled.", tone: "primary", confirm: "Save", day: { type, cameBack: true } } });
 const deliver = (key: string): Step => ({ label: convertTo("delivery note"), icon: Truck, permission: "create", module: "delivery-notes", form: (id) => `/sales/delivery-notes/new?${key}=${id}` });
 const receive = (key: string): Step => ({ label: convertTo("goods receipt"), icon: PackageCheck, permission: "create", module: "goods-receipts", form: (id) => `/purchases/goods-receipts/new?${key}=${id}` });
 const proforma = (key: string): Step => ({ label: convertTo("pro forma"), icon: FileClock, permission: "create", form: (id) => `/sales/proformas/new?${key}=${id}` });
@@ -129,7 +127,6 @@ const quoteOffers = (more: readonly StepName[]) => ({
 } satisfies Record<string, readonly StepName[]>);
 const orderOffers = (open: string, done: string) => ({
   draft: ["edit", "issue", "pdf", "proforma", "duplicate", "deleteDraft"],
-  pending_approval: ["pdf", "proforma", "duplicate"],
   [open]: ["edit", "email", "pdf", "invoice", "deliver", "proforma", "revise", "duplicate", "complete", "cancel"],
   [done]: ["edit", "email", "pdf", "invoice", "deliver", "proforma", "revise", "duplicate", "reopen"],
   superseded: ["email", "pdf", "duplicate", "current"],
@@ -218,7 +215,7 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
     path: "/purchases/orders", module: "purchases", offers: orderOffers("issued", "closed"),
     steps: {
       edit, email, pdf,
-      issue: issue("Issue order", "Purchase order issued", (businessId, id, submit) => issuePurchaseOrderAction(businessId, id, submit ? "submit_approval" : "issue"), { approvable: true }),
+      issue: issue("Issue order", "Purchase order issued", issuePurchaseOrderAction),
       invoice: purchaseInvoice("orderId"), deliver: receive("orderId"), proforma: supplierProforma("orderId"),
       revise: revise(createPurchaseOrderRevisionAction, "/purchases/orders", "orderId"), duplicate: duplicate(duplicatePurchaseOrderAction),
       complete: complete("purchase order", "Purchase invoices and goods received", closePurchaseOrderAction), current: current(makePurchaseOrderRevisionCurrentAction),
@@ -248,20 +245,20 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
   },
   "sales-invoice": {
     path: "/sales/invoices", module: "sales",
-    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "email", "pdf", "duplicate", "correct"], void: ["pdf", "duplicate"] },
+    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], posted: ["edit", "pay", "email", "pdf", "duplicate", "correct"], void: ["pdf", "duplicate"] },
     steps: {
       edit, email, pdf, correct,
-      issue: post("invoice", (businessId, id, submit) => postInvoiceAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }),
+      issue: post("invoice", postInvoiceAction),
       pay: { label: "Record receipt", icon: CircleDollarSign, permission: "create" },
       duplicate: duplicate(duplicateInvoiceAction), deleteDraft: deleteDraft("invoice", deleteInvoiceAction),
     },
   },
   "purchase-invoice": {
     path: "/purchases/invoices", module: "purchases",
-    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "pdf", "duplicate", "correct"], void: ["pdf", "duplicate"] },
+    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], posted: ["edit", "pay", "pdf", "duplicate", "correct"], void: ["pdf", "duplicate"] },
     steps: {
       edit, pdf, correct,
-      issue: post("purchase invoice", (businessId, id, submit, _day, answers) => postPurchaseInvoiceAction(businessId, id, submit ? "submit_approval" : "post", answers), { approvable: true }),
+      issue: post("purchase invoice", (businessId, id, _day, answers) => postPurchaseInvoiceAction(businessId, id, answers)),
       pay: { label: "Record payment", icon: CircleDollarSign, permission: "create" },
       duplicate: duplicate(duplicatePurchaseInvoiceAction), deleteDraft: deleteDraft("purchase invoice", deletePurchaseInvoiceAction),
     },
@@ -294,19 +291,19 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
   },
   "sales-receipt": {
     path: "/sales/receipts", module: "sales", offers: MONEY_OFFERS,
-    steps: { edit, email, pdf, issue: post("receipt", (businessId, id, submit) => submitOrPostDraftReceiptAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }), deleteDraft: deleteDraft("receipt", deleteDraftReceiptAction), cameBack: cameBack("receipt"), delete: deletePosted("receipt", "receipt") },
+    steps: { edit, email, pdf, issue: post("receipt", postDraftReceiptAction), deleteDraft: deleteDraft("receipt", deleteDraftReceiptAction), cameBack: cameBack("receipt"), delete: deletePosted("receipt", "receipt") },
   },
   "supplier-payment": {
     path: "/purchases/payments", module: "purchases", offers: MONEY_OFFERS,
-    steps: { edit, email, pdf, issue: post("payment", (businessId, id, submit) => submitOrPostDraftSupplierPaymentAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }), deleteDraft: deleteDraft("payment", deleteDraftSupplierPaymentAction), cameBack: cameBack("supplier_payment"), delete: deletePosted("payment", "supplier_payment") },
+    steps: { edit, email, pdf, issue: post("payment", postDraftSupplierPaymentAction), deleteDraft: deleteDraft("payment", deleteDraftSupplierPaymentAction), cameBack: cameBack("supplier_payment"), delete: deletePosted("payment", "supplier_payment") },
   },
   "customer-refund": {
     path: "/sales/refunds", module: "sales", offers: REFUND_OFFERS,
-    steps: { edit, email, pdf, issue: post("refund", (businessId, id, submit) => submitOrPostDraftRefundAction(businessId, "customer", id, submit ? "submit_approval" : "post"), { approvable: true }), deleteDraft: deleteDraft("refund", (businessId, id) => deleteDraftRefundAction(businessId, "customer", id)), delete: deletePosted("refund", "customer_refund") },
+    steps: { edit, email, pdf, issue: post("refund", (businessId, id) => postDraftRefundAction(businessId, "customer", id)), deleteDraft: deleteDraft("refund", (businessId, id) => deleteDraftRefundAction(businessId, "customer", id)), delete: deletePosted("refund", "customer_refund") },
   },
   "supplier-refund": {
     path: "/purchases/refunds", module: "purchases", offers: REFUND_OFFERS,
-    steps: { edit, email, pdf, issue: post("refund", (businessId, id, submit) => submitOrPostDraftRefundAction(businessId, "supplier", id, submit ? "submit_approval" : "post"), { approvable: true }), deleteDraft: deleteDraft("refund", (businessId, id) => deleteDraftRefundAction(businessId, "supplier", id)), delete: deletePosted("refund", "supplier_refund") },
+    steps: { edit, email, pdf, issue: post("refund", (businessId, id) => postDraftRefundAction(businessId, "supplier", id)), deleteDraft: deleteDraft("refund", (businessId, id) => deleteDraftRefundAction(businessId, "supplier", id)), delete: deletePosted("refund", "supplier_refund") },
   },
   "money-in": otherMoney("receipt", "/sales/receipts/new?from=other"),
   "money-out": otherMoney("payment", "/purchases/payments/new?to=other"),

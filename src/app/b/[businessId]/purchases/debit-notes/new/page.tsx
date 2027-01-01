@@ -9,7 +9,6 @@ import { withMade } from "@/lib/way-back";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { requireModule } from "@/core/permissions/require-module";
-import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getPurchaseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
@@ -125,7 +124,7 @@ export default async function NewDebitNotePage({
           expenseAccounts={expenseAccounts}
           taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
           projects={projects}
-          currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "purchase_invoice")}
+          currency={access.business.currency}
           initial={{
             currencyCode: documentCurrency,
             exchangeRateToBase:

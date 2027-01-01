@@ -8,7 +8,6 @@ import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { DocumentHistory } from "@/modules/history/components/document-history";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
 import { MONEY_LISTS } from "@/components/documents/settlement-document-config";
@@ -19,7 +18,6 @@ import Link from "@/components/ui/link";
 import { formatDate, formatMoney } from "@/core/format";
 import { hasActionPermission, type BusinessAccess } from "@/core/permissions/permissions";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
-import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
 import { getBankMatch } from "@/modules/banking/matching-service";
@@ -142,14 +140,6 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
           emailDefaults={emailDefaults}
         />
       </PageHeader>
-      <div className="mb-5">
-        <DocumentApprovalBanner
-          businessId={businessId}
-          currentUserId={userId}
-          isAdmin={access.membership.role === "administrator"}
-          approval={getLatestApprovalForEntity(businessId, userId, text.entity, refundId)}
-        />
-      </div>
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}

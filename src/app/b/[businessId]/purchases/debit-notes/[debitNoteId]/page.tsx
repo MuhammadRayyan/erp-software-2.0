@@ -15,7 +15,7 @@ import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
-import { draftNoteNeedsApprover, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { StatusBadge } from "@/components/status-badge";
@@ -130,7 +130,6 @@ export default async function DebitNoteViewPage({ params }: {
           journalEntryId={note.journalEntryId ?? null}
           emailDefaults={emailDefaults}
           voidLock={note.documentStatus === "posted" ? noteVoidLock(getBusinessDb(businessId, user.id).sqlite, PURCHASE_NOTES, { ...note, number: note.debitNoteNumber, date: note.debitNoteDate, invoiceId: note.purchaseInvoiceId ?? null }) : null}
-          needsApproval={draftNoteNeedsApprover(businessId, user.id, PURCHASE_NOTES, note, record.lines)}
         />
       </PageHeader>
       {inStock.length > 0 && (

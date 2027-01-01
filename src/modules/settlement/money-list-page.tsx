@@ -26,7 +26,7 @@ export async function MoneyListPage({ list, params, searchParams }: {
   const config = MONEY_LISTS[list];
   const page = listDocuments(list, businessId, user.id, await loadDocumentListParams(searchParams));
   // Offered to whoever the form opens for.
-  const record = moneyKinds(businessId, user.id, access, list).allowed.length > 0 && (
+  const record = moneyKinds(businessId, user.id, list).allowed.length > 0 && (
     <Button permission="create" asChild>
       <Link href={`/b/${businessId}${config.basePath}/new`}>
         <Plus className="size-4" /> Record {config.noun}

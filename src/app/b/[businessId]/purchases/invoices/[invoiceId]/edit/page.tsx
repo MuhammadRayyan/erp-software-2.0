@@ -19,8 +19,6 @@ import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
-import Link from "@/components/ui/link";
-import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
@@ -34,14 +32,6 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const record = getPurchaseInvoice(businessId, user.id, invoiceId);
   if (!record || record.invoice.documentStatus === "void") notFound();
-  if (record.invoice.documentStatus === "pending_approval") {
-    return (
-      <div className="page-container">
-        <PageHeader title="Pending approval" description="This purchase invoice is awaiting approval. Withdraw or reject it to draft before editing." />
-        <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to purchase invoice</Link></Button>
-      </div>
-    );
-  }
   // What it uses is shown by name, also when it was made inactive since.
   const suppliers = listAllSuppliers(businessId, user.id);
   const accounts = getPurchaseAccountOptions(businessId, user.id, record.lines.map((line) => line.expenseAccountId));

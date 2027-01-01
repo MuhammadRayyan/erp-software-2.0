@@ -7,7 +7,6 @@ import { memoLookup } from "@/core/db/lookup-memo";
 import { accountReadOnlyMessage, READ_ONLY_ACTIONS, type AccountState } from "@/core/admin/plans";
 import { accountStateForOwnerId, accountStateForUser } from "./account-state";
 import { billReaderConfigured } from "@/modules/bill-scans/bill-reader-key";
-import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { ACCOUNT_FEATURE_OFF_MESSAGE, allAccountFeatures, resolveAccountFeatures, type AccountFeatureKey } from "./account-features";
 import {
   moduleKeys,
@@ -124,16 +123,14 @@ export const getBusinessAccess = memoLookup("access", cache((businessId: string,
     );
     const modules = (isAdmin ? [...moduleKeys] : parseModules(effectiveRole, row.membership.modulesJson))
       .filter((m) => account.allowedModules.includes(m));
-    const requiresApproval = approvalsEnabled() && !isAdmin && Boolean(row.membership.requiresApproval);
 
     return {
       ...row,
       business: account.business,
       user,
-      membership: isAdmin ? { ...row.membership, role: "administrator" as const, requiresApproval: false } : row.membership,
+      membership: isAdmin ? { ...row.membership, role: "administrator" as const } : row.membership,
       isSuperAdmin: isSuper,
       isOwner,
-      requiresApproval,
       modules,
       capabilities,
       allowedModules: account.allowedModules,
@@ -162,13 +159,11 @@ export const getBusinessAccess = memoLookup("access", cache((businessId: string,
           userId,
           role: "administrator" as const,
           modulesJson: JSON.stringify([...moduleKeys]),
-          requiresApproval: false,
           createdAt: business.createdAt,
           status: "active" as const,
         },
         isSuperAdmin: true,
         isOwner: business.ownerUserId === userId,
-        requiresApproval: false,
         modules: [...account.allowedModules],
         capabilities: restrictCapabilities(getFullCapabilities(), account.allowedModules),
         allowedModules: account.allowedModules,

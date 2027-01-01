@@ -46,7 +46,6 @@ export type InvoiceRow = {
 
 const filterLabels: Record<string, string> = {
   "document:draft": "Draft",
-  "document:pending_approval": "Pending approval",
   "document:posted": "Posted",
   "document:void": "Cancelled",
   "payment:open": "Open (all unsettled)",

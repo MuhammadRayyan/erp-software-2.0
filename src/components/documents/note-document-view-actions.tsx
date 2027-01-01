@@ -7,7 +7,6 @@ import { BookOpenText } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
-import { ASK_APPROVER_TO_POST } from "@/modules/approvals/approval-constants";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
 import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -21,7 +20,7 @@ import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog
  * the journal link.
  */
 export function NoteDocumentViewActions({
-  kind, businessId, noteId, noteNumber, documentStatus, journalEntryId, emailDefaults, locked = false, voidLock, needsApproval,
+  kind, businessId, noteId, noteNumber, documentStatus, journalEntryId, emailDefaults, locked = false, voidLock,
 }: {
   kind: "sales-credit-note" | "debit-note";
   businessId: string;
@@ -35,8 +34,6 @@ export function NoteDocumentViewActions({
   locked?: boolean;
   /** What stands in the way of voiding it (`noteVoidLock`). */
   voidLock: { text: string; links?: readonly DocumentLink[] } | null;
-  /** A draft this person can't post alone (`draftNoteNeedsApprover`). */
-  needsApproval: boolean;
 }) {
   const { offered, stepOf, hintOf, run, page, listHref } = useDocumentSteps(businessId, kind);
   const canViewAccounting = useActionPermission("view", "accounting");
@@ -53,8 +50,8 @@ export function NoteDocumentViewActions({
   return (
     <>
       <DocumentViewActions
-        extraPrimaryActions={has("issue") && !needsApproval ? <PostDocumentButton label={stepOf("issue").label} action={() => run("issue", noteId, { quiet: true })} editHref={has("edit") ? `${page(noteId)}/edit` : undefined} /> : undefined}
-        hint={needsApproval ? ASK_APPROVER_TO_POST : hintOf(documentStatus)}
+        extraPrimaryActions={has("issue") ? <PostDocumentButton label={stepOf("issue").label} action={() => run("issue", noteId, { quiet: true })} editHref={has("edit") ? `${page(noteId)}/edit` : undefined} /> : undefined}
+        hint={hintOf(documentStatus)}
         documentNumber={noteNumber}
         editHref={has("edit") && !locked ? `${page(noteId)}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/${kind}/${noteId}/pdf`}

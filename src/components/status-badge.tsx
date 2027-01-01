@@ -8,7 +8,6 @@ type StatusTone = "neutral" | "info" | "success" | "warning" | "danger";
 /** Shared tone map for document and payment statuses across the app. */
 const STATUS_TONES: Record<string, StatusTone> = {
   draft: "neutral",
-  pending_approval: "warning",
   held: "warning",
   deposited: "info",
   cleared: "success",

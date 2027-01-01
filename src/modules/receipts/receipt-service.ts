@@ -9,9 +9,7 @@ import {
   applySettlementDocumentCredit,
   createSettlementDocument,
   deleteDraftSettlementDocument,
-  postPendingSettlementDocument,
-  revertSettlementDocumentToDraft,
-  submitOrPostDraftSettlementDocument,
+  postDraftSettlementDocument,
   updateSettlementDocument,
   voidSettlementDocument,
   type SettlementCreditDefinition,
@@ -64,7 +62,7 @@ export const receiptConfig: SettlementConfig = {
   postSettlement: (sqlite, { number, partyId, ...rest }) => postReceipt(sqlite, { ...rest, receiptNumber: number, customerId: partyId }),
 };
 
-/** Receipts on the shared settlement commands: sales permissions, receipt approvals and activity wording. */
+/** Receipts on the shared settlement commands: sales permissions and activity wording. */
 const receiptDocument: SettlementDocumentDefinition<ReceiptInput> & SettlementCreditDefinition<ApplyReceiptCreditInput> = {
   engine: allocationEngine(receiptConfig),
   settlement: receiptConfig,
@@ -90,21 +88,8 @@ export function updateReceipt(businessId: string, userId: string, receiptId: str
   return updateSettlementDocument(businessId, userId, receiptDocument, receiptId, input);
 }
 
-export function postPendingReceipt(businessId: string, userId: string, receiptId: string) {
-  postPendingSettlementDocument(businessId, userId, receiptDocument, receiptId);
-}
-
-export function revertReceiptToDraft(businessId: string, userId: string, receiptId: string) {
-  revertSettlementDocumentToDraft(businessId, userId, receiptDocument, receiptId);
-}
-
-export function submitOrPostDraftReceipt(
-  businessId: string,
-  userId: string,
-  receiptId: string,
-  intent: "post" | "submit_approval" = "post",
-) {
-  return submitOrPostDraftSettlementDocument(businessId, userId, receiptDocument, receiptId, intent);
+export function postDraftReceipt(businessId: string, userId: string, receiptId: string) {
+  return postDraftSettlementDocument(businessId, userId, receiptDocument, receiptId);
 }
 
 export function deleteDraftReceipt(businessId: string, userId: string, receiptId: string) {
@@ -147,7 +132,7 @@ type ReceiptDetailRecord = {
   closed_document_id: string | null;
   reference: string | null;
   description: string | null;
-  document_status: "draft" | "pending_approval" | "posted" | "void";
+  document_status: "draft" | "posted" | "void";
   created_by: string;
   created_at: string;
   posted_at: string | null;

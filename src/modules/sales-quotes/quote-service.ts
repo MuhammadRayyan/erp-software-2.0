@@ -25,7 +25,7 @@ import {
   type TradeDocumentConfig,
 } from "@/modules/documents/engine/trade-document-engine";
 
-export type SalesQuoteStatus = "draft" | "pending_approval" | "sent" | "accepted" | "rejected" | "superseded" | "cancelled";
+export type SalesQuoteStatus = "draft" | "sent" | "accepted" | "rejected" | "superseded" | "cancelled";
 export type SalesQuoteIntent = "draft" | "issue";
 
 export const salesQuoteDocument: TradeDocumentConfig = {

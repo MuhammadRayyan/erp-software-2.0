@@ -591,6 +591,12 @@ export const businessMigrations = [
     name: "purchase_invoice_supplier_date",
     up: (sqlite) => addColumnIfMissing(sqlite, "purchase_invoices", "supplier_invoice_date", "TEXT"),
   },
+  {
+    // The approval process was taken out.
+    version: 104,
+    name: "remove_approvals",
+    up: removeApprovals,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -2201,6 +2207,15 @@ export function migrateProformaInvoices(sqlite: Database.Database) {
   sqlite.exec('CREATE INDEX IF NOT EXISTS "receipt_sales_proforma_idx" ON "receipts" ("sales_proforma_id")');
   addColumnIfMissing(sqlite, "supplier_payments", "purchase_proforma_id", 'TEXT REFERENCES "purchase_proformas"("id")');
   sqlite.exec('CREATE INDEX IF NOT EXISTS "supplier_payment_purchase_proforma_idx" ON "supplier_payments" ("purchase_proforma_id")');
+}
+
+/** v104: documents that wait for an approval become drafts again (nothing of them was posted), and the tables of the approval process go. */
+export function removeApprovals(sqlite: Database.Database) {
+  for (const [table, column] of [
+    ["sales_invoices", "document_status"], ["purchase_invoices", "document_status"], ["purchase_orders", "status"],
+    ["receipts", "document_status"], ["supplier_payments", "document_status"], ["customer_refunds", "document_status"], ["supplier_refunds", "document_status"],
+  ]) sqlite.exec(`UPDATE ${table} SET ${column} = 'draft' WHERE ${column} = 'pending_approval'`);
+  for (const table of ["approval_rules", "approval_requests", "notifications"]) sqlite.exec(`DROP TABLE IF EXISTS ${table}`);
 }
 
 function hasUserTables(sqlite: Database.Database) {

@@ -20,8 +20,6 @@ import { getBankMatch } from "@/modules/banking/matching-service";
 import { voidMatchText } from "@/modules/banking/words";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { RecordRepaymentButton, VoidRepaymentButton } from "@/modules/payroll/components/advance-repayment";
-import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
-import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { paidFromDetails } from "@/modules/payroll/components/paid-from-details";
 import { PayrollViewActions } from "@/modules/payroll/components/payroll-view-actions";
 import { periodLabel } from "@/modules/payroll/payroll-periods";
@@ -61,9 +59,9 @@ export default async function AdvancePage({ params }: { params: Promise<{ busine
           </>
         }
       >
-        <PayrollViewActions voidNote={voidMatchText(getBankMatch(businessId, user.id, "employee_advance", advanceId))} businessId={businessId} kind="advance" id={advanceId} number={advance.advanceNumber} status={advance.status} voidHold={voidHold} needsApproval={advance.bankAccountId !== null && reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), advance.amountMinor)} pdfHref={`/api/businesses/${businessId}/documents/employee-advance/${advanceId}/pdf`}>
+        <PayrollViewActions voidNote={voidMatchText(getBankMatch(businessId, user.id, "employee_advance", advanceId))} businessId={businessId} kind="advance" id={advanceId} number={advance.advanceNumber} status={advance.status} voidHold={voidHold} pdfHref={`/api/businesses/${businessId}/documents/employee-advance/${advanceId}/pdf`}>
           {advance.balanceMinor > 0 && (
-            <RecordRepaymentButton approvalLimit={approvalLimit(businessId, user.id, "receipt")} businessId={businessId} advanceId={advanceId} balanceMinor={advance.balanceMinor} currency={currency.code} minorUnit={currency.minor_unit} today={getBusinessTodayIso()}
+            <RecordRepaymentButton businessId={businessId} advanceId={advanceId} balanceMinor={advance.balanceMinor} currency={currency.code} minorUnit={currency.minor_unit} today={getBusinessTodayIso()}
               bankAccounts={accounts.map((account) => ({ value: account.id, label: account.name }))} startAccount={startAccount(accounts, "cash", advance.bankAccountId) || startAccount(accounts, "bank")} lockDate={getClosedUpTo(businessId, user.id)} />
           )}
         </PayrollViewActions>

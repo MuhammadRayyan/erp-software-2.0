@@ -22,8 +22,7 @@ import { keepLineIds, postingChangeBetween, takeBackPosting } from "@/modules/ac
 import { calculateLines, postedLinesOf, calculationVersionForNote, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { rememberTypedRate, resolveRateSnapshot, sameRate, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
-import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
-import { assertNoteNotNeeded, debitNoteStockBlock, noteBaseTotal, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { assertNoteNotNeeded, debitNoteStockBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { supplierPaymentConfig } from "@/modules/supplier-payments/supplier-payment-service";
 import { assertNotAfterVoidedRefund } from "@/modules/settlement/credit-sources";
 import { takeBackClosedRests } from "@/modules/settlement/closed-rest-service";
@@ -216,12 +215,11 @@ function editOf(
   const before = previous.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, note.projectId) }));
   const after = lines.map((line) => ({ accountId: line.expenseAccountId, taxCodeId: line.taxCodeId, projectId: effectiveProjectId(line.projectId, data.projectId), netAmountMinor: line.netAmountMinor, taxAmountMinor: line.taxAmountMinor }));
   const dates = { date: note.debitNoteDate, taxDate: note.taxDate };
-  const old = { partyId: note.supplierId, ...dates, lines: before };
-  const change = postingChangeBetween(old, { partyId: data.supplierId, date: data.date, taxDate: data.taxDate, lines: after });
+  const change = postingChangeBetween({ partyId: note.supplierId, ...dates, lines: before }, { partyId: data.supplierId, date: data.date, taxDate: data.taxDate, lines: after });
   const used = assertNoteEditable(sqlite, PURCHASE_NOTES, editedNote(note), {
     posting: change, invoiceId: data.purchaseInvoiceId || null, partyChanged: data.supplierId !== note.supplierId, dateChanged: data.date !== note.debitNoteDate || data.taxDate !== note.taxDate, totalMinor: data.totalMinor,
   });
-  return { change, used, before, after, linesChanged: postingChangeBetween(old, { partyId: data.supplierId, ...dates, lines: after }) !== "none" };
+  return { change, used, before, after };
 }
 
 export function saveDebitNote(businessId: string, userId: string, data: DebitNoteInput, intent: DebitNoteIntent, noteId?: string, options?: { /** A draft posted as it was saved: nothing in `data` is new. */ asSaved?: boolean }) {
@@ -365,7 +363,6 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     if (!linkedBill && intent === "post" && existingNote?.documentStatus !== "posted") {
       rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
     }
-    if (intent === "post" && existingNote?.documentStatus !== "posted") assertMayPostAlone(businessId, userId, PURCHASE_NOTES.approval, base.baseTotalMinor, context.sqlite);
     let oldLineIds: string[] = [];
     let number: string;
     let shouldPost = intent === "post";
@@ -382,8 +379,6 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       number = current.debitNoteNumber;
       shouldPost = current.documentStatus === "posted" || intent === "post";
       replace = current.documentStatus === "posted";
-      // Whoever needs approval to post it can change its wording and dates, not its supplier, amounts or lines.
-      if (edit?.linesChanged) assertMayPostAlone(businessId, userId, PURCHASE_NOTES.approval, Math.max(base.baseTotalMinor, noteBaseTotal(context.sqlite, current, edit.before)), context.sqlite, "debit note");
 
       context.sqlite.prepare(`UPDATE debit_notes SET supplier_id = ?, project_id = ?, purchase_invoice_id = ?, amounts_include_tax = ?, debit_note_date = ?, tax_date = ?, reference = ?, document_status = ?, subtotal_minor = ?, tax_minor = ?, total_minor = ?, currency_code = ?, exchange_rate_to_base = ?, exchange_rate_date = ?, exchange_rate_source = ?, base_subtotal_minor = ?, base_tax_minor = ?, base_total_minor = ?, updated_at = ? WHERE id = ?`).run(data.supplierId, data.projectId || null, // fix string | undefined
  (data.purchaseInvoiceId || null) as string | null, data.amountsIncludeTax ? 1 : 0, data.date, taxDate, (data.reference ?? null) as string | null, // fix ref

@@ -11,7 +11,6 @@ import {
   matchesSettingQuery,
   type ResolvedSettingItem,
 } from "@/modules/settings/settings-registry";
-import { useApprovalPolicy } from "@/components/permissions-provider";
 import type { AccountFeatures } from "@/core/permissions/account-features";
 import type { ModuleKey } from "@/core/permissions/module-access";
 
@@ -48,11 +47,10 @@ export function SettingsHubClient({
   initialQuery?: string;
 }) {
   const [query, setQuery] = useState(initialQuery ?? "");
-  const { approvalsEnabled } = useApprovalPolicy();
 
   const groups = useMemo(
-    () => getVisibleSettingsGroups({ businessId, isAdmin, isSuperAdmin, canBackUp, hasSettingsModule: true, modules, features, approvalsEnabled }),
-    [businessId, isSuperAdmin, isAdmin, canBackUp, modules, features, approvalsEnabled],
+    () => getVisibleSettingsGroups({ businessId, isAdmin, isSuperAdmin, canBackUp, hasSettingsModule: true, modules, features }),
+    [businessId, isSuperAdmin, isAdmin, canBackUp, modules, features],
   );
 
   const searching = query.trim().length > 0;

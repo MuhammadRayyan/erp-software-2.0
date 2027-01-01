@@ -1,11 +1,7 @@
 import "server-only";
 
-import { formatMoney } from "@/core/format";
 import { listBusinessUsers } from "@/core/permissions/membership-service";
 import { getBusinessAccess } from "@/core/permissions/permissions";
-import { approvalRuleTypeOf } from "@/modules/approvals/approval-constants";
-import { APPROVAL_ENTITY_CONFIG, listApprovalRules, type ApprovalEntityType } from "@/modules/approvals/approval-policy";
-import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import type { MemberDetailProps } from "./member-detail";
 
 /**
@@ -20,14 +16,6 @@ export function getMemberDetail(businessId: string, viewerUserId: string, member
   const row = all.find((entry) => entry.membership.id === membershipId);
   if (!row) return null;
 
-  const rules = listApprovalRules(businessId, viewerUserId);
-  const approvalTypes = !approvalsEnabled() ? null : (Object.keys(APPROVAL_ENTITY_CONFIG) as ApprovalEntityType[]).map((type) => {
-    const config = APPROVAL_ENTITY_CONFIG[type];
-    const rule = rules.find((entry) => entry.entityType === approvalRuleTypeOf(type));
-    const from = rule?.isEnabled ? (rule.thresholdMinor > 0 ? `From ${formatMoney(rule.thresholdMinor, access.business.currency)}` : "Every amount") : "Off";
-    return { type, label: config.label, module: config.module, action: config.defaultAction, rule: from };
-  });
-
   return {
     businessId,
     member: {
@@ -40,12 +28,10 @@ export function getMemberDetail(businessId: string, viewerUserId: string, member
       isOwner: Boolean(row.isOwner),
       current: row.user.id === viewerUserId,
       capabilities: row.standardCapabilities,
-      requiresApproval: row.standardRequiresApproval,
     },
     allowedModules: access.allowedModules,
     copySources: all
       .filter((entry) => entry.membership.id !== membershipId && entry.membership.role === "standard")
       .map((entry) => ({ id: entry.user.id, name: entry.user.name, capabilities: entry.standardCapabilities })),
-    approvalTypes,
   };
 }

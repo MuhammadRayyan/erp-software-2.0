@@ -21,7 +21,6 @@ import type { ModuleKey } from "@/core/permissions/permissions";
 import { createDocumentRevision, deleteDraftRevision, type RevisionEngineConfig } from "@/core/versioning/revision-engine";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting, hasDraftReference } from "@/modules/accounting/services/numbering-service";
 import { calculateLines, documentDiscountHeaderValues, documentDiscountLineColumns, documentDiscountOf, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
-import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 import { andList } from "@/lib/and-list";
 import { parseQuantityToMicros } from "@/modules/accounting/calculations/money";
 import { convertDocumentLinesToBase, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -85,9 +84,8 @@ type Data = Record<string, unknown> & {
   customFields?: Record<string, string>;
 };
 
-export type TradeSaveIntent = "draft" | "issue" | "submit_approval";
+export type TradeSaveIntent = "draft" | "issue";
 export type TradeSaveOptions = {
-  bypassApprovalPolicy?: boolean;
   /**
    * The orders its quote had when this new order was started. One made since
    * (another tab, somebody else) is said before a second is made
@@ -148,6 +146,8 @@ export type TradeDocumentConfig = {
   activity: {
     /** Verb for an issuing save, e.g. "Issued" / "Confirmed". */
     saveIssueVerb: string;
+    /** Verb for the first save of a draft, when it is more than "Created". */
+    createVerb?: string;
     /** Summary verb for {@link issueTradeDocument}, e.g. "Issued". */
     issueVerb: string;
     /** Summary verb for close, e.g. "Accepted" / "Completed". */
@@ -163,8 +163,8 @@ export type TradeDocumentConfig = {
   extraHeader?: (data: Data) => Record<string, string | number | null>;
   /** Timestamp columns stamped on status transitions (purchase orders). */
   timestamps?: { issued: string; closed: string; cancelled: string };
-  /** Maker-checker approval policy (purchase orders). */
-  approval?: { entityType: "purchase_order"; pendingStatus: string };
+  /** Saving it as issued takes its exchange rate; the others can wait for it (purchase orders). */
+  issueNeedsRate?: boolean;
   /** Upstream quote an order converts from. */
   source?: {
     table: "sales_quotes" | "purchase_quotes";
@@ -190,10 +190,6 @@ export type TradeDocumentConfig = {
    * detached before and reattached to the new lines after.
    */
   lineLinks?: { detach: (sqlite: Sqlite, documentId: string) => unknown; reattach: (sqlite: Sqlite, documentId: string, detached: unknown) => void };
-  /** Extra edit guards run after the locked-status check (purchase orders). */
-  assertEditable?: (sqlite: Sqlite, current: Row, documentId: string, options?: TradeSaveOptions) => void;
-  /** Extra guard before a revision is created. */
-  assertRevisable?: (sqlite: Sqlite, documentId: string) => void;
   /**
    * The first live document made from this one ("order SO-0004"), or null.
    * A linked document can't be replaced (new revision / Make current) while it
@@ -241,7 +237,7 @@ const rootColumn = (config: TradeDocumentConfig) => (config.revision.headerTable
 const isCurrentRevision = (header: Row) => header.is_latest_revision === null || header.is_latest_revision === undefined || Number(header.is_latest_revision) === 1;
 
 /** A revision that waits beside the document it is made to replace. */
-const isDraft = (config: TradeDocumentConfig, header: Row) => header[config.statusColumn] === "draft" || header[config.statusColumn] === config.approval?.pendingStatus;
+const isDraft = (config: TradeDocumentConfig, header: Row) => header[config.statusColumn] === "draft";
 
 /** Changes are made on the family's current revision, or on its draft, only (a stale tab may still show an earlier one). */
 function assertCurrentRevision(config: TradeDocumentConfig, header: Row) {
@@ -259,16 +255,8 @@ function familyIds(sqlite: Sqlite, config: TradeDocumentConfig, header: Row): st
 }
 
 /** Before a document row is deleted (its lines cascade): what hangs off it by id only, its and its lines' custom field values and its template choice. */
-/** A cancelled or deleted document no longer waits for approval: its pending request is withdrawn. */
-function withdrawPendingApproval(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string) {
-  if (!config.approval) return;
-  sqlite.prepare("UPDATE approval_requests SET status = 'withdrawn', decided_at = COALESCE(decided_at, ?) WHERE entity_type = ? AND entity_id = ? AND status = 'pending'")
-    .run(new Date().toISOString(), config.approval.entityType, documentId);
-}
-
 /** Returns the document's attachment files, to delete once the transaction has committed. */
 function removeDocumentExtras(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string): string[] {
-  withdrawPendingApproval(sqlite, config, documentId);
   sqlite.prepare(`DELETE FROM custom_field_values WHERE entity_id = ? OR entity_id IN (SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?)`).run(documentId, documentId);
   sqlite.prepare("DELETE FROM document_template_choices WHERE document_type = ? AND document_id = ?").run(config.entityType.replace(/_/g, "-"), documentId);
   return detachDocumentAttachmentsInTransaction(sqlite, config.entityType, documentId);
@@ -343,7 +331,7 @@ function putAside(sqlite: Sqlite, config: TradeDocumentConfig, current: Row, suc
  * inside the transaction that issues it. Returns the replaced number, or "" for
  * a document that is no draft revision.
  */
-export function replaceRevisionInForce(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string): string {
+function replaceRevisionInForce(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string): string {
   if (config.withoutRevisions) return "";
   const header = requireHeader(sqlite, config, documentId);
   if (isCurrentRevision(header)) return "";
@@ -455,7 +443,6 @@ function resolveSourceFromReference(sqlite: Sqlite, config: TradeDocumentConfig,
 /** Status a save leaves the document in, from its current status and the effective intent. */
 function nextStatus(config: TradeDocumentConfig, currentStatus: string | null, intent: TradeSaveIntent) {
   if (currentStatus === config.statuses.open || intent === "issue") return config.statuses.open;
-  if (config.approval && intent === "submit_approval") return config.approval.pendingStatus;
   return "draft";
 }
 
@@ -520,10 +507,7 @@ function assertSaysSomething(lines: readonly { itemId?: string | null; descripti
 
 /**
  * Creates (no `documentId`) or updates a document with freshly calculated
- * lines. Requires create/edit (plus approve when saving with "issue"); a
- * maker-checker document checks only create/edit up front because the
- * approval policy decides whether the save issues, and an approval-bypassing
- * save (an approver acting on a pending request) requires approve.
+ * lines. Requires create/edit (plus approve when saving with "issue").
  */
 export function saveTradeDocument(
   config: TradeDocumentConfig,
@@ -534,11 +518,7 @@ export function saveTradeDocument(
   documentId?: string,
   options?: TradeSaveOptions,
 ) {
-  if (options?.bypassApprovalPolicy) {
-    assertMutationPermission(businessId, userId, config.module, "approve");
-  } else {
-    assertSavePermission(businessId, userId, config.module, documentId, config.approval ? "draft" : intent);
-  }
+  assertSavePermission(businessId, userId, config.module, documentId, intent);
   const data = config.schema.parse(input);
   const context = getBusinessDb(businessId, userId);
   const { sqlite } = context;
@@ -565,8 +545,8 @@ export function saveTradeDocument(
     exchangeRateDate: data.exchangeRateDate,
     exchangeRateSource: data.exchangeRateSource,
     relevantDate: data.date,
-    // Nothing is posted, so it can wait for its rate (not while an amount decides who has to approve it).
-    draft: !config.approval || intent === "draft",
+    // Nothing is posted, so it can wait for its rate.
+    draft: !config.issueNeedsRate || intent === "draft",
   });
   validateProjectReferences(sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: kept.projectIds });
   // Quotes and orders never post: their lines carry no ledger account.
@@ -588,12 +568,6 @@ export function saveTradeDocument(
   const resolvedSourceId = source
     ? (data[source.field] as string) || (source.linkFromReference === false ? null : resolveSourceFromReference(sqlite, config, data.reference, partyId))
     : null;
-  const approvalRequired =
-    config.approval && intent !== "draft" && !options?.bypassApprovalPolicy
-      ? evaluateApprovalRequirement(businessId, userId, config.approval.entityType, base.baseTotalMinor, sqlite).requiresApproval
-      : false;
-  const effectiveIntent: TradeSaveIntent =
-    !config.approval || intent === "draft" ? intent : intent === "submit_approval" || approvalRequired ? "submit_approval" : "issue";
   let finalStatus = "draft";
 
   const header: ColumnValues = {
@@ -632,13 +606,12 @@ export function saveTradeDocument(
       assertUnchanged(sqlite, config.table, documentId, data.version as string | undefined, config.label);
       if (config.messages.lockedStatuses.includes(current[config.statusColumn] as string)) throw new Error(config.messages.notEditable);
       assertCurrentRevision(config, current);
-      config.assertEditable?.(sqlite, current, documentId, options);
       number = current[config.numberColumn] as string;
-      if (current[config.statusColumn] !== "draft" && current[config.statusColumn] !== config.approval?.pendingStatus) changed = { totalMinor: current.total_minor as number, currencyCode: current.currency_code as string };
+      if (!isDraft(config, current)) changed = { totalMinor: current.total_minor as number, currencyCode: current.currency_code as string };
       // A closed document being edited keeps its status (afterSave decides it again).
       finalStatus = config.editClosed && current[config.statusColumn] === config.statuses.closed
         ? config.statuses.closed
-        : nextStatus(config, current[config.statusColumn] as string, effectiveIntent);
+        : nextStatus(config, current[config.statusColumn] as string, intent);
       if (finalStatus === config.statuses.open) assertMutationPermission(businessId, userId, config.module, "approve");
       const values: ColumnValues = { ...header, [config.statusColumn]: finalStatus, updated_at: now };
       const previousSourceId = source ? ((current[source.column] as string | null) ?? null) : null;
@@ -660,12 +633,11 @@ export function saveTradeDocument(
       detachedLinks = config.lineLinks?.detach(sqlite, documentId);
       sqlite.prepare(`DELETE FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).run(documentId);
     } else {
-      finalStatus = nextStatus(config, null, effectiveIntent);
+      finalStatus = nextStatus(config, null, intent);
       // The number is final from the first save; `draft_number` repeats it until the document is issued.
       const issuedNow = finalStatus === config.statuses.open;
       assertDocumentCapacity(businessId, sqlite, config.table);
       number = allocateDocumentNumber(sqlite, config.numbering, issuedNow);
-      if (config.approval && finalStatus === config.statuses.open) assertMutationPermission(businessId, userId, config.module, "approve");
       if (resolvedSourceId) {
         assertSourceLinkable(sqlite, config, resolvedSourceId, partyId);
         assertSourceStillUnused(sqlite, config, resolvedSourceId, options?.ordersKnown);
@@ -699,19 +671,6 @@ export function saveTradeDocument(
       { customFields: data.customFields },
     );
 
-    if (config.approval && finalStatus === config.approval.pendingStatus) {
-      recordPendingApprovalInTransaction(sqlite, {
-        businessId,
-        userId,
-        entityType: config.approval.entityType,
-        entityId: id,
-        entityNumber: number,
-        amountMinor: amounts.totalMinor,
-        baseAmountMinor: base.baseTotalMinor,
-        currencyCode: rate.currencyCode,
-        targetIntent: "issue",
-      });
-    }
     if (source && resolvedSourceId) {
       sqlite.prepare(`UPDATE ${source.table} SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'`).run(resolvedSourceId);
     }
@@ -734,14 +693,9 @@ export function saveTradeDocument(
       totals = `: total ${was} → ${moneyText(amounts.totalMinor, rate.currencyCode, rate.currencyMinorUnit)}`;
       details.previousTotalMinor = before.totalMinor;
     }
-  } else if (config.approval) {
-    const issued = finalStatus === config.statuses.open;
-    action = issued ? "posted" : documentId ? "updated" : "created";
-    verb = issued ? "Issued" : finalStatus === config.approval.pendingStatus ? "Submitted for approval" : documentId ? "Updated" : "Created draft";
-    details.status = finalStatus;
   } else {
     action = intent === "issue" ? "posted" : documentId ? "updated" : "created";
-    verb = intent === "issue" ? config.activity.saveIssueVerb : documentId ? "Updated" : "Created";
+    verb = intent === "issue" ? config.activity.saveIssueVerb : documentId ? "Updated" : config.activity.createVerb ?? "Created";
   }
   recordActivity(businessId, {
     userId,
@@ -784,47 +738,14 @@ function applyStatusChange(
   });
 }
 
-/**
- * draft → open. Requires approve; a maker-checker document goes to pending
- * approval instead when the policy (or `submit_approval`) asks for it, which
- * requires edit.
- */
-export function issueTradeDocument(
-  config: TradeDocumentConfig,
-  businessId: string,
-  userId: string,
-  documentId: string,
-  intent: "issue" | "submit_approval" = "issue",
-): string {
+/** draft → open. Requires approve. */
+export function issueTradeDocument(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string) {
+  assertPostDraftPermission(businessId, userId, config.module);
   const { sqlite } = getBusinessDb(businessId, userId);
   const header = requireHeader(sqlite, config, documentId);
-  const forApproval = Boolean(config.approval) && (
-    intent === "submit_approval" ||
-    evaluateApprovalRequirement(businessId, userId, config.approval!.entityType, header.base_total_minor as number, sqlite).requiresApproval);
-  assertPostDraftPermission(businessId, userId, config.module, forApproval);
   if (header[config.statusColumn] !== "draft") throw new Error(config.messages.issueOnlyDraft);
   assertCurrentRevision(config, header);
   assertSaysSomething(sqlite.prepare(`SELECT item_id AS itemId, description FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(documentId) as { itemId: string | null; description: string }[]);
-
-  if (config.approval && forApproval) {
-    const approval = config.approval;
-    const now = new Date().toISOString();
-    sqlite.transaction(() => {
-      updateRow(sqlite, config.table, documentId, { [config.statusColumn]: approval.pendingStatus, updated_at: now });
-      recordPendingApprovalInTransaction(sqlite, {
-        businessId,
-        userId,
-        entityType: approval.entityType,
-        entityId: documentId,
-        entityNumber: header[config.numberColumn] as string,
-        amountMinor: header.total_minor as number,
-        baseAmountMinor: header.base_total_minor as number,
-        currencyCode: header.currency_code as string,
-        targetIntent: "issue",
-      });
-    }).immediate();
-    return approval.pendingStatus;
-  }
 
   runImmediateTransaction(sqlite, () => {
     replaceRevisionInForce(sqlite, config, documentId);
@@ -838,11 +759,10 @@ export function issueTradeDocument(
     acceptIfMadeInto(sqlite, config, documentId);
     comeInForce(config, businessId, userId, sqlite, documentId);
   });
-  return config.statuses.open;
 }
 
 /** An order that is in force now takes along what was made from its quote before it, and those invoices may cover it already. Inside the transaction that issues it. */
-export function comeInForce(config: TradeDocumentConfig, businessId: string, userId: string, sqlite: Sqlite, documentId: string) {
+function comeInForce(config: TradeDocumentConfig, businessId: string, userId: string, sqlite: Sqlite, documentId: string) {
   if (config.source && takeQuoteDocuments(sqlite, config.module, documentId, { businessId, userId }).length) config.afterSave?.(sqlite, documentId);
 }
 
@@ -957,7 +877,7 @@ export function tradeDocumentState(config: TradeDocumentConfig, businessId: stri
   const current = config.withoutRevisions || isCurrentRevision(header);
   const delivered = (config.deliveredOn?.(sqlite, documentId) ?? []).map(({ id, number }) => ({ id, number }));
   const linked = config.liveDownstream?.(sqlite, documentId) ?? null;
-  const draftBeside = () => sqlite.prepare(`SELECT 1 FROM ${config.table} WHERE id IN (SELECT value FROM json_each(?)) AND id <> ? AND ${config.statusColumn} IN ('draft', 'pending_approval')`).get(JSON.stringify(familyIds(sqlite, config, header)), documentId);
+  const draftBeside = () => sqlite.prepare(`SELECT 1 FROM ${config.table} WHERE id IN (SELECT value FROM json_each(?)) AND id <> ? AND ${config.statusColumn} = 'draft'`).get(JSON.stringify(familyIds(sqlite, config, header)), documentId);
   const replaceable = !config.withoutRevisions && current && !config.liveDownstream?.(sqlite, documentId, !config.editClosed);
   const waiting = replaceable && Boolean(draftBeside());
   return {
@@ -999,7 +919,6 @@ export function cancelTradeDocument(config: TradeDocumentConfig, businessId: str
       action: "voided",
       verb: "Cancelled",
     });
-    withdrawPendingApproval(sqlite, config, documentId);
     if (config.source) releaseSourceIfUnused(sqlite, config, documentId, header[config.source.column] as string | null);
   });
 }
@@ -1027,7 +946,6 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
     const sourceId = source ? ((header[source.column] as string | null) ?? null) : null;
     if (!config.withoutRevisions && !isCurrentRevision(header) && isDraft(config, header)) {
       // A draft beside the one in force, which was never touched. What was made from the draft goes there.
-      if (status !== "draft") throw new Error(`${number} is waiting for approval. Withdraw it first.`);
       const reference = config.referencedBy?.(sqlite, documentId);
       if (reference) throw new Error(`${label(config)} ${number} is referred to by ${reference}, so it can't be deleted.`);
       const current = revisionInForce(sqlite, config, header);
@@ -1037,7 +955,7 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
     } else if (status === "cancelled") {
       assertCurrentRevision(config, header);
       const ids = familyIds(sqlite, config, header);
-      const draft = sqlite.prepare(`SELECT ${config.numberColumn} FROM ${config.table} WHERE id IN (SELECT value FROM json_each(?)) AND ${config.statusColumn} IN ('draft', 'pending_approval')`).pluck().get(JSON.stringify(ids)) as string | undefined;
+      const draft = sqlite.prepare(`SELECT ${config.numberColumn} FROM ${config.table} WHERE id IN (SELECT value FROM json_each(?)) AND ${config.statusColumn} = 'draft'`).pluck().get(JSON.stringify(ids)) as string | undefined;
       if (draft) throw new Error(`${draft} is a draft revision of it. Delete that first.`);
       for (const id of ids) {
         const reference = config.referencedBy?.(sqlite, id);
@@ -1096,7 +1014,6 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
   if (status === "draft") throw new Error(`Issue the ${config.label} before creating a revision; a draft can be edited directly.`);
   if (status === "cancelled") throw new Error(`${number} is cancelled. Reopen it first.`);
   if (status === "superseded" || !isCurrentRevision(source)) throw new Error(`Only the current revision can be revised. Make ${number} current first.`);
-  config.assertRevisable?.(sqlite, sourceDocumentId);
   assertReplaceable(sqlite, config, source);
   // A revision is a new row of the same type: it counts toward the plan's cap.
   assertDocumentCapacity(businessId, sqlite, config.table);
@@ -1207,9 +1124,6 @@ export function makeTradeDocumentRevisionCurrent(config: TradeDocumentConfig, bu
       const currentStatus = current[statusCol] as string;
       // Older data: a draft that took the document's place at once.
       if (currentStatus === "draft") throw new Error(`Delete the draft revision ${currentNumber} first.`);
-      if (config.approval && currentStatus === config.approval.pendingStatus) {
-        throw new Error(`${currentNumber} is pending approval. Withdraw or reject it first.`);
-      }
       putAside(sqlite, config, current, target);
       replaced = currentNumber;
     }

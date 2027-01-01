@@ -13,7 +13,7 @@ import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-do
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { useActionPermission, useStatusOptions } from "@/components/permissions-provider";
+import { useActionPermission } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { TableTotalsBar, renderMultiCurrencyString } from "@/components/table-totals-bar";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
@@ -32,7 +32,7 @@ import { batchMoneyDocumentsAction } from "./money-list-actions";
 import { totalIn } from "@/modules/documents/document-words";
 
 type Cell = { row: { original: MoneyDocumentRow } };
-const STATUSES = ["posted", "pending_approval", "draft", "void"].map((value) => ({ value, label: statusLabel(value) }));
+const STATUSES = ["posted", "draft", "void"].map((value) => ({ value, label: statusLabel(value) }));
 const kindLabel = (list: MoneyListName) => (row: MoneyDocumentRow) => moneyKindLabel(list, MONEY_KINDS.find((kind) => kind.value === row.kind)!);
 const pluralOf = (list: MoneyListName, kind: (typeof MONEY_KINDS)[number]) => (kind.value === "other" ? (list === "payments" ? "Expenses" : MONEY_LISTS[list].other) : kind.plural);
 
@@ -66,7 +66,6 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
   const config = MONEY_LISTS[list];
   const kindOf = useMemo(() => kindLabel(list), [list]);
   const { density } = useTableDensity();
-  const statusOptions = useStatusOptions(STATUSES);
   const canView = { sales: useActionPermission("view", "sales"), purchases: useActionPermission("view", "purchases"), banking: useActionPermission("view", list === "payments" ? "expenses" : "banking") };
   const kinds = MONEY_KINDS.filter((kind) => canView[kind.module]);
   const { state, query, status, type, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = useUrlListState({ server: true });
@@ -190,7 +189,7 @@ export function MoneyDocumentTable({ list, businessId, baseCurrency, page, serve
           value={status}
           onChange={(value) => setFilter("status", value)}
           ariaLabel={`Filter ${config.nounPlural}`}
-          options={[{ value: "", label: "All statuses" }, ...statusOptions]}
+          options={[{ value: "", label: "All statuses" }, ...STATUSES]}
         />
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <ExportCsvButton

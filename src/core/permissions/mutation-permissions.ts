@@ -32,7 +32,7 @@ export function assertSavePermission(
   id?: string | null,
   intent: string = "draft",
 ) {
-  if (!["draft", "submit_approval", "post", "issue"].includes(intent)) {
+  if (!["draft", "post", "issue"].includes(intent)) {
     throw new Error("Invalid document save intent.");
   }
   assertMutationPermission(businessId, userId, module, !id || mayChangeOwnDraft(businessId, userId, module, id) ? "create" : "edit");
@@ -48,11 +48,10 @@ export function assertDeleteDraftPermission(businessId: string, userId: string, 
 
 /**
  * Posting (or issuing) a draft as it was saved takes `post` and no more: it is
- * how someone posts what others typed. Handing it to an approver, while
- * approvals are on, is part of making it and takes `edit`.
+ * how someone posts what others typed.
  */
-export function assertPostDraftPermission(businessId: string, userId: string, module: PermissionScope, forApproval: boolean) {
-  assertMutationPermission(businessId, userId, module, forApproval ? "edit" : "post");
+export function assertPostDraftPermission(businessId: string, userId: string, module: PermissionScope) {
+  assertMutationPermission(businessId, userId, module, "post");
 }
 
 /** Administrators, and people with Settings › "Back up and restore". */

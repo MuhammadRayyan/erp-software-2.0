@@ -3,29 +3,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Check, X } from "lucide-react";
-import Link from "@/components/ui/link";
+import { ChevronDown } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { ListTableCard } from "@/components/ui/data-table";
-import { FormField } from "@/components/ui/form-field";
-import { Select } from "@/components/ui/select";
 import { SettingsShell } from "@/components/settings-shell";
-import { SettingsTabs } from "@/components/settings-tabs";
-import {
-  hasPermission,
-  moduleKeys,
-  type ActionKey,
-  type ModuleCapabilities,
-  type ModuleKey,
-} from "@/core/permissions/module-access";
+import { moduleKeys, type ModuleCapabilities, type ModuleKey } from "@/core/permissions/module-access";
 import { updateMembershipAction } from "./actions";
 import { MemberActionsMenu } from "./member-actions-menu";
 import { RoleField, type CopySource } from "./permission-editor";
 import { sameRights } from "./permission-matrix";
-import { APPROVAL_OPTIONS } from "./users-list";
 import { saveAnswer } from "@/lib/action-result";
 
 type Member = {
@@ -39,10 +27,7 @@ type Member = {
   current: boolean;
   /** Their Standard-user permissions (kept while they're an Administrator). */
   capabilities: ModuleCapabilities;
-  requiresApproval: boolean;
 };
-
-type ApprovalType = { type: string; label: string; module: ModuleKey; action: ActionKey; rule: string };
 
 const STATUS_BADGE = {
   registered: { tone: "success", label: "Active" },
@@ -55,38 +40,33 @@ export type MemberDetailProps = {
   member: Member;
   allowedModules: ModuleKey[];
   copySources: CopySource[];
-  /** Null while the approval process is switched off: then there is nothing to show or set. */
-  approvalTypes: ApprovalType[] | null;
   /** Where it was opened from, when not the business's own Users page (the account's page in the platform admin). */
   from?: { href: string; label: string; note?: string };
 };
 
-export function MemberDetail({ businessId, member, allowedModules, copySources, approvalTypes, from }: MemberDetailProps) {
+export function MemberDetail({ businessId, member, allowedModules, copySources, from }: MemberDetailProps) {
   const router = useRouter();
   const back = from ?? { href: `/b/${businessId}/settings/users`, label: "Users" };
   const modules = moduleKeys.filter((m) => allowedModules.includes(m));
   const locked = member.isOwner || member.current;
   const [role, setRole] = useState(member.role);
   const [capabilities, setCapabilities] = useState<ModuleCapabilities>(member.capabilities);
-  const [alwaysApproval, setAlwaysApproval] = useState(member.requiresApproval);
   const [saving, setSaving] = useState(false);
 
   // After a save + refresh, start again from what the server stored (e.g. switching to
   // Administrator keeps the stored Standard permissions, not the unsaved edits).
-  const serverKey = JSON.stringify([member.role, member.capabilities, member.requiresApproval]);
+  const serverKey = JSON.stringify([member.role, member.capabilities]);
   useEffect(() => {
     setRole(member.role);
     setCapabilities(member.capabilities);
-    setAlwaysApproval(member.requiresApproval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverKey]);
 
   const dirty = useMemo(
     () =>
       role !== member.role ||
-      (role === "standard" &&
-        (alwaysApproval !== member.requiresApproval || !sameRights(capabilities, member.capabilities, modules))),
-    [role, alwaysApproval, capabilities, member, modules],
+      (role === "standard" && !sameRights(capabilities, member.capabilities, modules)),
+    [role, capabilities, member, modules],
   );
   useUnsavedChanges(dirty && !saving);
 
@@ -101,7 +81,6 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
       role,
       modules.filter((m) => (capabilities[m]?.length ?? 0) > 0),
       role === "standard" ? (capabilities as Record<string, string[]>) : undefined,
-      role === "standard" ? alwaysApproval : undefined,
     ));
     setSaving(false);
     if (result.error) return toast.error(result.error);
@@ -110,83 +89,6 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
   }
 
   const badge = STATUS_BADGE[member.status];
-  const isAdmin = role === "administrator";
-
-  const permissionsTab = (
-    <RoleField
-      id="member-role"
-      className="w-full sm:w-80"
-      role={role}
-      capabilities={capabilities}
-      allowedModules={allowedModules}
-      copySources={copySources}
-      disabled={locked}
-      onChange={(next, rights) => { setRole(next); if (rights) setCapabilities(rights); }}
-    />
-  );
-
-  const effectiveCaps = isAdmin ? null : capabilities;
-  const approvalsTab = (
-    <div className="space-y-5">
-      <FormField label="Their documents" htmlFor={isAdmin ? undefined : "member-approval"} className="w-full sm:w-72">
-        {isAdmin ? (
-          <p className="text-[13px] text-muted-foreground">Administrators never need approval.</p>
-        ) : (
-          <Select
-            id="member-approval"
-            ariaLabel="Their documents"
-            value={alwaysApproval ? "always" : "rules"}
-            disabled={locked}
-            onValueChange={(v) => setAlwaysApproval(v === "always")}
-            options={APPROVAL_OPTIONS}
-          />
-        )}
-      </FormField>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-medium text-foreground">Approval rules and who can approve</p>
-          <Link href={`/b/${businessId}/settings/users?tab=approvals`} className="text-xs font-medium text-primary hover:underline">
-            Edit approval rules
-          </Link>
-        </div>
-        <ListTableCard>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Document</th>
-                <th>{isAdmin || alwaysApproval ? "Their documents" : "Needs approval"}</th>
-                <th>{member.name.split(" ")[0]} can approve</th>
-              </tr>
-            </thead>
-            <tbody>
-              {approvalTypes?.map((t) => {
-                const blocked = !isAdmin && alwaysApproval;
-                const active = member.status === "registered";
-                const can = active && (isAdmin || (!blocked && allowedModules.includes(t.module) && hasPermission(effectiveCaps, t.module, t.action)));
-                return (
-                  <tr key={t.type}>
-                    <td className="py-2 text-foreground">{t.label}</td>
-                    <td className="text-muted-foreground">{isAdmin ? "Never" : alwaysApproval ? "Always" : t.rule}</td>
-                    <td>
-                      {can ? (
-                        <span className="inline-flex items-center gap-1 text-success"><Check className="size-4" /> Yes</span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-muted-foreground"><X className="size-4" /> No</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </ListTableCard>
-        <p className="text-xs text-muted-foreground">
-          Approving comes from the Post permission. People who always need approval, or haven&apos;t signed in yet, can&apos;t approve.
-        </p>
-      </div>
-    </div>
-  );
 
   return (
     <SettingsShell
@@ -220,12 +122,15 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
           {member.isOwner ? "The business owner always has full access." : "Another administrator has to change your own access."}
         </Callout>
       )}
-      <SettingsTabs
-        ariaLabel={`${member.name} sections`}
-        tabs={[
-          { value: "permissions", label: "Permissions", content: permissionsTab },
-          ...(approvalTypes ? [{ value: "approvals", label: "Approvals", content: approvalsTab }] : []),
-        ]}
+      <RoleField
+        id="member-role"
+        className="w-full sm:w-80"
+        role={role}
+        capabilities={capabilities}
+        allowedModules={allowedModules}
+        copySources={copySources}
+        disabled={locked}
+        onChange={(next, rights) => { setRole(next); if (rights) setCapabilities(rights); }}
       />
       {!locked && (
         <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
@@ -236,7 +141,6 @@ export function MemberDetail({ businessId, member, allowedModules, copySources, 
               onClick={() => {
                 setRole(member.role);
                 setCapabilities(member.capabilities);
-                setAlwaysApproval(member.requiresApproval);
               }}
             >
               Discard

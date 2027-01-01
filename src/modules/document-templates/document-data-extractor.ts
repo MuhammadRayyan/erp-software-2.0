@@ -111,7 +111,7 @@ function printedCustomer(
   customer: { name: string; trn: string | null } & Parameters<typeof formatPartyAddress>[0],
 ) {
   const { customerLegalName: name, customerTrn: trn, customerAddress: address } = document;
-  const kept = Boolean(name) && !["draft", "pending_approval"].includes(document.documentStatus);
+  const kept = Boolean(name) && document.documentStatus !== "draft";
   return {
     name: name || customer.name,
     trn: trn || (kept ? undefined : customer.trn) || undefined,
@@ -194,7 +194,7 @@ export function printedSupplyEmirate(
   document: { sourceType: "sales_invoice" | "sales_credit_note"; id: string; status: string | null | undefined; emirate: string | null | undefined; taxCodeIds: (string | null | undefined)[] },
 ): string | undefined {
   const label = (slug: unknown) => (typeof slug === "string" && (emirates as readonly string[]).includes(slug) ? emirateLabels[slug as Emirate] : undefined);
-  if (document.status !== "draft" && document.status !== "pending_approval") {
+  if (document.status !== "draft") {
     const reported = sqlite
       .prepare("SELECT supply_emirate FROM tax_entries WHERE source_type = ? AND source_id = ? AND supply_emirate IS NOT NULL ORDER BY created_at LIMIT 1")
       .pluck()
@@ -405,7 +405,7 @@ export function buildDocumentTemplateData(
     snapshotSellerName = (record.invoice as any).sellerLegalName || undefined;
     snapshotSellerAddress = (record.invoice as any).sellerAddress || undefined;
     snapshotSellerTrn = (record.invoice as any).sellerTrn || undefined;
-    sellerFrozen = record.invoice.documentStatus !== "draft" && record.invoice.documentStatus !== "pending_approval" && (record.invoice as any).sellerLegalName != null;
+    sellerFrozen = record.invoice.documentStatus !== "draft" && (record.invoice as any).sellerLegalName != null;
     currency = record.invoice.currencyCode;
     title = "INVOICE";
     number = record.invoice.invoiceNumber;
@@ -512,7 +512,7 @@ export function buildDocumentTemplateData(
     snapshotSellerName = (record.note as any).sellerLegalName || undefined;
     snapshotSellerAddress = (record.note as any).sellerAddress || undefined;
     snapshotSellerTrn = (record.note as any).sellerTrn || undefined;
-    sellerFrozen = (record.note as any).documentStatus !== "draft" && (record.note as any).documentStatus !== "pending_approval" && (record.note as any).sellerLegalName != null;
+    sellerFrozen = (record.note as any).documentStatus !== "draft" && (record.note as any).sellerLegalName != null;
     currency = record.note.currencyCode;
     title = "CREDIT NOTE";
     number = record.note.creditNoteNumber;

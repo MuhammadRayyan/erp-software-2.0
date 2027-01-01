@@ -1,10 +1,10 @@
 "use server";
 
 import { receiptInputSchema } from "./receipt-input";
-import { createReceipt, updateReceipt, submitOrPostDraftReceipt, deleteDraftReceipt } from "./receipt-service";
+import { createReceipt, updateReceipt, postDraftReceipt, deleteDraftReceipt } from "./receipt-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import type { ActionResult } from "@/lib/action-result";
-import { batchSettlementDocumentAction, createSettlementDocumentAction, deleteDraftSettlementDocumentAction, submitOrPostDraftSettlementDocumentAction, updateSettlementDocumentAction, type SettlementActionResult, type SettlementActionTarget } from "@/modules/settlement/settlement-document-action-helpers";
+import { batchSettlementDocumentAction, createSettlementDocumentAction, deleteDraftSettlementDocumentAction, postDraftSettlementDocumentAction, updateSettlementDocumentAction, type SettlementActionResult, type SettlementActionTarget } from "@/modules/settlement/settlement-document-action-helpers";
 
 export type ReceiptActionResult = SettlementActionResult;
 
@@ -19,12 +19,11 @@ const RECEIPTS = {
   numberColumn: "receipt_number",
   messages: {
     invalidInput: "Check the receipt fields.",
-    submittedNotice: "Receipt submitted for approval",
     postedNotice: "Receipt posted",
     updateFailed: "The receipt could not be updated.",
     createFailed: "The receipt could not be posted.",
     voidFailed: "The receipt could not be cancelled.",
-    submitFailed: "The Receipt could not be submitted.",
+    postFailed: "The receipt could not be posted.",
     deleteFailed: "The draft receipt could not be deleted.",
   },
 } satisfies SettlementActionTarget;
@@ -41,13 +40,8 @@ export async function updateReceiptAction(businessId: string, receiptId: string,
   return updateSettlementDocumentAction(RECEIPTS, businessId, receiptId, input, (userId, data) => updateReceipt(businessId, userId, receiptId, data));
 }
 
-export async function submitOrPostDraftReceiptAction(
-  businessId: string,
-  receiptId: string,
-  intent: "post" | "submit_approval" = "post",
-): Promise<ActionResult<{ documentStatus: string }>> {
-  return submitOrPostDraftSettlementDocumentAction(RECEIPTS, businessId, receiptId, intent, (userId) =>
-    submitOrPostDraftReceipt(businessId, userId, receiptId, intent));
+export async function postDraftReceiptAction(businessId: string, receiptId: string): Promise<ActionResult> {
+  return postDraftSettlementDocumentAction(RECEIPTS, businessId, receiptId, (userId) => postDraftReceipt(businessId, userId, receiptId));
 }
 
 export async function deleteDraftReceiptAction(businessId: string, receiptId: string): Promise<ActionResult> {
@@ -55,5 +49,5 @@ export async function deleteDraftReceiptAction(businessId: string, receiptId: st
 }
 
 export async function batchDeleteDraftReceiptsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {
-  return batchSettlementDocumentAction(RECEIPTS, businessId, ids, ["approvals"], (userId, id) => deleteDraftReceipt(businessId, userId, id));
+  return batchSettlementDocumentAction(RECEIPTS, businessId, ids, (userId, id) => deleteDraftReceipt(businessId, userId, id));
 }

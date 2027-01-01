@@ -29,7 +29,7 @@ export function SettlementDocumentViewActions({
   businessId: string;
   documentId: string;
   documentNumber: string;
-  status: "draft" | "pending_approval" | "posted" | "void";
+  status: "draft" | "posted" | "void";
   journalEntryId?: string | null;
   /** Where a deleted one leads back to. */
   listHref: string;
@@ -76,7 +76,7 @@ export function SettlementDocumentViewActions({
         pdfHref={`/api/businesses/${businessId}/documents/${kind}/${documentId}/pdf`}
         onEmail={emailDefaults && has("email") ? () => setEmailOpen(true) : undefined}
         hint={hintOf(status)}
-        extraPrimaryActions={has("issue") ? <PostDocumentButton label={stepOf("issue").label} permission={stepOf("issue").permission} action={() => run("issue", documentId, { quiet: true })} /> : undefined}
+        extraPrimaryActions={has("issue") ? <PostDocumentButton label={stepOf("issue").label} action={() => run("issue", documentId, { quiet: true })} /> : undefined}
         onCameBack={has("cameBack") ? (cameBackLock ? { label: stepOf("cameBack").label, description: cameBackLock.text, links: cameBackLock.links, action: null } : cameBack()) : undefined}
         onDelete={has("delete") ? (deleteLock ? { label: stepOf("delete").label, description: deleteLock.text, links: deleteLock.links, action: null } : remove("delete")) : has("deleteDraft") ? remove("deleteDraft") : undefined}
         extraActions={

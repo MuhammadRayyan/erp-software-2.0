@@ -21,8 +21,6 @@ import { AddDeliveriesButton, RemoveDeliveryButton } from "@/modules/inventory/d
 import { getCorrectionLinks, moneyAfterCancelling } from "@/modules/documents/engine/cancel-or-correct";
 import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoices/invoice-status";
 import { InvoiceViewActions } from "@/modules/sales-invoices/invoice-view-actions";
-import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
-import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { LessNotes } from "@/components/documents/less-notes";
@@ -149,14 +147,6 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
       >
         <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} canAddDeliveries={deliveryRights.add} goodsToDeliver={invoice.documentStatus === "posted" && record.cancelledBy.length === 0 && deliverableLines(businessId, user.id, { invoiceId }).length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} emailDefaults={emailDefaults} cancelledState={record.cancelledBy.length === 0 ? "live" : corrections.replacedBy ? "corrected" : "cancelled"} eInvoiceLock={eInvoiceLock} />
       </PageHeader>
-      <div className="mb-5">
-        <DocumentApprovalBanner
-          businessId={businessId}
-          currentUserId={user.id}
-          isAdmin={access.membership.role === "administrator"}
-          approval={getLatestApprovalForEntity(businessId, user.id, "sales_invoice", invoice.id)}
-        />
-      </div>
       {invoice.documentStatus !== "void" && <VatChargedNotice businessId={businessId} userId={user.id} document="invoice" date={invoice.taxDate} lines={record.lines} />}
       <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} money={moneyAfterCancelling(businessId, user.id, "sales", invoiceId, record.cancelledBy)} noteLabel="credit note" notesPath={`/b/${businessId}/sales/credit-notes`} invoicesPath={`/b/${businessId}/sales/invoices`} links={corrections} />
       {record.cancelledBy.length === 0 && customerDetailsChanged(businessId, user.id, "sales_invoice", invoiceId) && <CustomerChangedNotice businessId={businessId} source="sales_invoice" documentId={invoiceId} />}

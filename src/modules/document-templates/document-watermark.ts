@@ -9,7 +9,7 @@ export const TRIAL_WATERMARK = "TRIAL";
  */
 export function documentWatermark(status: string | undefined, customText: string | undefined | null, trial?: boolean) {
   const state =
-    status === "draft" || status === "pending_approval" ? "DRAFT"
+    status === "draft" ? "DRAFT"
     : status === "superseded" ? "REPLACED"
     : status === "void" || status === "cancelled" ? "CANCELLED"
     : undefined;

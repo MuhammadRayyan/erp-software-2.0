@@ -709,7 +709,7 @@ export function missingOnDraft(businessId: string, userId: string, sourceType: E
     : ["sales_credit_notes", "sales_credit_note_lines", "credit_note_id", "date", "NULL"];
   const draft = sqlite.prepare(`SELECT customer_id, ${date} AS date, currency_code, ${means} AS means, document_status AS status FROM ${table} WHERE id = ?`).get(sourceId) as
     { customer_id: string; date: string; currency_code: string; means: string | null; status: string } | undefined;
-  if (!draft || !["draft", "pending_approval"].includes(draft.status)) return [];
+  if (draft?.status !== "draft") return [];
   return whatIsMissing(draftEInvoiceIssues(businessId, userId, {
     kind: sourceType === "sales_invoice" ? "invoice" : "credit_note",
     customerId: draft.customer_id, invoiceDate: draft.date, currencyCode: draft.currency_code, paymentMeansCode: draft.means ?? "",

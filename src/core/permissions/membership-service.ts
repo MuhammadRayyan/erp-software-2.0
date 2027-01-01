@@ -79,12 +79,10 @@ export function listBusinessUsers(businessId: string, adminUserId: string) {
       membership,
       invitationStatus,
       isOwner: user.id === ownerUserId,
-      requiresApproval: membership.role !== "administrator" && Boolean(membership.requiresApproval),
       modules: parseModules(membership.role, membership.modulesJson),
       capabilities: parseCapabilities(membership.role, membership.modulesJson),
       /** What they'd have as a Standard user (kept while they're an Administrator). */
       standardCapabilities: parseCapabilities("standard", membership.modulesJson),
-      standardRequiresApproval: Boolean(membership.requiresApproval),
     };
   });
 }
@@ -223,7 +221,6 @@ export async function inviteBusinessUser(
     role?: "administrator" | "standard";
     modules?: ModuleKey[];
     capabilities?: ModuleCapabilitiesInput;
-    requiresApproval?: boolean;
     sendEmail?: boolean;
     /** Extra businesses of the same account to grant the same access to. */
     businessIds?: string[];
@@ -344,12 +341,11 @@ export async function inviteBusinessUser(
 
   // Create membership
   const membershipId = randomUUID();
-  const requiresApproval = role === "administrator" ? false : Boolean(input.requiresApproval);
   const grantedAt = new Date().toISOString();
   const memberUserId = user.id;
   getSystemSqlite().transaction(() => {
     db.insert(memberships)
-      .values({ id: membershipId, businessId, userId: memberUserId, role, modulesJson, requiresApproval, createdAt: grantedAt })
+      .values({ id: membershipId, businessId, userId: memberUserId, role, modulesJson, createdAt: grantedAt })
       .run();
     const grantedExtra: string[] = [];
     for (const extraId of extraBusinessIds) {
@@ -360,7 +356,7 @@ export async function inviteBusinessUser(
         .get();
       if (already) continue;
       db.insert(memberships)
-        .values({ id: randomUUID(), businessId: extraId, userId: memberUserId, role, modulesJson, requiresApproval, createdAt: grantedAt })
+        .values({ id: randomUUID(), businessId: extraId, userId: memberUserId, role, modulesJson, createdAt: grantedAt })
         .run();
       grantedExtra.push(extraId);
     }
@@ -883,7 +879,6 @@ export function updateMembership(
   membershipId: string,
   role: "administrator" | "standard",
   modulesOrCapabilities: ModuleKey[] | ModuleCapabilitiesInput,
-  requiresApproval?: boolean
 ) {
   requireBusinessAdministratorAccess(businessId, adminUserId);
 
@@ -906,7 +901,7 @@ export function updateMembership(
 
   if (role === "administrator") {
     // Administrators get everything at runtime; keep their standard permissions
-    // and approval setting stored so switching back to Standard restores them.
+    // stored so switching back to Standard restores them.
     modulesJson = target.modulesJson;
     safeModules = [...moduleKeys];
   } else if (Array.isArray(modulesOrCapabilities)) {
@@ -925,13 +920,6 @@ export function updateMembership(
     throw new Error("Give them access to at least one module.");
   }
 
-  const nextRequiresApproval =
-    role === "administrator"
-      ? Boolean(target.requiresApproval)
-      : requiresApproval !== undefined
-        ? Boolean(requiresApproval)
-        : Boolean(target.requiresApproval);
-
   const targetUser = getSystemDb().select().from(users).where(eq(users.id, target.userId)).get();
   withAuditEvent(
     {
@@ -942,14 +930,14 @@ export function updateMembership(
       targetId: target.userId,
       metadata: {
         targetEmail: targetUser?.email ?? null,
-        from: { role: target.role, modules: parseModules(target.role, target.modulesJson), requiresApproval: Boolean(target.requiresApproval) },
-        to: { role, modules: safeModules, requiresApproval: nextRequiresApproval },
+        from: { role: target.role, modules: parseModules(target.role, target.modulesJson) },
+        to: { role, modules: safeModules },
       },
     },
     () => {
       getSystemDb()
         .update(memberships)
-        .set({ role, modulesJson, requiresApproval: nextRequiresApproval })
+        .set({ role, modulesJson })
         .where(eq(memberships.id, membershipId))
         .run();
     },
@@ -987,7 +975,6 @@ export async function createAndAddBusinessUser(
     role?: "administrator" | "standard";
     modules?: ModuleKey[];
     capabilities?: ModuleCapabilitiesInput;
-    requiresApproval?: boolean;
   }
 ) {
   requireBusinessAdministratorAccess(businessId, adminUserId);
@@ -1085,7 +1072,6 @@ export async function createAndAddBusinessUser(
           userId: addedUser.id,
           role,
           modulesJson,
-          requiresApproval: role === "administrator" ? false : Boolean(input.requiresApproval),
           createdAt: new Date().toISOString(),
         })
         .run();

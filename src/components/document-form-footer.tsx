@@ -50,8 +50,8 @@ export function DocumentFormFooter({
 
 /**
  * The one save button of a commercial document form. A draft is saved as a
- * draft ("Save draft"); issuing, posting or submitting for approval happens on
- * the document's page. An issued or posted document is saved in place ("Save
+ * draft ("Save draft"); issuing or posting happens on the document's
+ * page. An issued or posted document is saved in place ("Save
  * changes"), which needs the permission that issued it.
  */
 export function DocumentSaveButton({

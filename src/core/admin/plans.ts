@@ -47,7 +47,6 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
     label: "Business",
     maxBusinesses: 2,
     maxUsers: 5,
-    // Approvals (maker-checker) are not a module: every plan has them.
     modules: [...SOLO_MODULES, "inventory", "projects", "einvoicing"],
     documentCapPerType: null,
   },

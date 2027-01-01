@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { AlertTriangle, Banknote, CircleDollarSign, Landmark, ListChecks, ReceiptText, ShieldCheck, Wallet } from "lucide-react";
+import { AlertTriangle, Banknote, CircleDollarSign, Landmark, ListChecks, ReceiptText, Wallet } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useCardVisibility } from "@/components/card-customization";
 
@@ -13,7 +13,6 @@ const cardIcons = {
   payables: Wallet,
   vat: Landmark,
   reconcile: ListChecks,
-  approvals: ShieldCheck,
 } as const;
 
 type KpiCardIcon = keyof typeof cardIcons;

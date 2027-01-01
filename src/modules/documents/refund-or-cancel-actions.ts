@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
 import { requirePermission } from "@/core/permissions/require-module";
 import { errorLinks, type DocumentLink } from "@/lib/document-links";
-import { APPROVALS_AND_OVERVIEW, actionErrorMessage, businessPath, revalidateBusinessDocument } from "@/modules/documents/engine/document-action-helpers";
+import { actionErrorMessage, businessPath, revalidateBusinessDocument } from "@/modules/documents/engine/document-action-helpers";
 import type { InvoiceSide } from "@/modules/documents/engine/cancel-or-correct";
 import { getRefundOrCancelPlan, refundOrCancelInvoice, type RefundOrCancelPlan } from "@/modules/documents/engine/refund-or-cancel";
 
@@ -54,12 +54,12 @@ export async function refundOrCancelInvoiceAction(businessId: string, side: Invo
     const { user } = await requirePermission(businessId, side, answer === "wrong" ? "create" : answer === "cancelled" && way === "void" ? "delete" : "post");
     const { copyId, noteId, refund, used } = refundOrCancelInvoice(businessId, user.id, side, invoiceId, parsed.data);
     const pages = PAGES[side];
-    revalidateBusinessDocument(businessId, pages.invoices, [invoiceId, copyId], [...pages.related, ...APPROVALS_AND_OVERVIEW]);
+    revalidateBusinessDocument(businessId, pages.invoices, [invoiceId, copyId], [...pages.related, "overview"]);
     const note = noteId && (getBusinessDb(businessId, user.id).sqlite.prepare(`SELECT ${pages.noteNumber} AS number FROM ${pages.noteTable} WHERE id = ?`).get(noteId) as { number: string }).number;
     const first = note ? `${note} issued` : way === "void" ? pages.voided : "";
     if (copyId) return { done: `${first && `${first}. `}Correct the copy and post it.`, href: `${businessPath(businessId, pages.invoices)}/${copyId}/edit` };
     // One stays on the invoice, now marked as cancelled, with the note as a link.
-    if (refund) return { done: refund.documentStatus === "posted" ? `${first}, ${refund.amountText} ${pages.moved} (${refund.number})` : `${first}. Refund submitted for approval` };
+    if (refund) return { done: `${first}, ${refund.amountText} ${pages.moved} (${refund.number})` };
     return { done: used ? `${first}, ${used.amountText} used on ${used.number}` : first };
   } catch (error) {
     return { error: actionErrorMessage(error, "This could not be saved."), links: errorLinks(error) };

@@ -10,13 +10,12 @@ import { useDetour } from "@/hooks/use-way-back";
 import { toast } from "@/lib/toast";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { someoneElseCan } from "@/core/permissions/module-access";
-import { ASK_APPROVER_TO_POST } from "@/modules/approvals/approval-constants";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
 import { deleteDraftBankTransactionAction, postDraftBankTransactionAction } from "./actions";
 import { saveAnswer } from "@/lib/action-result";
 
 type BankingDocument =
-  | { kind: "transaction"; type: "money_in" | "money_out"; status: "draft" | "posted" | "void"; /** Where a deleted draft leads back to. */ listHref: string; /** A draft this person may not post alone. */ needsApproval: boolean }
+  | { kind: "transaction"; type: "money_in" | "money_out"; status: "draft" | "posted" | "void"; /** Where a deleted draft leads back to. */ listHref: string }
   | { kind: "transfer"; status: "draft" | "posted" | "void" };
 
 /** Header actions of other money or a transfer: edit, duplicate (a void one too), post or delete a draft, void a posted one. Other money prints as a receipt or a payment. */
@@ -39,8 +38,8 @@ export function BankingDocumentActions({ businessId, id, number, voidNote, ...do
       editHref={document.status !== "void" && mayEdit(document.status) ? `/b/${businessId}/banking/${document.kind === "transfer" ? "transfers" : "transactions"}/${id}/edit` : undefined}
       // Its form opens filled in; nothing is saved until it is posted or kept as a draft.
       onDuplicate={async () => router.push(detour(copyHref, "cancel"))}
-      hint={draft?.needsApproval ? ASK_APPROVER_TO_POST : draft && !canPost ? someoneElseCan(draft.type === "money_out" ? "expenses" : "banking", "Post") : undefined}
-      extraPrimaryActions={draft && canPost && !draft.needsApproval && <PostDocumentButton label={draft.type === "money_in" ? "Post receipt" : "Post payment"} success={`${label} posted`} action={() => postDraftBankTransactionAction(businessId, id)} />}
+      hint={draft && !canPost ? someoneElseCan(draft.type === "money_out" ? "expenses" : "banking", "Post") : undefined}
+      extraPrimaryActions={draft && canPost && <PostDocumentButton label={draft.type === "money_in" ? "Post receipt" : "Post payment"} success={`${label} posted`} action={() => postDraftBankTransactionAction(businessId, id)} />}
       onDelete={draft ? {
         label: "Delete draft",
         description: "This permanently removes the draft.",

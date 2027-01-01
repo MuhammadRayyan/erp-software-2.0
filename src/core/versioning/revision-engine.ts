@@ -100,7 +100,7 @@ export function createDocumentRevision(
     .all(rootId, rootId) as any[];
 
   // One draft revision at a time.
-  const draftRevision = familyRevisions.find((r) => r.status === "draft" || r.status === "pending_approval");
+  const draftRevision = familyRevisions.find((r) => r.status === "draft");
   if (draftRevision) {
     throw new Error(`${draftRevision.number} is already a draft of this document. Open it instead.`);
   }

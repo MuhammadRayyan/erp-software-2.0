@@ -44,9 +44,6 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
   if (record.invoice.documentStatus === "void") {
     return <div className="page-container"><PageHeader title="Cancelled invoice" description="Cancelled invoices are retained for history and cannot be edited." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
-  if (record.invoice.documentStatus === "pending_approval") {
-    return <div className="page-container"><PageHeader title="Pending approval" description="This sales invoice is awaiting approval. Withdraw or reject it to draft before editing." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
-  }
   const eInvoiceLock = eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoiceId);
   if (eInvoiceLock) {
     return <div className="page-container"><PageHeader title="Locked invoice" description={eInvoiceLock} /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;

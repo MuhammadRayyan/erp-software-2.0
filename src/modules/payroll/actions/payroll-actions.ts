@@ -321,7 +321,7 @@ export async function previewMonthGratuityAction(businessId: string, period: str
 
 export async function savePayrollMonthAction(businessId: string, input: unknown): Promise<ActionResult<{ result: MonthResult }>> {
   try {
-    // Whoever approves posts what is a draft already; making a payslip asks for the right to create as well.
+    // Whoever may post, posts what is a draft already; making a payslip asks for the right to create as well.
     const { user } = await requirePermission(businessId, "payroll", (input as { post?: unknown } | null)?.post === false ? "create" : "post");
     const parsed = payrollMonthInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
@@ -434,13 +434,12 @@ export async function saveWpsCompanyAction(businessId: string, input: unknown): 
 }
 
 /** Pays a month's salaries, one payment per account. */
-export async function paySalariesAction(businessId: string, input: unknown, asked: unknown = "post"): Promise<ActionResult<{ ids: string[] }>> {
+export async function paySalariesAction(businessId: string, input: unknown): Promise<ActionResult<{ ids: string[] }>> {
   try {
-    const intent = intentSchema.parse(asked);
-    const { user } = await requirePermission(businessId, "payroll", intent === "post" ? "post" : "create");
+    const { user } = await requirePermission(businessId, "payroll", "post");
     const parsed = paySalariesInputSchema.safeParse(input);
     if (!parsed.success) return zodActionError(parsed.error);
-    const ids = paySalaries(businessId, user.id, parsed.data, intent);
+    const ids = paySalaries(businessId, user.id, parsed.data);
     refreshMoney(businessId);
     return { ids };
   } catch (error) { return failed(error, "The salaries could not be paid."); }

@@ -84,7 +84,6 @@ export function CreditNoteForm({
   taxDefaults,
   projects,
   currency,
-  approvalLimit,
   initial,
   held,
   termsOptions = [],
@@ -107,7 +106,6 @@ export function CreditNoteForm({
   taxDefaults?: TaxDefaults;
   projects: ProjectOption[];
   currency: string;
-  approvalLimit: number | null;
   /** E-invoicing is on and this person may see it: the form says what the e-invoice lacks. */
   eInvoicingActive?: boolean;
   initial: CreditNoteInput;
@@ -127,7 +125,6 @@ export function CreditNoteForm({
       taxDefaults={taxDefaults}
       projects={projects}
       currency={currency}
-      approvalLimit={approvalLimit}
       initial={initial}
       held={held}
       termsOptions={termsOptions}

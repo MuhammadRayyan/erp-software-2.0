@@ -1,10 +1,8 @@
 import { supplierPaperNameSql } from "@/modules/documents/record-names";
 import { orderCancelBlock } from "@/modules/documents/engine/order-cancel";
-import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
 import { listRelatedPurchaseInvoices } from "@/modules/purchase-invoices/related-invoices";
-import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
-import { assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
+import { getBusinessDb } from "@/core/db/business";
 import { purchaseOrderLines, purchaseOrders, suppliers } from "@/core/db/business-schema";
 import { purchaseOrderInputSchema, type PurchaseOrderInput } from "./purchase-order-input";
 import { NOT_INVOICED, getPurchaseOrderBilling, listPurchaseOrderBilling, purchaseOrderBillLinesInput, resyncPurchaseOrderAfterEdit } from "./order-billing";
@@ -22,8 +20,6 @@ import {
   makeTradeDocumentRevisionCurrent,
   deleteTradeDocument,
   reopenTradeDocument,
-  comeInForce,
-  replaceRevisionInForce,
   issueTradeDocument,
   listTradeDocumentRevisions,
   saveTradeDocument,
@@ -35,8 +31,8 @@ import {
 type OrderedLine = { item_id: string | null; description: string; position: number };
 type ReceivedLine = OrderedLine & { id: string };
 
-export type PurchaseOrderStatus = "draft" | "pending_approval" | "issued" | "closed" | "cancelled" | "superseded";
-export type PurchaseOrderIntent = "draft" | "submit_approval" | "issue";
+export type PurchaseOrderStatus = "draft" | "issued" | "closed" | "cancelled" | "superseded";
+export type PurchaseOrderIntent = "draft" | "issue";
 
 export const purchaseOrderDocument: TradeDocumentConfig = {
   entityType: "purchase_order",
@@ -66,7 +62,7 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
     closeOnlyOpen: "Only an issued purchase order can be completed.",
     cancelClosed: "This order is completed already.",
   },
-  activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Completed", revisionSource: "purchase order", revisionSourceIdKey: "sourceOrderId" },
+  activity: { createVerb: "Created draft", saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Completed", revisionSource: "purchase order", revisionSourceIdKey: "sourceOrderId" },
   revision: {
     headerTable: "purchase_orders",
     lineTable: "purchase_order_lines",
@@ -76,7 +72,7 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
     statusColumn: "status",
   },
   timestamps: { issued: "issued_at", closed: "closed_at", cancelled: "cancelled_at" },
-  approval: { entityType: "purchase_order", pendingStatus: "pending_approval" },
+  issueNeedsRate: true,
   source: {
     table: "purchase_quotes",
     column: "purchase_quote_id",
@@ -123,17 +119,6 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
         if (target) attach.run(target.id, line.id);
       }
     },
-  },
-  assertEditable(sqlite, current, orderId, options) {
-    if (current.status === "pending_approval" && !options?.bypassApprovalPolicy) {
-      throw new Error("This purchase order is pending approval. Withdraw or reject it to draft before editing.");
-    }
-  },
-  assertRevisable(sqlite, orderId) {
-    const source = sqlite.prepare("SELECT status FROM purchase_orders WHERE id = ?").get(orderId) as { status: string } | undefined;
-    if (source?.status === "pending_approval") {
-      throw new Error("This purchase order is pending approval. Withdraw or reject it to draft before creating a revision.");
-    }
   },
   cancelBlock: (sqlite, orderId) => orderCancelBlock(sqlite, PURCHASE_FULFILMENT, orderId),
   liveDownstream(sqlite, orderId) {
@@ -241,51 +226,8 @@ export function savePurchaseOrder(
   return saveTradeDocument(purchaseOrderDocument, businessId, userId, input, intent, orderId, options);
 }
 
-export function issuePurchaseOrder(
-  businessId: string,
-  userId: string,
-  orderId: string,
-  intent: "issue" | "submit_approval" = "issue",
-): PurchaseOrderStatus {
-  return issueTradeDocument(purchaseOrderDocument, businessId, userId, orderId, intent) as PurchaseOrderStatus;
-}
-
-export function issuePendingPurchaseOrder(businessId: string, userId: string, orderId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "approve");
-  const context = getBusinessDb(businessId, userId);
-  const order = context.db.select().from(purchaseOrders).where(eq(purchaseOrders.id, orderId)).get();
-  if (!order) throw new Error("Purchase order not found.");
-  if (order.status === "issued") return;
-  if (order.status !== "pending_approval" && order.status !== "draft") {
-    throw new Error(`Cannot issue purchase order in "${order.status}" status.`);
-  }
-  const now = new Date().toISOString();
-  runImmediateTransaction(context.sqlite, () => {
-    replaceRevisionInForce(context.sqlite, purchaseOrderDocument, orderId);
-    // An approved draft gets its purchase order number now.
-    assignFiscalNumberAtPosting(context.sqlite, "purchaseOrder", orderId);
-    context.db
-      .update(purchaseOrders)
-      .set({ status: "issued", issuedAt: now, updatedAt: now })
-      .where(eq(purchaseOrders.id, orderId))
-      .run();
-    comeInForce(purchaseOrderDocument, businessId, userId, context.sqlite, orderId);
-  });
-}
-
-export function revertPurchaseOrderToDraft(businessId: string, userId: string, orderId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "approve");
-  const context = getBusinessDb(businessId, userId);
-  const order = context.db.select().from(purchaseOrders).where(eq(purchaseOrders.id, orderId)).get();
-  if (!order) throw new Error("Purchase order not found.");
-  if (order.status !== "pending_approval") {
-    throw new Error(`Cannot return purchase order in "${order.status}" status to draft.`);
-  }
-  context.db
-    .update(purchaseOrders)
-    .set({ status: "draft", updatedAt: new Date().toISOString() })
-    .where(eq(purchaseOrders.id, orderId))
-    .run();
+export function issuePurchaseOrder(businessId: string, userId: string, orderId: string) {
+  issueTradeDocument(purchaseOrderDocument, businessId, userId, orderId);
 }
 
 export function closePurchaseOrder(businessId: string, userId: string, orderId: string) {

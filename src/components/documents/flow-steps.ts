@@ -54,7 +54,7 @@ export function fulfillmentFlowStep(lines: FulfillmentLine[], { kind, surplusMic
 /** Cancelled one way or another: still listed, but it says nothing about how far the others are. */
 const OFF = ["void", "cancelled", "credited", "debited", "superseded"];
 /** Issued or posted: more than a draft. */
-const isDraft = (status: string) => ["draft", "pending_approval"].includes(status);
+const isDraft = (status: string) => status === "draft";
 
 /**
  * A step for the documents that follow this one (orders of a quote, invoices

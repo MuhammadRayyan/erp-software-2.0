@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import { DocumentFormFooter } from "@/components/document-form-footer";
-import { AskApprover } from "@/components/documents/ask-approver";
 import { MoneyKindSwitch, type MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import { FormError } from "@/components/form-error";
 import { SearchInput, ToolbarSelect } from "@/components/list-toolbar";
@@ -25,7 +24,6 @@ import { useUnfinished } from "@/hooks/use-unfinished";
 import { useOpenSaved, useWayBack } from "@/hooks/use-way-back";
 import { documentNotice } from "@/lib/saved-notice";
 import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
-import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { CashShort } from "@/modules/banking/cash-short";
 import { saveSalaryPaymentAction } from "../actions/payroll-actions";
 import { PAY_METHOD_LABELS, PAY_METHODS, type PayMethod } from "../payroll-input";
@@ -42,7 +40,7 @@ export type PayableRow = {
   ticked: boolean;
 };
 
-export function SalaryPaymentForm({ businessId, paymentId, status = "draft", initial, rows, bankAccounts, cash, usualAccounts, lockDate, closed, currency, minorUnit, approvalLimit, other }: {
+export function SalaryPaymentForm({ businessId, paymentId, status = "draft", initial, rows, bankAccounts, cash, usualAccounts, lockDate, closed, currency, minorUnit, other }: {
   businessId: string;
   paymentId?: string;
   status?: "draft" | "posted";
@@ -59,8 +57,6 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   closed: string | null;
   currency: string;
   minorUnit: number;
-  /** From this total on the person can only save a draft (`approvalLimit` of the approval policy); null: never. */
-  approvalLimit: number | null;
   /** Set when it stands on the page of a new payment, as what is paid to employees. */
   other?: { choice?: MoneyKindChoice; cancelHref: string; /** The bank statement line it is recorded from. */ statementLineId?: string };
 }) {
@@ -108,7 +104,6 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   }, [rows, query, period, method]);
   const chosen = rows.filter((row) => ticked.has(row.payslipId));
   const total = chosen.reduce((sum, row) => sum + amountOf(amounts[row.payslipId], minorUnit), 0);
-  const needsApproval = !posted && reachesApprovalLimit(approvalLimit, total);
   /** The one chosen, else the usual one of whoever is ticked first. */
   const bankAccountId = values.bankAccountId || usualAccounts?.[chosen[0]?.payMethod ?? "wps"] || "";
   const mixed = new Set(chosen.map((row) => row.payMethod)).size > 1;
@@ -232,9 +227,8 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
       </section>
 
       <DocumentFormFooter cancelHref={other ? other.cancelHref : paymentId ? `${base}/${paymentId}` : base} status={status}>
-        {needsApproval && <AskApprover />}
-        {!posted && <Button press permission="save" permissionModule="payroll" type="button" variant={needsApproval ? "primary" : "secondary"} loading={saving === "draft"} disabled={Boolean(saving)} onClick={() => void save("draft")}>Save draft</Button>}
-        {!needsApproval && <Button press permission={["save", "post"]} permissionModule="payroll" type="button" loading={saving === "post"} disabled={Boolean(saving)} onClick={() => void save("post")}>{posted ? "Save changes" : "Post payment"}</Button>}
+        {!posted && <Button press permission="save" permissionModule="payroll" type="button" variant="secondary" loading={saving === "draft"} disabled={Boolean(saving)} onClick={() => void save("draft")}>Save draft</Button>}
+        <Button press permission={["save", "post"]} permissionModule="payroll" type="button" loading={saving === "post"} disabled={Boolean(saving)} onClick={() => void save("post")}>{posted ? "Save changes" : "Post payment"}</Button>
       </DocumentFormFooter>
     </div>
   );

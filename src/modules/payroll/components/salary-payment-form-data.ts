@@ -4,7 +4,6 @@ import { cashInHand } from "@/modules/banking/cash-in-hand";
 import { recordVersion } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
-import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { listPayrollBankAccounts } from "../services/payroll-accounts";
 import { getClosedUpTo } from "@/modules/accounting/services/financial-lock-service";
@@ -53,7 +52,7 @@ export function salaryPaymentFormData(businessId: string, userId: string, option
     payment: record?.payment ?? null,
     lines: record?.lines ?? [],
     form: {
-      businessId, paymentId: options.paymentId, status: isPosted ? "posted" as const : "draft" as const, lockDate, closed: isPosted ? closedNote(sqlite, record!.payment.date, "Reference and notes") : null, rows, currency: currency.code, minorUnit: currency.minor_unit, approvalLimit: approvalLimit(businessId, userId, "supplier_payment"),
+      businessId, paymentId: options.paymentId, status: isPosted ? "posted" as const : "draft" as const, lockDate, closed: isPosted ? closedNote(sqlite, record!.payment.date, "Reference and notes") : null, rows, currency: currency.code, minorUnit: currency.minor_unit,
       bankAccounts: accounts.map((account) => ({ value: account.id, label: account.name })),
       cash: cashInHand(businessId, userId),
       // Of a new one, until an account is chosen: it follows who is ticked.

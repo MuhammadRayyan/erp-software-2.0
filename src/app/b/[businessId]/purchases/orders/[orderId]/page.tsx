@@ -13,8 +13,6 @@ import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { getPurchaseOrder, listPurchaseOrderRevisions } from "@/modules/purchase-orders/purchase-order-service";
 import { PurchaseOrderViewActions } from "@/modules/purchase-orders/purchase-order-view-actions";
-import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
-import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
 import { toRevisionItems } from "@/components/documents/revision-items";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
@@ -139,14 +137,6 @@ export default async function PurchaseOrderViewPage({ params }: {
         />
       </PageHeader>
       {!["cancelled", "superseded"].includes(order.status) && <VatChargedNotice businessId={businessId} userId={user.id} document="purchase order" date={order.date} lines={lines} purchases />}
-      <div className="mb-5">
-        <DocumentApprovalBanner
-          businessId={businessId}
-          currentUserId={user.id}
-          isAdmin={access.membership.role === "administrator"}
-          approval={getLatestApprovalForEntity(businessId, user.id, "purchase_order", order.id)}
-        />
-      </div>
 
       <QuoteDocumentsNotice businessId={businessId} documents={record.quoteDocuments} className="mb-5" />
       <DocumentViewLayout

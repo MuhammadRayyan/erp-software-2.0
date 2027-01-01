@@ -22,7 +22,7 @@ export const SUPPORTED_TEMPLATE_TYPES: { type: string; name: string; description
   {
     type: "sales-order",
     name: "Sales Order",
-    description: "Order confirmation sent upon sales order approval.",
+    description: "Order confirmation sent when a sales order is issued.",
   },
   {
     type: "sales-proforma",

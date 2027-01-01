@@ -22,7 +22,7 @@ import {
   type TradeDocumentConfig,
 } from "@/modules/documents/engine/trade-document-engine";
 
-export type PurchaseQuoteStatus = "draft" | "pending_approval" | "sent" | "accepted" | "rejected" | "superseded" | "cancelled";
+export type PurchaseQuoteStatus = "draft" | "sent" | "accepted" | "rejected" | "superseded" | "cancelled";
 export type PurchaseQuoteIntent = "draft" | "issue";
 
 export const purchaseQuoteDocument: TradeDocumentConfig = {

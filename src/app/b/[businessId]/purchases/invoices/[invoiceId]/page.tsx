@@ -27,8 +27,6 @@ import { ActionLink } from "@/components/action-link";
 import { addDeliveriesToInvoiceAction } from "@/modules/inventory/delivery-link-actions";
 import { AddDeliveriesButton, RemoveDeliveryButton } from "@/modules/inventory/delivery-links-ui";
 import { PurchaseInvoiceViewActions } from "@/modules/purchase-invoices/purchase-invoice-view-actions";
-import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
-import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { Callout } from "@/components/ui/callout";
 import { listCashPurchaseWarnings } from "@/modules/tax/cash-purchase-service";
@@ -157,14 +155,6 @@ export default async function PurchaseInvoiceViewPage({ params }: {
       </PageHeader>
       {invoice.documentStatus !== "void" && <VatChargedNotice businessId={businessId} userId={user.id} document="purchase invoice" date={invoice.taxDate} lines={record.lines} purchases />}
       {invoice.documentStatus !== "void" && record.cancelledBy.length === 0 && <MissingTrnNotice businessId={businessId} userId={user.id} supplier={supplier} date={invoice.taxDate} lines={record.lines} />}
-      <div className="mb-5">
-        <DocumentApprovalBanner
-          businessId={businessId}
-          currentUserId={user.id}
-          isAdmin={access.membership.role === "administrator"}
-          approval={getLatestApprovalForEntity(businessId, user.id, "purchase_invoice", invoice.id)}
-        />
-      </div>
 
       <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} money={moneyAfterCancelling(businessId, user.id, "purchases", invoiceId, record.cancelledBy)} noteLabel="debit note" notesPath={`/b/${businessId}/purchases/debit-notes`} invoicesPath={`/b/${businessId}/purchases/invoices`} links={corrections} />
       {leftOff.length > 0 && (
