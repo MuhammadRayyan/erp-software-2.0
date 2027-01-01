@@ -9,8 +9,6 @@ const PermissionsContext = createContext<{
   capabilities: ModuleCapabilities;
   isAdministrator: boolean;
   isSuperAdmin: boolean;
-  approvalsEnabled: boolean;
-  requiresApproval: boolean;
   readOnly: boolean;
   features?: AccountFeatures;
   /** The drafts this person made and may change with the right to create (`listOwnDrafts`). */
@@ -21,8 +19,6 @@ export function PermissionsProvider({
   capabilities,
   isAdministrator,
   isSuperAdmin = false,
-  approvalsEnabled = false,
-  requiresApproval = false,
   readOnly = false,
   features,
   ownDrafts,
@@ -31,9 +27,6 @@ export function PermissionsProvider({
   capabilities: ModuleCapabilities;
   isAdministrator: boolean;
   isSuperAdmin?: boolean;
-  /** The approval process is switched on (approvals-switch.ts); without it nothing on screen speaks of approvals. */
-  approvalsEnabled?: boolean;
-  requiresApproval?: boolean;
   /** The account is read-only (trial ended or switched by the platform admin): view and export only. */
   readOnly?: boolean;
   /** The account's features (switched by the platform admin for the whole account). */
@@ -43,7 +36,7 @@ export function PermissionsProvider({
 }) {
   const own = useMemo(() => new Set(ownDrafts), [ownDrafts]);
   return (
-    <PermissionsContext.Provider value={{ capabilities, isAdministrator, isSuperAdmin, approvalsEnabled, requiresApproval, readOnly, features, ownDrafts: own }}>
+    <PermissionsContext.Provider value={{ capabilities, isAdministrator, isSuperAdmin, readOnly, features, ownDrafts: own }}>
       {children}
     </PermissionsContext.Provider>
   );
@@ -54,7 +47,6 @@ export function usePermissions() {
   return {
     isAdministrator: context?.isAdministrator ?? false,
     isSuperAdmin: context?.isSuperAdmin ?? false,
-    requiresApproval: context?.requiresApproval ?? false,
     hasSettingsModule: Boolean(context?.capabilities?.settings?.length),
     readOnly: context?.readOnly ?? false,
   };
@@ -69,39 +61,9 @@ export function useAccountFeature(feature: AccountFeatureKey): boolean {
   return context?.features?.[feature] ?? true;
 }
 
-export function useApprovalPolicy() {
-  const context = useContext(PermissionsContext);
-  return {
-    approvalsEnabled: context?.approvalsEnabled ?? false,
-    requiresApproval: context?.requiresApproval ?? false,
-    isAdministrator: context?.isAdministrator ?? false,
-  };
-}
-
-/**
- * Whether this person sends a draft for approval where others post it: they
- * always need approval, or may not post. While approvals are off nobody does,
- * and who may not post keeps the draft.
- */
-export function useSubmitsForApproval(canPost: boolean): boolean {
-  const { approvalsEnabled, requiresApproval } = useApprovalPolicy();
-  return approvalsEnabled && (requiresApproval || !canPost);
-}
-
-/**
- * Whether money can be recorded on an invoice: it is posted as it is saved, so
- * while nothing can wait for approval that takes the right to post.
- */
+/** Whether money can be recorded on an invoice: it is posted as it is saved, so that takes the right to post. */
 export function useCanRecordPayment(): boolean {
-  const { approvalsEnabled } = useApprovalPolicy();
-  const canPost = useActionPermission("post");
-  return useActionPermission("create") && (approvalsEnabled || canPost);
-}
-
-/** The statuses a list offers to filter by: nothing waits for approval while approvals are off. */
-export function useStatusOptions<T extends { value: string }>(options: T[]): T[] {
-  const { approvalsEnabled } = useApprovalPolicy();
-  return useMemo(() => (approvalsEnabled ? options : options.filter(({ value }) => !value.endsWith("pending_approval"))), [approvalsEnabled, options]);
+  return useActionPermission(["create", "post"]);
 }
 
 /**

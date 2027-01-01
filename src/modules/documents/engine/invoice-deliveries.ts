@@ -48,7 +48,7 @@ export const deliveryWords = (side: FulfilmentSide) => WORDS[side.documents];
  * from it: only a posted invoice can be delivered (SQL on the deliveries `d`
  * and invoices `si`).
  */
-const MADE_FIRST = "(si.document_status IN ('draft', 'pending_approval') OR d.created_at < MAX(si.created_at, COALESCE(si.posted_at, si.created_at)))";
+const MADE_FIRST = "(si.document_status = 'draft' OR d.created_at < MAX(si.created_at, COALESCE(si.posted_at, si.created_at)))";
 
 const movedStock = (side: FulfilmentSide) => `EXISTS (SELECT 1 FROM inventory_movements m WHERE m.source_type = '${WORDS[side.documents].source}' AND m.source_id = d.id)`;
 

@@ -26,9 +26,7 @@ import { partyRefundInputSchema, refundInputSchema, type PartyRefundInput, type 
 import {
   createSettlementDocument,
   deleteDraftSettlementDocument,
-  postPendingSettlementDocument,
-  revertSettlementDocumentToDraft,
-  submitOrPostDraftSettlementDocument,
+  postDraftSettlementDocument,
   updateSettlementDocument,
   voidSettlementDocument,
   type SettlementDocumentDefinition,
@@ -49,8 +47,8 @@ import type { SettlementEngine } from "./settlement-engine";
  * is converted once, as the bank does; the lines add up to it, the last one
  * taking the rounding.
  *
- * Only a posted refund uses credit. A draft, or one waiting for approval,
- * holds nothing back, so everything is checked again when it posts.
+ * Only a posted refund uses credit. A draft holds nothing back, so everything
+ * is checked again when it posts.
  */
 
 const REFUND = {
@@ -61,7 +59,7 @@ const REFUND = {
 type RefundRow = {
   id: string; number: string; party_id: string; date: string; bank_account_id: string; amount_minor: number;
   currency_code: string; exchange_rate_to_base: string; exchange_rate_date: string; exchange_rate_source: string;
-  base_amount_minor: number; document_status: "draft" | "pending_approval" | "posted" | "void";
+  base_amount_minor: number; document_status: "draft" | "posted" | "void";
 };
 
 type RefundShare = { kind: CreditSourceKind; sourceId: string; amountMinor: number };
@@ -225,7 +223,7 @@ function postRefund(sqlite: Database.Database, side: PartySide, refund: { id: st
   });
 }
 
-/** Posts a draft or an approved refund, at the credits' values now. */
+/** Posts a draft, at the credits' values now. */
 function postStored(sqlite: Database.Database, side: PartySide, row: RefundRow) {
   assertDateNotLocked(sqlite, row.date, REFUND[side].label);
   const terms = storedTerms(sqlite, side, row);
@@ -242,9 +240,9 @@ export function refundVersion(sqlite: Database.Database, side: PartySide, refund
   return createHash("sha256").update(JSON.stringify([row, readLines(sqlite, side, refundId)])).digest("hex").slice(0, 32);
 }
 
-const resultOf = (row: RefundRow, documentStatus: string = row.document_status) => ({
+const resultOf = (row: RefundRow) => ({
   id: row.id, paymentNumber: row.number, partyId: row.party_id, amountMinor: row.amount_minor,
-  baseAmountMinor: row.base_amount_minor, currencyCode: row.currency_code, documentStatus,
+  baseAmountMinor: row.base_amount_minor, currencyCode: row.currency_code,
 });
 
 function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
@@ -261,39 +259,37 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
     numberColumn: "refund_number",
     partyColumn: t.partyColumn,
 
-    create(sqlite, data: RefundData, userId, { resolveStatus, capBusinessId }) {
+    create(sqlite, data: RefundData, userId, { capBusinessId }) {
       assertDateNotLocked(sqlite, data.date, label);
       const terms = readTerms(sqlite, side, data);
       const plan = planRefund(sqlite, side, terms);
-      const status = resolveStatus(plan.baseMinor);
       const id = randomUUID();
       const now = new Date().toISOString();
       assertDocumentCapacity(capBusinessId, sqlite, t.refundTable);
-      const number = allocateRefundNumber(sqlite, side, status === "posted");
+      const number = allocateRefundNumber(sqlite, side);
       sqlite.prepare(`
         INSERT INTO ${t.refundTable} (
           id, refund_number, ${t.partyColumn}, date, bank_account_id, amount_minor,
           currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
           base_amount_minor, released_carrying_amount_minor, realized_fx_amount_minor,
           reference, description, document_status, created_by, created_at, posted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?)
       `).run(
         id, number, terms.partyId, terms.date, terms.bankAccountId, plan.amountMinor,
         terms.rate.currencyCode, terms.rate.exchangeRateToBase, terms.rate.exchangeRateDate, terms.rate.exchangeRateSource,
         plan.baseMinor, plan.carryingMinor, plan.fxMinor,
-        data.reference || null, data.description || null, status, userId, now, status === "posted" ? now : null,
+        data.reference || null, data.description || null, userId, now, now,
       );
       recordDocumentTemplateInTransaction(sqlite, `${side}-refund`, id);
       insertLines(sqlite, side, id, plan.lines);
-      if (status === "posted") postRefund(sqlite, side, { id, number }, terms, plan);
+      postRefund(sqlite, side, { id, number }, terms, plan);
       return resultOf(readRefund(sqlite, side, id));
     },
 
     /** The same rules as editing a receipt or payment (settlement-service.ts, `updateSettlement`). */
-    update(sqlite, id, data: RefundData, { assertMayChangePosted }) {
+    update(sqlite, id, data: RefundData) {
       const current = readRefund(sqlite, side, id);
       if (current.document_status === "void") throw new Error("A cancelled refund cannot be edited.");
-      if (current.document_status === "pending_approval") throw new Error("This refund is waiting for approval. Withdraw or reject it to draft before editing.");
       if (data.version && data.version !== refundVersion(sqlite, side, id)) refuseChanged(sqlite, id, "refund");
       const posted = current.document_status === "posted";
       const kept = posted ? storedRate(sqlite, current) : undefined;
@@ -327,7 +323,6 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       // Its own lines no longer count against the credits when the new ones are checked.
       sqlite.prepare(`DELETE FROM ${t.refundLineTable} WHERE refund_id = ?`).run(id);
       const plan = planRefund(sqlite, side, terms, posted ? current.bank_account_id : undefined);
-      if (posted && moneyChanged) assertMayChangePosted(Math.max(plan.baseMinor, current.base_amount_minor));
       const amendment = posted
         ? takeBackPosting(sqlite, { sourceType: type, documentId: id, documentLabel: label.toLowerCase(), documentNumber: current.number })
         : null;
@@ -338,30 +333,11 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
       return { updated: { ...result, changed: true, amendment, settled: linesChanged ? { before, after } : null }, reapplied: reapply(sqlite, reduced) };
     },
 
-    postPending(sqlite, id) {
+    postDraft(sqlite, id) {
       const row = readRefund(sqlite, side, id);
-      if (row.document_status === "posted") return;
-      if (row.document_status === "void") throw new Error("A cancelled refund cannot be posted.");
+      if (row.document_status !== "draft") throw new Error("Only a draft refund can be posted.");
       postStored(sqlite, side, row);
-    },
-
-    revertToDraft(sqlite, id) {
-      if (readRefund(sqlite, side, id).document_status !== "pending_approval") throw new Error("Only a refund waiting for approval can go back to draft.");
-      sqlite.prepare(`UPDATE ${t.refundTable} SET document_status = 'draft' WHERE id = ?`).run(id);
-    },
-
-    submitOrPostDraft(sqlite, id, resolveStatus) {
-      const row = readRefund(sqlite, side, id);
-      if (row.document_status !== "draft") throw new Error("Only a draft refund can be submitted or posted.");
-      const status = resolveStatus(row.base_amount_minor);
-      if (status === "posted") {
-        postStored(sqlite, side, row);
-      } else {
-        assertDateNotLocked(sqlite, row.date, label);
-        planRefund(sqlite, side, storedTerms(sqlite, side, row));
-        sqlite.prepare(`UPDATE ${t.refundTable} SET document_status = 'pending_approval' WHERE id = ?`).run(id);
-      }
-      return resultOf(readRefund(sqlite, side, id), status);
+      return resultOf(readRefund(sqlite, side, id));
     },
 
     deleteDraft(sqlite, id) {
@@ -387,7 +363,7 @@ function refundEngine(side: PartySide): SettlementEngine<RefundLine> {
   };
 }
 
-/** Refunds on the shared settlement commands: sales or purchases permissions, approval, activity. */
+/** Refunds on the shared settlement commands: sales or purchases permissions, activity. */
 const definition = (side: PartySide): SettlementDocumentDefinition<RefundInput, RefundLine> => ({
   engine: refundEngine(side),
   module: sideSql[side].module,
@@ -424,8 +400,8 @@ function logPosted(businessId: string, userId: string, side: PartySide, refundId
 export function createRefund(businessId: string, userId: string, side: PartySide, input: RefundInput) {
   assertMutationPermission(businessId, userId, sideSql[side].module, "create");
   const result = createSettlementDocument(businessId, userId, refundDocument[side], input);
-  if (result.documentStatus === "posted") logPosted(businessId, userId, side, result.id);
-  return { id: result.id, refundNumber: result.paymentNumber, documentStatus: result.documentStatus };
+  logPosted(businessId, userId, side, result.id);
+  return { id: result.id, refundNumber: result.paymentNumber };
 }
 
 /** A refund of one credit, from the Refund button on its page. */
@@ -453,22 +429,10 @@ export function updateRefund(businessId: string, userId: string, side: PartySide
   return updated;
 }
 
-export function submitOrPostDraftRefund(businessId: string, userId: string, side: PartySide, refundId: string, intent: "post" | "submit_approval" = "post") {
-  const result = submitOrPostDraftSettlementDocument(businessId, userId, refundDocument[side], refundId, intent);
-  if (result.documentStatus === "posted") logPosted(businessId, userId, side, refundId);
-  return result;
-}
-
-/** An approver's decision: posts the refund (approval-service.ts). */
-export function postPendingRefund(businessId: string, userId: string, side: PartySide, refundId: string) {
-  assertMutationPermission(businessId, userId, sideSql[side].module, "post");
-  postPendingSettlementDocument(businessId, userId, refundDocument[side], refundId);
+export function postDraftRefund(businessId: string, userId: string, side: PartySide, refundId: string) {
+  const result = postDraftSettlementDocument(businessId, userId, refundDocument[side], refundId);
   logPosted(businessId, userId, side, refundId);
-}
-
-export function revertRefundToDraft(businessId: string, userId: string, side: PartySide, refundId: string) {
-  assertMutationPermission(businessId, userId, sideSql[side].module, "post");
-  revertSettlementDocumentToDraft(businessId, userId, refundDocument[side], refundId);
+  return result;
 }
 
 export function deleteDraftRefund(businessId: string, userId: string, side: PartySide, refundId: string) {

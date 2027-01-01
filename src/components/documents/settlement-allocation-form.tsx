@@ -26,7 +26,6 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
-import { useActionPermission, useSubmitsForApproval } from "@/components/permissions-provider";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { cn } from "@/lib/cn";
 import type { DocumentExtras, DocumentFormExtras } from "@/modules/documents/document-extras-input";
@@ -344,10 +343,8 @@ export function SettlementAllocationForm({
   const copy = COPY[kind];
   // A refund takes the whole amount from the credits (a repayment from the advances): the amount and the lines always say the same.
   const { refund } = copy;
-  const canPost = useActionPermission("post", copy.module);
-  // Payroll is in the base currency and has no approval queue.
+  // Payroll is in the base currency.
   const isPayroll = copy.module === "payroll";
-  const mustSubmitForApproval = useSubmitsForApproval(canPost) && !isPayroll;
   const [counterpartyList, setCounterpartyList] = useState(counterparties);
   useEffect(() => {
     setCounterpartyList(counterparties);
@@ -1015,16 +1012,6 @@ export function SettlementAllocationForm({
         {editing ? (
           <Button permission={editing.posted ? ["edit", "post"] : "edit"} permissionModule={copy.module} type="submit" disabled={cannotSave} loading={isSubmitting}>
             Save changes
-          </Button>
-        ) : mustSubmitForApproval ? (
-          <Button
-            permission="create"
-            permissionModule={copy.module}
-            type="submit"
-            disabled={cannotSave}
-            loading={isSubmitting}
-          >
-            Submit for approval
           </Button>
         ) : (
           <Button

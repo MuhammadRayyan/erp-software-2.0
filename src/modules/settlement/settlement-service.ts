@@ -323,7 +323,6 @@ export function createSettlement(
   data: any,
   userId: string,
   options?: {
-    resolveStatus?: (baseAmountMinor: number) => "posted" | "pending_approval";
     /** Business whose plan's document cap applies (trial accounts), counted on the receipt or payment table. */
     capBusinessId?: string;
   },
@@ -340,13 +339,7 @@ export function createSettlement(
 
     const closed = plan.closing && { ...plan.closing, accountId: closingAccount(sqlite, plan.closing.as) };
 
-    const targetStatus: "posted" | "pending_approval" = options?.resolveStatus
-      ? options.resolveStatus(plan.baseAmountMinor)
-      : "posted";
-
-    // D1: a receipt or payment gets its number when posted; one awaiting approval carries a draft reference.
-    const numberKind = config.partyType === "customer" ? "receipt" : "supplierPayment";
-    const paymentNumber = allocateDocumentNumber(sqlite, numberKind, targetStatus === "posted");
+    const paymentNumber = allocateDocumentNumber(sqlite, config.partyType === "customer" ? "receipt" : "supplierPayment", true);
 
     if (options?.capBusinessId) assertDocumentCapacity(options.capBusinessId, sqlite, config.paymentTable);
     sqlite.prepare(`
@@ -357,35 +350,29 @@ export function createSettlement(
         closed_minor, base_closed_minor, closed_as, closed_account_id, closed_document_id,
         reference, description, document_status, created_by, created_at,
         posted_at, voided_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?, NULL)
     `).run(
       id, paymentNumber, partyId, data.date, data.bankAccountId, totalAmountMinor,
       rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource,
       plan.baseAmountMinor, plan.releasedMinor, plan.realizedFxMinor, ...closedColumns(closed),
-      data.reference || null, data.description || null, targetStatus, userId, now,
-      targetStatus === "posted" ? now : null
+      data.reference || null, data.description || null, userId, now, now,
     );
-    if (targetStatus !== "posted") {
-      sqlite.prepare(`UPDATE ${config.paymentTable} SET draft_number = ? WHERE id = ?`).run(paymentNumber, id);
-    }
     recordDocumentTemplateInTransaction(sqlite, config.partyType === "customer" ? "sales-receipt" : "supplier-payment", id);
 
     insertAllocations(sqlite, config, id, plan.allocations);
 
-    if (targetStatus === "posted") {
-      config.postSettlement(sqlite, {
-        id,
-        number: paymentNumber,
-        partyId,
-        date: data.date,
-        bankAccountId: data.bankAccountId,
-        baseAmountMinor: plan.baseAmountMinor,
-        releasedCarryingAmountMinor: plan.releasedMinor,
-        realizedFxAmountMinor: plan.realizedFxMinor,
-        closed,
-      });
-      postDeferredAllocationFx(sqlite, config, { paymentNumber, partyId }, plan.allocations);
-    }
+    config.postSettlement(sqlite, {
+      id,
+      number: paymentNumber,
+      partyId,
+      date: data.date,
+      bankAccountId: data.bankAccountId,
+      baseAmountMinor: plan.baseAmountMinor,
+      releasedCarryingAmountMinor: plan.releasedMinor,
+      realizedFxAmountMinor: plan.realizedFxMinor,
+      closed,
+    });
+    postDeferredAllocationFx(sqlite, config, { paymentNumber, partyId }, plan.allocations);
 
     const firstInvoiceId = plan.allocations[0]?.documentId || data.invoiceId || data.purchaseInvoiceId;
     return {
@@ -396,7 +383,6 @@ export function createSettlement(
       amountMinor: totalAmountMinor,
       baseAmountMinor: plan.baseAmountMinor,
       currencyCode: rate.currencyCode,
-      documentStatus: targetStatus,
       paymentNumber,
     };
   };
@@ -438,11 +424,11 @@ function postDeferredAllocationFx(
 }
 
 /**
- * What a waiting receipt or payment was recorded for may have changed since:
+ * What a draft receipt or payment was recorded for may have changed since:
  * each document must still be posted, belong to the same party and be open for
  * its share. Returns the shares with what is open now.
  */
-function checkPlannedAllocations(sqlite: any, config: SettlementConfig, payment: { id: string; party_id: string; document_status: string }) {
+function checkPlannedAllocations(sqlite: any, config: SettlementConfig, payment: { id: string; party_id: string }) {
   const planned = sqlite.prepare(`
     SELECT a.id, a.${config.documentIdColumn} AS document_id, a.foreign_amount_allocated,
       d.invoice_date AS document_date, d.${config.documentNumberColumn} AS document_number, d.document_status, d.${config.partyIdColumn} AS party_id
@@ -453,21 +439,19 @@ function checkPlannedAllocations(sqlite: any, config: SettlementConfig, payment:
     id: string; document_id: string; foreign_amount_allocated: number; document_date: string; document_number: string; document_status: string; party_id: string;
   }[];
   const noun = nounOf(config);
-  // Only a draft can be edited; one that waits for approval becomes a draft when it is rejected.
-  const edit = (then: string) => (payment.document_status === "draft" ? `Edit this ${noun}${then || " first"}.` : `Reject this ${noun}, then edit it${then}.`);
   return planned.map((share) => {
     const changed = share.document_status !== "posted" ? `is ${share.document_status === "void" ? "cancelled" : "not posted"} now`
       : share.party_id !== payment.party_id ? `belongs to another ${config.partyType} now` : null;
-    if (changed) throw new Error(`${share.document_number} ${changed}. ${edit(" and take the invoice off")}`);
+    if (changed) throw new Error(`${share.document_number} ${changed}. Edit this ${noun} and take the invoice off.`);
     const open = getOpenState(sqlite, config, share.document_id);
     if (!open || share.foreign_amount_allocated > open.foreign_open_minor) {
-      throw new Error(`${share.document_number} no longer has enough open balance for this ${noun}. ${edit("")}`);
+      throw new Error(`${share.document_number} no longer has enough open balance for this ${noun}. Edit this ${noun} first.`);
     }
     return { ...share, open };
   });
 }
 
-export function postPendingSettlement(
+export function postDraftSettlement(
   sqlite: any,
   config: SettlementConfig,
   paymentId: string,
@@ -484,10 +468,7 @@ export function postPendingSettlement(
     `).get(paymentId) as any;
 
     if (!payment) throw new Error("Settlement record not found.");
-    if (payment.document_status === "posted") return;
-    if (payment.document_status !== "pending_approval" && payment.document_status !== "draft") {
-      throw new Error(`Cannot post settlement in "${payment.document_status}" status.`);
-    }
+    if (payment.document_status !== "draft") throw new Error(`Only a draft can be posted (current status: "${payment.document_status}").`);
 
     assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt" : "Payment");
     assertTakesMoney(sqlite, payment.bank_account_id);
@@ -566,84 +547,18 @@ export function postPendingSettlement(
       closed: closedOf(payment),
     });
     postDeferredAllocationFx(sqlite, config, { paymentNumber: payment.payment_number, partyId: payment.party_id }, deferredAllocations);
-  };
-
-  if (sqlite.inTransaction) {
-    execute();
-    return;
-  }
-  sqlite.transaction(execute)();
-}
-
-export function revertPendingSettlementToDraft(
-  sqlite: any,
-  config: SettlementConfig,
-  paymentId: string,
-) {
-  const row = sqlite
-    .prepare(`SELECT id, document_status FROM ${config.paymentTable} WHERE id = ?`)
-    .get(paymentId) as { id: string; document_status: string } | undefined;
-  if (!row) throw new Error("Settlement record not found.");
-  if (row.document_status !== "pending_approval") {
-    throw new Error(`Cannot return settlement in "${row.document_status}" status to draft.`);
-  }
-  sqlite
-    .prepare(`UPDATE ${config.paymentTable} SET document_status = 'draft' WHERE id = ?`)
-    .run(paymentId);
-}
-
-export function submitOrPostDraftSettlement(
-  sqlite: any,
-  config: SettlementConfig,
-  paymentId: string,
-  resolveStatus: (baseAmountMinor: number) => "posted" | "pending_approval",
-) {
-  const execute = () => {
-    const payment = sqlite.prepare(`
-      SELECT id, ${config.paymentNumberColumn} AS payment_number, ${config.partyIdColumn} AS party_id,
-        date, amount_minor, base_amount_minor, currency_code, document_status
-      FROM ${config.paymentTable}
-      WHERE id = ?
-    `).get(paymentId) as {
-      id: string;
-      payment_number: string;
-      party_id: string;
-      date: string;
-      amount_minor: number;
-      base_amount_minor: number;
-      currency_code: string;
-      document_status: string;
-    } | undefined;
-    if (!payment) throw new Error("Settlement record not found.");
-    if (payment.document_status !== "draft") {
-      throw new Error(`Only draft records can be submitted or posted (current status: "${payment.document_status}").`);
-    }
-
-    const targetStatus = resolveStatus(Number(payment.base_amount_minor));
-    if (targetStatus === "posted") {
-      postPendingSettlement(sqlite, config, paymentId);
-      payment.payment_number = (sqlite.prepare(`SELECT ${config.paymentNumberColumn} AS n FROM ${config.paymentTable} WHERE id = ?`).get(paymentId) as { n: string }).n;
-    } else {
-      assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt" : "Payment");
-      checkPlannedAllocations(sqlite, config, payment);
-      sqlite.prepare(`UPDATE ${config.paymentTable} SET document_status = 'pending_approval' WHERE id = ?`).run(paymentId);
-    }
 
     return {
-      id: payment.id,
-      paymentNumber: payment.payment_number,
-      partyId: payment.party_id,
+      id: String(payment.id),
+      paymentNumber: String(payment.payment_number),
+      partyId: String(payment.party_id),
       amountMinor: Number(payment.amount_minor),
       baseAmountMinor: Number(payment.base_amount_minor),
-      currencyCode: payment.currency_code,
-      documentStatus: targetStatus,
+      currencyCode: String(payment.currency_code),
     };
   };
 
-  if (sqlite.inTransaction) {
-    return execute();
-  }
-  return sqlite.transaction(execute)();
+  return sqlite.inTransaction ? execute() : sqlite.transaction(execute)() as ReturnType<typeof execute>;
 }
 
 /** The documents a settlement settles, for its activity entry and its version. */
@@ -680,10 +595,6 @@ export function updateSettlement(
   config: SettlementConfig,
   paymentId: string,
   data: SettlementData,
-  options?: {
-    /** Throws when the change to a posted one needs an approver; gets the larger of the two base amounts. */
-    assertMayChangePosted?: (baseAmountMinor: number) => void;
-  },
 ) {
   if (!sqlite.inTransaction) throw new Error("Editing a settlement must run inside a database transaction.");
   const noun = nounOf(config);
@@ -703,7 +614,6 @@ export function updateSettlement(
   } | undefined;
   if (!current) throw new Error(`${label} not found.`);
   if (current.document_status === "void") throw new Error(`A cancelled ${noun} cannot be edited.`);
-  if (current.document_status === "pending_approval") throw new Error(`This ${noun} is waiting for approval. Withdraw or reject it to draft before editing.`);
   if (data.version && data.version !== settlementVersion(sqlite, config, paymentId)) refuseChanged(sqlite, paymentId, noun);
   const posted = current.document_status === "posted";
 
@@ -779,7 +689,6 @@ export function updateSettlement(
     : data.keptCharge ?? (current.closed_as === "bank_charge" && current.closed_document_id ? { documentId: current.closed_document_id, minor: current.closed_minor } : null);
   const plan = planSettlement(sqlite, config, { ...data, closeAs: closeAs ?? "" }, terms, paidBack ?? undefined, kept);
   const closed = plan.closing && { ...plan.closing, accountId: plan.closing.as === current.closed_as && current.closed_account_id ? current.closed_account_id : closingAccount(sqlite, plan.closing.as) };
-  if (posted && moneyChanged) options?.assertMayChangePosted?.(Math.max(plan.baseAmountMinor, current.base_amount_minor));
 
   const sideEntries = posted ? settlementFxEntries(sqlite, config, paymentId, before.map((row) => row.id)) : [];
   const sameLedger = !moneyChanged && sideEntries.length === 0

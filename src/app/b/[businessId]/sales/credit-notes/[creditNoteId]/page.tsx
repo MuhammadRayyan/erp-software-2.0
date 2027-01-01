@@ -14,7 +14,7 @@ import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
-import { draftNoteNeedsApprover, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { getCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { CreditNoteViewActions } from "@/modules/sales-credit-notes/credit-note-view-actions";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
@@ -36,7 +36,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
   const { user, access } = await requireModule(businessId, "sales");
   const record = getCreditNote(businessId, user.id, creditNoteId);
   if (!record) notFound();
-  const { note, customer, invoice, lines } = record;
+  const { note, customer, invoice } = record;
   const currency = note.currencyCode;
   const facts = documentFacts(businessId, user.id, "sales-credit-note", creditNoteId);
   const creditPanel = getNoteCreditPanelData(businessId, user.id, "customer", creditNoteId);
@@ -113,7 +113,7 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
           {eInvoiceLock && note.documentStatus === "posted" && <p className="mt-2 text-sm text-muted-foreground">{eInvoiceLock}</p>}
         </>}
       >
-        <CreditNoteViewActions businessId={businessId} noteId={note.id} creditNoteNumber={note.creditNoteNumber} documentStatus={note.documentStatus} journalEntryId={record.journal?.id ?? null} emailDefaults={emailDefaults} eInvoiceLock={eInvoiceLock} voidLock={note.documentStatus === "posted" ? noteVoidLock(getBusinessDb(businessId, user.id).sqlite, SALES_NOTES, { ...note, number: note.creditNoteNumber, invoiceId: note.sourceInvoiceId }) : null} needsApproval={draftNoteNeedsApprover(businessId, user.id, SALES_NOTES, note, lines)} />
+        <CreditNoteViewActions businessId={businessId} noteId={note.id} creditNoteNumber={note.creditNoteNumber} documentStatus={note.documentStatus} journalEntryId={record.journal?.id ?? null} emailDefaults={emailDefaults} eInvoiceLock={eInvoiceLock} voidLock={note.documentStatus === "posted" ? noteVoidLock(getBusinessDb(businessId, user.id).sqlite, SALES_NOTES, { ...note, number: note.creditNoteNumber, invoiceId: note.sourceInvoiceId }) : null} />
       </PageHeader>
       {customerDetailsChanged(businessId, user.id, "sales_credit_note", creditNoteId) && <CustomerChangedNotice businessId={businessId} source="sales_credit_note" documentId={creditNoteId} />}
       <EInvoiceAttentionNotice panel={eInvoice} />

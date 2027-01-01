@@ -262,7 +262,7 @@ test("the note's own Sales invoice field still works, and the invoices it leaves
   assert.deepEqual([on(id), activity(second)], [null, `Took delivery note ${nr(id)} off sales invoice ${nr(second)}`]);
 });
 
-test("refused on a cancelled invoice and one waiting for approval; taking a note off a cancelled one frees it", () => {
+test("refused on a cancelled invoice; taking a note off a cancelled one frees it", () => {
   const cancelled = invoice();
   const id = note([work]);
   sales.add(cancelled, [id]);
@@ -272,11 +272,6 @@ test("refused on a cancelled invoice and one waiting for approval; taking a note
   assert.throws(() => sales.offered(cancelled), /is cancelled by credit note/);
   sales.remove(cancelled, id);
   assert.ok(sales.offered(invoice()).includes(id));
-
-  const waiting = invoice([work], "draft");
-  sqlite.prepare("UPDATE sales_invoices SET document_status = 'pending_approval' WHERE id = ?").run(waiting);
-  assert.throws(() => sales.add(waiting, [id]), /waiting for approval/);
-  sqlite.prepare("UPDATE sales_invoices SET document_status = 'draft' WHERE id = ?").run(waiting);
 });
 
 test("rights: editing the invoice (posting too once posted) and seeing the notes", async () => {
@@ -300,7 +295,7 @@ test("rights: editing the invoice (posting too once posted) and seeing the notes
     sales.remove(invoiceId, id, by);
   }
   assert.throws(() => listLinkableDeliveries(b, storekeeper, "delivery-note", draft), /PERMISSION_DENIED/);
-  assert.deepEqual(["void", "pending_approval"].map((status) => rights(u, status)), [false, false]);
+  assert.deepEqual(rights(u, "void"), false);
 });
 
 test("receipts on a posted bill: their stock takes the bill's cost, to the fils over all of them", () => {
@@ -436,5 +431,5 @@ test("Details: the part with the button shows before the first note is on the in
 
   // The page gives the button to the invoices that can take notes.
   const add = (documentStatus: string, cancelled = false) => deliveryLinkRights(b, u, "delivery-note", { documentStatus, cancelled }).add;
-  assert.deepEqual([add("draft"), add("posted"), add("pending_approval"), add("void"), add("posted", true)], [true, true, false, false, false]);
+  assert.deepEqual([add("draft"), add("posted"), add("void"), add("posted", true)], [true, true, false, false]);
 });

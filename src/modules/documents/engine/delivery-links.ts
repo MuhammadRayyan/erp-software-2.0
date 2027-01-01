@@ -49,7 +49,6 @@ function loadInvoice(sqlite: Sqlite, kind: DeliveryLinkKind, invoiceId: string, 
     FROM ${o.invoices} si LEFT JOIN ${o.orders} o ON o.id = si.${o.invoiceOrder} WHERE si.id = ?`).get(invoiceId) as (LinkInvoice & { totalMinor: number }) | undefined;
   if (!invoice) throw new Error(`This ${words.invoice} was not found.`);
   if (invoice.status === "void") throw new Error(`This ${words.invoice} is cancelled.`);
-  if (invoice.status === "pending_approval") throw new Error(`This ${words.invoice} is waiting for approval. Change its ${words.label}s once it is approved.`);
   if (adding && invoice.status === "posted") {
     const [cancelledBy] = notesCancelling(listInvoiceNotes(sqlite, notes, invoiceId), invoice.totalMinor);
     if (cancelledBy) throw new Error(`This ${words.invoice} is cancelled by ${notes.label.toLowerCase()} ${cancelledBy.number}.`);

@@ -6,25 +6,24 @@ import type { ActionResult } from "@/lib/action-result";
 import { errorLinks } from "@/lib/document-links";
 import { openSaved } from "@/lib/open-saved";
 import { matchRecordedMoney } from "@/modules/banking/matching-service";
-import { APPROVALS_AND_OVERVIEW, actionErrorMessage, revalidateBusinessDocument } from "@/modules/documents/engine/document-action-helpers";
+import { actionErrorMessage, revalidateBusinessDocument } from "@/modules/documents/engine/document-action-helpers";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import type { PartySide } from "./credit-sources";
 import { refundInputSchema, supplierMoneyInputSchema } from "./party-credit-input";
 import { getSupplierMoneyOptions, recordMoneyFromSupplier, type SupplierMoneyOptions } from "./supplier-receipt-service";
-import { createRefund, deleteDraftRefund, submitOrPostDraftRefund, updateRefund } from "./refund-service";
-import { batchSettlementDocumentAction, createSettlementDocumentAction, deleteDraftSettlementDocumentAction, submitOrPostDraftSettlementDocumentAction, updateSettlementDocumentAction, type SettlementActionResult, type SettlementActionTarget } from "./settlement-document-action-helpers";
+import { createRefund, deleteDraftRefund, postDraftRefund, updateRefund } from "./refund-service";
+import { batchSettlementDocumentAction, createSettlementDocumentAction, deleteDraftSettlementDocumentAction, postDraftSettlementDocumentAction, updateSettlementDocumentAction, type SettlementActionResult, type SettlementActionTarget } from "./settlement-document-action-helpers";
 
 const shared = {
   schema: refundInputSchema,
   numberColumn: "refund_number",
   messages: {
     invalidInput: "Check the refund fields.",
-    submittedNotice: "Refund submitted for approval",
     postedNotice: "Refund posted",
     updateFailed: "The refund could not be updated.",
     createFailed: "The refund could not be posted.",
     voidFailed: "The refund could not be cancelled.",
-    submitFailed: "The refund could not be submitted.",
+    postFailed: "The refund could not be posted.",
     deleteFailed: "The draft refund could not be deleted.",
   },
 };
@@ -57,9 +56,9 @@ export async function recordMoneyFromSupplierAction(businessId: string, input: u
   } catch (error) {
     return { error: actionErrorMessage(error, "The receipt could not be posted."), links: errorLinks(error) };
   }
-  revalidateBusinessDocument(businessId, "purchases/refunds", [], ["sales/receipts", ...APPROVALS_AND_OVERVIEW, ...TARGETS.supplier.related]);
+  revalidateBusinessDocument(businessId, "purchases/refunds", [], ["sales/receipts", "overview", ...TARGETS.supplier.related]);
   const posted = made.parts ? `Two receipts posted, ${made.parts.join(" and ")}` : "Receipt posted";
-  return openSaved(businessId, { path: `/b/${businessId}/${made.path}`, notice: made.documentStatus === "pending_approval" ? "Submitted for approval" : posted, created: true });
+  return openSaved(businessId, { path: `/b/${businessId}/${made.path}`, notice: posted, created: true });
 }
 
 /** The side comes from the browser. */
@@ -75,8 +74,8 @@ export async function createRefundAction(
   afterSave: "view" | "stay" = "view",
 ): Promise<SettlementActionResult> {
   return createSettlementDocumentAction(targetOf(side), businessId, input, afterSave, (userId, data) => {
-    const { id, refundNumber, documentStatus } = createRefund(businessId, userId, side, data);
-    return { id, paymentNumber: refundNumber, documentStatus };
+    const { id, refundNumber } = createRefund(businessId, userId, side, data);
+    return { id, paymentNumber: refundNumber };
   });
 }
 
@@ -84,14 +83,8 @@ export async function updateRefundAction(businessId: string, side: PartySide, re
   return updateSettlementDocumentAction(targetOf(side), businessId, refundId, input, (userId, data) => updateRefund(businessId, userId, side, refundId, data));
 }
 
-export async function submitOrPostDraftRefundAction(
-  businessId: string,
-  side: PartySide,
-  refundId: string,
-  intent: "post" | "submit_approval" = "post",
-): Promise<ActionResult<{ documentStatus: string }>> {
-  return submitOrPostDraftSettlementDocumentAction(targetOf(side), businessId, refundId, intent, (userId) =>
-    submitOrPostDraftRefund(businessId, userId, side, refundId, intent));
+export async function postDraftRefundAction(businessId: string, side: PartySide, refundId: string): Promise<ActionResult> {
+  return postDraftSettlementDocumentAction(targetOf(side), businessId, refundId, (userId) => postDraftRefund(businessId, userId, side, refundId));
 }
 
 export async function deleteDraftRefundAction(businessId: string, side: PartySide, refundId: string): Promise<ActionResult> {
@@ -99,5 +92,5 @@ export async function deleteDraftRefundAction(businessId: string, side: PartySid
 }
 
 export async function batchDeleteDraftRefundsAction(businessId: string, side: PartySide, ids: string[]): Promise<BatchActionResult> {
-  return batchSettlementDocumentAction(targetOf(side), businessId, ids, ["approvals"], (userId, id) => deleteDraftRefund(businessId, userId, side, id));
+  return batchSettlementDocumentAction(targetOf(side), businessId, ids, (userId, id) => deleteDraftRefund(businessId, userId, side, id));
 }

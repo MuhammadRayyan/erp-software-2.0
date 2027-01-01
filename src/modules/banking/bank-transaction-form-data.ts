@@ -10,7 +10,7 @@ import { listProjectOptions } from "@/modules/projects/project-service";
 import { cashInHand } from "./cash-in-hand";
 import { moneyAccounts, ownerMoney, startingAccount } from "./money-accounts";
 import type { BankTransactionInput } from "./bank-transaction-input";
-import { bankTransactionApprovalLimits, bankTransactionToInput, getBankTransaction } from "./bank-transaction-service";
+import { bankTransactionToInput, getBankTransaction } from "./bank-transaction-service";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { scopeOfOtherMoney } from "./other-money-rights";
 import { getStatementLine } from "./statement-service";
@@ -39,7 +39,6 @@ export function getBankTransactionFormData(businessId: string, userId: string, p
       .map((a) => ({ id: a.id, name: a.name, type: a.type })),
     taxCodes: getActiveTaxCodes(businessId, userId, used("tax_code_id")).filter((code) => code.vatCategory),
     projects: listProjectOptions(businessId, userId, used("project_id")).map((p) => ({ id: p.id, code: p.code, name: p.name })),
-    approvalLimits: bankTransactionApprovalLimits(businessId, userId),
   };
 }
 type FormData = ReturnType<typeof getBankTransactionFormData>;

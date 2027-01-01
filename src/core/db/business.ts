@@ -14,7 +14,6 @@ import { memoLookup } from "./lookup-memo";
 import { migrateBusinessDatabase } from "./business-migrations";
 import { applyStandardSqlitePragmas, checkpointAndOptimizeSqlite } from "./pragmas";
 import { moduleKeys } from "@/core/permissions/module-access";
-import { returnWaitingDocumentsToDraft } from "@/modules/approvals/approvals-switch";
 import { resolveAccountState } from "@/core/admin/plans";
 import * as schema from "./business-schema";
 import { businessMigrations } from "./business-migrations";
@@ -121,7 +120,6 @@ export function openBusinessDatabase(directoryKey: string, options: { create?: b
     if (external) {
       if (!readMigrationState(sqlite, businessMigrations, `business database ${directoryKey}`).current) throw new Error("Business migrations are pending.");
     } else migrateBusinessDatabase(sqlite, `business database ${directoryKey}`);
-    returnWaitingDocumentsToDraft(sqlite);
     const statementStats = installStatementCache(sqlite);
     const db = drizzle(sqlite, { schema });
     conn = { sqlite, db, paths, lastUsed: Date.now(), idleTimer: null, statementStats };

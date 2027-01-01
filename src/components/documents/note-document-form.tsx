@@ -24,7 +24,6 @@ import { FieldError } from "@/components/ui/field-error";
 import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { InfoTip } from "@/components/ui/info-tip";
-import { AskApprover } from "@/components/documents/ask-approver";
 import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
 import {
   DocumentLineTable,
@@ -40,11 +39,9 @@ import { useDocumentFormExtras } from "@/modules/documents/use-document-form-ext
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
-import { documentDiscountError, newLineTaxCodeId, useDocumentTotals } from "@/components/documents/document-calculations";
+import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import { formatMoney, getCurrencyMinorUnit } from "@/core/format";
-import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
-import { convertToBase } from "@/modules/currency/conversion";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 
@@ -123,25 +120,6 @@ export type NoteDocumentInvoice = {
 type Option = { id: string; name: string; isActive?: boolean; countryCode?: string | null; trn?: string | null };
 type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 
-/** Says who to ask as soon as the total reaches the limit, on its own so that typing doesn't redraw the form. */
-function AskApproverFromLimit({ limit, control, taxCodes, minorUnit, baseMinorUnit, exchangeRateToBase }: {
-  limit: number;
-  control: Control<any>;
-  taxCodes: TaxOption[];
-  minorUnit: number;
-  baseMinorUnit: number;
-  exchangeRateToBase: string;
-}) {
-  const { totalMinor } = useDocumentTotals({ control, taxCodes, minorUnit });
-  let baseTotalMinor: number | null = null;
-  try {
-    baseTotalMinor = convertToBase(totalMinor, minorUnit, baseMinorUnit, exchangeRateToBase);
-  } catch {
-    // An amount or rate still being typed.
-  }
-  return reachesApprovalLimit(limit, baseTotalMinor) ? <AskApprover /> : null;
-}
-
 const withTaken = <T extends { id: string }>(options: T[], taken: readonly { id: string }[]) => [...options, ...(taken as T[]).filter((entry) => !options.some((option) => option.id === entry.id))];
 
 /** The lines as somebody typed them; an empty line says nothing. The tax code is left out: it follows "Default tax". */
@@ -164,7 +142,6 @@ export function NoteDocumentForm({
   taxDefaults,
   projects,
   currency,
-  approvalLimit,
   initial,
   termsOptions = [],
   extraHeaderFields,
@@ -194,8 +171,6 @@ export function NoteDocumentForm({
   taxDefaults?: TaxDefaults;
   projects: NoteDocumentProject[];
   currency: string;
-  /** From which amount in the base currency this person can't post the note (`approvalLimit` of its invoices' rule). */
-  approvalLimit: number | null;
   initial: any;
   termsOptions?: TermsSectionOption[];
   /** Fields of its own under the date (credit notes: the reason). */
@@ -628,9 +603,6 @@ export function NoteDocumentForm({
       afterBottom={sectionSlots.termsEditor}
       footer={
         <DocumentFormFooter cancelHref={cancelHref} status={documentStatus}>
-          {approvalLimit !== null && documentStatus === "draft" && (
-            <AskApproverFromLimit limit={approvalLimit} control={control} taxCodes={taxCodes} minorUnit={minorUnit} baseMinorUnit={getCurrencyMinorUnit(currency)} exchangeRateToBase={exchangeRateToBase} />
-          )}
           <DocumentSaveButton
             issued={documentStatus === "posted"}
             issuedPermission="post"

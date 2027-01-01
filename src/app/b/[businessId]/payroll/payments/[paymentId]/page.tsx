@@ -15,8 +15,6 @@ import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
 import { getBankMatch } from "@/modules/banking/matching-service";
 import { voidMatchText } from "@/modules/banking/words";
-import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
-import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { paidFromDetails } from "@/modules/payroll/components/paid-from-details";
 import { PayrollViewActions } from "@/modules/payroll/components/payroll-view-actions";
 import { WpsFileButton } from "@/modules/payroll/components/wps-file-button";
@@ -52,7 +50,7 @@ export default async function SalaryPaymentPage({ params }: { params: Promise<{ 
           </>
         }
       >
-        <PayrollViewActions voidNote={voidMatchText(getBankMatch(businessId, user.id, "salary_payment", paymentId))} businessId={businessId} kind="payment" id={paymentId} number={payment.paymentNumber} status={payment.status} voidHold={voidHold} needsApproval={reachesApprovalLimit(approvalLimit(businessId, user.id, "supplier_payment"), payment.totalMinor)}>
+        <PayrollViewActions voidNote={voidMatchText(getBankMatch(businessId, user.id, "salary_payment", paymentId))} businessId={businessId} kind="payment" id={paymentId} number={payment.paymentNumber} status={payment.status} voidHold={voidHold}>
           {payment.status !== "void" && lines.some((line) => line.payMethod === "wps") && <WpsFileButton businessId={businessId} paymentId={paymentId} />}
         </PayrollViewActions>
       </PageHeader>

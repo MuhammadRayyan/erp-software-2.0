@@ -52,7 +52,7 @@ export function getSupplierMoneyOptions(businessId: string, userId: string, supp
   };
 }
 
-export function recordMoneyFromSupplier(businessId: string, userId: string, input: SupplierMoneyInput): { path: string; documentStatus: string; /** Two receipts were made of it: what each is over. */ parts?: string[]; records: { sourceType: MatchSourceType; sourceId: string }[] } {
+export function recordMoneyFromSupplier(businessId: string, userId: string, input: SupplierMoneyInput): { path: string; /** Two receipts were made of it: what each is over. */ parts?: string[]; records: { sourceType: MatchSourceType; sourceId: string }[] } {
   assertMutationPermission(businessId, userId, "purchases", "create");
   const { sqlite } = getBusinessDb(businessId, userId);
   const { rest, statementLineId: _line, ...header } = input;
@@ -73,7 +73,7 @@ export function recordMoneyFromSupplier(businessId: string, userId: string, inpu
       // Something was closed on it without money, which is nobody's credit.
       if (note.unallocatedMinor !== restMinor) throw new Error(`Only ${moneyText(note.unallocatedMinor, currencyCode, minorUnit)} can come back on that invoice. Choose another.`);
       const refund = createRefund(businessId, userId, "supplier", { ...header, currencyCode, lines: [...input.lines, { sourceKind: "note", sourceId: noteId, amount }] });
-      return { path: `purchases/refunds/${refund.id}`, documentStatus: refund.documentStatus, records: [{ sourceType: "supplier_refund" as const, sourceId: refund.id }] };
+      return { path: `purchases/refunds/${refund.id}`, records: [{ sourceType: "supplier_refund" as const, sourceId: refund.id }] };
     }
     const bank = sqlite.prepare("SELECT id, currency_code AS currencyCode FROM bank_accounts WHERE ledger_account_id = ? AND is_active = 1 LIMIT 1").get(input.bankAccountId) as { id: string; currencyCode: string } | undefined;
     if (!bank) throw new Error("Choose a bank or cash account.");
@@ -86,8 +86,8 @@ export function recordMoneyFromSupplier(businessId: string, userId: string, inpu
       lines: [{ accountId: rest.accountId, taxCodeId: taxCode.id, amount }],
     }, "post");
     const other = { sourceType: "bank_transaction" as const, sourceId: transactionId };
-    if (!input.lines.length) return { path: `banking/transactions/${transactionId}`, documentStatus: "posted", records: [other] };
+    if (!input.lines.length) return { path: `banking/transactions/${transactionId}`, records: [other] };
     const refund = createRefund(businessId, userId, "supplier", { ...header, currencyCode, amount: minorToCurrencyInput(owedMinor, minorUnit), lines: input.lines });
-    return { path: `purchases/refunds/${refund.id}`, documentStatus: refund.documentStatus, parts: [owedMinor, restMinor].map((minor) => moneyText(minor, currencyCode, minorUnit)), records: [{ sourceType: "supplier_refund" as const, sourceId: refund.id }, other] };
+    return { path: `purchases/refunds/${refund.id}`, parts: [owedMinor, restMinor].map((minor) => moneyText(minor, currencyCode, minorUnit)), records: [{ sourceType: "supplier_refund" as const, sourceId: refund.id }, other] };
   }).immediate();
 }

@@ -5,7 +5,7 @@ import type { SourceBankingStatus } from "@/modules/banking/banking-report-servi
 import { NOT_ON_STATEMENT } from "@/modules/banking/words";
 import { DetailsSection, DetailsTable } from "./document-details";
 
-type SettlementStatus = "draft" | "pending_approval" | "posted" | "void";
+type SettlementStatus = "draft" | "posted" | "void";
 
 /** The invoices (or bills) a receipt or supplier payment settles, or the credits a refund pays back. Nothing without any. */
 export function SettlementAllocations({

@@ -27,8 +27,6 @@ import { SettlementAllocations, SettlementBanking } from "@/components/documents
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
-import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
-import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
 import { UnusedMoney } from "@/modules/settlement/unused-money";
 import { UsedFor } from "@/modules/settlement/used-for";
@@ -43,9 +41,8 @@ export default async function SupplierPaymentViewPage({ params }: {
   if (!record) notFound();
   const banking = getSourceBankingStatus(businessId, user.id, "supplier_payment", paymentId);
   const payment = record.payment;
-  const status = String(payment.document_status) as "draft" | "pending_approval" | "posted" | "void";
+  const status = String(payment.document_status) as "draft" | "posted" | "void";
   const number = String(payment.payment_number);
-  const latestApproval = getLatestApprovalForEntity(businessId, user.id, "supplier_payment", paymentId);
   const creditPanel = status === "posted" ? getCreditPanelData(businessId, user.id, "supplier", "payment", paymentId) : null;
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
   const canViewBanking = hasActionPermission(businessId, user.id, "banking", "view");
@@ -148,14 +145,6 @@ export default async function SupplierPaymentViewPage({ params }: {
           emailDefaults={emailDefaults}
         />
       </PageHeader>
-      <div className="mb-5">
-        <DocumentApprovalBanner
-          businessId={businessId}
-          currentUserId={user.id}
-          isAdmin={access.membership.role === "administrator"}
-          approval={latestApproval}
-        />
-      </div>
 
       {creditPanel && <UnusedMoney businessId={businessId} side="supplier" of={{ partyId: creditPanel.partyId, currencyCode: creditPanel.currencyCode, source: { kind: creditPanel.kind, sourceId: creditPanel.sourceId } }} minorUnit={creditPanel.minorUnit} unusedMinor={creditPanel.unallocatedMinor} canUse={creditPanel.canUse} />}
       <DocumentViewLayout

@@ -27,8 +27,6 @@ import { SettlementAllocations, SettlementBanking } from "@/components/documents
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
-import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
-import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
 import { UnusedMoney } from "@/modules/settlement/unused-money";
 import { AdvanceLine } from "@/modules/settlement/advance-line";
@@ -45,9 +43,8 @@ export default async function ReceiptViewPage({ params }: {
   if (!record) notFound();
   const banking = getSourceBankingStatus(businessId, user.id, "receipt", receiptId);
   const receipt = record.receipt;
-  const status = String(receipt.document_status) as "draft" | "pending_approval" | "posted" | "void";
+  const status = String(receipt.document_status) as "draft" | "posted" | "void";
   const number = String(receipt.receipt_number);
-  const latestApproval = getLatestApprovalForEntity(businessId, user.id, "receipt", receiptId);
   const creditPanel = status === "posted" ? getCreditPanelData(businessId, user.id, "customer", "payment", receiptId) : null;
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
   const canViewBanking = hasActionPermission(businessId, user.id, "banking", "view");
@@ -150,14 +147,6 @@ export default async function ReceiptViewPage({ params }: {
           emailDefaults={emailDefaults}
         />
       </PageHeader>
-      <div className="mb-5">
-        <DocumentApprovalBanner
-          businessId={businessId}
-          currentUserId={user.id}
-          isAdmin={access.membership.role === "administrator"}
-          approval={latestApproval}
-        />
-      </div>
 
       {creditPanel && <UnusedMoney businessId={businessId} side="customer" of={{ partyId: creditPanel.partyId, currencyCode: creditPanel.currencyCode, source: { kind: creditPanel.kind, sourceId: creditPanel.sourceId } }} minorUnit={creditPanel.minorUnit} unusedMinor={creditPanel.unallocatedMinor} canUse={creditPanel.canUse}>
         {!creditPanel.applications.length && !creditPanel.refunds.length && vatRegisteredToday(businessId, user.id) && <AdvanceLine href={`/b/${businessId}/sales/invoices/new?receiptId=${receiptId}`} />}

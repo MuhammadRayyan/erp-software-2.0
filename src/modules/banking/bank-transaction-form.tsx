@@ -22,8 +22,6 @@ import { saveBankTransactionAction } from "./actions";
 import { bankTransactionInputSchema, type BankTransactionInput } from "./bank-transaction-input";
 import { emirateLabels, emirates, isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { FormSelect } from "@/components/ui/select";
-import { AskApprover } from "@/components/documents/ask-approver";
-import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { MoneyKindSwitch, type MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { FieldError } from "@/components/ui/field-error";
@@ -47,7 +45,7 @@ const sumOf = (lines: readonly ({ amount?: string } | undefined)[], minorUnit: n
   }
 }, 0);
 
-export function BankTransactionForm({ businessId, transactionId, bankAccounts, cash, rates, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, choice, cancelHref, posted = false, editLock }: {
+export function BankTransactionForm({ businessId, transactionId, bankAccounts, cash, rates, counterAccounts, taxCodes, projects, initial, currency: baseCurrency, choice, cancelHref, posted = false, editLock }: {
   businessId: string; transactionId?: string;
   /** `transactionId` is posted: saving posts it again under its number. */
   posted?: boolean;
@@ -63,7 +61,6 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   taxCodes: { id: string; name: string; rateBasisPoints: number; direction: string; vatCategory: string | null }[];
   projects: { id: string; name: string }[];
   /** From which amount in the base currency the person needs someone else to post it (0: always; null: never). */
-  approvalLimits: Record<BankTransactionInput["type"], number | null>;
   initial: BankTransactionInput;
   /** The row of kinds above a new one. */
   choice?: MoneyKindChoice;
@@ -83,9 +80,6 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const totalMinor = sumOf(watchedLines, minorUnit);
   // Made from a bank line, it has to be what the line is; once posted, a change frees the line.
   const fromLine = Boolean(initial.statementLineId) && !posted;
-  const limit = fromLine ? null : approvalLimits[type];
-  // The base value of a foreign amount is worked out by the server, which then refuses to post it.
-  const needsApproval = reachesApprovalLimit(limit, currency === baseCurrency ? totalMinor : null);
   // The date the VAT is reported on only matters with a tax on a line, the emirate only with the standard rate.
   const taxed = hasTaxedLine(watchedLines, taxCodes);
   // The supplier's TRN on the receipt proves the VAT that is claimed.
@@ -252,12 +246,11 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       <div className="mt-4 flex justify-end"><div className="min-w-64 border-t border-border pt-3 text-sm"><div className="flex justify-between gap-6"><span className="text-muted-foreground">Total</span><span className="money font-semibold">{formatMoney(totalMinor, currency)}</span></div></div></div>
     </section>
     <DocumentFormFooter cancelHref={cancelHref}><div className="flex flex-wrap items-center justify-end gap-2">
-      {needsApproval && <AskApprover />}
       {posted ? (
         <Button permission={["edit", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>Save changes</Button>
       ) : <>
-        <Button press permission={"save"} permissionModule="banking" type="submit" variant={needsApproval ? "primary" : "secondary"} disabled={isSubmitting || fromLine} onClick={() => setIntent("draft")}>Save draft</Button>
-        {!needsApproval && <Button permission={["save", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>{type === "money_in" ? "Post receipt" : "Post payment"}</Button>}
+        <Button press permission={"save"} permissionModule="banking" type="submit" variant="secondary" disabled={isSubmitting || fromLine} onClick={() => setIntent("draft")}>Save draft</Button>
+        <Button permission={["save", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>{type === "money_in" ? "Post receipt" : "Post payment"}</Button>
       </>}
     </div></DocumentFormFooter>
   </form>;

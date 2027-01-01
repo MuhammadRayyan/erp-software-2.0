@@ -12,7 +12,6 @@ import { knownNoteAmounts } from "@/modules/documents/engine/note-rest";
 import { getBusinessDb } from "@/core/db/business";
 import { differingSupplyEmirate } from "@/modules/tax/tax-entry-service";
 import { requireModule } from "@/core/permissions/require-module";
-import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
@@ -73,7 +72,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
       defaultSalesAccountId={defaultInvoiceLineAccountId(sqlite, "sales", getFormDefaults(businessId, user.id, "sales-credit-note").defaultSalesAccountId)}
       taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects}
-      currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "sales_invoice")}
+      currency={access.business.currency}
       initial={{
         version: recordVersion(businessId, user.id, "sales_credit_notes", creditNoteId),
         // Preview totals with the VAT method the posted document was calculated with (D3).

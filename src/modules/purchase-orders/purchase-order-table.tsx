@@ -15,7 +15,6 @@ const CONFIG: TradeDocumentTableConfig = {
   statusColumnId: "status",
   statusOptions: [
     { value: "draft", label: "Draft" },
-    { value: "pending_approval", label: "Pending approval" },
     { value: "issued", label: "Issued" },
     { value: "closed", label: "Completed" },
     { value: "superseded", label: statusLabel("superseded") },

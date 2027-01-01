@@ -4,7 +4,6 @@ import { cashInHand } from "@/modules/banking/cash-in-hand";
 import { recordVersion } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
-import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { getClosedUpTo } from "@/modules/accounting/services/financial-lock-service";
 import { openDate, shiftPeriod } from "../payroll-periods";
@@ -46,7 +45,7 @@ export function advanceFormData(businessId: string, userId: string, options: { a
   return {
     advance,
     form: {
-      businessId, advanceId: options.advanceId, status: advance?.status === "posted" ? "posted" as const : "draft" as const, initial, currency: currency.code, minorUnit: currency.minor_unit, approvalLimit: approvalLimit(businessId, userId, "supplier_payment"),
+      businessId, advanceId: options.advanceId, status: advance?.status === "posted" ? "posted" as const : "draft" as const, initial, currency: currency.code, minorUnit: currency.minor_unit,
       deductFrom, recoveredMinor: advance ? advance.deductedMinor + advance.repaidMinor : 0, nextSalary: Object.fromEntries(paid.map((row) => [row.id, shiftPeriod(row.period, 1)])),
       employees: employees.map(({ id, name, code, designation, payMethod, leavingDate }) => ({ value: id, label: name, description: [code, designation].filter(Boolean).join(" · ") || undefined, payMethod, leavingDate })),
       usualAccounts, lockDate, closed: advance?.status === "posted" ? closedNote(sqlite, advance.date, "The deductions, reference and notes") : null,

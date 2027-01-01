@@ -34,7 +34,6 @@ function revalidateRefund(businessId: string, side: PartySide) {
   revalidateCredit(businessId, side);
   revalidatePath(`/b/${businessId}/${side === "customer" ? "purchases/payments" : "sales/receipts"}`);
   revalidatePath(`/b/${businessId}/banking`, "layout");
-  revalidatePath(`/b/${businessId}/approvals`);
   revalidatePath(`/b/${businessId}/overview`);
 }
 
@@ -74,15 +73,15 @@ export async function applyAllCreditAction(businessId: string, sideInput: PartyS
   return { applied };
 }
 
-export async function refundUnusedMoneyAction(businessId: string, sideInput: PartySide, ofInput: unknown, input: unknown): Promise<PartyCreditActionResult & { documentStatus?: string }> {
+export async function refundUnusedMoneyAction(businessId: string, sideInput: PartySide, ofInput: unknown, input: unknown): Promise<PartyCreditActionResult> {
   const side = sideOf(sideInput);
   const parsed = refundUnusedSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the fields and try again." };
   try {
     const { user } = await requirePermission(businessId, moduleOf(side), "create");
-    const { documentStatus } = refundUnusedMoney(businessId, user.id, side, unusedMoneyOfSchema.parse(ofInput), parsed.data);
+    refundUnusedMoney(businessId, user.id, side, unusedMoneyOfSchema.parse(ofInput), parsed.data);
     revalidateRefund(businessId, side);
-    return { documentStatus };
+    return {};
   } catch (error) {
     return failure(error, "The refund could not be saved.");
   }

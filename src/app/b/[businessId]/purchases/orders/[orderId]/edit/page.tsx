@@ -30,14 +30,6 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const record = getPurchaseOrder(businessId, user.id, orderId);
   if (!record) notFound();
-  if (record.order.status === "pending_approval") {
-    return (
-      <div className="page-container">
-        <PageHeader title="Pending approval" description="This purchase order is awaiting approval. Withdraw or reject it to draft before editing." />
-        <Button asChild><Link href={`/b/${businessId}/purchases/orders/${orderId}`}>Return to order</Link></Button>
-      </div>
-    );
-  }
   // A closed order stays editable (more items reopen it); only cancelled and superseded ones are fixed.
   if (["cancelled", "superseded"].includes(record.order.status)) {
     return (

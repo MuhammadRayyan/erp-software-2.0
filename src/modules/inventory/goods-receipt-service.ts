@@ -391,7 +391,7 @@ function costsKept(businessId: string, userId: string, input: GoodsReceiptInput,
 
 /** Posts a draft as it was saved (from its page or its list). */
 export function postDraftGoodsReceipt(businessId: string, userId: string, receiptId: string) {
-  assertPostDraftPermission(businessId, userId, "goods-receipts", false);
+  assertPostDraftPermission(businessId, userId, "goods-receipts");
   const record = getGoodsReceipt(businessId, userId, receiptId);
   if (!record) throw new Error("Goods receipt not found.");
   if (record.receipt.document_status !== "draft") throw new Error("Only a draft goods receipt can be posted.");

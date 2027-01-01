@@ -56,7 +56,6 @@ const COPY = {
     party: "Customer",
     cheque: "It pays this invoice when it clears. Record a receipt only for other money.",
     success: "Receipt posted",
-    pending: "Receipt submitted for approval",
     fullForm: (businessId: string, id: string) => `/b/${businessId}/sales/receipts/new?invoiceId=${id}`,
     view: (businessId: string, id: string) => `/b/${businessId}/sales/receipts/${id}`,
   },
@@ -69,7 +68,6 @@ const COPY = {
     party: "Supplier",
     cheque: "It pays this invoice when it clears. Record a payment only for other money.",
     success: "Payment posted",
-    pending: "Payment submitted for approval",
     fullForm: (businessId: string, id: string) => `/b/${businessId}/purchases/payments/new?invoiceId=${id}`,
     view: (businessId: string, id: string) => `/b/${businessId}/purchases/payments/${id}`,
   },
@@ -215,7 +213,7 @@ export function RecordPaymentSheet({
         return;
       }
       const saved = result.saved;
-      toast.success(`${saved.documentStatus === "pending_approval" ? copy.pending : copy.success}: ${saved.number}`, {
+      toast.success(`${copy.success}: ${saved.number}`, {
         action: { label: "View", onClick: () => router.push(copy.view(businessId, saved.id)) },
       });
       broadcastLiveRefresh();

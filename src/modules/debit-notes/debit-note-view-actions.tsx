@@ -12,7 +12,6 @@ export function DebitNoteViewActions({
   documentStatus,
   journalEntryId,
   emailDefaults,
-  needsApproval,
   voidLock,
 }: {
   voidLock: NoteVoidLock;
@@ -22,7 +21,6 @@ export function DebitNoteViewActions({
   documentStatus: DebitNoteStatus;
   journalEntryId: string | null;
   emailDefaults?: DocumentEmailDefaults;
-  needsApproval: boolean;
 }) {
   return (
     <NoteDocumentViewActions
@@ -33,7 +31,6 @@ export function DebitNoteViewActions({
       documentStatus={documentStatus}
       journalEntryId={journalEntryId}
       emailDefaults={emailDefaults}
-      needsApproval={needsApproval}
       voidLock={voidLock}
     />
   );

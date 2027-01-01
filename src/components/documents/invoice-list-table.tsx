@@ -14,7 +14,6 @@ import { useRouter } from "next/navigation";
 import { debounce, useQueryStates } from "nuqs";
 import { toast } from "@/lib/toast";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useActionPermission, useStatusOptions, useSubmitsForApproval } from "@/components/permissions-provider";
 import { CheckCircle2, Ban } from "lucide-react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
@@ -45,7 +44,6 @@ import { useBatchRunner } from "@/components/batch/use-batch-runner";
 
 const DOCUMENT_STATUSES = [
   { value: "document:draft", label: "Draft" },
-  { value: "document:pending_approval", label: "Pending approval" },
   { value: "document:posted", label: "Posted" },
   { value: "document:void", label: "Cancelled" },
 ];
@@ -134,7 +132,7 @@ export type InvoiceListTableConfig = {
   voidDialog: { title: string; description: string; confirmLabel: string; itemLabel: string };
   deleteDialog: { title: string; description: string; itemLabel: string };
   actions: {
-    post: (businessId: string, ids: string[], intent: "post" | "submit_approval") => Promise<BatchActionResult>;
+    post: (businessId: string, ids: string[]) => Promise<BatchActionResult>;
     void: BatchAction;
     delete: BatchAction;
   };
@@ -179,9 +177,6 @@ export function InvoiceListTable({
   renderBatchDialogs?: (context: InvoiceListBatchContext) => ReactNode;
 }) {
   const router = useRouter();
-  const canPost = useActionPermission("post");
-  const mustSubmitForApproval = useSubmitsForApproval(canPost);
-  const documentStatuses = useStatusOptions(DOCUMENT_STATUSES);
   const { density } = useTableDensity();
 
   const [isPending, startTransition] = useTransition();
@@ -429,17 +424,9 @@ export function InvoiceListTable({
     startTransition(async () => {
       try {
         const draftIds = selectedDrafts.map((i) => i.id);
-        const res = await config.actions.post(businessId, draftIds, mustSubmitForApproval ? "submit_approval" : "post");
-        const postedCount = res.postedCount ?? (res.pendingApprovalCount ? 0 : res.successCount);
-        const pendingCount = res.pendingApprovalCount ?? 0;
-        if (postedCount > 0 && pendingCount > 0) {
-          toast.success(`Posted ${postedCount} draft ${plural(postedCount)} and submitted ${pendingCount} for approval`);
-        } else if (pendingCount > 0) {
-          toast.success(`Submitted ${pendingCount} draft ${plural(pendingCount)} for approval`);
-        } else if (postedCount > 0) {
-          toast.success(config.postedToast(postedCount));
-        }
+        const res = await config.actions.post(businessId, draftIds);
         if (res.successCount > 0) {
+          toast.success(config.postedToast(res.successCount));
           setRowSelection({});
           broadcastLiveRefresh();
           router.refresh();
@@ -519,7 +506,7 @@ export function InvoiceListTable({
           ariaLabel="Filter invoices"
           options={[
             { value: "", label: "All statuses" },
-            { label: "Document", options: documentStatuses },
+            { label: "Document", options: DOCUMENT_STATUSES },
             { label: "Payment", options: [
               { value: "payment:open", label: "Open (all unsettled)" },
               { value: "payment:unpaid", label: "Unpaid" },
@@ -600,7 +587,7 @@ export function InvoiceListTable({
       >
         {selectedDrafts.length > 0 && (
           <Button
-            permission={mustSubmitForApproval ? "edit" : "post"}
+            permission="post"
             type="button"
             variant="secondary"
             size="sm"
@@ -608,8 +595,7 @@ export function InvoiceListTable({
             disabled={isPending}
             className="h-8 gap-1.5 text-xs text-primary font-medium hover:bg-primary/10"
           >
-            <CheckCircle2 className="size-3.5" />{" "}
-            {mustSubmitForApproval ? `Submit for approval (${selectedDrafts.length})` : `Post drafts (${selectedDrafts.length})`}
+            <CheckCircle2 className="size-3.5" /> Post drafts ({selectedDrafts.length})
           </Button>
         )}
 

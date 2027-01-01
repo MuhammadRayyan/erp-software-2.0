@@ -132,12 +132,11 @@ export async function requireSavePermission(businessId: string, module: Permissi
   return { user, access: getBusinessAccess(businessId, user.id)! };
 }
 
-/** Posting a draft from its page or a list: `assertPostDraftPermission` for the signed-in person. A rule on the amount is up to the service. */
-export async function requirePostDraftPermission(businessId: string, module: PermissionScope, intent: string) {
+/** Posting a draft from its page or a list: `assertPostDraftPermission` for the signed-in person. */
+export async function requirePostDraftPermission(businessId: string, module: PermissionScope) {
   const user = await requireUser();
-  const access = getBusinessAccess(businessId, user.id);
-  assertPostDraftPermission(businessId, user.id, module, intent === "submit_approval" || Boolean(access?.requiresApproval));
-  return { user, access: access! };
+  assertPostDraftPermission(businessId, user.id, module);
+  return { user, access: getBusinessAccess(businessId, user.id)! };
 }
 
 /** Deleting a draft: `assertDeleteDraftPermission` for the signed-in person. */

@@ -629,7 +629,7 @@ export const salesInvoices = sqliteTable(
     eInvoiceTransactionFlagsJson: text("einvoice_transaction_flags_json")
       .notNull()
       .default('{"freeTradeZone":false,"deemedSupply":false,"marginScheme":false,"summaryInvoice":false,"continuousSupply":false,"agentBilling":false,"eCommerce":false,"export":false}'),
-    documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] })
+    documentStatus: text("document_status", { enum: ["draft", "posted", "void"] })
       .notNull()
       .default("draft"),
     subtotalMinor: integer("subtotal_minor").notNull(),
@@ -857,7 +857,7 @@ export const receipts = sqliteTable(
     closedDocumentId: text("closed_document_id"),
     reference: text("reference"),
     description: text("description"),
-    documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] })
+    documentStatus: text("document_status", { enum: ["draft", "posted", "void"] })
       .notNull()
       .default("posted"),
     /** Unused since v83 (always null): a receipt is never linked to a pro forma. The column and its index stay. */
@@ -920,7 +920,7 @@ export const purchaseOrders = sqliteTable(
     reference: text("reference"),
     /** One-line subject printed under the supplier details. */
     subject: text("subject"),
-    status: text("status", { enum: ["draft", "pending_approval", "issued", "closed", "cancelled", "superseded"] }).notNull().default("draft"),
+    status: text("status", { enum: ["draft", "issued", "closed", "cancelled", "superseded"] }).notNull().default("draft"),
     subtotalMinor: integer("subtotal_minor").notNull(),
     taxMinor: integer("tax_minor").notNull(),
     totalMinor: integer("total_minor").notNull(),
@@ -1013,7 +1013,7 @@ export const purchaseInvoices = sqliteTable(
     /** One-line subject printed under the supplier details. */
     subject: text("subject"),
     purchaseOrderId: text("purchase_order_id").references(() => purchaseOrders.id),
-    documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] }).notNull().default("draft"),
+    documentStatus: text("document_status", { enum: ["draft", "posted", "void"] }).notNull().default("draft"),
     subtotalMinor: integer("subtotal_minor").notNull(),
     taxMinor: integer("tax_minor").notNull(),
     totalMinor: integer("total_minor").notNull(),
@@ -1034,7 +1034,6 @@ export const purchaseInvoices = sqliteTable(
     voidReason: text("void_reason"),
     /** The bill this one is the corrected copy of. */
     replacesInvoiceId: text("replaces_invoice_id"),
-    inboundEInvoiceDocumentId: text("inbound_einvoice_document_id"),
   
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
     ...documentSectionColumns(),
@@ -1055,7 +1054,6 @@ export const purchaseInvoices = sqliteTable(
     index("purchase_invoice_replaces_idx").on(table.replacesInvoiceId).where(sql`${table.replacesInvoiceId} IS NOT NULL`),
     index("purchase_invoice_proforma_idx").on(table.purchaseProformaId).where(sql`${table.purchaseProformaId} IS NOT NULL`),
     index("purchase_invoice_project_idx").on(table.projectId),
-    uniqueIndex("purchase_invoice_inbound_source_idx").on(table.inboundEInvoiceDocumentId).where(sql`${table.inboundEInvoiceDocumentId} IS NOT NULL`),
     index("purchase_invoice_supplier_document_idx").on(table.supplierId, table.supplierInvoiceNumber, table.documentStatus),
     index("purchase_invoice_status_date_idx").on(table.documentStatus, table.invoiceDate),
     index("purchase_invoice_supplier_status_idx").on(table.supplierId, table.documentStatus),
@@ -1191,7 +1189,7 @@ export const supplierPayments = sqliteTable(
     closedDocumentId: text("closed_document_id"),
     reference: text("reference"),
     description: text("description"),
-    documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] }).notNull().default("posted"),
+    documentStatus: text("document_status", { enum: ["draft", "posted", "void"] }).notNull().default("posted"),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
     postedAt: text("posted_at"),
@@ -1641,7 +1639,7 @@ export const bankTransactions = sqliteTable(
     exchangeRateSource: text("exchange_rate_source").notNull().default("Base"),
     baseTotalMinor: integer("base_total_minor").notNull().default(0),
     statementLineId: text("statement_line_id").references(() => bankStatementLines.id),
-    documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] })
+    documentStatus: text("document_status", { enum: ["draft", "posted", "void"] })
       .notNull()
       .default("draft"),
     createdBy: text("created_by").notNull(),
@@ -1702,7 +1700,7 @@ export const bankTransfers = sqliteTable(
     realizedFxAmountMinor: integer("realized_fx_amount_minor").notNull().default(0),
     reference: text("reference"),
     description: text("description"),
-    documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] }).notNull().default("posted"),
+    documentStatus: text("document_status", { enum: ["draft", "posted", "void"] }).notNull().default("posted"),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
     postedAt: text("posted_at"),
@@ -2071,170 +2069,6 @@ export const eInvoiceSubmissions = sqliteTable(
   ],
 );
 
-export const inboundEInvoiceDocuments = sqliteTable(
-  "inbound_einvoice_documents",
-  {
-    id: text("id").primaryKey(),
-    providerKey: text("provider_key").notNull(),
-    environment: text("environment").notNull(),
-    providerDocumentId: text("provider_document_id"),
-    documentType: text("document_type", { enum: ["invoice", "credit_note"] }).notNull(),
-    specificationVersion: text("specification_version").notNull(),
-    documentUuid: text("document_uuid").notNull(),
-    sellerEndpointId: text("seller_endpoint_id"),
-    sellerEndpointScheme: text("seller_endpoint_scheme"),
-    sellerTrn: text("seller_trn"),
-    sellerLegalRegistrationIdentifier: text("seller_legal_registration_identifier"),
-    sellerLegalName: text("seller_legal_name").notNull(),
-    buyerEndpointId: text("buyer_endpoint_id"),
-    buyerEndpointScheme: text("buyer_endpoint_scheme"),
-    buyerTrn: text("buyer_trn"),
-    buyerLegalRegistrationIdentifier: text("buyer_legal_registration_identifier"),
-    buyerLegalName: text("buyer_legal_name"),
-    documentNumber: text("document_number").notNull(),
-    issueDate: text("issue_date").notNull(),
-    taxDate: text("tax_date"),
-    dueDate: text("due_date"),
-    currencyCode: text("currency_code").notNull(),
-    sourceInvoiceReference: text("source_invoice_reference"),
-    status: text("status", {
-      enum: [
-        "Received", "ValidationFailed", "Validated", "NeedsSupplier", "NeedsReview",
-        "ReadyForDraft", "DraftCreated", "Processed", "Rejected", "Archived",
-      ],
-    }).notNull().default("Received"),
-    networkStatus: text("network_status"),
-    rawXml: text("raw_xml").notNull(),
-    rawHash: text("raw_hash").notNull(),
-    canonicalJson: text("canonical_json").notNull(),
-    validationResultJson: text("validation_result_json"),
-    subtotalMinor: integer("subtotal_minor").notNull(),
-    allowanceTotalMinor: integer("allowance_total_minor").notNull().default(0),
-    chargeTotalMinor: integer("charge_total_minor").notNull().default(0),
-    taxMinor: integer("tax_minor").notNull(),
-    totalMinor: integer("total_minor").notNull(),
-    amountDueMinor: integer("amount_due_minor").notNull(),
-    buyerIdentityVerified: integer("buyer_identity_verified", { mode: "boolean" }).notNull().default(false),
-    supplierId: text("supplier_id").references(() => suppliers.id),
-    purchaseOrderId: text("purchase_order_id").references(() => purchaseOrders.id),
-    goodsReceiptId: text("goods_receipt_id").references(() => goodsReceipts.id),
-    purchaseInvoiceId: text("purchase_invoice_id").references(() => purchaseInvoices.id, { onDelete: "set null" }),
-    duplicateOfId: text("duplicate_of_id"),
-    duplicateKind: text("duplicate_kind", { enum: ["hard", "likely"] }),
-    lastError: text("last_error"),
-    rejectionReason: text("rejection_reason"),
-    receivedAt: text("received_at").notNull(),
-    validatedAt: text("validated_at"),
-    reviewedBy: text("reviewed_by"),
-    reviewedAt: text("reviewed_at"),
-    archivedAt: text("archived_at"),
-  },
-  (table) => [
-    uniqueIndex("inbound_einvoice_provider_document_idx").on(table.providerKey, table.environment, table.providerDocumentId).where(sql`${table.providerDocumentId} IS NOT NULL`),
-    uniqueIndex("inbound_einvoice_uuid_seller_idx").on(
-      table.documentUuid,
-      sql`COALESCE(${table.sellerEndpointScheme}, '')`,
-      sql`COALESCE(${table.sellerEndpointId}, '')`,
-      sql`COALESCE(${table.sellerTrn}, '')`,
-      sql`COALESCE(${table.sellerLegalRegistrationIdentifier}, '')`,
-    ),
-    uniqueIndex("inbound_einvoice_raw_hash_idx").on(table.rawHash),
-    index("inbound_einvoice_status_received_idx").on(table.status, table.receivedAt),
-    index("inbound_einvoice_supplier_number_idx").on(table.supplierId, table.documentNumber),
-    index("inbound_einvoice_purchase_order_idx").on(table.purchaseOrderId),
-    index("inbound_einvoice_goods_receipt_idx").on(table.goodsReceiptId),
-    index("inbound_einvoice_purchase_invoice_idx").on(table.purchaseInvoiceId),
-  ],
-);
-
-export const inboundEInvoiceLines = sqliteTable(
-  "inbound_einvoice_lines",
-  {
-    id: text("id").primaryKey(),
-    inboundDocumentId: text("inbound_document_id").notNull().references(() => inboundEInvoiceDocuments.id, { onDelete: "cascade" }),
-    sourceLineId: text("source_line_id").notNull(),
-    orderLineReference: text("order_line_reference"),
-    supplierItemIdentifier: text("supplier_item_identifier"),
-    erpItemIdentifier: text("erp_item_identifier"),
-    description: text("description").notNull(),
-    itemName: text("item_name"),
-    quantityMicros: integer("quantity_micros").notNull(),
-    unitCode: text("unit_code").notNull(),
-    unitPriceMinor: integer("unit_price_minor").notNull(),
-    netAmountMinor: integer("net_amount_minor").notNull(),
-    taxAmountMinor: integer("tax_amount_minor").notNull(),
-    grossAmountMinor: integer("gross_amount_minor").notNull(),
-    taxCategory: text("tax_category").notNull(),
-    taxRateBasisPoints: integer("tax_rate_basis_points").notNull(),
-    matchStatus: text("match_status", { enum: ["Matched", "Possible Match", "Unmatched"] }).notNull().default("Unmatched"),
-    purchaseOrderLineId: text("purchase_order_line_id").references(() => purchaseOrderLines.id),
-    itemId: text("item_id").references(() => inventoryItems.id),
-    expenseAccountId: text("expense_account_id").references(() => accounts.id),
-    taxCodeId: text("tax_code_id").references(() => taxCodes.id),
-    projectId: text("project_id").references(() => projects.id),
-    position: integer("position").notNull(),
-  },
-  (table) => [
-    uniqueIndex("inbound_einvoice_line_position_idx").on(table.inboundDocumentId, table.position),
-    index("inbound_einvoice_line_order_idx").on(table.purchaseOrderLineId),
-    index("inbound_einvoice_line_item_idx").on(table.itemId),
-  ],
-);
-
-export const supplierEInvoiceIdentities = sqliteTable(
-  "supplier_einvoice_identities",
-  {
-    id: text("id").primaryKey(),
-    supplierId: text("supplier_id").notNull().references(() => suppliers.id, { onDelete: "cascade" }),
-    identityType: text("identity_type", { enum: ["endpoint", "trn", "legal_registration"] }).notNull(),
-    identifier: text("identifier").notNull(),
-    scheme: text("scheme").notNull().default(""),
-    confirmedBy: text("confirmed_by").notNull(),
-    confirmedAt: text("confirmed_at").notNull(),
-    createdAt: text("created_at").notNull(),
-  },
-  (table) => [
-    uniqueIndex("supplier_einvoice_identity_value_idx").on(table.identityType, table.scheme, table.identifier),
-    index("supplier_einvoice_identity_supplier_idx").on(table.supplierId),
-  ],
-);
-
-export const supplierItemMappings = sqliteTable(
-  "supplier_item_mappings",
-  {
-    id: text("id").primaryKey(),
-    supplierId: text("supplier_id").notNull().references(() => suppliers.id, { onDelete: "cascade" }),
-    supplierItemIdentifier: text("supplier_item_identifier").notNull(),
-    itemId: text("item_id").notNull().references(() => inventoryItems.id),
-    unitCode: text("unit_code"),
-    confirmedBy: text("confirmed_by").notNull(),
-    confirmedAt: text("confirmed_at").notNull(),
-  },
-  (table) => [
-    uniqueIndex("supplier_item_mapping_value_idx").on(table.supplierId, table.supplierItemIdentifier),
-    index("supplier_item_mapping_item_idx").on(table.itemId),
-  ],
-);
-
-export const inboundEInvoiceEvents = sqliteTable(
-  "inbound_einvoice_events",
-  {
-    id: text("id").primaryKey(),
-    inboundDocumentId: text("inbound_document_id").notNull().references(() => inboundEInvoiceDocuments.id, { onDelete: "cascade" }),
-    providerKey: text("provider_key").notNull(),
-    eventType: text("event_type").notNull(),
-    status: text("status").notNull(),
-    providerEventId: text("provider_event_id"),
-    rawResponse: text("raw_response"),
-    createdBy: text("created_by"),
-    createdAt: text("created_at").notNull(),
-  },
-  (table) => [
-    uniqueIndex("inbound_einvoice_provider_event_idx").on(table.providerKey, table.providerEventId).where(sql`${table.providerEventId} IS NOT NULL`),
-    index("inbound_einvoice_event_document_idx").on(table.inboundDocumentId, table.createdAt),
-  ],
-);
-
 export const documentTemplates = sqliteTable(
   "document_templates",
   {
@@ -2455,7 +2289,7 @@ export const salesQuotes = sqliteTable(
     reference: text("reference"),
     /** One-line subject printed under the customer details. */
     subject: text("subject"),
-    documentStatus: text("document_status", { enum: ["draft", "pending_approval", "sent", "accepted", "rejected", "superseded", "cancelled"] })
+    documentStatus: text("document_status", { enum: ["draft", "sent", "accepted", "rejected", "superseded", "cancelled"] })
       .notNull()
       .default("draft"),
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
@@ -2632,7 +2466,7 @@ export const debitNotes = sqliteTable(
     debitNoteDate: text("debit_note_date").notNull(),
     taxDate: text("tax_date").notNull(),
     reference: text("reference"),
-    documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] })
+    documentStatus: text("document_status", { enum: ["draft", "posted", "void"] })
       .notNull()
       .default("draft"),
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
@@ -2705,7 +2539,7 @@ function refundColumns() {
     realizedFxAmountMinor: integer("realized_fx_amount_minor").notNull().default(0),
     reference: text("reference"),
     description: text("description"),
-    documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] }).notNull().default("posted"),
+    documentStatus: text("document_status", { enum: ["draft", "posted", "void"] }).notNull().default("posted"),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
     postedAt: text("posted_at"),
@@ -2881,7 +2715,7 @@ export const purchaseQuotes = sqliteTable(
     reference: text("reference"),
     /** One-line subject printed under the supplier details. */
     subject: text("subject"),
-    documentStatus: text("document_status", { enum: ["draft", "pending_approval", "sent", "accepted", "rejected", "superseded", "cancelled"] })
+    documentStatus: text("document_status", { enum: ["draft", "sent", "accepted", "rejected", "superseded", "cancelled"] })
       .notNull()
       .default("draft"),
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
@@ -3509,79 +3343,6 @@ export const postDatedCheques = sqliteTable(
     index("pdc_supplier_payment_idx").on(table.supplierPaymentId),
   ],
 );
-
-export const approvalRules = sqliteTable(
-  "approval_rules",
-  {
-    id: text("id").primaryKey(),
-    entityType: text("entity_type").notNull(),
-    module: text("module").notNull(),
-    isEnabled: integer("is_enabled", { mode: "boolean" }).notNull().default(false),
-    thresholdMinor: integer("threshold_minor").notNull().default(0),
-    requireCheckerSeparation: integer("require_checker_separation", { mode: "boolean" }).notNull().default(true),
-    updatedAt: text("updated_at").notNull(),
-  },
-  (table) => [
-    uniqueIndex("approval_rules_entity_type_idx").on(table.entityType),
-    unique().on(table.entityType), // inline UNIQUE in CREATE TABLE (duplicates approval_rules_entity_type_idx)
-  ],
-);
-
-export const approvalRequests = sqliteTable(
-  "approval_requests",
-  {
-    id: text("id").primaryKey(),
-    entityType: text("entity_type").notNull(),
-    entityId: text("entity_id").notNull(),
-    entityNumber: text("entity_number").notNull(),
-    module: text("module").notNull(),
-    amountMinor: integer("amount_minor").notNull().default(0),
-    baseAmountMinor: integer("base_amount_minor").notNull().default(0),
-    currencyCode: text("currency_code").notNull().default("AED"),
-    status: text("status", { enum: ["pending", "approved", "rejected", "withdrawn"] })
-      .notNull()
-      .default("pending"),
-    requestedBy: text("requested_by").notNull(),
-    requestedByName: text("requested_by_name").notNull(),
-    requestedAt: text("requested_at").notNull(),
-    decidedBy: text("decided_by"),
-    decidedByName: text("decided_by_name"),
-    decidedAt: text("decided_at"),
-    decisionNote: text("decision_note"),
-    targetIntent: text("target_intent").notNull().default("post"),
-  },
-  (table) => [
-    index("approval_requests_status_idx").on(table.status, table.requestedAt),
-    index("approval_requests_entity_idx").on(table.entityType, table.entityId),
-    index("approval_requests_requester_idx").on(table.requestedBy),
-  ],
-);
-
-export const notifications = sqliteTable(
-  "notifications",
-  {
-    id: text("id").primaryKey(),
-    recipientUserId: text("recipient_user_id").notNull(),
-    type: text("type").notNull(),
-    title: text("title").notNull(),
-    message: text("message").notNull(),
-    entityType: text("entity_type"),
-    entityId: text("entity_id"),
-    entityNumber: text("entity_number"),
-    actionUrl: text("action_url"),
-    actorUserId: text("actor_user_id"),
-    actorName: text("actor_name"),
-    isRead: integer("is_read", { mode: "boolean" }).notNull().default(false),
-    readAt: text("read_at"),
-    createdAt: text("created_at").notNull(),
-  },
-  (table) => [
-    index("notifications_recipient_idx").on(table.recipientUserId, table.isRead, table.createdAt),
-  ],
-);
-
-
-
 
 export const fxRevaluations = sqliteTable(
   "fx_revaluations",

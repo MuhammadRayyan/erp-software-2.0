@@ -447,4 +447,13 @@ export const systemMigrations = [
       }
     },
   },
+  {
+    version: 19,
+    name: "remove_requires_approval",
+    up(sqlite) {
+      // The approval process was taken out (business v104 drops its tables).
+      const columns = (sqlite.prepare(`PRAGMA table_info("business_memberships")`).all() as { name: string }[]).map((column) => column.name);
+      if (columns.includes("requires_approval")) sqlite.exec(`ALTER TABLE "business_memberships" DROP COLUMN "requires_approval";`);
+    },
+  },
 ] satisfies readonly SqliteMigration[];

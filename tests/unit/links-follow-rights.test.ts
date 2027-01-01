@@ -102,14 +102,13 @@ test("every ready-made role, and every single module: the menu holds only pages 
     for (const item of [...primaryNav.flatMap((group) => group.items), settingsNav]) {
       if (isNavItemAllowed(item, modules)) assert.ok(mayOpen(capabilities, `${B}${item.path}`), `${who}: ${item.path}`);
     }
-    // While approvals are off their queue is hidden, as `getHiddenNavPaths` does.
-    const first = resolveDefaultLandingPath(["/approvals"], new Set(modules));
+    const first = resolveDefaultLandingPath([], new Set(modules));
     assert.ok(mayOpen(capabilities, `${B}${first}`), `${who} starts on ${first}`);
     assert.equal(first === "/overview", modules.some((key) => ["sales", "purchases", "banking", "reports"].includes(key)), `${who}: ${first}`);
   }
-  assert.equal(resolveDefaultLandingPath(["/approvals"], new Set(["inventory"])), "/sales/delivery-notes");
-  assert.equal(resolveDefaultLandingPath(["/approvals"], new Set(["payroll"])), "/payroll/employees");
-  assert.equal(resolveDefaultLandingPath(["/approvals"], new Set([])), "/settings/profile");
+  assert.equal(resolveDefaultLandingPath([], new Set(["inventory"])), "/sales/delivery-notes");
+  assert.equal(resolveDefaultLandingPath([], new Set(["payroll"])), "/payroll/employees");
+  assert.equal(resolveDefaultLandingPath([], new Set([])), "/settings/profile");
 });
 
 test("a role keeps its name until a right changes, and the user it was copied from", () => {

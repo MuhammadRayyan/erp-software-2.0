@@ -315,7 +315,7 @@ export function saveDeliveryNote(
 
 /** Posts a draft as it was saved (from its page or its list). */
 export function postDraftDeliveryNote(businessId: string, userId: string, deliveryId: string) {
-  assertPostDraftPermission(businessId, userId, "delivery-notes", false);
+  assertPostDraftPermission(businessId, userId, "delivery-notes");
   const record = getDeliveryNote(businessId, userId, deliveryId);
   if (!record) throw new Error("Delivery note not found.");
   if (record.delivery.document_status !== "draft") throw new Error("Only a draft delivery note can be posted.");

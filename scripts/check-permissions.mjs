@@ -9,8 +9,8 @@ const domainGuards = /\b(assertMutationPermission|assertSavePermission|assertPos
 // Guards that imply a write (or refuse read-only accounts themselves), and the read-only actions.
 const writeGuardNames = new Set(["assertSavePermission", "assertPostDraftPermission", "assertDeleteDraftPermission", "assertMayPrepareVat", "assertBusinessAdministrator", "assertCustomFieldWritePermission", "assertAccountWritable"]);
 const readActions = new Set(["view", "export"]);
-// Personal preferences and actor-scoped notifications are scoped to the current actor, not business administration capabilities.
-const personal = new Set(["upsertPreferences", "clearPreferences", "markNotificationRead", "markAllNotificationsRead", "savePersonalSignature"]);
+// Personal preferences are scoped to the current actor, not business administration capabilities.
+const personal = new Set(["upsertPreferences", "clearPreferences", "savePersonalSignature"]);
 
 /**
  * Commands behind an account feature (src/core/permissions/account-features.ts):

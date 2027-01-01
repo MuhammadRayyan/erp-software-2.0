@@ -38,7 +38,7 @@ export function orderCancelBlock(sqlite: Database.Database, side: FulfilmentSide
   const posted = made.filter((document) => document.status === "posted");
   if (!posted.length) {
     const several = made.length > 1;
-    return { text: `${names(made)} ${several ? "are drafts" : made[0].status === "draft" ? "is a draft" : "is waiting for approval and was"} made from this order. ${made.some((document) => document.status !== "draft") ? "Take it back and delete" : "Delete"} ${several ? "them" : "it"} first.`, links: linksOf(made), completes: false };
+    return { text: `${names(made)} ${several ? "are drafts" : "is a draft"} made from this order. Delete ${several ? "them" : "it"} first.`, links: linksOf(made), completes: false };
   }
 
   const cameIn = goods.filter((document) => posted.includes(document));

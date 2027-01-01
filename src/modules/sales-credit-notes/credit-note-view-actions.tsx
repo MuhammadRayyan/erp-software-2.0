@@ -13,7 +13,6 @@ export function CreditNoteViewActions({
   journalEntryId,
   emailDefaults,
   eInvoiceLock = null,
-  needsApproval,
   voidLock,
 }: {
   voidLock: NoteVoidLock;
@@ -25,7 +24,6 @@ export function CreditNoteViewActions({
   emailDefaults: DocumentEmailDefaults;
   /** Set when the e-invoice is queued (module on), sent or accepted: editing and voiding are blocked. */
   eInvoiceLock?: string | null;
-  needsApproval: boolean;
 }) {
   return (
     <NoteDocumentViewActions
@@ -37,7 +35,6 @@ export function CreditNoteViewActions({
       journalEntryId={journalEntryId}
       emailDefaults={emailDefaults}
       locked={Boolean(eInvoiceLock)}
-      needsApproval={needsApproval}
       voidLock={voidLock}
     />
   );

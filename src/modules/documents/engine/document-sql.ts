@@ -247,5 +247,5 @@ export function findDocumentByReference(
 }
 
 /** Statuses a typed reference never links to: unfinished, replaced or dead documents. */
-export const UNLINKABLE_ORDER_STATUSES = ["draft", "pending_approval", "cancelled", "superseded"];
-export const UNLINKABLE_QUOTE_STATUSES = ["draft", "pending_approval", "cancelled", "superseded", "rejected"];
+export const UNLINKABLE_ORDER_STATUSES = ["draft", "cancelled", "superseded"];
+export const UNLINKABLE_QUOTE_STATUSES = ["draft", "cancelled", "superseded", "rejected"];

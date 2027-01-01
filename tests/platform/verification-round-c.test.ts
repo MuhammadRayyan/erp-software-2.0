@@ -198,7 +198,6 @@ test("receivables aging lists each customer's documents together, oldest due fir
 // ---------------------------------------------------------------- words
 
 test("status words, source labels, counts and unit costs read as plain sentence-case text", () => {
-  assert.equal(statusLabel("pending_approval"), "Pending approval");
   assert.equal(statusLabel("posted"), "Posted");
   assert.equal(statusLabel("on_hold"), "On hold", "unknown slugs read as words");
   assert.equal(statusLabel("Complete"), "Complete", "a label stays as it is");

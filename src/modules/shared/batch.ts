@@ -2,8 +2,6 @@ import { nameDraft } from "@/lib/document-name";
 /** Outcome of a bulk operation; partial success is reported per document. */
 export type BatchActionResult = {
   successCount: number;
-  postedCount?: number;
-  pendingApprovalCount?: number;
   failedCount: number;
   errors: { id: string; number?: string; error: string }[];
 };

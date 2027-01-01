@@ -10,7 +10,7 @@ import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission, requirePostDraftPermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import { purchaseOrderInputSchema } from "./purchase-order-input";
-import { cancelPurchaseOrder, closePurchaseOrder, reopenPurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, purchaseOrderStatus, savePurchaseOrder, type PurchaseOrderIntent, type PurchaseOrderStatus } from "./purchase-order-service";
+import { cancelPurchaseOrder, closePurchaseOrder, reopenPurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, purchaseOrderStatus, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
 import { sayingWhatItTook } from "@/modules/documents/engine/order-takes-quote";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
@@ -46,7 +46,6 @@ export async function savePurchaseOrderAction(businessId: string, orderId: strin
   const status = purchaseOrderStatus(businessId, userId, id);
   const notice = [documentNotice("Purchase order", before, status, "issued"), taken].filter(Boolean).join(". ");
   revalidateDocumentPaths(ordersPath(businessId), orderId, id);
-  revalidatePath(`/b/${businessId}/approvals`);
   revalidatePath(`/b/${businessId}/overview`);
   return openSaved(businessId, { path: `${ordersPath(businessId)}/${id}`, notice, created: !orderId });
 }
@@ -69,16 +68,13 @@ async function runStatusAction(businessId: string, orderId: string, action: "clo
 export async function issuePurchaseOrderAction(
   businessId: string,
   orderId: string,
-  intent: "issue" | "submit_approval" = "issue",
-): Promise<{ error?: string; said?: string; status?: "draft" | "pending_approval" | "issued" | "closed" | "cancelled" | "superseded" }> {
+): Promise<{ error?: string; said?: string }> {
   try {
-    const { user } = await requirePostDraftPermission(businessId, "purchases", intent);
-    let status: PurchaseOrderStatus = "draft";
-    const { taken } = sayingWhatItTook(businessId, user.id, "purchases", orderId, () => ((status = issuePurchaseOrder(businessId, user.id, orderId, intent)), orderId));
+    const { user } = await requirePostDraftPermission(businessId, "purchases");
+    const { taken } = sayingWhatItTook(businessId, user.id, "purchases", orderId, () => (issuePurchaseOrder(businessId, user.id, orderId), orderId));
     revalidateDocumentPaths(ordersPath(businessId), orderId);
-    revalidatePath(`/b/${businessId}/approvals`);
     revalidatePath(`/b/${businessId}/overview`);
-    return { status, said: taken };
+    return { said: taken };
   } catch (error) {
     return { error: actionErrorMessage(error, "The purchase order could not be issued.") };
   }

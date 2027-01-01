@@ -23,7 +23,7 @@ export function documentLines<T extends z.ZodType>(lineSchema: T, saysWhat?: (li
   }) as unknown as z.ZodType<z.output<T>[], z.input<T>[]>;
 }
 
-/** A draft may be empty; what is posted or sent for approval may not. */
+/** A draft may be empty; what is posted may not. */
 export function assertHasLines(lines: readonly unknown[]) {
   if (lines.every(isEmptyLine)) throw new FieldInputError("lines.0.description", "Add at least one line with a description.");
 }

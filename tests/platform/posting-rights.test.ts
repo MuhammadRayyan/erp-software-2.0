@@ -9,7 +9,7 @@ import test from "node:test";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { createElement, type ReactNode } from "react";
 import { renderToPipeableStream } from "react-dom/server";
-import { withApprovals } from "../support/approvals";
+import { asOldDraft } from "../support/draft-money";
 
 // The right to post, on its own: whoever has it posts a draft as it was saved
 // and changes nothing; whoever has not keeps drafts. Pages offer Post, Edit and
@@ -20,7 +20,6 @@ Object.assign(process.env, {
   BETTER_AUTH_SECRET: "posting-rights-secret-0123456789-0123456789",
   NODE_ENV: "test",
 });
-delete process.env.ERP_APPROVALS;
 (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage = AsyncLocalStorage;
 const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external.js");
 const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external.js");
@@ -39,7 +38,6 @@ const { getBusinessAccess } = await import("../../src/core/permissions/permissio
 const { requirePermission } = await import("../../src/core/permissions/require-module");
 const { PermissionsProvider } = await import("../../src/components/permissions-provider");
 const { TooltipProvider } = await import("../../src/components/ui/tooltip");
-const { saveApprovalRules } = await import("../../src/modules/approvals/approval-policy");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const banking = await import("../../src/modules/banking/bank-transaction-service");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
@@ -118,12 +116,6 @@ const creditInput = (amount: string) => ({ customerId, einvoiceReasonCode: "DL8.
 const debitInput = (amount: string) => ({ supplierId, purchaseInvoiceId: bill, date: DAY, lines: [line(amount)] }) as never;
 const bankInput = (type: "money_in" | "money_out", amount: string, extra: object = {}) => ({ bankAccountId: bankId, date: DAY, type, contactName: "Owner", reference: "R-1", description: "Other money", lines: [{ accountId: type === "money_in" ? income : expense, taxCodeId: "tax-out-of-scope", description: "Other", amount }], ...extra }) as never;
 
-/** A receipt, payment or refund has no draft of its own: one that waited for approval is a draft once approvals are off. */
-const draftOf = (table: string, make: () => string) => {
-  const id = make();
-  db().prepare(`UPDATE ${table} SET document_status = 'draft' WHERE id = ?`).run(id);
-  return id;
-};
 type Answer = { error?: string };
 /** Every document with Post on its page: how its draft is made, posted (from the page, and by the service) and changed. */
 const documents: Record<string, { table: string; status?: string; draft: () => string; act: (id: string) => Promise<Answer>; post: (user: string, id: string) => unknown; change: (user: string, id: string) => unknown; module: string }> = {
@@ -140,16 +132,16 @@ const documents: Record<string, { table: string; status?: string; draft: () => s
     act: (id) => action.order.issuePurchaseOrderAction(b, id), post: (user, id) => purchaseOrders.issuePurchaseOrder(b, user, id), change: (user, id) => purchaseOrders.savePurchaseOrder(b, user, orderInput({ supplierId }, "1.00"), "issue", id),
   },
   receipt: {
-    table: "receipts", module: "Sales & invoicing", draft: () => draftOf("receipts", () => withApprovals(() => receipts.createReceipt(b, waits, moneyInput({ customerId }, "12.34")).id)),
-    act: (id) => action.receipt.submitOrPostDraftReceiptAction(b, id), post: (user, id) => receipts.submitOrPostDraftReceipt(b, user, id), change: (user, id) => receipts.updateReceipt(b, user, id, moneyInput({ customerId }, "1.00")),
+    table: "receipts", module: "Sales & invoicing", draft: () => asOldDraft(db(), "receipts", receipts.createReceipt(b, admin, moneyInput({ customerId }, "12.34")).id),
+    act: (id) => action.receipt.postDraftReceiptAction(b, id), post: (user, id) => receipts.postDraftReceipt(b, user, id), change: (user, id) => receipts.updateReceipt(b, user, id, moneyInput({ customerId }, "1.00")),
   },
   payment: {
-    table: "supplier_payments", module: "Purchases", draft: () => draftOf("supplier_payments", () => withApprovals(() => payments.createSupplierPayment(b, waits, moneyInput({ supplierId }, "12.34")).id)),
-    act: (id) => action.payment.submitOrPostDraftSupplierPaymentAction(b, id), post: (user, id) => payments.submitOrPostDraftSupplierPayment(b, user, id), change: (user, id) => payments.updateSupplierPayment(b, user, id, moneyInput({ supplierId }, "1.00")),
+    table: "supplier_payments", module: "Purchases", draft: () => asOldDraft(db(), "supplier_payments", payments.createSupplierPayment(b, admin, moneyInput({ supplierId }, "12.34")).id),
+    act: (id) => action.payment.postDraftSupplierPaymentAction(b, id), post: (user, id) => payments.postDraftSupplierPayment(b, user, id), change: (user, id) => payments.updateSupplierPayment(b, user, id, moneyInput({ supplierId }, "1.00")),
   },
   refund: {
-    table: "customer_refunds", module: "Sales & invoicing", draft: () => draftOf("customer_refunds", () => withApprovals(() => refunds.createRefund(b, waits, "customer", refundInput("12.34")).id)),
-    act: (id) => action.refund.submitOrPostDraftRefundAction(b, "customer", id), post: (user, id) => refunds.submitOrPostDraftRefund(b, user, "customer", id), change: (user, id) => refunds.updateRefund(b, user, "customer", id, refundInput("1.00")),
+    table: "customer_refunds", module: "Sales & invoicing", draft: () => asOldDraft(db(), "customer_refunds", refunds.createRefund(b, admin, "customer", refundInput("12.34")).id),
+    act: (id) => action.refund.postDraftRefundAction(b, "customer", id), post: (user, id) => refunds.postDraftRefund(b, user, "customer", id), change: (user, id) => refunds.updateRefund(b, user, "customer", id, refundInput("1.00")),
   },
   "credit note": {
     table: "sales_credit_notes", module: "Sales & invoicing", draft: () => idOf(credits.saveCreditNote(b, typist, creditInput("3.33"), "draft")),
@@ -164,8 +156,6 @@ const documents: Record<string, { table: string; status?: string; draft: () => s
     act: (id) => action.bank.postDraftBankTransactionAction(b, id), post: (user, id) => banking.postDraftBankTransaction(b, user, id), change: (user, id) => banking.saveBankTransaction(b, user, bankInput("money_out", "1.00"), "post", id),
   },
 };
-/** Always needs approval, while approvals are on. */
-const waits = (await createAndAddBusinessUser(b, admin, { name: "Waits", email: "waits@posting.test", password: "password123", role: "standard", requiresApproval: true, capabilities: { sales: ["view", "create", "edit"], purchases: ["view", "create", "edit"] } } as never)).userId;
 const DENIED = /PERMISSION_DENIED: /;
 /** The document without what posting itself sets. */
 const contents = (table: string, id: string) => {
@@ -181,7 +171,7 @@ const asUser = <T>(userId: string, run: () => Promise<T>, phase: "render" | "act
 };
 const html = (userId: string, address: string, node: ReactNode): Promise<string> => {
   const access = getBusinessAccess(b, userId)!;
-  const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
+  const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", children: createElement(TooltipProvider, null, node) };
   const tree = createElement(AppRouterContext.Provider, { value: {} as never },
     createElement(PathnameContext.Provider, { value: `/b/${b}${address}` },
       createElement(SearchParamsContext.Provider, { value: new URLSearchParams() }, createElement(NuqsTestingAdapter, null, createElement(PermissionsProvider, permissions)))));
@@ -225,21 +215,9 @@ test("several drafts posted from the list", async () => {
   const drafts = [documents["sales invoice"]!.draft(), documents["sales invoice"]!.draft()];
   await assert.rejects(asUser(typist, () => action.invoice.batchPostInvoicesAction(b, drafts), "action"), DENIED);
   const result = await asUser(poster, () => action.invoice.batchPostInvoicesAction(b, drafts), "action");
-  assert.deepEqual([result.postedCount, result.errors], [2, []]);
+  assert.deepEqual([result.successCount, result.errors], [2, []]);
   const billed = await asUser(poster, () => action.bill.batchPostPurchaseInvoicesAction(b, [documents["purchase invoice"]!.draft()]), "action");
-  assert.deepEqual([billed.postedCount, billed.errors], [1, []]);
-});
-
-test("with approvals on: sending a draft for approval still takes Edit, posting it Post", () => {
-  saveApprovalRules(b, admin, [{ entityType: "sales_invoice", isEnabled: true, thresholdMinor: 9_000, requireCheckerSeparation: true }]);
-  const [small, large] = ["10.00", "33.33"].map((amount) => idOf(invoices.createInvoice(b, typist, invoiceInput(amount), "draft")));
-  withApprovals(() => {
-    assert.equal(invoices.postInvoice(b, poster, small!), "posted", "below the amount of the rule");
-    assert.throws(() => invoices.postInvoice(b, poster, large!), /right to edit/);
-    assert.throws(() => invoices.postInvoice(b, poster, large!, "submit_approval"), /right to edit/);
-    assert.equal(statusOf("sales_invoices", large!), "draft");
-    assert.equal(invoices.postInvoice(b, typist, large!, "submit_approval"), "pending_approval");
-  });
+  assert.deepEqual([billed.successCount, billed.errors], [1, []]);
 });
 
 test("a draft says who can finish it, to those who can't; a posted document doesn't", async () => {
@@ -274,14 +252,6 @@ test("a draft of other money is posted from its page: same lines, VAT and bank s
   assert.doesNotMatch(await open(page.bank, poster, address, { transactionId: id }), /Post payment/);
   assert.match((await asUser(poster, () => action.bank.postDraftBankTransactionAction(b, id), "action")).error!, /Only a draft/);
   assert.match((await asUser(poster, () => action.bank.postDraftBankTransactionAction(b, "none"), "action")).error!, /not found/);
-
-  // With approvals on, whoever needs one is told to ask instead.
-  saveApprovalRules(b, admin, [{ entityType: "receipt", isEnabled: true, thresholdMinor: 0, requireCheckerSeparation: true }]);
-  await withApprovals(async () => {
-    const markup = await open(page.bank, poster, `/banking/transactions/${income}`, { transactionId: income });
-    assert.ok(/Ask an approver to post this/.test(markup) && !/Post receipt/.test(markup));
-    assert.throws(() => banking.postDraftBankTransaction(b, poster, income), /Ask an approver/);
-  });
 });
 
 test("Edit is offered on a posted document only to people who may post it again", async () => {

@@ -226,13 +226,13 @@ function isOldDraftReference(sqlite: Database.Database, prefixColumn: string, nu
 /** Money paid back to a customer is a payment, money back from a supplier a receipt: refunds take their numbers from those two series. */
 const REFUND_SERIES = { customer: "supplierPayment", supplier: "receipt" } as const;
 
-/** The number of a refund being saved: the next payment or receipt number when it posts now, a draft reference otherwise. */
-export const allocateRefundNumber = (sqlite: Database.Database, side: keyof typeof REFUND_SERIES, postsNow: boolean) =>
-  allocateDocumentNumber(sqlite, REFUND_SERIES[side], postsNow);
+/** The next payment or receipt number, for a refund that is posted. */
+export const allocateRefundNumber = (sqlite: Database.Database, side: keyof typeof REFUND_SERIES) =>
+  allocateNumber(sqlite, REFUND_SERIES[side]);
 
 /** The number a refund is posted under: a draft reference makes way for the next number, one that has a number (older drafts do) keeps it. */
 export function refundNumberAtPosting(sqlite: Database.Database, side: keyof typeof REFUND_SERIES, number: string) {
-  return isOldDraftReference(sqlite, columns[POSTING_NUMBERED[REFUND_SERIES[side]].draftKind].prefix, number) ? allocateRefundNumber(sqlite, side, true) : number;
+  return isOldDraftReference(sqlite, columns[POSTING_NUMBERED[REFUND_SERIES[side]].draftKind].prefix, number) ? allocateRefundNumber(sqlite, side) : number;
 }
 
 /** The reference a draft of other money carries: from the series receipts and payments use. */

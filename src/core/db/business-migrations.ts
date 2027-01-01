@@ -170,6 +170,17 @@ export const businessMigrations = [
     name: "purchase_invoice_supplier_date",
     up: (sqlite) => addColumnIfMissing(sqlite, "purchase_invoices", "supplier_invoice_date", "TEXT"),
   },
+  {
+    // The approval process was taken out.
+    version: 104,
+    name: "remove_approvals",
+    up: removeApprovals,
+  },
+  {
+    version: 105,
+    name: "remove_unused_inbound_tables",
+    up: removeUnusedInboundTables,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -1161,6 +1172,22 @@ export function migrateVatClearingAndStatementTemplates(sqlite: Database.Databas
 function addColumnIfMissing(sqlite: Database.Database, table: string, column: string, definition: string) {
   const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((entry) => entry.name === column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+
+/** v104: documents that wait for an approval become drafts again (nothing of them was posted), and the tables of the approval process go. */
+export function removeApprovals(sqlite: Database.Database) {
+  for (const [table, column] of [
+    ["sales_invoices", "document_status"], ["purchase_invoices", "document_status"], ["purchase_orders", "status"],
+    ["receipts", "document_status"], ["supplier_payments", "document_status"], ["customer_refunds", "document_status"], ["supplier_refunds", "document_status"],
+  ]) sqlite.exec(`UPDATE ${table} SET ${column} = 'draft' WHERE ${column} = 'pending_approval'`);
+  for (const table of ["approval_rules", "approval_requests", "notifications"]) sqlite.exec(`DROP TABLE IF EXISTS ${table}`);
+}
+
+/** v105: the tables prepared for receiving e-invoices, which nothing ever wrote to. Receiving is built anew with the provider that is chosen. */
+export function removeUnusedInboundTables(sqlite: Database.Database) {
+  sqlite.exec("DROP INDEX IF EXISTS purchase_invoice_inbound_source_idx");
+  if ((sqlite.pragma("table_info(purchase_invoices)") as { name: string }[]).some((column) => column.name === "inbound_einvoice_document_id")) sqlite.exec("ALTER TABLE purchase_invoices DROP COLUMN inbound_einvoice_document_id");
+  for (const table of ["inbound_einvoice_events", "inbound_einvoice_lines", "supplier_einvoice_identities", "supplier_item_mappings", "inbound_einvoice_documents"]) sqlite.exec(`DROP TABLE IF EXISTS ${table}`);
 }
 
 function hasUserTables(sqlite: Database.Database) {

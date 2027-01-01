@@ -14,7 +14,6 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { assertDateNotLocked, isDateLocked } from "@/modules/accounting/services/financial-lock-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { evaluateApprovalRequirement } from "@/modules/approvals/approval-policy";
 import { copyDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { handChequesToCopy, openChequesOf } from "@/modules/banking/invoice-cheques";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
@@ -71,12 +70,12 @@ export const SIDES = {
   sales: {
     fulfilment: SALES_FULFILMENT, notes: SALES_NOTES, module: "sales", source: "sales_invoice", template: "sales-invoice",
     invoice: "sales invoice", party: "customer", note: "credit note", another: "another invoice",
-    waiting: { payments: "receipts", number: "receipt_number", allocations: "receipt_allocations", payment: "receipt_id", invoice: "sales_invoice_id", label: "Receipt" },
+    paidBy: { payments: "receipts", allocations: "receipt_allocations", payment: "receipt_id", invoice: "sales_invoice_id" },
   },
   purchases: {
     fulfilment: PURCHASE_FULFILMENT, notes: PURCHASE_NOTES, module: "purchases", source: "purchase_invoice", template: "purchase-invoice",
     invoice: "purchase invoice", party: "supplier", note: "debit note", another: "another purchase invoice",
-    waiting: { payments: "supplier_payments", number: "payment_number", allocations: "supplier_payment_allocations", payment: "payment_id", invoice: "purchase_invoice_id", label: "Payment" },
+    paidBy: { payments: "supplier_payments", allocations: "supplier_payment_allocations", payment: "payment_id", invoice: "purchase_invoice_id" },
   },
 } as const;
 
@@ -209,10 +208,10 @@ function voidObstacle(businessId: string, userId: string, sqlite: Sqlite, side: 
 /**
  * Why a note for what is left can't cancel the invoice, or null. `person`: it
  * is this person who may not. `part`: of a note for a part of it, which may
- * have stock items on it and is weighed for approval when it is saved.
+ * have stock items on it.
  */
 export function noteObstacle(businessId: string, userId: string, sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow, part = false): { message: string; person?: boolean } | null {
-  const { source, module, note, invoice: label, fulfilment } = SIDES[side];
+  const { module, note, fulfilment } = SIDES[side];
   const later = (date: string) => (date > getBusinessTodayIso() ? date : getBusinessTodayIso());
   const o = fulfilment.order;
   if (invoice.totalMinor <= 0) return { message: `Its total is zero, so there is nothing for a ${note} to take off.` };
@@ -224,9 +223,7 @@ export function noteObstacle(businessId: string, userId: string, sqlite: Sqlite,
   const vatClosed = failure(() => assertVatDateUnlocked(sqlite, later(invoice.taxDate), taxCodes));
   if (vatClosed) return { message: vatClosed };
   if (!hasActionPermission(businessId, userId, module, "post") || !hasActionPermission(businessId, userId, module, "create")) return { message: noRight(`post ${note}s`), person: true };
-  // Whoever could not have posted the invoice alone can't cancel it alone either.
   if (!noteStart(sqlite, SIDES[side].notes, invoice.id).complete) return { message: restUnclear(note) };
-  if (!part && evaluateApprovalRequirement(businessId, userId, source, invoice.baseTotalMinor, sqlite).requiresApproval) return { message: `Ask an approver to cancel this ${label === "sales invoice" ? "invoice" : label}.`, person: true };
   return null;
 }
 
@@ -324,7 +321,6 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
     ...(takenBackMinor(way) > 0 ? [`${money(takenBackMinor(way))} closed as a small difference was never paid and is taken back.`] : []),
     ...(way === "note" && chargedMinor > 0 && creditMinor.note > 0 ? [`The bank charge of ${money(chargedMinor)} is part of that credit and stays a cost.`] : []),
   ];
-  const waiting = waitingFor(sqlite, side, invoice);
   // That an earlier credit note stands in the way of a void is no news beside a note for the rest.
   const cantVoid = noVoid && !(side === "sales" && invoice.notes.length) ? `${number} can't be cancelled, because ${noVoid.because}.` : "";
   /** Why a note is needed for it, when that is so. */
@@ -348,7 +344,7 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
       : deliverySentence(side, deliveries, `comes off it and can be invoiced again.`, `come off it and can be invoiced again.`);
     return {
       choice, way,
-      lines: [first, ...closedLines(way), ...waiting, ...goods, ...(choice === "copy" ? [opens, ...goesToCopy(creditMinor[way])] : [])],
+      lines: [first, ...closedLines(way), ...goods, ...(choice === "copy" ? [opens, ...goesToCopy(creditMinor[way])] : [])],
       blocked: null,
       freedMinor: Math.max(0, creditMinor[way]),
       ...(choice === "cancel" ? { day: cancelDay(sqlite, side, invoice, way) } : {}),
@@ -375,14 +371,6 @@ export function checkedCancelDay(sqlite: Sqlite, side: InvoiceSide, invoice: Inv
   const { earliest, latest } = cancelDay(sqlite, side, invoice, way);
   if (!isDateOnly(day) || day < earliest || day > latest) throw new Error(earliest === latest ? `Choose ${formatDate(latest)}.` : `Choose a day from ${formatDate(earliest)} to ${formatDate(latest)}.`);
   return day;
-}
-
-/** Receipts (payments) on the invoice that wait for approval: they can't be posted once it is cancelled. */
-function waitingFor(sqlite: Sqlite, side: InvoiceSide, invoice: InvoiceRow): string[] {
-  const { payments, number, allocations, payment, invoice: column, label } = SIDES[side].waiting;
-  const numbers = sqlite.prepare(`SELECT DISTINCT p.${number} FROM ${allocations} a INNER JOIN ${payments} p ON p.id = a.${payment}
-    WHERE a.${column} = ? AND p.document_status = 'pending_approval' ORDER BY p.date, p.created_at`).pluck().all(invoice.id) as string[];
-  return namedSentence(label, numbers, `is waiting for approval and can't be posted until ${invoice.number} is taken off it.`, `are waiting for approval and can't be posted until ${invoice.number} is taken off them.`);
 }
 
 /**

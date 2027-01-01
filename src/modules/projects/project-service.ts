@@ -69,7 +69,6 @@ const PROJECT_DOCUMENTS: { table: string; lines?: string; parent?: string; noun:
   { table: "debit_notes", lines: "debit_note_lines", parent: "debit_note_id", noun: ["debit note", "debit notes"] },
   { table: "goods_receipts", lines: "goods_receipt_lines", parent: "goods_receipt_id", noun: ["goods receipt", "goods receipts"] },
   { table: "stock_adjustments", noun: ["stock adjustment", "stock adjustments"] },
-  { table: "", lines: "inbound_einvoice_lines", parent: "inbound_document_id", noun: ["received e-invoice", "received e-invoices"] },
   { table: "", lines: "bank_transaction_lines", parent: "bank_transaction_id", noun: ["other receipt or payment", "other receipts and payments"] },
   { table: "", lines: "manual_journal_lines", parent: "manual_journal_id", noun: ["journal entry", "journal entries"] },
 ];

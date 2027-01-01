@@ -342,7 +342,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     // Duplicate: a new draft; its own e-invoice (new UUID) only once it is posted.
     const copy = invoices.duplicateInvoice(businessId, adminId, id);
     assert.equal(docs.getEInvoiceDocumentBySource(sqlite, "sales_invoice", copy), undefined);
-    invoices.postInvoice(businessId, adminId, copy, "post");
+    invoices.postInvoice(businessId, adminId, copy);
     assert.notEqual(doc(copy).uuid, doc(id).uuid);
     const copyNumber = (sqlite.prepare("SELECT invoice_number AS n, draft_number AS d FROM sales_invoices WHERE id = ?").get(copy) as { n: string; d: string | null });
     assert.match(doc(copy).xml_payload!, new RegExp(`<cbc:ID>${copyNumber.n}</cbc:ID>`), "the fiscal number, not the draft reference");
@@ -549,7 +549,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     assert.deepEqual(reissue.getReissuePlan(businessId, adminId, ready), { method: "void" });
     const reissued = reissue.reissueInvoice(businessId, adminId, ready, "Customer portal refused the number");
     assert.equal(doc(ready).status, "NotApplicable");
-    invoices.postInvoice(businessId, adminId, reissued.newInvoiceId, "post");
+    invoices.postInvoice(businessId, adminId, reissued.newInvoiceId);
     assert.equal(doc(reissued.newInvoiceId).status, "Ready");
     assert.notEqual(doc(reissued.newInvoiceId).uuid, readyUuid);
     assertValid(doc(reissued.newInvoiceId).xml_payload!, "re-issued invoice");

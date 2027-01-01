@@ -3,7 +3,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { withApprovals } from "../support/approvals";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-einv-lifecycle-")),
@@ -18,7 +17,6 @@ const { createInvoice, updateInvoice, getInvoice, batchVoidInvoices } = await im
 const { saveCreditNote, getCreditNote, cancelInvoiceWithCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
-const { saveApprovalRules } = await import("../../src/modules/approvals/approval-policy");
 const { updateInvoiceNumbering, getAccountingSettings } = await import("../../src/modules/accounting/services/accounting-settings-service");
 const { postInvoice, deleteInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
@@ -88,21 +86,18 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     assert.equal(getInvoice(businessId, adminId, draft)?.invoice.documentStatus, "draft");
   });
 
-  await t.test("D6: changing the total of a posted invoice follows the approval policy", () => withApprovals(() => {
+  await t.test("changing the total of a posted invoice", () => {
     const id = invoice([{ unitPrice: "200.00" }]);
-    saveApprovalRules(businessId, adminId, [{ entityType: "sales_invoice", isEnabled: true, thresholdMinor: 0, requireCheckerSeparation: true }]);
     const record = getInvoice(businessId, adminId, id)!;
     const edit = (unitPrice: string, notes = "") => ({
       customerId, invoiceDate: record.invoice.invoiceDate, dueDate: record.invoice.dueDate, currencyCode: "AED", exchangeRateToBase: "1",
       exchangeRateDate: record.invoice.exchangeRateDate, exchangeRateSource: "Base", amountsIncludeTax: false, notes,
       lines: [{ description: "Service", quantity: "1", unitPrice, salesAccountId: salesAccount, taxCodeId: vat5 }],
     }) as never;
-    assert.throws(() => updateInvoice(businessId, seeded.standard.id, id, edit("250.00"), "post"), /needs approval/);
     updateInvoice(businessId, seeded.standard.id, id, edit("200.00", "notes only"), "post");
     updateInvoice(businessId, adminId, id, edit("250.00"), "post");
     assert.equal(header(id).total_minor, 26250);
-    saveApprovalRules(businessId, adminId, [{ entityType: "sales_invoice", isEnabled: false, thresholdMinor: 0, requireCheckerSeparation: true }]);
-  }));
+  });
 
   await t.test("An amended credit note keeps one entry, and what it was in its history", () => {
     const id = invoice([{ unitPrice: "300.00" }]);
@@ -146,7 +141,7 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     assert.match(String(draftA.invoice_number), /^DRAFT-INV-\d+$/);
     assert.equal(draftA.draft_number, draftA.invoice_number);
     deleteInvoice(businessId, adminId, b);
-    postInvoice(businessId, adminId, a, "post");
+    postInvoice(businessId, adminId, a);
     const postedA = header(a);
     const settings = getAccountingSettings(businessId, adminId);
     assert.equal(postedA.invoice_number, `${settings.invoicePrefix}${String(fiscalBefore).padStart(settings.invoicePadding, "0")}`, "a deleted draft leaves no gap in the fiscal series");
@@ -161,7 +156,7 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     // Legacy drafts created before D1 keep the fiscal number they already hold.
     const legacy = createInvoice(businessId, adminId, draftInput("Legacy"), "draft");
     sqlite.prepare("UPDATE sales_invoices SET invoice_number = 'LEGACY-0001', draft_number = NULL WHERE id = ?").run(legacy);
-    postInvoice(businessId, adminId, legacy, "post");
+    postInvoice(businessId, adminId, legacy);
     assert.equal(header(legacy).invoice_number, "LEGACY-0001");
   });
 

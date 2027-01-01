@@ -222,7 +222,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
   /** A draft posted from its page as it was saved: that takes the right to post and no more. */
   asSaved = false,
 ) {
-  if (asSaved) assertPostDraftPermission(businessId, userId, config.scope, false);
+  if (asSaved) assertPostDraftPermission(businessId, userId, config.scope);
   else assertSavePermission(businessId, userId, config.scope, documentId, intent);
   const data = config.schema.parse(input);
   if (intent === "post") assertHasLines(data.lines);

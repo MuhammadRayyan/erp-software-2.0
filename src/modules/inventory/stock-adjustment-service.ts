@@ -259,7 +259,7 @@ export function saveStockAdjustment(
   /** A draft posted from its page as it was saved: that takes the right to post and no more. */
   asSaved = false,
 ) {
-  if (asSaved) assertPostDraftPermission(businessId, userId, "inventory", false);
+  if (asSaved) assertPostDraftPermission(businessId, userId, "inventory");
   else assertSavePermission(businessId, userId, "inventory", adjustmentId, intent);
   const data = stockAdjustmentInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
@@ -445,7 +445,7 @@ export function saveStockAdjustment(
 
 /** Posts a draft as it was saved (from its page or its list). */
 export function postDraftStockAdjustment(businessId: string, userId: string, adjustmentId: string) {
-  assertPostDraftPermission(businessId, userId, "inventory", false);
+  assertPostDraftPermission(businessId, userId, "inventory");
   const record = getStockAdjustment(businessId, userId, adjustmentId);
   if (!record) throw new Error("Stock adjustment not found.");
   if (record.adjustment.document_status !== "draft") throw new Error("Only a draft stock adjustment can be posted.");

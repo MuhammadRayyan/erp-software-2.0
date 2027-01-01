@@ -30,9 +30,6 @@ import { vatRegisteredToday } from "@/modules/tax/tax-settings-service";
 import { FinancialYearProvider } from "@/components/financial-year-provider";
 import { OptionalFieldsProvider } from "@/components/optional-fields-provider";
 import { getOptionalFieldsAsTickBoxes } from "@/modules/form-defaults/optional-fields-service";
-import { getUnreadNotificationCount } from "@/modules/notifications/notification-service";
-import { getPendingApprovalCount } from "@/modules/approvals/approval-service";
-import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { countEInvoicesToDo } from "@/modules/einvoicing/einvoice-service";
 import { pageTitle } from "@/modules/shared/page-title";
 import { readNavCustomization, switchedOffNavPaths } from "@/modules/preferences/nav-customization-service";
@@ -98,8 +95,6 @@ export default async function BusinessLayout({ children, params }: { children: R
     ? { ownerId: owner?.id ?? access.business.ownerUserId ?? null, ownerName: owner?.name ?? null }
     : null;
 
-  const unreadNotificationsCount = getUnreadNotificationCount(businessId, user.id);
-  const pendingApprovalsCount = getPendingApprovalCount(businessId, user.id);
   const navCounts = { "/einvoicing": countEInvoicesToDo(businessId, user.id) };
   const navCustomization = readNavCustomization(businessId, user.id);
 
@@ -118,11 +113,7 @@ export default async function BusinessLayout({ children, params }: { children: R
         email: user.email,
         isSuperAdmin: isSuper,
         isAdministrator: access.membership.role === "administrator",
-        requiresApproval: access.requiresApproval,
       }}
-      approvalsEnabled={approvalsEnabled()}
-      unreadNotificationsCount={unreadNotificationsCount}
-      pendingApprovalsCount={pendingApprovalsCount}
     >
       <NoticeToast />
       {adminView && (
@@ -161,8 +152,6 @@ export default async function BusinessLayout({ children, params }: { children: R
         capabilities={access.capabilities}
         isAdministrator={access.membership.role === "administrator"}
         isSuperAdmin={isSuper}
-        approvalsEnabled={approvalsEnabled()}
-        requiresApproval={access.requiresApproval}
         readOnly={access.readOnly}
         features={access.features}
       >

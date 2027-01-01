@@ -227,7 +227,7 @@ test("rights: who may not post can't cancel, who may not see Banking can still g
   assert.throws(() => cancelOrCorrectInvoice(b, writer.userId, "sales", id, { choice: "cancel", way: "note", reason: "No" }));
   assert.equal(books(), before);
   const note = credit("sales", id, { price: "105" }, { amountsIncludeTax: true }, poster.userId);
-  assert.equal(refund("sales", who, note, poster.userId).documentStatus, "posted");
+  assert.match(refund("sales", who, note, poster.userId).refundNumber, /^PAY-/);
 });
 
 test("a paid bill: goods that went back with the supplier's own number, and an order that is cancelled, with the money back", () => {

@@ -40,9 +40,6 @@ export function businessPath(businessId: string, section: string) {
  */
 export type RelatedDocumentPath = string | { layout: string };
 
-/** Pages that show document status counts: the approvals inbox and the overview. */
-export const APPROVALS_AND_OVERVIEW: readonly RelatedDocumentPath[] = ["approvals", "overview"];
-
 /**
  * Every path `revalidateBusinessDocument` revalidates, in order: the document
  * list, the detail page of each non-empty id, then the related pages.
@@ -67,7 +64,7 @@ export function businessDocumentPaths(
 
 /**
  * Revalidates a business document's list (`/b/<businessId>/<section>`), the
- * detail pages of `ids` and `related` pages such as the overview, approvals,
+ * detail pages of `ids` and `related` pages such as the overview
  * or the invoice list a payment settles.
  */
 export function revalidateBusinessDocument(

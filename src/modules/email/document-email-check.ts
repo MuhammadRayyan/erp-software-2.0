@@ -44,7 +44,7 @@ export function checkDocumentEmail(sqlite: Sqlite, documentType: string, documen
   const { number, status } = row;
   if (isTakenBack(status)) return { number, refusal: `${number} is ${statusLabel(status).toLowerCase()}, so it can't be emailed.` };
   // A draft's number stops existing once it is issued, and money on a draft hasn't moved.
-  if (status === "draft" || status === "pending_approval") {
+  if (status === "draft") {
     const issued = /-(quote|order|proforma)$/.test(documentType);
     return { number, refusal: `${number} isn't ${issued ? "issued" : "posted"} yet. ${issued ? "Issue" : "Post"} it first, then email it.` };
   }

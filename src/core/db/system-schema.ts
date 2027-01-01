@@ -156,7 +156,6 @@ export const memberships = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     role: text("role", { enum: ["administrator", "standard"] }).notNull(),
     modulesJson: text("modules_json").notNull(),
-    requiresApproval: integer("requires_approval", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull(),
     /** Suspended by a business administrator: no access to this business. */
     status: text("status", { enum: ["active", "suspended"] }).notNull().default("active"),

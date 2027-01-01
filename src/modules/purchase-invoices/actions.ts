@@ -11,7 +11,6 @@ import { copyDocumentTemplate } from "@/modules/document-templates/template-serv
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requireSavePermission, requirePermission, requirePostDraftPermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import {
-  APPROVALS_AND_OVERVIEW,
   actionErrorMessage,
   businessPath,
   documentUrl,
@@ -91,7 +90,7 @@ export async function savePurchaseInvoiceAction(
   const saved = getPurchaseInvoice(businessId, userId, id);
   const taken = before === "posted" ? null : putOnCopyText(getBusinessDb(businessId, userId).sqlite, "supplier", id);
   const notice = documentNotice("Purchase invoice", before, saved?.invoice.documentStatus, taken ? `posted. ${taken}` : appliedPrepayment ? "posted, prepayment used" : "posted", money);
-  revalidateBusinessDocument(businessId, SECTION, [id], [...APPROVALS_AND_OVERVIEW, "purchases/payments", { layout: "suppliers" }]);
+  revalidateBusinessDocument(businessId, SECTION, [id], ["overview", "purchases/payments", { layout: "suppliers" }]);
   const basePath = businessPath(businessId, SECTION);
   if (!invoiceId && afterSave === "new") {
     redirect(documentUrl(`${basePath}/new`, { notice, fresh: Date.now() }));
@@ -130,14 +129,13 @@ export async function deletePurchaseInvoiceAction(businessId: string, invoiceId:
 export async function postPurchaseInvoiceAction(
   businessId: string,
   invoiceId: string,
-  intent: "post" | "submit_approval" = "post",
   answers: EditAnswers = {},
-): Promise<{ error?: string; question?: EditQuestion; documentStatus?: "draft" | "pending_approval" | "posted" | "void"; /** The money of a cancelled original that posting put on it. */ said?: string }> {
+): Promise<{ error?: string; question?: EditQuestion; /** The money of a cancelled original that posting put on it. */ said?: string }> {
   try {
-    const { user } = await requirePostDraftPermission(businessId, "purchases", intent);
-    const documentStatus = postPurchaseInvoiceDoc(businessId, user.id, invoiceId, intent, { answers: editAnswersSchema.parse(answers) });
-    revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
-    return { documentStatus, said: documentStatus === "posted" ? putOnCopyText(getBusinessDb(businessId, user.id).sqlite, "supplier", invoiceId) ?? undefined : undefined };
+    const { user } = await requirePostDraftPermission(businessId, "purchases");
+    postPurchaseInvoiceDoc(businessId, user.id, invoiceId, { answers: editAnswersSchema.parse(answers) });
+    revalidateBusinessDocument(businessId, SECTION, [invoiceId], ["overview"]);
+    return { said: putOnCopyText(getBusinessDb(businessId, user.id).sqlite, "supplier", invoiceId) ?? undefined };
   } catch (error) {
     const question = editQuestionOf(error);
     if (question) return { question };
@@ -148,11 +146,10 @@ export async function postPurchaseInvoiceAction(
 export async function batchPostPurchaseInvoicesAction(
   businessId: string,
   invoiceIds: string[],
-  intent: "post" | "submit_approval" = "post",
 ): Promise<BatchPurchaseActionResult> {
-  const { user } = await requirePostDraftPermission(businessId, "purchases", intent);
-  const result = batchPostPurchaseInvoices(businessId, user.id, invoiceIds, intent);
-  revalidateBusinessDocument(businessId, SECTION, [], APPROVALS_AND_OVERVIEW);
+  const { user } = await requirePostDraftPermission(businessId, "purchases");
+  const result = batchPostPurchaseInvoices(businessId, user.id, invoiceIds);
+  revalidateBusinessDocument(businessId, SECTION, [], ["overview"]);
   return result;
 }
 

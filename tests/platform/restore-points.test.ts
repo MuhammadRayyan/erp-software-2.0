@@ -15,7 +15,6 @@ import { getBusinessPaths, RESTORE_POINTS_DIRECTORY } from "../../src/core/db/pa
 import { createBusiness } from "../../src/core/businesses/business-service";
 import { savePurchaseOrder } from "../../src/modules/purchase-orders/purchase-order-service";
 import { createSupplier } from "../../src/modules/suppliers/supplier-service";
-import { withApprovals } from "../support/approvals";
 import {
   createRestorePoint,
   dailyPointsToKeep,
@@ -51,10 +50,13 @@ test("a restore puts the business back, keeps an open connection working, and ca
   const { attachments } = getBusinessPaths(rowOf(id).directoryKey);
   mkdirSync(attachments, { recursive: true });
   writeFileSync(path.join(attachments, "kept.txt"), "kept");
-  // An order that waited for approval when the point was made: with approvals switched off it comes back as a draft.
-  const orderId = withApprovals(() => savePurchaseOrder(id, ownerId, {
+  // The restored copy is brought up to date: an order that waited for an approval in an older one comes back as a draft.
+  const orderId = savePurchaseOrder(id, ownerId, {
     supplierId: createSupplier(id, ownerId, { name: "Supplier" } as never), date: "2026-03-10", lines: [{ description: "Work", quantity: "1", unitPrice: "100", taxCodeId: "tax-out-of-scope" }],
-  } as never, "submit_approval"));
+  } as never, "draft");
+  const older = getBusinessDb(id, ownerId).sqlite;
+  older.prepare("UPDATE purchase_orders SET status = 'pending_approval' WHERE id = ?").run(orderId);
+  older.exec("DELETE FROM schema_migrations WHERE version >= 104");
   const point = await createRestorePoint(id, ownerId);
   addCustomer(id, "Wrong entry");
   rmSync(path.join(attachments, "kept.txt"));

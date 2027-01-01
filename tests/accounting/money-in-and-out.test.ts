@@ -5,7 +5,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { approvalTest } from "../support/approvals";
 import { createElement, type ReactNode } from "react";
 import { renderNode } from "../support/render-node";
 
@@ -32,7 +31,6 @@ const { createAndAddBusinessUser } = await import("../../src/core/permissions/me
 const { getBusinessAccess } = await import("../../src/core/permissions/permissions");
 const { hasPermission, moduleForBusinessPath } = await import("../../src/core/permissions/module-access");
 const { PermissionsProvider } = await import("../../src/components/permissions-provider");
-const { approvalsEnabled } = await import("../../src/modules/approvals/approvals-switch");
 const { TooltipProvider } = await import("../../src/components/ui/tooltip");
 const { allocateFifo, computeAllocationTotals } = await import("../../src/components/documents/settlement-allocation-math");
 const { isNavItemActive, isNavItemAllowed, primaryNav } = await import("../../src/components/app-shell/nav-items");
@@ -115,7 +113,7 @@ const asUser = <T>(userId: string, run: () => Promise<T>, phase: "action" | "ren
 };
 const html = (userId: string, pathname: string, node: ReactNode) => {
   const access = getBusinessAccess(b, userId)!;
-  const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", approvalsEnabled: approvalsEnabled(), requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
+  const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", children: createElement(TooltipProvider, null, node) };
   return renderNode(createElement(AppRouterContext.Provider, { value: {} as never },
     createElement(PathnameContext.Provider, { value: pathname },
       createElement(PathParamsContext.Provider, { value: { businessId: b } },
@@ -323,7 +321,7 @@ test("from a bank statement line, other money is tied to the line", async () => 
   assert.deepEqual([initial.statementLineId, initial.lines[0]!.amount, initial.date, initial.description], [line, "12.34", LATER, "Interest"], "the line's own amount, whatever the address says");
 });
 
-approvalTest("a kind the person may not record is not offered; with one left there is no row", async () => {
+test("a kind the person may not record is not offered; with one left there is no row", async () => {
   const seller = await member({ sales: all });
   assert.deepEqual(kindsOf(await form("receipts", {}, seller)), []);
   assert.match(await form("payments", {}, seller), /Money to pay back/, "their only payment is a customer's refund");
@@ -338,11 +336,8 @@ approvalTest("a kind the person may not record is not offered; with one left the
   assert.deepEqual(kindsOf(page), ["Supplier", "Expense*"]);
   assert.ok(/<label[^>]*>Name</.test(page) && page.includes("Save draft") && !page.includes("Post payment"), "other money can be kept as a draft");
 
-  const maker = await member({ sales: ["view", "create", "edit"], purchases: ["view", "create", "edit"] }, { requiresApproval: true });
-  const asks = await form("receipts", {}, maker);
-  assert.deepEqual(kindsOf(asks), ["Customer*", "Supplier"]);
-  assert.match(asks, /Submit for approval/);
-  assert.match(await form("receipts", { from: "supplier" }, maker), /Submit for approval/);
+  const maker = await member({ sales: ["view", "create", "edit"], purchases: ["view", "create", "edit"] });
+  assert.match(await form("receipts", {}, maker), /right to post/, "a receipt is posted as it is saved");
   assert.match(await form("receipts", {}, await member({ sales: ["view"], banking: ["view"] })), /open this page/);
 });
 
@@ -367,7 +362,7 @@ test("employees: unpaid payslips are paid and advances handed back, for people w
   const repay = await form("receipts", { from: "employee" });
   assert.deepEqual(kindsOf(repay), ["Customer", "Supplier", "Employee*", "Other income"]);
   for (const expected of ["Advances to pay back", "Paid into", "Post receipt"]) assert.ok(repay.includes(expected), expected);
-  assert.ok(!repay.includes("Currency") && !repay.includes("Submit for approval"));
+  assert.ok(!repay.includes("Currency"));
 
   // Two advances at once, all or none.
   const repayment = (lines: { advanceId: string; amountMinor: number }[]) => recordAdvanceRepayments(b, u, { date: "2026-03-25", bankAccountId: bank.id, reference: "TT-10", lines });
@@ -400,57 +395,36 @@ test("employees: unpaid payslips are paid and advances handed back, for people w
   assert.deepEqual(kindsOf(await form("receipts", {}, clerk)), ["Customer*", "Supplier"]);
 });
 
-approvalTest("paying an employee follows the approval rule of payments: who needs approval drafts, an approver posts", async () => {
+test("paying an employee: whoever may not post keeps drafts, and somebody who may posts them", async () => {
   const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
   const { savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
   const { getSalaryPayment, paySalaries, postDraftSalaryPayment, saveSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
-  const { getAdvance, postDraftAdvance, saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
-  const { saveApprovalRule } = await import("../../src/modules/approvals/approval-policy");
+  const { getAdvance, postDraftAdvance, recordAdvanceRepayments, saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
   const BASIC = "item-basic-salary";
-  const payslipOf = (name: string) => {
-    const employeeId = idOf(saveEmployee(b, u, { name, joiningDate: "2024-01-01", payItems: [{ itemId: BASIC, amountMinor: 100_000 }] } as never));
-    const id = idOf(savePayslip(b, u, { employeeId, period: DAY.slice(0, 7), date: DAY, autoPost: true, lines: [{ itemId: BASIC, type: "earnings", description: "Basic salary", accountId: pluck("SELECT account_id FROM payslip_items WHERE id = ?", BASIC), amountMinor: 100_000 }] } as never));
-    return { employeeId, id };
-  };
-  const [first, second] = [payslipOf("Approval One"), payslipOf("Approval Two")];
-  const pay = (userId: string, payslips: string[], intent: "draft" | "post", extra: object = {}) => saveSalaryPayment(b, userId, { date: LATER, bankAccountId: bank.id, reference: "", notes: "", lines: payslips.map((payslipId) => ({ payslipId, amountMinor: 100_000 })), ...extra } as never, intent);
-  const asked = /Ask an approver to post this\./;
+  const employeeId = idOf(saveEmployee(b, u, { name: "Paid Employee", joiningDate: "2024-01-01", payItems: [{ itemId: BASIC, amountMinor: 100_000 }] } as never));
+  const payslipId = idOf(savePayslip(b, u, { employeeId, period: DAY.slice(0, 7), date: DAY, autoPost: true, lines: [{ itemId: BASIC, type: "earnings", description: "Basic salary", accountId: pluck("SELECT account_id FROM payslip_items WHERE id = ?", BASIC), amountMinor: 100_000 }] } as never));
+  const salary = { date: LATER, bankAccountId: bank.id, reference: "", notes: "", lines: [{ payslipId, amountMinor: 60_000 }] };
+  const [maker, clerk] = [await member({ payroll: ["view", "create", "edit"] }), await member({ payroll: all })];
+  const denied = /PERMISSION_DENIED/;
 
-  const maker = await member({ payroll: all, purchases: all }, { requiresApproval: true });
-  assert.throws(() => pay(maker, [first.id], "post"), asked);
-  assert.throws(() => paySalaries(b, maker, { date: LATER, reference: "", groups: [{ bankAccountId: bank.id, lines: [{ payslipId: first.id, amountMinor: 100_000 }] }] } as never), asked);
-  const [draft] = pay(maker, [first.id], "draft");
-  assert.throws(() => postDraftSalaryPayment(b, maker, draft!), asked);
+  assert.throws(() => saveSalaryPayment(b, maker, salary as never, "post"), denied);
+  assert.throws(() => paySalaries(b, maker, { date: LATER, reference: "", groups: [{ bankAccountId: bank.id, lines: salary.lines }] } as never), denied);
+  const [draft] = saveSalaryPayment(b, maker, salary as never, "draft");
+  assert.throws(() => postDraftSalaryPayment(b, maker, draft!), denied);
   assert.equal(getSalaryPayment(b, u, draft!)!.payment.status, "draft");
-  postDraftSalaryPayment(b, u, draft!);
+  postDraftSalaryPayment(b, clerk, draft!);
   assert.equal(getSalaryPayment(b, u, draft!)!.payment.status, "posted");
-  assert.throws(() => saveSalaryPayment(b, maker, { id: draft, date: "2026-03-26", bankAccountId: bank.id, reference: "", notes: "", lines: [{ payslipId: first.id, amountMinor: 90_000 }] } as never, "post"), /This change to a posted salary payment needs approval/);
+  assert.throws(() => saveSalaryPayment(b, maker, { ...salary, id: draft } as never, "draft"), denied, "a posted one is changed by whoever may post it");
 
-  const advance = (userId: string, intent: "draft" | "post", bankAccountId = bank.id) => saveAdvance(b, userId, { employeeId: second.employeeId, date: DAY, amountMinor: 10_000, bankAccountId, deductFrom: "2035-01" } as never, intent);
-  assert.throws(() => advance(maker, "post"), asked);
-  const waiting = advance(maker, "draft");
-  assert.throws(() => postDraftAdvance(b, maker, waiting), asked);
-  postDraftAdvance(b, u, waiting);
-  assert.equal(getAdvance(b, u, waiting)!.advance.status, "posted");
-
-  // Changed into one given before the books started, a posted advance still needs someone else.
-  assert.throws(() => saveAdvance(b, maker, { id: waiting, employeeId: second.employeeId, date: DAY, amountMinor: 90_000, bankAccountId: "", deductFrom: "2035-01" } as never, "post"), /This change to a posted advance needs approval/);
-  // Money an employee hands back follows the rule of receipts, and the choice is not offered to who may not post it.
-  const { recordAdvanceRepayments } = await import("../../src/modules/payroll/services/advance-service");
-  assert.throws(() => recordAdvanceRepayments(b, maker, { date: LATER, bankAccountId: bank.id, reference: "", lines: [{ advanceId: waiting, amountMinor: 10_000 }] }), asked);
-  assert.ok(!kindsOf(await form("receipts", {}, await member({ sales: all, payroll: all }, { requiresApproval: true }))).some((label) => label.startsWith("Employee")));
-  // A whole month can be kept as drafts, one for each account.
-  const month = { date: LATER, reference: "", groups: [{ bankAccountId: bank.id, lines: [{ payslipId: second.id, amountMinor: 100_000 }] }] };
-  const [kept] = paySalaries(b, maker, month as never, "draft");
-  assert.equal(getSalaryPayment(b, u, kept!)!.payment.status, "draft");
-
-  // The limit of the Payments rule counts for the whole payment, also when it is split per employee.
-  const payer = await member({ payroll: all, purchases: all });
-  const third = payslipOf("Approval Three");
-  saveApprovalRule(b, u, { entityType: "supplier_payment", isEnabled: true, thresholdMinor: 150_000, requireCheckerSeparation: true } as never);
-  assert.throws(() => pay(payer, [second.id, third.id], "post", { separately: true }), asked);
-  assert.equal(pay(payer, [second.id], "post").length, 1);
-  saveApprovalRule(b, u, { entityType: "supplier_payment", isEnabled: false, thresholdMinor: 0, requireCheckerSeparation: true } as never);
+  const advance = { employeeId, date: DAY, amountMinor: 10_000, bankAccountId: bank.id, deductFrom: "2035-01" };
+  assert.throws(() => saveAdvance(b, maker, advance as never, "post"), denied);
+  const given = saveAdvance(b, maker, advance as never, "draft");
+  assert.throws(() => postDraftAdvance(b, maker, given), denied);
+  postDraftAdvance(b, clerk, given);
+  assert.equal(getAdvance(b, u, given)!.advance.status, "posted");
+  const repaid = { date: LATER, bankAccountId: bank.id, reference: "", lines: [{ advanceId: given, amountMinor: 10_000 }] };
+  assert.throws(() => recordAdvanceRepayments(b, maker, repaid), denied);
+  recordAdvanceRepayments(b, clerk, repaid);
 });
 
 test("a refund is edited in the same form, its own share counted as left", async () => {

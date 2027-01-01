@@ -46,7 +46,7 @@ test("nav customization normalizes hidden items and resolves landing fallback sa
   assert.equal(isNavPathVisible("/customers", ["/payroll/end-of-service"]), true);
   assert.equal(isNavPathVisible("/payroll/end-of-service", ["/payroll/end-of-service"]), false);
 
-  assert.equal(resolveDefaultLandingPath(["/overview"]), "/approvals");
+  assert.equal(resolveDefaultLandingPath(["/overview"]), "/customers");
   assert.equal(resolveDefaultLandingPath([...allPaths]), "/settings");
 });
 

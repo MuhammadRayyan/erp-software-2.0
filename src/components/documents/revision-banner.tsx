@@ -11,7 +11,7 @@ import type { DocumentRevisionItem } from "./document-revision-switcher";
 export function RevisionBanner({ viewingId, revisions, baseHref }: { viewingId: string; revisions: DocumentRevisionItem[]; baseHref: string }) {
   const viewing = revisions.find((revision) => revision.id === viewingId);
   const current = revisions.find((revision) => revision.isLatestRevision);
-  const waiting = (revision: DocumentRevisionItem) => revision.documentStatus === "draft" || revision.documentStatus === "pending_approval";
+  const waiting = (revision: DocumentRevisionItem) => revision.documentStatus === "draft";
   if (!viewing || !current) return null;
   const link = (revision: DocumentRevisionItem) => <Link href={`${baseHref}/${revision.id}`} className="tabular font-medium underline hover:text-foreground">{revision.documentNumber}</Link>;
   if (viewing.id === current.id) {

@@ -6,8 +6,7 @@ import { assertUnchanged } from "@/modules/shared/record-version";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
-import { assertMayPostAlone } from "@/modules/approvals/approval-policy";
-import { assertNoteNotNeeded, noteBaseTotal, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
+import { assertNoteNotNeeded, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { buyerIsHeld, buyerOnSave, logBuyerDetails } from "@/modules/documents/engine/buyer-details";
 import { assertNoteEditable, noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { noteStart, restUnclear, settleNoteLines } from "@/modules/documents/engine/note-rest";
@@ -252,12 +251,11 @@ function editOf(
   const before = previous.map((line) => ({ ...line, projectId: effectiveProjectId(line.projectId, note.projectId) }));
   const after = lines.map((line) => ({ accountId: line.salesAccountId, taxCodeId: line.taxCodeId, projectId: effectiveProjectId(line.projectId, data.projectId), netAmountMinor: line.netAmountMinor, taxAmountMinor: line.taxAmountMinor }));
   const dates = { date: note.date, taxDate: note.taxDate, supplyEmirate: note.supplyEmirate ?? postedSupplyEmirate(sqlite, "sales_credit_note", note.id) };
-  const old = { partyId: note.customerId, ...dates, lines: before };
-  const change = postingChangeBetween(old, { partyId: data.customerId, date: data.date, taxDate: data.taxDate, supplyEmirate: data.supplyEmirate, lines: after });
+  const change = postingChangeBetween({ partyId: note.customerId, ...dates, lines: before }, { partyId: data.customerId, date: data.date, taxDate: data.taxDate, supplyEmirate: data.supplyEmirate, lines: after });
   const used = assertNoteEditable(sqlite, SALES_NOTES, editedNote(note), {
     posting: change, invoiceId: data.sourceInvoiceId, partyChanged: data.customerId !== note.customerId, dateChanged: data.date !== note.date || data.taxDate !== note.taxDate, totalMinor: data.totalMinor,
   });
-  return { change, used, before, after, linesChanged: postingChangeBetween(old, { partyId: data.customerId, ...dates, lines: after }) !== "none" };
+  return { change, used, before, after };
 }
 
 export function saveCreditNote(businessId: string, userId: string, input: CreditNoteInput, intent: CreditNoteIntent, noteId?: string, options?: { /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean }) {
@@ -330,7 +328,6 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
     // A posted note from before this was asked keeps its silence; whatever is posted from now on says why.
     if (intent === "post" && !data.einvoiceReasonCode && (existingNote?.documentStatus !== "posted" || existingNote.eInvoiceReasonCode)) throw new FieldInputError("einvoiceReasonCode", CHOOSE_A_REASON);
     const oldLineIds = noteId ? (context.sqlite.prepare("SELECT id FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { id: string }[]).map((row) => row.id) : [];
-    if (intent === "post" && existingNote?.documentStatus !== "posted") assertMayPostAlone(businessId, userId, SALES_NOTES.approval, base.baseTotalMinor, context.sqlite);
     addCustomerToProjects(context.sqlite, businessId, userId, data.customerId, [data.projectId, ...data.lines.map((line) => line.projectId)], { module: "sales", id: noteId });
     let number: string; let shouldPost = intent === "post"; let replace = false;
     if (noteId) {
@@ -364,8 +361,6 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         customerLegalName || null, customerTrn || null, customerAddress || null,
         now, noteId
       );
-      // Whoever needs approval to post it can change its wording and dates, not its customer, amounts or lines.
-      if (edit?.linesChanged) assertMayPostAlone(businessId, userId, SALES_NOTES.approval, Math.max(base.baseTotalMinor, noteBaseTotal(context.sqlite, current, edit.before)), context.sqlite, "credit note");
       context.sqlite.prepare("DELETE FROM sales_credit_note_lines WHERE credit_note_id = ?").run(noteId);
       context.sqlite.prepare("UPDATE sales_credit_notes SET calculation_version = ? WHERE id = ?").run(calculationVersion, noteId);
       if ("einvoiceReasonCode" in input) {

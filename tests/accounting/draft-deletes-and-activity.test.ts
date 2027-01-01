@@ -138,7 +138,8 @@ test("a copied bill has no supplier number; it may stay empty, but not be anothe
   const original = idOf(bills.savePurchaseInvoice(businessId, userId, input, "post"));
   const copies = [1, 2].map(() => idOf(bills.duplicatePurchaseInvoice(businessId, userId, original)));
   for (const copy of copies) assert.equal(bills.getPurchaseInvoice(businessId, userId, copy)!.invoice.supplierInvoiceNumber, "", "two copies can wait at once");
-  assert.equal(bills.postPurchaseInvoiceDoc(businessId, userId, copies[1]), "posted");
+  bills.postPurchaseInvoiceDoc(businessId, userId, copies[1]);
+  assert.equal(bills.getPurchaseInvoice(businessId, userId, copies[1])!.invoice.documentStatus, "posted");
   assert.equal(bills.getPurchaseInvoice(businessId, userId, copies[0])!.sameAs?.id, original, "one without a number, the same day and amount: a hint");
   assert.throws(() => bills.savePurchaseInvoice(businessId, userId, input, "post", copies[0]), /is already on PI-/);
   bills.savePurchaseInvoice(businessId, userId, { ...(input as object), supplierInvoiceNumber: "SUP-2" } as never, "post", copies[0]);
@@ -159,7 +160,7 @@ test("receipts and payments: the email goes to the other party, with today's bal
   createReceipt(businessId, userId, { customerId, date: today, bankAccountId: "acct-bank-1010", amount: "250.00" } as never);
   assert.match(getSettlementEmailDefaults(businessId, userId, "Biz", "receipt", document)!.messageHtml.replace(/&nbsp;|\u00a0/g, " "), /AED 50\.00 in credit/);
   assert.equal(getSettlementEmailDefaults(businessId, userId, "Biz", "receipt", { ...document, partyEmail: null })!.to, "");
-  for (const status of ["draft", "pending_approval", "void"]) assert.equal(getSettlementEmailDefaults(businessId, userId, "Biz", "receipt", { ...document, status }), undefined, `not for a ${status} one`);
+  for (const status of ["draft", "void"]) assert.equal(getSettlementEmailDefaults(businessId, userId, "Biz", "receipt", { ...document, status }), undefined, `not for a ${status} one`);
   assert.equal(getSettlementEmailDefaults(businessId, clerk, "Biz", "receipt", document), undefined, "needs the export right");
 
   const paymentId = idOf(createSupplierPayment(businessId, userId, { supplierId, date: today, bankAccountId: "acct-bank-1010", amount: "20.00" } as never));

@@ -8,7 +8,6 @@ import Link from "@/components/ui/link";
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
-import { useStatusOptions } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
@@ -102,7 +101,7 @@ export type TradeDocumentTableConfig = {
 };
 
 /** Left out of a list's total (document-list-sources), unless one of them is asked for: then it is just their total. */
-const NOT_IN_TOTAL = ["draft", "pending_approval", "cancelled", "superseded", "rejected"];
+const NOT_IN_TOTAL = ["draft", "cancelled", "superseded", "rejected"];
 
 const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 
@@ -112,7 +111,6 @@ export type TradeDocumentTableProps = { businessId: string; list: DocumentListPa
 
 export function TradeDocumentTable({ businessId, list, config, serverSnapshot }: TradeDocumentTableProps & { config: TradeDocumentTableConfig }) {
   const { density } = useTableDensity();
-  const statusOptions = useStatusOptions(config.statusOptions);
   const isQuote = config.noun === "quote";
   const { state, query, status, customerId, supplierId, projectId, fromDate, toDate, invoicing: invoicingParam, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } =
     useUrlListState({ server: true });
@@ -319,7 +317,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
           value={status}
           onChange={(value) => setFilter("status", value)}
           ariaLabel="Filter by status"
-          options={[{ value: "", label: "All statuses" }, ...statusOptions]}
+          options={[{ value: "", label: "All statuses" }, ...config.statusOptions]}
         />
         {config.invoicingColumn && (
           <ToolbarSelect

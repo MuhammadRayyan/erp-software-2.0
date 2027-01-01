@@ -3,7 +3,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { approvalTest } from "../support/approvals";
 
 // Revisions and the documents linked to them: pro formas follow the current
 // revision, only the current revision changes, links to quotes are checked,
@@ -247,7 +246,7 @@ test("an order whose only invoice was credited in full is open again: it can be 
   assert.throws(() => so.deleteSalesOrder(b, u, r0), /referred to by invoice/);
 });
 
-test("a cancelled purchase order is deleted with its revisions; its pending approval is withdrawn on cancel", () => {
+test("a cancelled purchase order is deleted with its revisions", () => {
   const p0 = id(po.savePurchaseOrder(b, u, { supplierId, date: today, lines: [pLine("100")] } as never, "issue"));
   const p1 = po.createPurchaseOrderRevision(b, u, p0);
   po.issuePurchaseOrder(b, u, p1);
@@ -297,14 +296,6 @@ test("reopening an order its invoices already cover is refused; changing the cus
   const q = quote();
   const linked = order({ salesQuoteId: q }, "draft");
   assert.throws(() => order({ customerId: otherCustomer, salesQuoteId: q }, "draft", linked), /for another customer/);
-});
-
-approvalTest("cancelling a purchase order awaiting approval withdraws the request", () => {
-  const p = id(po.savePurchaseOrder(b, u, { supplierId, date: today, lines: [pLine("100")] } as never, "submit_approval"));
-  assert.equal((sqlite.prepare("SELECT status FROM purchase_orders WHERE id = ?").get(p) as { status: string }).status, "pending_approval");
-  po.cancelPurchaseOrder(b, u, p);
-  assert.equal((sqlite.prepare("SELECT status FROM approval_requests WHERE entity_id = ? ORDER BY requested_at DESC LIMIT 1").get(p) as { status: string }).status, "withdrawn");
-  po.deletePurchaseOrder(b, u, p);
 });
 
 test("an invoice made straight from a quote: credited in full it lets the quote go; another customer can't keep the quote", () => {

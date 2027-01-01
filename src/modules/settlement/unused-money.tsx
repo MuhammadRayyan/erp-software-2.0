@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRightLeft, Banknote, LoaderCircle } from "lucide-react";
 import { FormError } from "@/components/form-error";
-import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
+import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form-field";
@@ -70,12 +70,8 @@ export function UnusedMoney({ from = [], children, ...line }: LineProps & { from
   );
 }
 
-/** A refund is posted as it is saved, or sent for approval by whoever needs one. */
-export function useCanRefund(module: "sales" | "purchases") {
-  const { requiresApproval } = useApprovalPolicy();
-  const canPost = useActionPermission("post", module);
-  return useActionPermission("create", module) && (canPost || requiresApproval);
-}
+/** A refund is posted as it is saved. */
+export const useCanRefund = (module: "sales" | "purchases") => useActionPermission(["create", "post"], module);
 
 function UnusedMoneyDialog({ job, onClose, ...line }: LineProps & { job: "use" | "refund"; onClose: () => void }) {
   const [loaded, setLoaded] = useState<{ options?: UnusedMoneyOptions; error?: string }>({});
@@ -143,7 +139,6 @@ function UseForm({ businessId, side, of, minorUnit, options, onClose }: FormProp
 
 function RefundForm({ businessId, side, of, minorUnit, options, onClose }: FormProps) {
   const router = useRouter();
-  const { requiresApproval } = useApprovalPolicy();
   const [payBack, setPayBack] = useState<PayBack>(() => {
     const today = getBusinessTodayIso();
     return { date: options.earliestDate > today ? options.earliestDate : today, bankAccountId: options.startAccountId };
@@ -160,7 +155,7 @@ function RefundForm({ businessId, side, of, minorUnit, options, onClose }: FormP
         const result = await saveAnswer(refundUnusedMoneyAction(businessId, side, of, { ...payBack, amount, reference }));
         if (result.error) return setError(result.error);
         onClose();
-        toast.success(result.documentStatus === "pending_approval" ? "Refund submitted for approval" : "Refund posted");
+        toast.success("Refund posted");
         router.refresh();
       });
     }}>
@@ -174,7 +169,7 @@ function RefundForm({ businessId, side, of, minorUnit, options, onClose }: FormP
           <Input id="refund-reference" maxLength={100} value={reference} onChange={(event) => setReference(event.target.value)} />
         </FormField>
       </div>
-      <Buttons pending={pending} label={requiresApproval ? "Submit for approval" : "Refund"} />
+      <Buttons pending={pending} label="Refund" />
     </form>
   );
 }

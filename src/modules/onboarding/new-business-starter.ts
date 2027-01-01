@@ -1,5 +1,5 @@
 import "server-only";
-import { APPROVAL_QUEUE_PATH, EINVOICING_PATH, getAllConfigurableNavPaths } from "@/components/app-shell/nav-customization";
+import { EINVOICING_PATH, getAllConfigurableNavPaths } from "@/components/app-shell/nav-customization";
 import { getBusinessDb } from "@/core/db/business";
 import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
 import { insertAccountRow } from "@/modules/accounting/services/account-group-service";
@@ -28,8 +28,8 @@ const TWIN_TAX_CODES = ["tax-uae-vat-5-sales", "tax-uae-vat-5-purchases", "tax-o
 const FIRST_MENU = new Set([
   "/overview", "/customers", "/sales/quotes", "/sales/invoices", "/sales/receipts", "/suppliers", "/purchases/invoices", "/purchases/payments",
   "/banking/accounts", "/payroll/employees", "/payroll/payslips", "/reports", "/tax/vat",
-  // Shown by a switch of their own.
-  APPROVAL_QUEUE_PATH, EINVOICING_PATH,
+  // Shown by a switch of its own.
+  EINVOICING_PATH,
 ]);
 
 /** What a business made with "New business" starts with. One brought over from Manager or from a backup keeps its own. */

@@ -6,11 +6,9 @@ import { getBusinessDb } from "@/core/db/business";
 import { formDefaults } from "@/core/db/business-schema";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { eInvoicingOn } from "@/modules/einvoicing/settings-service";
 import { showsOtherCurrencies } from "@/modules/currency/exchange-rate";
 import {
-  APPROVAL_QUEUE_PATH,
   EINVOICING_PATH,
   FX_REVALUATION_PATH,
   NAV_CUSTOMIZATION_FORM_TYPE,
@@ -102,7 +100,6 @@ function readStored(businessId: string, userId: string): StoredNav {
 /** Pages of something that is switched off: they are neither in the menu nor in its setup. */
 export const switchedOffNavPaths = cache((businessId: string, userId: string): string[] => {
   return [
-    ...(approvalsEnabled() ? [] : [APPROVAL_QUEUE_PATH]),
     ...(eInvoicingOn(businessId, userId) ? [] : [EINVOICING_PATH]),
     ...(showsOtherCurrencies(businessId, userId) ? [] : [FX_REVALUATION_PATH]),
   ];

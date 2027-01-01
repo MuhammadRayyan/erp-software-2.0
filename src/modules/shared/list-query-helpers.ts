@@ -14,7 +14,7 @@ export type InvoiceListSummary = {
   filteredTotal: number;
   overdueCount: number;
   currencyTotals: CurrencyBucketTotal[];
-  /** The list is filtered to drafts, those awaiting approval or void ones: the total is theirs, else that of the posted ones. */
+  /** The list is filtered to drafts or void ones: the total is theirs, else that of the posted ones. */
   unposted: boolean;
 };
 
@@ -97,7 +97,7 @@ export function pushInvoiceStatusConditions(
     conditions: string[];
     values: Array<string | number>;
   },
-): { normalizedStatus: string; /** The list is filtered to drafts, those awaiting approval or void ones: its total is then theirs. */ unposted: boolean } {
+): { normalizedStatus: string; /** The list is filtered to drafts or void ones: its total is then theirs. */ unposted: boolean } {
   const normalizedStatus = normalizeInvoiceStatusToken(rawStatus);
   if (!normalizedStatus) {
     return { normalizedStatus: "", unposted: false };
@@ -108,9 +108,6 @@ export function pushInvoiceStatusConditions(
   switch (normalizedStatus) {
     case "document:draft":
       conditions.push(`${tableAlias}.document_status = 'draft'`);
-      return { normalizedStatus, unposted: true };
-    case "document:pending_approval":
-      conditions.push(`${tableAlias}.document_status = 'pending_approval'`);
       return { normalizedStatus, unposted: true };
     case "document:posted":
       conditions.push(`${tableAlias}.document_status = 'posted'`);

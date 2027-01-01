@@ -67,7 +67,8 @@ test("tax invoices keep an unbroken series whichever draft is posted first and w
 test("a purchase invoice without the supplier's number: saved, posted, and called by ours everywhere", () => {
   const drafted = bill(undefined, "draft");
   assert.equal(purchaseDocumentName(B(drafted).invoice), "Draft");
-  assert.equal(pi.postPurchaseInvoiceDoc(b, u, drafted), "posted");
+  pi.postPurchaseInvoiceDoc(b, u, drafted);
+  assert.equal(pi.getPurchaseInvoice(b, u, drafted)!.invoice.documentStatus, "posted");
   const [nameless, named] = [B(drafted).invoice, B(bill(" CH-77 ", "post", "50")).invoice];
   assert.match(nameless.internalNumber, /^PI-/);
   assert.deepEqual([purchaseDocumentName(nameless), purchaseDocumentName(named)], [nameless.internalNumber, "CH-77"]);

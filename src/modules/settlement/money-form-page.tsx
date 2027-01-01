@@ -164,7 +164,7 @@ export async function MoneyFormPage({ list, params, searchParams }: {
   const { user, access } = await requireModule(businessId, "payments");
   const config = MONEY_LISTS[list];
   const { label, param, kinds } = FORMS[list];
-  const { offered, allowed } = moneyKinds(businessId, user.id, access, list);
+  const { offered, allowed } = moneyKinds(businessId, user.id, list);
   const asked = offered.find((kind) => kind.value === query[param]);
   const shown = offered.filter((entry) => !entry.missing || entry.greyed);
   // What most money is comes first. Where that takes a right the person hasn't, nothing is chosen for them.

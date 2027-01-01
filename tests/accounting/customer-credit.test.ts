@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { asOldDraft } from "../support/draft-money";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-customer-credit-")),
@@ -26,7 +27,7 @@ const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
 const { getComparativeBalanceSheet } = await import("../../src/modules/reports/report-service");
-const { createSettlement, postPendingSettlement } = await import("../../src/modules/settlement/settlement-service");
+const { createSettlement, postDraftSettlement } = await import("../../src/modules/settlement/settlement-service");
 const { receiptConfig } = await import("../../src/modules/receipts/receipt-service");
 const {
   applyPartyCredit, createCustomerRefund, createSupplierRefund, getCreditState, getPartyCreditOverview, getUnusedMoneyOptions,
@@ -511,20 +512,21 @@ test("a receipt dated before the invoice it pays ties out on every date in betwe
   assert.equal(arGap(), gapBefore);
 });
 
-test("a pending receipt posted later also books early allocations on the invoice date", () => {
+test("a draft receipt posted later also books early allocations on the invoice date", () => {
   usdRates(["2036-06-01", "3.600000"], ["2036-06-15", "3.750000"]);
   const gapAt = (date: string) => getReceivablesAging(businessId, adminId, date).tieOut.differenceMinor;
   const dates = ["2036-06-10", "2036-06-15", "2036-07-31"];
   const before = dates.map(gapAt);
-  const customerId = newCustomer("Approved Later Inc", "USD");
+  const customerId = newCustomer("Posted Later Inc", "USD");
   const invoiceId = invoice(customerId, "2036-06-15", "80.00", usd("2036-06-15", "3.750000"));
-  const pending = createSettlement(sqlite, receiptConfig, {
+  const draft = createSettlement(sqlite, receiptConfig, {
     ...usd("2036-06-01", "3.600000"), customerId, date: "2036-06-01", bankAccountId: settings.bank, amount: "120.00",
     allocations: [{ invoiceId, amount: "80.00" }],
-  }, adminId, { resolveStatus: () => "pending_approval" });
-  postPendingSettlement(sqlite, receiptConfig, pending.id);
+  }, adminId);
+  asOldDraft(sqlite, "receipts", draft.id);
+  postDraftSettlement(sqlite, receiptConfig, draft.id);
   assert.deepEqual(dates.map(gapAt), before);
-  assert.equal(getCreditState(sqlite, "customer", "payment", pending.id)?.unallocatedMinor, 4_000);
+  assert.equal(getCreditState(sqlite, "customer", "payment", draft.id)?.unallocatedMinor, 4_000);
 });
 
 test("the amounts of the credit and debit note pickers equal the single ones, also while a note is edited", () => {

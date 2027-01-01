@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
 import { requirePermission } from "@/core/permissions/require-module";
 import { errorLinks, type DocumentLink } from "@/lib/document-links";
-import { APPROVALS_AND_OVERVIEW, actionErrorMessage, businessPath, revalidateBusinessDocument } from "@/modules/documents/engine/document-action-helpers";
+import { actionErrorMessage, businessPath, revalidateBusinessDocument } from "@/modules/documents/engine/document-action-helpers";
 import { cancelOrCorrectInvoice, getCancelPlan, type CancelPlan, type InvoiceSide } from "@/modules/documents/engine/cancel-or-correct";
 import { formatMinor, getCreditState } from "@/modules/settlement/credit-sources";
 
@@ -42,7 +42,7 @@ export async function cancelInvoiceAction(businessId: string, side: InvoiceSide,
     const { user } = await requirePermission(businessId, side, choice === "copy" ? "create" : way === "void" ? "delete" : "post");
     const { copyId, noteId, freed } = cancelOrCorrectInvoice(businessId, user.id, side, invoiceId, parsed.data);
     const pages = PAGES[side];
-    revalidateBusinessDocument(businessId, pages.invoices, [invoiceId, copyId], [...pages.related, ...APPROVALS_AND_OVERVIEW]);
+    revalidateBusinessDocument(businessId, pages.invoices, [invoiceId, copyId], [...pages.related, "overview"]);
     const { sqlite } = getBusinessDb(businessId, user.id);
     const note = noteId ? getCreditState(sqlite, pages.party, "note", noteId) : undefined;
     const first = note ? `${note.number} issued` : way === "void" ? pages.voided : "";

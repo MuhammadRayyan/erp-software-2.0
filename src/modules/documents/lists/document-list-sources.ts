@@ -326,7 +326,7 @@ export type MoneyDocumentRow = {
   baseMinor: number;
   currencyCode: string;
   currencyMinorUnit: number;
-  status: "draft" | "pending_approval" | "posted" | "void";
+  status: "draft" | "posted" | "void";
 };
 
 const settlementArm = (kind: "customer" | "supplier", table: string, numberColumn: string) => `
@@ -387,7 +387,7 @@ function moneyList({ customer, supplier, other, entity, ids }: {
 }
 
 const quote = { noun: "quote", date: "quote_date", expected: "expiry_date", status: "document_status", statusColumn: "documentStatus", notTotalled: ["draft", "cancelled", "superseded", "rejected"], counted: ["accepted"], parent: "quote_id" } as const;
-const order = { noun: "order", notTotalled: ["draft", "pending_approval", "cancelled", "superseded"] } as const;
+const order = { noun: "order", notTotalled: ["draft", "cancelled", "superseded"] } as const;
 const proforma = { noun: "proforma", date: "proforma_date", expected: "expiry_date", status: "document_status", statusColumn: "documentStatus", notTotalled: ["cancelled"], parent: "proforma_id" } as const;
 
 export const DOCUMENT_LISTS = {

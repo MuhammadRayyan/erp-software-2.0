@@ -24,7 +24,6 @@ import {
   SlidersHorizontal,
   Users,
   DoorOpen,
-  ShieldCheck,
 } from "lucide-react";
 import { scopeModules } from "@/core/permissions/module-access";
 import type { ModuleKey } from "@/core/permissions/permissions";
@@ -63,7 +62,6 @@ export const primaryNav: { /** What saved menus know the group by, when that isn
     items: [
       // Its figures come from these; for a person with none of them it would be empty, so it isn't there.
       { label: "Overview", path: "/overview", icon: LayoutDashboard, modules: ["sales", "purchases", "banking", "reports"] },
-      { label: "Approval queue", path: "/approvals", icon: ShieldCheck },
     ],
   },
   {

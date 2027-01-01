@@ -1,14 +1,10 @@
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
-import { Button } from "@/components/ui/button";
-import { Callout } from "@/components/ui/callout";
 import { notFound, redirect } from "next/navigation";
-import { ArrowRight, Landmark, Mail, ShieldCheck } from "lucide-react";
+import { ArrowRight, Landmark, Mail } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
 import { getPdcMaturitySummary } from "@/modules/banking/pdc-service";
 import { chequeStatus } from "@/modules/banking/pdc-input";
-import { listApprovalRequests } from "@/modules/approvals/approval-service";
-import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { requireUser } from "@/core/auth/session";
 import { countLabel, formatDate, formatDateTime, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { getBusinessAccess, hasActionPermission } from "@/core/permissions/permissions";
@@ -154,8 +150,6 @@ export default async function OverviewPage({
   const payablesDue = !isChartView && canViewPurchases ? getPayablesDueSummary(businessId, user.id, today, 7) : null;
   const nextVat = !isChartView && canViewTax ? getNextVatReturn(businessId, user.id, today) : null;
   const unreconciled = !isChartView && canViewBanking ? getUnreconciledStatementSummary(businessId, user.id) : null;
-  const pendingApprovals = !isChartView ? listApprovalRequests(businessId, user.id, { status: "pending" }) : [];
-  const actionableApprovals = pendingApprovals.filter((r) => r.canApprove);
   const attentionCards: KpiCardData[] = [
     ...(payablesDue ? [{
       id: "payables-due",
@@ -203,19 +197,6 @@ export default async function OverviewPage({
         : `/b/${businessId}/banking/accounts`,
       attention: unreconciled.count > 0,
     }] : []),
-    // Approvals concern sales/purchase documents; users without either module
-    // (e.g. warehouse-only) keep the "You can't open this page" state.
-    ...(approvalsEnabled() && !isChartView && (canViewSales || canViewPurchases) ? [{
-      id: "approvals",
-      icon: "approvals" as const,
-      label: "Approvals",
-      value: String(actionableApprovals.length),
-      note: actionableApprovals.length === 1 ? "document awaiting you" : "documents awaiting you",
-      caption: pendingApprovals.length > actionableApprovals.length ? `${pendingApprovals.length} pending in total` : undefined,
-      tooltip: "Documents waiting for your approval.",
-      href: `/b/${businessId}/approvals`,
-      attention: actionableApprovals.length > 0,
-    }] : []),
   ];
 
   const cards = [
@@ -242,7 +223,6 @@ export default async function OverviewPage({
 
 
   const overviewSections = [
-    ...(pendingApprovals.length > 0 ? [{ id: "approvals-banner", label: "Approval reminder" }] : []),
     ...(canViewReports ? [{ id: "financial-summary", label: "Financial summary" }] : []),
     ...(canViewSales ? [{ id: "recent-invoices", label: "Recent invoices" }] : []),
     ...(showEmailsWidget ? [{ id: "recent-emails", label: "Recent emails" }] : []),
@@ -279,22 +259,6 @@ export default async function OverviewPage({
               </CardGate>
               <div className="ml-auto"><CardCustomizeMenu /></div>
             </div>
-            {pendingApprovals.length > 0 && <CustomizableSection id="approvals-banner">
-              <Callout tone="warning" icon={ShieldCheck}>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="font-medium text-foreground">
-                    {actionableApprovals.length > 0
-                      ? `${actionableApprovals.length} ${actionableApprovals.length === 1 ? "document" : "documents"} awaiting your approval`
-                      : `${pendingApprovals.length} ${pendingApprovals.length === 1 ? "document" : "documents"} pending approval`}
-                  </p>
-                  <Button asChild size="sm">
-                    <Link href={`/b/${businessId}/approvals`}>
-                      Open approval queue <ArrowRight className="size-3.5" />
-                    </Link>
-                  </Button>
-                </div>
-              </Callout>
-            </CustomizableSection>}
             <KpiCards cards={cards} />
             {canViewReports && <CustomizableSection id="financial-summary"><FinancialSummary businessId={businessId} userId={user.id} currency={currency} from={from} to={to} /></CustomizableSection>}
             <div className="flex flex-col gap-5 lg:flex-row">

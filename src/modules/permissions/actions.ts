@@ -27,7 +27,6 @@ export async function inviteBusinessUserAction(
     role?: "administrator" | "standard";
     modules?: string[];
     capabilities?: Record<string, string[]>;
-    requiresApproval?: boolean;
     sendEmail?: boolean;
     businessIds?: string[];
   }
@@ -44,7 +43,6 @@ export async function inviteBusinessUserAction(
       role: input.role,
       modules: safeModules,
       capabilities: input.capabilities,
-      requiresApproval: input.requiresApproval,
       sendEmail: input.sendEmail,
       businessIds: Array.isArray(input.businessIds) ? input.businessIds.filter((id) => typeof id === "string") : undefined,
     });
@@ -142,7 +140,6 @@ export async function updateMembershipAction(
   role: "administrator" | "standard",
   modules: string[],
   capabilities?: Record<string, string[]>,
-  requiresApproval?: boolean
 ) {
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
@@ -157,7 +154,6 @@ export async function updateMembershipAction(
       membershipId,
       role,
       payload,
-      requiresApproval
     );
     revalidatePath(`/b/${businessId}/settings/users`);
     return {};

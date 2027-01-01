@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Undo2, Wallet } from "lucide-react";
-import { AskApprover } from "@/components/documents/ask-approver";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -14,13 +13,12 @@ import { Select } from "@/components/ui/select";
 import { formatMoney } from "@/core/format";
 import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
-import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { recordAdvanceRepaymentAction, voidAdvanceRepaymentAction } from "../actions/payroll-actions";
 import { closedDateText, openDate } from "../payroll-periods";
 import { amountOf, amountText, readAmount } from "./money-text";
 
 /** The employee hands the money back instead of having it deducted. */
-export function RecordRepaymentButton({ businessId, advanceId, balanceMinor, minorUnit, currency, today, bankAccounts, startAccount, lockDate, approvalLimit }: {
+export function RecordRepaymentButton({ businessId, advanceId, balanceMinor, minorUnit, currency, today, bankAccounts, startAccount, lockDate }: {
   businessId: string;
   advanceId: string;
   balanceMinor: number;
@@ -33,7 +31,6 @@ export function RecordRepaymentButton({ businessId, advanceId, balanceMinor, min
   /** The books are closed up to this day. */
   lockDate: string | null;
   /** From this amount on someone else has to record it; null: never. */
-  approvalLimit: number | null;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -76,7 +73,7 @@ export function RecordRepaymentButton({ businessId, advanceId, balanceMinor, min
           </div>
           <div className="mt-5 flex justify-end gap-2">
             <Button press variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-            {reachesApprovalLimit(approvalLimit, amountOf(amount, minorUnit)) ? <AskApprover /> : <Button press loading={saving} onClick={() => void save()}>Record repayment</Button>}
+            <Button press loading={saving} onClick={() => void save()}>Record repayment</Button>
           </div>
         </DialogContent>
       </DialogRoot>

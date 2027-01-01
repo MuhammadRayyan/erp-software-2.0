@@ -20,7 +20,7 @@ export function purchaseProformaFormOptions(businessId: string, userId: string, 
   const currencySettings = getCurrencySettings(businessId, userId);
   const taxDefaults = getTaxDefaults(businessId, userId, "purchases", formDefaults.defaultTaxCodeId);
   const orders = listPurchaseOrders(businessId, userId, { withInvoicing: false })
-    .filter((order) => (order.is_latest_revision && ["draft", "pending_approval", "issued", "closed"].includes(order.status)) || order.id === keep.orderId)
+    .filter((order) => (order.is_latest_revision && ["draft", "issued", "closed"].includes(order.status)) || order.id === keep.orderId)
     .map((order) => ({ id: order.id, number: order.order_number, partyId: order.supplier_id, date: order.date }));
   const quotes = listPurchaseQuotes(businessId, userId, { onlyLatest: true })
     .filter((quote) => quote.documentStatus === "sent" || quote.documentStatus === "accepted" || quote.id === keep.quoteId)

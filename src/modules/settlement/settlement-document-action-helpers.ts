@@ -9,7 +9,6 @@ import { matchRecordedLine, watchBankMatch } from "@/modules/banking/matching-se
 import type { MatchSourceType } from "@/modules/banking/matching-types";
 import { isRedirectError, type ActionResult } from "@/lib/action-result";
 import {
-  APPROVALS_AND_OVERVIEW,
   actionErrorMessage,
   businessPath,
   revalidateBusinessDocument,
@@ -40,12 +39,11 @@ export type SettlementActionTarget = {
   numberColumn: string;
   messages: {
     invalidInput: string;
-    submittedNotice: string;
     postedNotice: string;
     createFailed: string;
     updateFailed: string;
     voidFailed: string;
-    submitFailed: string;
+    postFailed: string;
     deleteFailed: string;
   };
 };
@@ -56,7 +54,7 @@ export type SettlementActionResult = {
   links?: DocumentLink[];
   fieldErrors?: Record<string, string[]>;
   /** Set when afterSave is "stay" (e.g. the Record Payment side sheet). */
-  saved?: { id: string; number: string; documentStatus: string };
+  saved?: { id: string; number: string };
 };
 
 /** A refused permission (or a read-only account) is an answer to the form or dialog, not a crash. */
@@ -69,7 +67,7 @@ async function permitted(check: ReturnType<typeof requirePermission>) {
   }
 }
 
-type CreatedSettlement = { id: string; paymentNumber: string; documentStatus: string };
+type CreatedSettlement = { id: string; paymentNumber: string };
 
 export async function createSettlementDocumentAction<Data>(
   target: SettlementActionTarget & { schema: z.ZodType<Data> },
@@ -95,16 +93,15 @@ export async function createSettlementDocumentAction<Data>(
   // "stay" (the Record Payment sheet on an invoice) also refreshes every invoice page.
   revalidateBusinessDocument(businessId, target.section, [], [
     target.invoices,
-    ...APPROVALS_AND_OVERVIEW,
+    "overview",
     ...(afterSave === "stay" ? [{ layout: target.invoices }] : []),
     ...(fromStatement ? [{ layout: "banking" }] : []),
     ...(target.related ?? []),
   ]);
-  const notice = result.documentStatus === "pending_approval" ? target.messages.submittedNotice : target.messages.postedNotice;
   if (afterSave === "stay") {
-    return { saved: { id: result.id, number: result.paymentNumber, documentStatus: result.documentStatus } };
+    return { saved: { id: result.id, number: result.paymentNumber } };
   }
-  return openSaved(businessId, { path: `${businessPath(businessId, target.section)}/${result.id}`, notice, created: true });
+  return openSaved(businessId, { path: `${businessPath(businessId, target.section)}/${result.id}`, notice: target.messages.postedNotice, created: true });
 }
 
 export async function updateSettlementDocumentAction<Data>(
@@ -128,25 +125,24 @@ export async function updateSettlementDocumentAction<Data>(
     return { error: actionErrorMessage(error, target.messages.updateFailed), links: errorLinks(error) };
   }
   // The invoices it settled before and settles now, and the statement line it may have been matched to.
-  revalidateBusinessDocument(businessId, target.section, [documentId], [{ layout: target.invoices }, { layout: "banking" }, ...APPROVALS_AND_OVERVIEW, ...(target.related ?? [])]);
+  revalidateBusinessDocument(businessId, target.section, [documentId], [{ layout: target.invoices }, { layout: "banking" }, "overview", ...(target.related ?? [])]);
   return openSaved(businessId, { path: `${businessPath(businessId, target.section)}/${documentId}`, notice: [CHANGES_SAVED, openedLines()].filter(Boolean).join(". ") });
 }
 
-export async function submitOrPostDraftSettlementDocumentAction(
+export async function postDraftSettlementDocumentAction(
   target: SettlementActionTarget,
   businessId: string,
   documentId: string,
-  intent: "post" | "submit_approval",
-  run: (userId: string) => { documentStatus: string },
-): Promise<ActionResult<{ documentStatus: string }>> {
+  run: (userId: string) => void,
+): Promise<ActionResult> {
   try {
-    const { user } = await requirePostDraftPermission(businessId, target.module, intent);
-    const result = run(user.id);
-    revalidateBusinessDocument(businessId, target.section, [documentId], [target.invoices, ...APPROVALS_AND_OVERVIEW, ...(target.related ?? [])]);
-    return { documentStatus: result.documentStatus };
+    const { user } = await requirePostDraftPermission(businessId, target.module);
+    run(user.id);
+    revalidateBusinessDocument(businessId, target.section, [documentId], [target.invoices, "overview", ...(target.related ?? [])]);
+    return {};
   } catch (error) {
     if (isRedirectError(error)) throw error;
-    return { error: actionErrorMessage(error, target.messages.submitFailed) };
+    return { error: actionErrorMessage(error, target.messages.postFailed) };
   }
 }
 
@@ -161,7 +157,7 @@ export async function deleteDraftSettlementDocumentAction(
   const { user } = permission;
   try {
     run(user.id);
-    revalidateBusinessDocument(businessId, target.section, [], APPROVALS_AND_OVERVIEW);
+    revalidateBusinessDocument(businessId, target.section, [], ["overview"]);
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, target.messages.deleteFailed) };
@@ -179,11 +175,10 @@ export async function batchSettlementDocumentAction(
   target: SettlementActionTarget,
   businessId: string,
   ids: string[],
-  related: string[],
   run: (userId: string, id: string) => void,
 ): Promise<BatchActionResult> {
   const { user } = await requirePermission(businessId, target.module, "delete");
   const result = runBatch(ids, (id) => run(user.id, id), documentNumber(target, businessId, user.id));
-  revalidateBusinessDocument(businessId, target.section, [], [...related, ...(target.related ?? [])]);
+  revalidateBusinessDocument(businessId, target.section, [], target.related);
   return result;
 }

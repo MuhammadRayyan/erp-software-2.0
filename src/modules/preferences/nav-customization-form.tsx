@@ -43,7 +43,7 @@ export function NavCustomizationForm({
 }: {
   businessId: string;
   initial: NavCustomization;
-  /** Pages of what is switched off (approvals, e-invoicing): not offered here; saving puts them back in their default place. */
+  /** Pages of what is switched off (e-invoicing, other currencies): not offered here; saving puts them back in their default place. */
   switchedOff: readonly string[];
   canEdit: boolean;
 }) {

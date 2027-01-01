@@ -10,7 +10,7 @@
  * line of 20,000, two of 10,000, other items…).
  *
  *  - Invoiced: the posted invoices, net of VAT. Only they complete the order.
- *  - In draft: invoices not posted yet (drafts, awaiting approval).
+ *  - In draft: invoices not posted yet.
  *  - Remaining: the order less both, so a draft is never invoiced twice.
  *  - Extra work on a linked invoice counts towards the order like any line.
  */
@@ -25,8 +25,8 @@ export const INVOICING_STATUSES: readonly InvoicingStatus[] = ["not_invoiced", "
 
 /**
  * Whether lists show an order's invoicing: only for orders in force (sales:
- * active, completed; purchases: issued, closed). Drafts, orders awaiting
- * approval, cancelled and superseded ones show "—".
+ * active, completed; purchases: issued, closed). Drafts,
+ * cancelled and superseded ones show "—".
  */
 export function showsOrderInvoicing(orderStatus: string) {
   return orderStatus === "active" || orderStatus === "completed" || orderStatus === "issued" || orderStatus === "closed";

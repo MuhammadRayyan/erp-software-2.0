@@ -12,7 +12,6 @@ import { PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { noteEditLock } from "@/modules/documents/engine/note-edit-lock";
 import { knownNoteAmounts } from "@/modules/documents/engine/note-rest";
 import { requireModule } from "@/core/permissions/require-module";
-import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getPurchaseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
@@ -87,7 +86,7 @@ export default async function EditDebitNotePage({
         expenseAccounts={expenseAccounts}
         taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
-        currency={access.business.currency} approvalLimit={approvalLimit(businessId, user.id, "purchase_invoice")}
+        currency={access.business.currency}
         initial={{
           version: recordVersion(businessId, user.id, "debit_notes", debitNoteId),
           // Preview totals with the VAT method the posted document was calculated with (D3).

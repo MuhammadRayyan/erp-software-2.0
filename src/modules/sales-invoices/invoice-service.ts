@@ -28,7 +28,6 @@ import { assertEditBillsOnce, assertKnowsJob, invoiceJob, salesInvoiceLinks } fr
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { assertMutationPermission, assertPostDraftPermission, assertSavePermission, assertDeleteDraftPermission } from "@/core/permissions/mutation-permissions";
-import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
@@ -84,12 +83,11 @@ import { recordEInvoiceAtPosting, recordSourceVoided } from "@/modules/einvoicin
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
-import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 import { addDaysIso, daysBetweenIso, validIsoDate } from "@/core/dates";
 
-export type DocumentStatus = "draft" | "pending_approval" | "posted" | "void";
+export type DocumentStatus = "draft" | "posted" | "void";
 export type { PaymentStatus };
-export type InvoiceSaveIntent = "draft" | "submit_approval" | "post";
+export type InvoiceSaveIntent = "draft" | "post";
 
 /** What settles an invoice: the money that came in for it, and the credit used on it. */
 export function settledForInvoice(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string) {
@@ -768,7 +766,7 @@ function assertOrderLinkable(
   const keeps = (invoice.keepsLinkOf ?? []).filter(Boolean) as string[];
   if (keeps.some((id) => sqlite.prepare("SELECT 1 FROM sales_invoices WHERE id = ? AND sales_order_id = ?").get(id, orderId))) return;
   if (order.document_status === "cancelled") throw new Error(`Sales order ${order.order_number} is cancelled.`);
-  if (order.document_status === "draft" || order.document_status === "pending_approval") throw new Error(`Sales order ${order.order_number} is a draft: issue it before invoicing it.`);
+  if (order.document_status === "draft") throw new Error(`Sales order ${order.order_number} is a draft: issue it before invoicing it.`);
   if (order.document_status === "superseded") throw new Error(`Sales order ${order.order_number} was replaced by a newer revision: invoice the current one.`);
   if (order.currency_code !== invoice.currencyCode) throw new Error(`The invoice must be in the sales order's currency (${order.currency_code}).`);
 }
@@ -810,19 +808,7 @@ export function createInvoice(
   const totals = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
 
-  const approvalEval =
-    intent === "draft"
-      ? { requiresApproval: false, requireCheckerSeparation: true }
-      : evaluateApprovalRequirement(businessId, userId, "sales_invoice", base.baseTotalMinor, context.sqlite);
-  const effectiveIntent: InvoiceSaveIntent =
-    intent === "draft"
-      ? "draft"
-      : intent === "submit_approval" || approvalEval.requiresApproval
-        ? "submit_approval"
-        : "post";
-  if (effectiveIntent === "post") {
-    assertMutationPermission(businessId, userId, "sales", "post");
-  }
+  if (intent === "post") assertMutationPermission(businessId, userId, "sales", "post");
   const id = randomUUID();
   const now = new Date().toISOString();
   let recordedInvoiceNumber = "";
@@ -842,13 +828,12 @@ export function createInvoice(
   context.sqlite.transaction(() => {
     if (data.deliveryNoteId) assertCanBeInvoiced(context.sqlite, SALES_FULFILMENT, data.deliveryNoteId);
     if (data.known) assertKnowsJob(invoiceJob(context.sqlite, SALES_FULFILMENT, salesInvoiceLinks(data)), data.known, salesInvoiceLinks(data));
-    if (effectiveIntent === "post") {
+    if (intent === "post") {
       rememberTypedRate(context.sqlite, businessId, userId, rate, rateInput);
       assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
     }
-    // D1: only a posted invoice takes a fiscal number; drafts and invoices awaiting
-    // approval carry a draft reference until they are posted.
-    const isDraftReference = effectiveIntent !== "post";
+    // D1: only a posted invoice takes a fiscal number; drafts carry a draft reference until they are posted.
+    const isDraftReference = intent !== "post";
     addCustomerToProjects(context.sqlite, businessId, userId, data.customerId, [data.projectId, ...data.lines.map((line) => line.projectId)], { module: "sales" });
     assertDocumentCapacity(businessId, context.sqlite, "sales_invoices");
     const invoiceNumber = allocateNumber(context.sqlite, isDraftReference ? "invoiceDraft" : "invoice");
@@ -938,23 +923,7 @@ export function createInvoice(
       { documentType: "sales-order", documentId: data.salesOrderId },
       { documentType: "sales-quote", documentId: data.quoteId },
     ]);
-    if (effectiveIntent === "submit_approval") {
-      context.sqlite
-        .prepare("UPDATE sales_invoices SET document_status = 'pending_approval' WHERE id = ?")
-        .run(id);
-      recordPendingApprovalInTransaction(context.sqlite, {
-        businessId,
-        userId,
-        entityType: "sales_invoice",
-        entityId: id,
-        entityNumber: invoiceNumber,
-        amountMinor: totals.totalMinor,
-        baseAmountMinor: base.baseTotalMinor,
-        currencyCode: rate.currencyCode,
-        targetIntent: "post",
-      });
-    }
-    if (effectiveIntent === "post") {
+    if (intent === "post") {
       assertDateNotLocked(context.sqlite, data.invoiceDate, "Sales invoice");
       postSalesInvoice(
         context.sqlite,
@@ -1029,12 +998,12 @@ export function createInvoice(
   const formattedTotal = minorToCurrencyInput(totals.totalMinor, rate.currencyMinorUnit);
   recordActivity(businessId, {
     userId,
-    action: effectiveIntent === "post" ? "posted" : "created",
+    action: intent === "post" ? "posted" : "created",
     entityType: "sales_invoice",
     entityId: id,
     entityNumber: recordedInvoiceNumber,
-    summary: `${effectiveIntent === "post" ? "Posted" : effectiveIntent === "submit_approval" ? "Submitted for approval" : "Created draft"} sales invoice ${recordedInvoiceNumber} for ${rate.currencyCode} ${formattedTotal}${typedRateNote(rate)}`,
-    details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: effectiveIntent === "post" ? "posted" : effectiveIntent === "submit_approval" ? "pending_approval" : "draft" },
+    summary: `${intent === "post" ? "Posted" : "Created draft"} sales invoice ${recordedInvoiceNumber} for ${rate.currencyCode} ${formattedTotal}${typedRateNote(rate)}`,
+    details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: intent === "post" ? "posted" : "draft" },
   });
   logDeliveries(businessId, userId, SALES_FULFILMENT, invoicedDeliveries, (note) => `Added ${note} to sales invoice ${recordedInvoiceNumber}`, { salesInvoiceId: id });
   // Assigned inside the transaction callback; TypeScript cannot see that.
@@ -1051,9 +1020,9 @@ export function updateInvoice(
   input: InvoiceInput,
   intent: InvoiceSaveIntent,
   customFieldValues?: Record<string, string>,
-  options?: { /** A person saves a form: what only that person can say is asked (`EditQuestionError`). */ ask?: { answers: EditAnswers }; bypassApprovalPolicy?: boolean; /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean },
+  options?: { /** A person saves a form: what only that person can say is asked (`EditQuestionError`). */ ask?: { answers: EditAnswers }; /** A draft posted as it was saved: nothing in `input` is new. */ asSaved?: boolean },
 ) {
-  if (options?.bypassApprovalPolicy || options?.asSaved) {
+  if (options?.asSaved) {
     assertMutationPermission(businessId, userId, "sales", "post");
   } else {
     assertSavePermission(businessId, userId, "sales", invoiceId, "draft");
@@ -1063,9 +1032,6 @@ export function updateInvoice(
   const current = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
   if (!current) throw new Error("Invoice not found.");
   if (current.documentStatus === "void") throw new Error("A cancelled invoice cannot be edited.");
-  if (current.documentStatus === "pending_approval" && !options?.bypassApprovalPolicy) {
-    throw new Error("This invoice is pending approval. Withdraw or reject it to draft before editing.");
-  }
   const customer = context.db.select().from(customers).where(eq(customers.id, data.customerId)).get();
   if (!customer) throw new Error("Customer not found.");
   // The form has no tax date: one set apart from the invoice date (an import, a date of supply) stays when the invoice is edited.
@@ -1181,27 +1147,8 @@ export function updateInvoice(
   let amendment: ReturnType<typeof takeBackPosting> | null = null;
   let repostedEntryNumber: string | null = null;
   const now = new Date().toISOString();
-  const approvalEval =
-    current.documentStatus === "posted" || intent === "draft" || options?.bypassApprovalPolicy
-      ? { requiresApproval: false }
-      : evaluateApprovalRequirement(businessId, userId, "sales_invoice", base.baseTotalMinor, context.sqlite);
-  // Owner decision D6: amending a posted invoice's total or VAT is subject to the
-  // same approval policy as posting it. A posted document cannot return to
-  // "pending approval", so a user who would need approval cannot make the change.
-  if (
-    current.documentStatus === "posted"
-    && !options?.bypassApprovalPolicy
-    && (totals.totalMinor !== current.totalMinor || totals.taxMinor !== current.taxMinor)
-    && evaluateApprovalRequirement(businessId, userId, "sales_invoice", Math.max(base.baseTotalMinor, current.baseTotalMinor), context.sqlite).requiresApproval
-  ) {
-    throw new Error("This change alters the total or VAT of a posted invoice and needs approval. Ask an approver to make it, or issue a credit note.");
-  }
-  const shouldPost =
-    current.documentStatus === "posted" || (intent === "post" && !approvalEval.requiresApproval);
-  const shouldSubmitApproval =
-    !shouldPost &&
-    (intent === "submit_approval" || (intent === "post" && approvalEval.requiresApproval));
-  if (shouldPost || shouldSubmitApproval) assertHasLines(data.lines);
+  const shouldPost = current.documentStatus === "posted" || intent === "post";
+  if (shouldPost) assertHasLines(data.lines);
 
   // The invoice keeps its number, except that a draft reference is replaced by
   // the next fiscal number when the invoice is posted (D1).
@@ -1322,22 +1269,6 @@ export function updateInvoice(
       saveCustomFieldValuesInTransaction(context.sqlite, "sales_invoice", invoiceId, customFieldValues);
     }
     recordDocumentTemplateInTransaction(context.sqlite, "sales-invoice", invoiceId);
-    if (shouldSubmitApproval) {
-      context.sqlite
-        .prepare("UPDATE sales_invoices SET document_status = 'pending_approval' WHERE id = ?")
-        .run(invoiceId);
-      recordPendingApprovalInTransaction(context.sqlite, {
-        businessId,
-        userId,
-        entityType: "sales_invoice",
-        entityId: invoiceId,
-        entityNumber: current.invoiceNumber,
-        amountMinor: totals.totalMinor,
-        baseAmountMinor: base.baseTotalMinor,
-        currencyCode: rate.currencyCode,
-        targetIntent: "post",
-      });
-    }
     if (shouldPost) {
       if (current.documentStatus !== "posted" && hasDraftReference({ draftNumber: current.draftNumber, number: current.invoiceNumber })) {
         documentNumber = allocateNumber(context.sqlite, "invoice");
@@ -1456,14 +1387,14 @@ export function updateInvoice(
     return { money };
   }
   const action = shouldPost && current.documentStatus !== "posted" ? "posted" : "updated";
-  const finalStatus = shouldPost ? "posted" : shouldSubmitApproval ? "pending_approval" : current.documentStatus;
+  const finalStatus = shouldPost ? "posted" : current.documentStatus;
   recordActivity(businessId, {
     userId,
     action,
     entityType: "sales_invoice",
     entityId: invoiceId,
     entityNumber: documentNumber,
-    summary: `${action === "posted" ? "Posted" : shouldSubmitApproval ? "Submitted for approval" : "Updated"} sales invoice ${documentNumber}${documentNumber !== current.invoiceNumber ? ` (draft ${current.invoiceNumber})` : ""} for ${rate.currencyCode} ${formattedTotal}${typedRateNote(rate)}`,
+    summary: `${action === "posted" ? "Posted" : "Updated"} sales invoice ${documentNumber}${documentNumber !== current.invoiceNumber ? ` (draft ${current.invoiceNumber})` : ""} for ${rate.currencyCode} ${formattedTotal}${typedRateNote(rate)}`,
     details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: finalStatus },
   });
   logDeliveries(businessId, userId, SALES_FULFILMENT, returnedDeliveries, (note, returnedTo) => `Moved ${note} back to sales invoice ${returnedTo}: its corrected copy ${documentNumber} is for another customer or order`);
@@ -1675,55 +1606,15 @@ export function postInvoice(
   businessId: string,
   userId: string,
   invoiceId: string,
-  intent: "post" | "submit_approval" = "post",
-): DocumentStatus {
+) {
+  assertPostDraftPermission(businessId, userId, "sales");
   const context = getBusinessDb(businessId, userId);
-  const record = getInvoice(businessId, userId, invoiceId);
-  if (!record) throw new Error("Invoice not found.");
-  const forApproval = intent === "submit_approval" || evaluateApprovalRequirement(businessId, userId, "sales_invoice", record.invoice.baseTotalMinor, context.sqlite).requiresApproval;
-  assertPostDraftPermission(businessId, userId, "sales", forApproval);
-  if (record.invoice.documentStatus === "posted") return "posted";
-  if (record.invoice.documentStatus === "void") throw new Error("A cancelled invoice cannot be posted.");
-  if (record.invoice.documentStatus === "pending_approval") {
-    throw new Error("This invoice is pending approval and must be finalized through the approval queue.");
-  }
-
-  updateInvoice(businessId, userId, invoiceId, buildInvoiceInputFromRecord(context, record), forApproval ? "submit_approval" : "post", undefined, { asSaved: !forApproval });
-  return forApproval ? "pending_approval" : "posted";
-}
-
-export function postPendingSalesInvoice(businessId: string, userId: string, invoiceId: string) {
-  assertMutationPermission(businessId, userId, "sales", "post");
   const record = getInvoice(businessId, userId, invoiceId);
   if (!record) throw new Error("Invoice not found.");
   if (record.invoice.documentStatus === "posted") return;
   if (record.invoice.documentStatus === "void") throw new Error("A cancelled invoice cannot be posted.");
-  const context = getBusinessDb(businessId, userId);
-  updateInvoice(
-    businessId,
-    userId,
-    invoiceId,
-    buildInvoiceInputFromRecord(context, record),
-    "post",
-    undefined,
-    { bypassApprovalPolicy: true },
-  );
-}
 
-export function revertSalesInvoiceToDraft(businessId: string, userId: string, invoiceId: string) {
-  assertMutationPermission(businessId, userId, "sales", "post");
-  const context = getBusinessDb(businessId, userId);
-  const row = context.sqlite
-    .prepare("SELECT id, document_status FROM sales_invoices WHERE id = ?")
-    .get(invoiceId) as { id: string; document_status: string } | undefined;
-  if (!row) throw new Error("Invoice not found.");
-  if (row.document_status !== "pending_approval") {
-    throw new Error(`Cannot return invoice in "${row.document_status}" status to draft.`);
-  }
-  assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal", { businessId, userId });
-  context.sqlite
-    .prepare("UPDATE sales_invoices SET document_status = 'draft', updated_at = ? WHERE id = ?")
-    .run(new Date().toISOString(), invoiceId);
+  updateInvoice(businessId, userId, invoiceId, buildInvoiceInputFromRecord(context, record), "post", undefined, { asSaved: true });
 }
 
 export type { BatchActionResult } from "@/modules/shared/batch";
@@ -1738,18 +1629,9 @@ export function batchPostInvoices(
   businessId: string,
   userId: string,
   invoiceIds: string[],
-  intent: "post" | "submit_approval" = "post",
 ): BatchActionResult {
-  const access = getBusinessAccess(businessId, userId);
-  if (!access) throw new Error("BUSINESS_ACCESS_DENIED");
-  assertPostDraftPermission(businessId, userId, "sales", intent === "submit_approval" || access.requiresApproval);
-  const result: BatchActionResult = {
-    successCount: 0,
-    postedCount: 0,
-    pendingApprovalCount: 0,
-    failedCount: 0,
-    errors: [],
-  };
+  assertPostDraftPermission(businessId, userId, "sales");
+  const result: BatchActionResult = { successCount: 0, failedCount: 0, errors: [] };
   // Fiscal numbers are allocated in posting order, so post in a deterministic
   // order: invoice date, then creation time (D1).
   const order = new Map((getBusinessDb(businessId, userId).sqlite.prepare(
@@ -1768,7 +1650,6 @@ export function batchPostInvoices(
       invoiceNumber = record.invoice.invoiceNumber;
       if (record.invoice.documentStatus === "posted") {
         result.successCount++;
-        result.postedCount = (result.postedCount ?? 0) + 1;
         continue;
       }
       if (record.invoice.documentStatus === "void") {
@@ -1776,13 +1657,8 @@ export function batchPostInvoices(
         result.errors.push({ id, number: invoiceNumber, error: "Cannot post a cancelled invoice" });
         continue;
       }
-      const nextStatus = postInvoice(businessId, userId, id, intent);
+      postInvoice(businessId, userId, id);
       result.successCount++;
-      if (nextStatus === "pending_approval") {
-        result.pendingApprovalCount = (result.pendingApprovalCount ?? 0) + 1;
-      } else {
-        result.postedCount = (result.postedCount ?? 0) + 1;
-      }
     } catch (err) {
       result.failedCount++;
       result.errors.push({ id, number: invoiceNumber, error: err instanceof Error ? err.message : "Posting failed" });
@@ -1807,7 +1683,7 @@ export function batchVoidInvoices(businessId: string, userId: string, invoiceIds
         continue;
       }
       if (record.invoice.documentStatus !== "posted") {
-        // Voiding never deletes: drafts and pending invoices are removed only by an explicit Delete.
+        // Voiding never deletes: drafts are removed only by an explicit Delete.
         result.failedCount++;
         result.errors.push({ id, number: record.invoice.invoiceNumber, error: "Only posted invoices can be cancelled. Delete drafts instead." });
         continue;

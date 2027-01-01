@@ -9,9 +9,7 @@ import {
   applySettlementDocumentCredit,
   createSettlementDocument,
   deleteDraftSettlementDocument,
-  postPendingSettlementDocument,
-  revertSettlementDocumentToDraft,
-  submitOrPostDraftSettlementDocument,
+  postDraftSettlementDocument,
   updateSettlementDocument,
   voidSettlementDocument,
   type SettlementCreditDefinition,
@@ -57,7 +55,7 @@ export const supplierPaymentConfig: SettlementConfig = {
   postSettlement: (sqlite, { number, partyId, ...rest }) => postSupplierPayment(sqlite, { ...rest, paymentNumber: number, supplierId: partyId }),
 };
 
-/** Supplier payments on the shared settlement commands: purchases permissions, payment approvals and activity wording. */
+/** Supplier payments on the shared settlement commands: purchases permissions and activity wording. */
 const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput> & SettlementCreditDefinition<ApplySupplierPaymentCreditInput> = {
   engine: allocationEngine(supplierPaymentConfig),
   settlement: supplierPaymentConfig,
@@ -91,21 +89,8 @@ export function updateSupplierPayment(businessId: string, userId: string, paymen
   return updateSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId, input);
 }
 
-export function postPendingSupplierPayment(businessId: string, userId: string, paymentId: string) {
-  postPendingSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId);
-}
-
-export function revertSupplierPaymentToDraft(businessId: string, userId: string, paymentId: string) {
-  revertSettlementDocumentToDraft(businessId, userId, supplierPaymentDocument, paymentId);
-}
-
-export function submitOrPostDraftSupplierPayment(
-  businessId: string,
-  userId: string,
-  paymentId: string,
-  intent: "post" | "submit_approval" = "post",
-) {
-  return submitOrPostDraftSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId, intent);
+export function postDraftSupplierPayment(businessId: string, userId: string, paymentId: string) {
+  return postDraftSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId);
 }
 
 export function deleteDraftSupplierPayment(businessId: string, userId: string, paymentId: string) {
@@ -147,7 +132,7 @@ type SupplierPaymentDetailRecord = {
   closed_document_id: string | null;
   reference: string | null;
   description: string | null;
-  document_status: "draft" | "pending_approval" | "posted" | "void";
+  document_status: "draft" | "posted" | "void";
   created_by: string;
   created_at: string;
   posted_at: string | null;

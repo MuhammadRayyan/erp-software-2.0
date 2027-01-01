@@ -26,7 +26,6 @@ import {
   ReceiptText,
   Scale,
   Search,
-  ShieldCheck,
   ShoppingCart,
   SlidersHorizontal,
   Truck,
@@ -50,7 +49,6 @@ import { getFlatSettingsItems } from "@/modules/settings/settings-registry";
 import { isNavItemAllowed, settingsNav } from "./nav-items";
 import { FX_REVALUATION_PATH, isNavPathVisible, resolveDefaultLandingPath, resolveNavGroups, type NavGroup, type NavLayoutGroup } from "./nav-customization";
 import { SidebarNav } from "./sidebar-nav";
-import { NotificationBell } from "./notification-bell";
 import { cn } from "@/lib/cn";
 import { initials } from "@/lib/initials";
 import { showGetStartedAction } from "@/modules/onboarding/actions";
@@ -74,11 +72,7 @@ type ShellProps = {
     email: string;
     isSuperAdmin?: boolean;
     isAdministrator?: boolean;
-    requiresApproval?: boolean;
   };
-  approvalsEnabled?: boolean;
-  unreadNotificationsCount?: number;
-  pendingApprovalsCount?: number;
   /** Things to do per sidebar path. */
   navCounts?: Readonly<Record<string, number>>;
 };
@@ -92,8 +86,6 @@ function buildCommands(
   hiddenNavPaths: readonly string[],
   isSuperAdmin: boolean,
   isAdministrator: boolean,
-  approvalsEnabled: boolean,
-  requiresApproval: boolean,
   push: (path: string) => void,
 ): CommandItem[] {
   const go = (path: string) => () => push(`/b/${business.id}${path}`);
@@ -145,7 +137,6 @@ function buildCommands(
     hasSettingsModule,
     modules,
     features,
-    approvalsEnabled,
   })) {
     settings.push({
       group: "Settings",
@@ -214,7 +205,7 @@ function buildCommands(
     }
   }
   // Both forms take money of customers, suppliers and others: any one of the three is enough to open them.
-  if (canCreate("banking") || (["sales", "purchases"] as const).some((mod) => canCreate(mod) && (requiresApproval || canPost(mod)))) {
+  if (canCreate("banking") || (["sales", "purchases"] as const).some((mod) => canCreate(mod) && canPost(mod))) {
     if (isNavPathVisible("/sales/receipts", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "Record receipt", hint: "Create", icon: Receipt, keywords: "new create add record customer receipt payment collection supplier refund money in other income interest bank transaction", onSelect: go("/sales/receipts/new") });
     }
@@ -301,9 +292,6 @@ export function AppShell({
   waitingNavPaths = [],
   navLayout = null,
   user,
-  approvalsEnabled = false,
-  unreadNotificationsCount = 0,
-  pendingApprovalsCount = 0,
   navCounts,
 }: ShellProps) {
   const router = useRouter();
@@ -315,7 +303,6 @@ export function AppShell({
   const [shortcutLabel, setShortcutLabel] = useState("Ctrl K");
   const isSuperAdmin = Boolean(user.isSuperAdmin);
   const isAdministrator = user.isAdministrator ?? false;
-  const requiresApproval = Boolean(user.requiresApproval);
   const defaultLandingPath = useMemo(
     () => resolveDefaultLandingPath(hiddenNavPaths, new Set(modules), features),
     [hiddenNavPaths, modules, features],
@@ -351,11 +338,9 @@ export function AppShell({
         hiddenNavPaths.filter((path) => !waitingNavPaths.includes(path)),
         isSuperAdmin,
         isAdministrator,
-        approvalsEnabled,
-        requiresApproval,
         (path) => requestGuardedNavigation(path, () => router.push(path)),
       ),
-    [business, modules, features, capabilities, navGroups, hiddenNavPaths, waitingNavPaths, isSuperAdmin, isAdministrator, approvalsEnabled, requiresApproval, router],
+    [business, modules, features, capabilities, navGroups, hiddenNavPaths, waitingNavPaths, isSuperAdmin, isAdministrator, router],
   );
 
   useEffect(() => {
@@ -438,25 +423,6 @@ export function AppShell({
               <Search className="size-[18px]" />
             </Button>
 
-            {pendingApprovalsCount > 0 && (
-              <Button asChild variant="ghost" size="sm" className="inline-flex h-8 gap-1 px-2 text-xs">
-                <Link
-                  href={`/b/${business.id}/approvals`}
-                  title="Waiting for approval"
-                  aria-label={`${pendingApprovalsCount} pending approvals`}
-                >
-                  <ShieldCheck className="size-4 text-warning" />
-                  <span className="font-semibold tabular-nums">{pendingApprovalsCount}</span>
-                </Link>
-              </Button>
-            )}
-            {/* Every notification so far is about an approval. */}
-            {approvalsEnabled && (
-              <NotificationBell
-                businessId={business.id}
-                initialUnreadCount={unreadNotificationsCount}
-              />
-            )}
             <Button variant="ghost" size="icon" aria-label="Help" title="Help" onClick={() => setHelpOpen(true)}>
               <CircleHelp className="size-[18px]" />
             </Button>

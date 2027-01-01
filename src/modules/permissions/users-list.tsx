@@ -8,7 +8,6 @@ import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
-import { useApprovalPolicy } from "@/components/permissions-provider";
 import { SimpleList, type SimpleListFilter } from "@/components/simple-list";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { FormError } from "@/components/form-error";
@@ -28,17 +27,11 @@ export type MemberRow = {
   name: string;
   email: string;
   role: "administrator" | "standard";
-  requiresApproval: boolean;
   capabilities: ModuleCapabilities;
   current: boolean;
   isOwner: boolean;
   status: "registered" | "invited" | "suspended";
 };
-
-export const APPROVAL_OPTIONS = [
-  { value: "rules", label: "Follows the approval rules" },
-  { value: "always", label: "Always needs approval" },
-];
 
 const STATUS_BADGE = {
   registered: { tone: "success", label: "Active" },
@@ -64,8 +57,6 @@ function AddUserDialog({
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"administrator" | "standard">("standard");
-  const { approvalsEnabled } = useApprovalPolicy();
-  const [alwaysApproval, setAlwaysApproval] = useState(false);
   const [capabilities, setCapabilities] = useState<ModuleCapabilities>(getEmptyCapabilities);
   const [extraBusinessIds, setExtraBusinessIds] = useState<string[]>([]);
   const [error, setError] = useState("");
@@ -79,7 +70,6 @@ function AddUserDialog({
   function reset() {
     setEmail("");
     setRole("standard");
-    setAlwaysApproval(false);
     setCapabilities(getEmptyCapabilities());
     setExtraBusinessIds([]);
     setError("");
@@ -100,7 +90,6 @@ function AddUserDialog({
       role,
       modules: role === "standard" ? modules.filter((m) => (capabilities[m]?.length ?? 0) > 0) : [...moduleKeys],
       capabilities: role === "standard" ? capabilities : undefined,
-      requiresApproval: role === "standard" ? alwaysApproval : false,
       sendEmail,
       businessIds: extraBusinessIds,
     }));
@@ -216,7 +205,6 @@ function AddUserDialog({
               copySources={copySources}
               onChange={(next, rights) => { setRole(next); if (rights) setCapabilities(rights); setError(""); }}
             />
-            {role === "standard" && approvalsEnabled && <CheckboxField id="add-user-approval" className="w-fit" checked={alwaysApproval} onCheckedChange={(v) => setAlwaysApproval(v === true)} label="Always needs approval" />}
 
             {/* Always in sight, with the reason of a refusal: the top of this window is far away from here. */}
             <div className="sticky -bottom-5 -mx-5 -mb-5 space-y-2 border-t border-border bg-surface-raised px-5 py-3">
@@ -250,7 +238,6 @@ function AddUserDialog({
 }
 
 type UserRow = MemberRow & { id: string };
-const approvalOf = (row: UserRow) => (row.role === "administrator" ? "Not needed" : row.requiresApproval ? "Always" : "By rules");
 const userSearchText = (row: UserRow) => `${row.name} ${row.email}`;
 const USER_FILTERS: SimpleListFilter<UserRow>[] = [
   { key: "status", label: "Status", all: "All statuses", options: Object.entries(STATUS_BADGE).map(([value, { label }]) => ({ value, label })), matches: (row, value) => row.status === value },
@@ -269,7 +256,6 @@ export function UsersList({
   accountBusinesses: { id: string; name: string }[];
   emailConnected: boolean;
 }) {
-  const { approvalsEnabled } = useApprovalPolicy();
   const modules = useMemo(() => moduleKeys.filter((m) => allowedModules.includes(m)), [allowedModules]);
   const users = useMemo(() => rows.map((row): UserRow => ({ ...row, id: row.membershipId })), [rows]);
   const copySources: CopySource[] = rows
@@ -299,7 +285,6 @@ export function UsersList({
       },
       { id: "role", accessorFn: roleOf, header: "Role" },
       { id: "access", header: "Access", ...muted(accessOf) },
-      ...(approvalsEnabled ? [{ id: "approval", header: "Approval", ...muted(approvalOf) }] : []),
       { id: "status", accessorFn: (row: UserRow) => STATUS_BADGE[row.status].label, header: "Status", cell: ({ row: { original: row } }: Cell) => <Badge tone={STATUS_BADGE[row.status].tone}>{STATUS_BADGE[row.status].label}</Badge> },
       {
         id: "actions",
@@ -315,7 +300,7 @@ export function UsersList({
         ),
       },
     ];
-  }, [businessId, accessOf, hrefOf, approvalsEnabled, roleOf]);
+  }, [businessId, accessOf, hrefOf, roleOf]);
 
   return (
     <SimpleList
@@ -331,7 +316,6 @@ export function UsersList({
         { header: "Email", accessorKey: "email" },
         { header: "Role", accessorFn: roleOf },
         { header: "Access", accessorFn: accessOf },
-        ...(approvalsEnabled ? [{ header: "Approval", accessorFn: approvalOf }] : []),
         { header: "Status", accessorFn: (row) => STATUS_BADGE[row.status].label },
       ]}
       rowHref={hrefOf}

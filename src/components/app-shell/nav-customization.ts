@@ -3,9 +3,7 @@ import { sameOrder } from "@/components/reorder-list-model";
 import type { AccountFeatures } from "@/core/permissions/account-features";
 
 export const NAV_CUSTOMIZATION_FORM_TYPE = "nav-customization" as const;
-/** Left out of the menu, and of its setup, while approvals are off. */
-export const APPROVAL_QUEUE_PATH = "/approvals";
-/** The same while e-invoicing is off. */
+/** Left out of the menu, and of its setup, while e-invoicing is off. */
 export const EINVOICING_PATH = "/einvoicing";
 export const FX_REVALUATION_PATH = "/accounting/fx-revaluation";
 

@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ExternalLink, MoreHorizontal, Plus, RotateCcw, Search, Sparkles, Wand2, X } from "lucide-react";
 import { DetourLink } from "@/components/detour-link";
-import { useActionPermission, useApprovalPolicy, useOpenable } from "@/components/permissions-provider";
+import { useActionPermission, useOpenable } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -39,8 +39,8 @@ export function StatementLineActions({ businessId, accountId, ledgerAccountId, c
   const [finding, setFinding] = useState(false);
   const [pending, startTransition] = useTransition();
   const canEdit = useActionPermission("edit");
-  // Money is posted as it is recorded, unless it can wait for approval (`useCanRecordPayment`, here for another module).
-  const recording: ActionKey[] = useApprovalPolicy().approvalsEnabled ? ["create"] : ["create", "post"];
+  // Money is posted as it is recorded (`useCanRecordPayment`, here for another module).
+  const recording: ActionKey[] = ["create", "post"];
   const router = useRouter();
   const openable = useOpenable();
   const { id: lineId, candidates, matchedRule, amount_minor: amountMinor } = line;
