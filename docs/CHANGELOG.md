@@ -6,7 +6,7 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 
 ## Unreleased (Walk through the whole app: every path from a new business to the first closed month; edits overwrite and keep a History; business schema v103)
 
-Where a line here differs from an older entry below, this one counts. In short: *Refund or cancel* replaces *Cancel or correct*, a document is *cancelled*, no longer *void*, *Convert* opens the next form instead of a window, refunds take the payment and receipt numbers, and other currencies are off until someone switches them on.
+Where a line here differs from an older entry below, this one counts. In short: *Cancel* and *Credit note* replace *Cancel or correct*, a document is *cancelled*, no longer *void*, *Convert* opens the next form instead of a window, refunds take the payment and receipt numbers, and other currencies are off until someone switches them on.
 
 ### Editing, History and closed months
 
@@ -23,7 +23,7 @@ Where a line here differs from an older entry below, this one counts. In short: 
 
 ### Sales and purchases
 
-- **Refund or cancel** is one window on a posted invoice. It asks *What happened?* (the job is cancelled, goods came back, the price is lower, the invoice was wrong) and then what to do with money already paid: leave it unused, use it on another invoice, or refund it now. Credit note and payment are saved together or not at all.
+- **Cancel** and **Credit note** are two entries on a posted invoice. *Cancel* takes it out, or issues a credit note for all of it when the customer has it, it is paid or its month is closed; it says which before it does it. Its tick *Make a corrected copy* opens a draft to correct. *Credit note* (*Debit note*) opens the normal form filled in with what is left, for goods that came back or a lower price. A **refund** is an ordinary payment: money that is left over stands on the note with *Refund* and *Use on an invoice*.
 - **Convert** on quotes, orders, pro formas, delivery notes and goods receipts opens the next form with what is left. *Everything left*, *Percentage* or *Amount* stands on top of the new invoice. Nothing is stored before you save.
 - **Nothing is billed twice.** Quotes, orders and pro formas count what was already invoiced and delivered. When two people invoice the same order, the second save says so. An order made after its quote was invoiced takes that along.
 - **A part invoice says its part** under each line, "30% of 5 at AED 2,750.00", on the form, the paper and in the e-invoice. *Less: already invoiced* is a line of its own.
@@ -116,6 +116,7 @@ Where a line here differs from an older entry below, this one counts. In short: 
 
 ### Speed
 
+- **The forms for receipts, payments, credit and debit notes, delivery notes and goods receipts** load the documents of the chosen customer or supplier only. With 5,000 open invoices the receipt form is 0.1 MB instead of 1.6 MB.
 - The email window, and the new-supplier form of an uploaded bill, load when they are opened. Every document page loads less, and all pages are within their limits.
 - The Overview and the search ask the database less.
 
@@ -131,6 +132,11 @@ Where a line here differs from an older entry below, this one counts. In short: 
 ### Database
 
 - Business schema v96 to v103: VAT rows of other money without VAT are taken out (v96), history and opened months (v97), employees (v98), parts of sales documents (v99), closed rests of invoices (v100), *Track stock* (v101), the switch for other currencies (v102), the date on a supplier's paper (v103). Sales without an emirate in open returns get the one of the VAT details (v97). No account balance or VAT total changes.
+- Steps 66 to 85 are folded into the starting schema. Backups from version 85 on (23 December 2026) still open; older ones need the release of 28 December first.
+
+### Tests
+
+- Sixteen browser test files that repeated others are gone. What only they checked is tested without a browser.
 
 ### Known
 
