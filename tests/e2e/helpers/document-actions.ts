@@ -1,8 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 
 /**
- * Document forms save drafts only ("Save draft"); issuing, posting and
- * submitting for approval are done on the document page afterwards.
+ * Document forms save drafts only ("Save draft"); issuing and posting
+ * are done on the document page afterwards.
  */
 export async function saveDraft(page: Page) {
   await page.getByRole("button", { name: "Save draft", exact: true }).click();

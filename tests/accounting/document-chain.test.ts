@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 // invoice, corrected copy. It is invoiced once, and every page and PDF says the
 // same about it. Most rules hold on both sides, so those tests run twice.
 
-// Pages read the session through next/headers (as note-approval does).
+// Pages read the session through next/headers.
 (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage = AsyncLocalStorage;
 const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external.js");
 const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external.js");

@@ -9,7 +9,6 @@ const {
   exchangeRateToInput,
   businessPath,
   businessDocumentPaths,
-  APPROVALS_AND_OVERVIEW,
   documentUrl,
 } = await import("../../src/modules/documents/engine/document-action-helpers");
 const { getBusinessTodayIso } = await import("../../src/core/format");
@@ -65,12 +64,11 @@ test("document revalidation covers the list, each non-empty id, then related pag
     { path: "/b/biz-1/sales/credit-notes/cn-2" },
   ]);
   assert.deepEqual(
-    businessDocumentPaths("biz-1", "sales/receipts", ["rc-1"], ["sales/invoices", ...APPROVALS_AND_OVERVIEW, { layout: "banking/pdcs" }]),
+    businessDocumentPaths("biz-1", "sales/receipts", ["rc-1"], ["sales/invoices", "overview", { layout: "banking/pdcs" }]),
     [
       { path: "/b/biz-1/sales/receipts" },
       { path: "/b/biz-1/sales/receipts/rc-1" },
       { path: "/b/biz-1/sales/invoices" },
-      { path: "/b/biz-1/approvals" },
       { path: "/b/biz-1/overview" },
       { path: "/b/biz-1/banking/pdcs", type: "layout" },
     ],
@@ -93,8 +91,6 @@ test("the message says posted only when this save posted it", async () => {
   assert.equal(documentNotice("Invoice", "draft", "posted"), "Invoice posted");
   assert.equal(documentNotice("Invoice", "draft", "draft"), "Changes saved");
   assert.equal(documentNotice("Invoice", "posted", "posted"), "Changes saved");
-  assert.equal(documentNotice("Invoice", undefined, "pending_approval"), "Submitted for approval");
-  assert.equal(documentNotice("Invoice", "pending_approval", "pending_approval"), "Changes saved");
   assert.equal(documentNotice("Sales quote", "draft", "issued", "issued"), "Sales quote issued");
   assert.equal(documentNotice("Sales order", "closed", "closed", "issued"), "Changes saved");
   assert.deepEqual([recordNotice("Customer", true), recordNotice("Customer", false)], ["Customer created", "Changes saved"]);

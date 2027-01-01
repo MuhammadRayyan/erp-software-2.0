@@ -247,7 +247,7 @@ test("a refund that pays nothing back still holds its receipt or payment: the wi
     const first = paid();
     const [gone, draft] = [payBack(first.id, "100.00"), payBack(first.id, "50.00")];
     for (const refund of [gone, draft]) voidRefund(b, u, side, refund.id);
-    // Only an approver's refusal makes one a draft.
+    // Only older businesses have drafts of refunds.
     sqlite.prepare(`UPDATE ${refundTable} SET document_status = 'draft', voided_at = NULL WHERE id = ?`).run(draft.id);
     assert.deepEqual(lockOf(first), { text: `${gone.number} (cancelled) and ${draft.number} (draft) still name ${first.number}. Delete the refunds first.`, links: [`${path}/${gone.id}`, `${path}/${draft.id}`] });
     deleteDraftRefund(b, u, side, draft.id);

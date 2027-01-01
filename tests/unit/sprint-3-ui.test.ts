@@ -196,7 +196,7 @@ test("previewDocumentLine and computeDocumentTotals support exclusive, inclusive
   assert.equal(bhdTotals.totalMinor, 10500);
 });
 
-test("Settings personal vs business route mapping and approval permissions gate Save & Issue", () => {
+test("Settings personal vs business route mapping, and the right to post gates issuing", () => {
   // Personal routes under /settings bypass business-level settings module gating
   assert.equal(moduleForBusinessPath("/b/demo-biz/settings/profile"), null);
   assert.equal(moduleForBusinessPath("/b/demo-biz/settings/activity-log"), null);

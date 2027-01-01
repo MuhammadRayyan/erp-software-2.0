@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { withApprovals } from "../support/approvals";
+import { asOldDraft } from "../support/draft-money";
 
 // Attachments on every document (2026-12-18): one service, one route pair and
 // one panel for quotes, orders, pro formas, invoices, credit notes, receipts,
@@ -90,11 +90,6 @@ const salesOnly = await M.createAndAddBusinessUser(b, owner, {
   name: "Sales clerk", email: "sales@attachments.test", password: "password123", role: "standard",
   capabilities: { sales: ["view", "create", "edit", "delete"] },
 });
-// Receipts and supplier payments become drafts only by way of approval: a maker's go to approval, the owner returns them.
-const maker = await M.createAndAddBusinessUser(b, owner, {
-  name: "Maker", email: "maker@attachments.test", password: "password123", role: "standard", requiresApproval: true,
-  capabilities: { sales: ["view", "create", "edit"], purchases: ["view", "create", "edit"] },
-});
 
 const setFeatures = (features: Record<string, boolean> | null) =>
   getSystemSqlite().prepare(`UPDATE "user" SET account_features_json = ? WHERE id = ?`).run(features ? JSON.stringify(features) : null, owner);
@@ -166,17 +161,9 @@ const attach = (type: DocType, documentId: string, file: File = pdf(), userId = 
 const activity = (documentId: string) =>
   (sqlite.prepare("SELECT action, entity_type AS entityType, summary FROM activity_logs WHERE entity_id = ? ORDER BY created_at, rowid").all(documentId) as { action: string; entityType: string; summary: string }[]);
 
-/** A receipt or supplier payment back in draft: made by the maker (pending approval), returned by the owner. */
-function draftReceipt() {
-  const receiptId = withApprovals(() => make.receipt(maker.userId));
-  rc.revertReceiptToDraft(b, owner, receiptId);
-  return receiptId;
-}
-function draftSupplierPayment() {
-  const paymentId = withApprovals(() => make.supplier_payment(maker.userId));
-  sp.revertSupplierPaymentToDraft(b, owner, paymentId);
-  return paymentId;
-}
+/** A receipt or supplier payment that is a draft, as older businesses hold them. */
+const draftReceipt = () => asOldDraft(sqlite, "receipts", make.receipt());
+const draftSupplierPayment = () => asOldDraft(sqlite, "supplier_payments", make.supplier_payment());
 
 // ---------------------------------------------------------------- the registry
 

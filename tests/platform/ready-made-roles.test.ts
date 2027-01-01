@@ -311,7 +311,7 @@ test("the right to create is enough for the drafts one made oneself, and for no 
   assert.deepEqual(await as(typist, () => InvoiceActions.deleteInvoiceAction(b, mine)), {});
   // Once somebody posted it, it is a document like any other.
   const handed = invoice(typist);
-  Invoices.postInvoice(b, u, handed, "post");
+  Invoices.postInvoice(b, u, handed);
   assert.throws(() => Invoices.updateInvoice(b, typist, handed, input, "draft"), /right to edit/);
   // Whoever may only look makes and changes nothing; the list is read for nobody who needs it not.
   assert.throws(() => invoice(who.view_only), /right to create/);
@@ -331,7 +331,7 @@ test("who buys may enter an expense, sees the own ones, and no other money", () 
   assert.deepEqual(listDocuments("payments", b, buyer, {}).rows.map((row) => row.id), [mine]);
   assert.equal(listDocuments("payments", b, u, {}).rows.length, 2);
   assert.equal(copiedBankTransactionInput(b, buyer, getBankTransactionFormData(b, buyer), rent, "money_out"), null);
-  const allowed = (user: string, list: "payments" | "receipts") => moneyKinds(b, user, getBusinessAccess(b, user)!, list).allowed.map((kind) => kind.value);
+  const allowed = (user: string, list: "payments" | "receipts") => moneyKinds(b, user, list).allowed.map((kind) => kind.value);
   assert.deepEqual([allowed(buyer, "payments"), allowed(buyer, "receipts")], [["supplier", "other"], ["supplier"]]);
   deletePostedDocument(b, buyer, "bank_transaction", mine);
 });

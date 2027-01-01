@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { afterEach } from "node:test";
-import { approvalTest } from "../support/approvals";
 
 // A sales invoice made from a delivery note: delivered quantities at the
 // order's prices, one note on one invoice. The note alone moves stock and cost,
@@ -19,7 +18,6 @@ const { createCustomer } = await import("../../src/modules/customers/customer-se
 const { saveInventoryItem, getInventoryItem } = await import("../../src/modules/inventory/inventory-item-service");
 const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
-const approvals = await import("../../src/modules/approvals/approval-service");
 const quotes = await import("../../src/modules/sales-quotes/quote-service");
 const orders = await import("../../src/modules/sales-orders/sales-order-service");
 const { orderInvoiceLinesInput } = await import("../../src/modules/sales-orders/order-invoicing");
@@ -96,7 +94,7 @@ const formOf = (deliveryId: string, extra: object = {}) => {
   const { initial, lines } = prefillOf(deliveryId);
   return { ...initial, invoiceDate: today, dueDate: today, lines: lines.map((line) => ({ ...line, salesAccountId: INCOME, taxCodeId: line.taxCodeId || VAT })), ...extra };
 };
-type Intent = "draft" | "post" | "submit_approval";
+type Intent = "draft" | "post";
 const invoiceNote = (deliveryId: string, intent: Intent = "post", extra: object = {}) => invoices.createInvoice(businessId, userId, formOf(deliveryId, extra) as never, intent);
 const invoiceOrder = (orderId: string, percentage: string) => {
   const part = orderInvoiceLinesInput(sqlite, orders.getSalesOrder(businessId, userId, orderId)!, { mode: "percentage", value: percentage });
@@ -412,26 +410,6 @@ test("a draft: edited, the note saved again, deleted, posted, and its number sta
   assert.deepEqual(invoices.batchPostInvoices(businessId, userId, [invoiceId]).errors, []);
   assert.equal(printed(invoiceNumber(invoiceId)), true);
   assert.deepEqual([linkedLines(deliveryId), status(orderId)[0]], [[0], "completed"]);
-});
-
-approvalTest("approval: the link waits with the invoice; approved it posts, returned to draft and deleted it frees the note", () => {
-  const item = newItem("Approved");
-  const submit = () => {
-    const deliveryId = deliver({ orderId: newOrder([{ itemId: item, description: "Approved", quantity: "1" }]) }, []);
-    const invoiceId = invoiceNote(deliveryId, "submit_approval");
-    return { deliveryId, invoiceId, request: approvals.getLatestApprovalForEntity(businessId, userId, "sales_invoice", invoiceId)! };
-  };
-  const first = submit();
-  assert.throws(() => prefillOf(first.deliveryId), { message: `Delivery note ${numberOf(first.deliveryId)} is already on sales invoice ${invoiceNumber(first.invoiceId)}.` });
-  resave(first.deliveryId);
-  sqlite.prepare("UPDATE approval_requests SET requested_by = 'someone-else' WHERE id = ?").run(first.request.id);
-  approvals.approveDocumentRequest(businessId, userId, first.request.id);
-  assert.deepEqual([invoiceOf(first.invoiceId).invoice.documentStatus, invoiceOn(first.deliveryId), linkedLines(first.deliveryId)], ["posted", first.invoiceId, [0]]);
-
-  const second = submit();
-  invoices.revertSalesInvoiceToDraft(businessId, userId, second.invoiceId);
-  invoices.deleteInvoice(businessId, userId, second.invoiceId);
-  assert.equal(invoiceOn(second.deliveryId), null);
 });
 
 test("posted: its price can be corrected, cost and stock stay, and a split line is delivered as a whole", () => {

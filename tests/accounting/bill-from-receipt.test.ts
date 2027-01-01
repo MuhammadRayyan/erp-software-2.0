@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { afterEach } from "node:test";
-import { approvalTest } from "../support/approvals";
 
 // A purchase invoice made from a goods receipt: received quantities at the
 // order's prices, one receipt on one bill, and stock that takes the bill's
@@ -20,7 +19,6 @@ const { createCustomer } = await import("../../src/modules/customers/customer-se
 const { saveInventoryItem, getInventoryItem } = await import("../../src/modules/inventory/inventory-item-service");
 const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
-const approvals = await import("../../src/modules/approvals/approval-service");
 const quotes = await import("../../src/modules/purchase-quotes/purchase-quote-service");
 const orders = await import("../../src/modules/purchase-orders/purchase-order-service");
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
@@ -85,7 +83,7 @@ const formOf = (receiptId: string, extra: object = {}) => {
   const prefill = goodsReceiptBillInput(businessId, userId, receiptId);
   return { ...prefill.initial, invoiceDate: today, dueDate: today, supplierInvoiceNumber: `SI-${++billNo}`, lines: prefill.lines.map((line) => ({ ...line, expenseAccountId: EXPENSE, taxCodeId: line.taxCodeId || VAT })), ...extra };
 };
-const billReceipt = (receiptId: string, intent: "draft" | "post" | "submit_approval" = "post", extra: object = {}) => idOf(bills.savePurchaseInvoice(businessId, userId, formOf(receiptId, extra) as never, intent));
+const billReceipt = (receiptId: string, intent: "draft" | "post" = "post", extra: object = {}) => idOf(bills.savePurchaseInvoice(businessId, userId, formOf(receiptId, extra) as never, intent));
 const billOrder = (orderId: string, percentage: string, intent: "draft" | "post" = "post") => {
   const part = orders.purchaseOrderBillInput(businessId, userId, orderId, { mode: "percentage", value: percentage });
   return idOf(bills.savePurchaseInvoice(businessId, userId, { supplierId, purchaseOrderId: orderId, supplierInvoiceNumber: `SI-${++billNo}`, invoiceDate: today, dueDate: today, currencyCode: "AED",
@@ -459,7 +457,8 @@ test("a draft bill can be edited, posted and deleted; posted it is locked, and v
   assert.match(lastActivity(receiptId), /^Took goods receipt .+ off deleted draft purchase invoice/);
 
   const billId = billReceipt(receiptId, "draft", { lines: formOfLines("12") });
-  assert.equal(bills.postPurchaseInvoiceDoc(businessId, userId, billId), "posted");
+  bills.postPurchaseInvoiceDoc(businessId, userId, billId);
+  assert.equal(bills.getPurchaseInvoice(businessId, userId, billId)!.invoice.documentStatus, "posted");
   assert.deepEqual([stockValue(item), gap()], [2_400, start]);
   assert.equal(pluck("SELECT unit_cost_minor FROM goods_receipt_lines WHERE goods_receipt_id = ?", receiptId), 1_200);
   const lock = `Goods receipt ${numberOf(receiptId)} moved stock for this purchase invoice. Only the due date, reference and wording can be changed. For the rest, make a corrected copy with Refund or cancel.`;
@@ -489,26 +488,6 @@ test("a receipt made from its bill still keeps the bill from being voided; a voi
   receipts.voidGoodsReceipt(businessId, userId, voided);
   bills.deletePurchaseInvoice(businessId, userId, draft);
   assert.equal(billOf(voided), null);
-});
-
-approvalTest("approval: the link waits with the bill; approved it posts, returned to draft and deleted it frees the receipt", () => {
-  const start = gap();
-  const item = newItem("Approved");
-  const submit = () => {
-    const receiptId = receive({ orderId: newOrder([{ itemId: item, description: "Approved", quantity: "1" }]) }, []);
-    const billId = billReceipt(receiptId, "submit_approval", { lines: formOf(receiptId).lines.map((line) => ({ ...line, unitPrice: "15" })) });
-    return { receiptId, billId, request: approvals.getLatestApprovalForEntity(businessId, userId, "purchase_invoice", billId)! };
-  };
-  const first = submit();
-  assert.deepEqual([billOf(first.receiptId), stockValue(item)], [first.billId, 1_000]);
-  sqlite.prepare("UPDATE approval_requests SET requested_by = 'someone-else' WHERE id = ?").run(first.request.id);
-  approvals.approveDocumentRequest(businessId, userId, first.request.id);
-  assert.deepEqual([bills.getPurchaseInvoice(businessId, userId, first.billId)!.invoice.documentStatus, stockValue(item), gap()], ["posted", 1_500, start]);
-
-  const second = submit();
-  bills.revertPurchaseInvoiceToDraft(businessId, userId, second.billId);
-  bills.deletePurchaseInvoice(businessId, userId, second.billId);
-  assert.equal(billOf(second.receiptId), null);
 });
 
 test("goods used before the bill, or received in a closed period, keep their cost: the difference is a cost of sales", () => {

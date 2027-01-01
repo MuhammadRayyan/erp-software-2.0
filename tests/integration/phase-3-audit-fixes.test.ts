@@ -22,7 +22,6 @@ const { createBusiness } = await import("../../src/core/businesses/business-serv
 const { logger, getRecentLogs } = await import("../../src/core/logger");
 const { updateMembership, removeBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
-const { saveApprovalRules, listApprovalRules } = await import("../../src/modules/approvals/approval-policy");
 const { saveDebitNote, getDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const { savePurchaseOrder, getPurchaseOrder } = await import("../../src/modules/purchase-orders/purchase-order-service");
 const { saveStockAdjustment, listStockAdjustments, getStockAdjustment } = await import("../../src/modules/inventory/stock-adjustment-service");
@@ -52,7 +51,7 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
     }
   });
 
-  await suite.test("1. RBAC & tenant isolation: membership, lock date, approval rules, and system-health logs", () => {
+  await suite.test("1. RBAC & tenant isolation: membership, lock date, and system-health logs", () => {
     const sysDb = getSystemDb();
     const extraUserId = randomUUID();
     const extraMembershipId = randomUUID();
@@ -73,21 +72,13 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
       businessId,
       role: "standard",
       modulesJson: JSON.stringify(["sales"]),
-      requiresApproval: false,
       createdAt: nowIso,
     }).run();
 
-    // Standard user cannot mutate memberships, financial lock date, or approval rules
+    // Standard user cannot mutate memberships or the financial lock date
     assert.throws(() => updateMembership(businessId, standardId, extraMembershipId, "administrator", ["sales"]), /BUSINESS_ACCESS_DENIED|ADMINISTRATOR/i);
     assert.throws(() => removeBusinessUser(businessId, standardId, extraMembershipId), /BUSINESS_ACCESS_DENIED|ADMINISTRATOR/i);
     assert.throws(() => setFinancialLockDate(businessId, standardId, "2026-01-31"), /ADMINISTRATOR|DENIED|PERMISSION/i);
-    assert.throws(
-      () =>
-        saveApprovalRules(businessId, standardId, [
-          { entityType: "sales_invoice", isEnabled: true, thresholdMinor: 100000, requireCheckerSeparation: true },
-        ]),
-      /ADMINISTRATOR|DENIED|PERMISSION/i,
-    );
 
     // Admin cannot remove workspace owner even by id lookup
     const allMemberships = sysDb.select().from(memberships).all().filter((m) => m.businessId === businessId);
@@ -108,19 +99,6 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
     const logsA = getRecentLogs({ businessId, limit: 50 });
     assert.ok(logsA.some((l) => l.message === tagA));
     assert.equal(logsA.some((l) => l.message === tagB), false, "Logs from other tenant must not leak");
-
-    // Transactional saveApprovalRules saves multiple thresholds atomically
-    const updatedRules = saveApprovalRules(businessId, adminId, [
-      { entityType: "sales_invoice", isEnabled: true, thresholdMinor: 250000, requireCheckerSeparation: true },
-      { entityType: "purchase_order", isEnabled: true, thresholdMinor: 125000, requireCheckerSeparation: false },
-    ]);
-    const listed = listApprovalRules(businessId, adminId);
-    const siRule = updatedRules.find((r) => r.entityType === "sales_invoice") ?? listed.find((r) => r.entityType === "sales_invoice");
-    const poRule = listed.find((r) => r.entityType === "purchase_order");
-    assert.equal(siRule?.thresholdMinor, 250000);
-    assert.equal(siRule?.isEnabled, true);
-    assert.equal(poRule?.thresholdMinor, 125000);
-    assert.equal(poRule?.requireCheckerSeparation, false);
   });
 
   await suite.test("2. Purchases & FX: debit note empty purchaseInvoiceId, duplicate foreign exchangeRateDate, and PO amounts_include_tax", () => {

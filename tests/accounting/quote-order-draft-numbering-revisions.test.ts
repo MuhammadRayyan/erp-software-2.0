@@ -3,7 +3,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { approvalTest } from "../support/approvals";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-quote-revisions-")),
@@ -156,12 +155,12 @@ test("a revision comes back with its real status, and a quote with a live order 
   assert.equal(quotes.makeSalesQuoteRevisionCurrent(businessId, userId, sent), "sent");
 });
 
-approvalTest("purchase orders: the number of the draft stays, also through approval", () => {
+test("purchase orders: the number of the draft stays", () => {
   const input = { supplierId, date: "2026-12-01", lines: [line("100", purchaseTax)] } as never;
   const before = sqlite.prepare("SELECT purchase_order_prefix AS p, purchase_order_next_number AS n FROM business_accounting_settings").get() as { p: string; n: number };
   const draft = purchaseOrders.savePurchaseOrder(businessId, userId, input, "draft");
   const draftNumber = purchaseOrders.getPurchaseOrder(businessId, userId, draft)!.order.orderNumber;
-  purchaseOrders.issuePendingPurchaseOrder(businessId, userId, draft);
+  purchaseOrders.issuePurchaseOrder(businessId, userId, draft);
   const issued = purchaseOrders.getPurchaseOrder(businessId, userId, draft)!.order;
   assert.equal(issued.status, "issued");
   assert.equal(issued.orderNumber, `${before.p}${String(before.n).padStart(4, "0")}`);

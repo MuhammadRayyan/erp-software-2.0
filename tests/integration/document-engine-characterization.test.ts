@@ -2,7 +2,7 @@
  * Characterization ("golden master") test for the six non-invoice trade
  * documents: sales quotes, sales orders, purchase quotes, purchase orders,
  * delivery notes and goods receipts; then receipts and supplier payments
- * (create, approval, revert, submit, delete, void, apply credit, lists, detail)
+ * (create, drafts of older businesses, delete, void, apply credit, lists, detail)
  * and the customer / supplier statement, aging and totals read models.
  *
  * It drives every service command (create, edit, issue, close, cancel, delete,
@@ -11,7 +11,7 @@
  *   - the command's return value or error message,
  *   - every business-database row the step inserted, changed or deleted
  *     (documents, lines, numbering, stock movements, journals, activity log,
- *     approvals, custom field values ...).
+ *     custom field values ...).
  *
  * UUIDs are replaced by stable tokens (#1, #2 ... in order of first
  * appearance), ISO timestamps by <ts> and the business "today" by <today>, so
@@ -34,7 +34,6 @@ Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-doc-engine-")),
   BETTER_AUTH_SECRET: "document-engine-characterization-secret",
   NODE_ENV: "test",
-  ERP_APPROVALS: "on",
 });
 
 const SNAPSHOT = path.join(import.meta.dirname, "fixtures", "document-engine-characterization.snapshot.txt");
@@ -60,7 +59,7 @@ const rc = await import("../../src/modules/receipts/receipt-service");
 const sp = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const cst = await import("../../src/modules/reports/customer-statement-service");
 const sst = await import("../../src/modules/reports/supplier-statement-service");
-const { saveApprovalRules } = await import("../../src/modules/approvals/approval-policy");
+const { asOldDraft } = await import("../support/draft-money");
 const { createCustomerRefund, createSupplierRefund } = await import("../../src/modules/settlement/party-credit-service");
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
@@ -130,7 +129,7 @@ const purchaseInvoiceLineId = (sqlite.prepare("SELECT id FROM purchase_invoice_l
 
 // Receipts / supplier payments use the default bank and a non-admin purchases
 // user (the seeded standard user has sales only), added to the business when
-// the settlement scenario starts so earlier approval notifications stay as they were.
+// the settlement scenario starts .
 const bankId = (sqlite.prepare("SELECT default_bank_account_id AS id FROM business_accounting_settings WHERE id = 'default'").get() as { id: string }).id;
 const clerkId = randomUUID();
 
@@ -390,25 +389,18 @@ function runScenario() {
   });
   const pq4Number = (sqlite.prepare("SELECT quote_number FROM purchase_quotes WHERE id = ?").get(pq4) as { quote_number: string }).quote_number;
   const po2 = step("PO resolves quote from reference", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(5, { reference: pq4Number }), "draft"))!;
-  step("PO submit for approval on edit", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(6), "submit_approval", po2));
-  step("PO edit pending rejected", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(7), "draft", po2));
-  step("PO revision of pending rejected", () => po.createPurchaseOrderRevision(businessId, adminId, po2));
-  step("PO bypass approval edit of pending", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(8), "issue", po2, { bypassApprovalPolicy: true }));
+  step("PO revision of draft rejected", () => po.createPurchaseOrderRevision(businessId, adminId, po2));
+  step("PO edit issues draft", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(8), "issue", po2));
   const po3 = step("PO create draft", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(9), "draft"))!;
-  step("PO issue via submit_approval", () => po.issuePurchaseOrder(businessId, adminId, po3, "submit_approval"));
-  step("PO revert pending to draft", () => po.revertPurchaseOrderToDraft(businessId, adminId, po3));
-  step("PO revert draft rejected", () => po.revertPurchaseOrderToDraft(businessId, adminId, po3));
   step("PO issue draft", () => po.issuePurchaseOrder(businessId, adminId, po3));
   step("PO issue twice rejected", () => po.issuePurchaseOrder(businessId, adminId, po3));
-  step("PO issue pending already issued is no-op", () => po.issuePendingPurchaseOrder(businessId, adminId, po3));
-  const po4 = step("PO create submit_approval", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(10), "submit_approval"))!;
-  step("PO issue pending", () => po.issuePendingPurchaseOrder(businessId, adminId, po4));
+  const po4 = step("PO create draft 2", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(10), "draft"))!;
+  step("PO issue draft 2", () => po.issuePurchaseOrder(businessId, adminId, po4));
   step("PO close issued", () => po.closePurchaseOrder(businessId, adminId, po4));
   step("PO close twice rejected", () => po.closePurchaseOrder(businessId, adminId, po4));
   step("PO reopen closed by hand", () => po.reopenPurchaseOrder(businessId, adminId, po4));
   step("PO close again", () => po.closePurchaseOrder(businessId, adminId, po4));
   step("PO edit closed reopens", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(11), "draft", po4));
-  step("PO issue pending after reopening", () => po.issuePendingPurchaseOrder(businessId, adminId, po4));
   const po5 = step("PO create issued", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(12), "issue"))!;
   step("PO edit issued stays issued", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(13), "draft", po5));
   step("PO revision of issued", () => po.createPurchaseOrderRevision(businessId, adminId, po5));
@@ -573,10 +565,6 @@ function runSettlementScenario() {
     saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: D(14), rateToBase: "3.672500", source: "CBUAE", sourceReference: "characterization" });
     saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: D(17), rateToBase: "3.700000", source: "CBUAE", sourceReference: "characterization" });
   });
-  step("RC/SP approval rules", () => saveApprovalRules(businessId, adminId, [
-    { entityType: "receipt", isEnabled: true, thresholdMinor: 100_000, requireCheckerSeparation: true },
-    { entityType: "supplier_payment", isEnabled: true, thresholdMinor: 100_000, requireCheckerSeparation: true },
-  ]));
 
   // ---- Receipts -----------------------------------------------------------
   const si1 = step("RC invoice 1", () => settlementInvoice(customerId, D(13), D(14), "1000.00"))!;
@@ -609,31 +597,20 @@ function runSettlementScenario() {
     ...rate(D(17)), customerId: customer2Id, date: D(17), bankAccountId: bankId, amount: "10.00", allocations: [{ invoiceId: si2, amount: "10.00" }],
   }));
   step("RC invalid schema rejected", () => rc.createReceipt(businessId, adminId, { customerId: "nope", date: D(17), bankAccountId: bankId, amount: "1.00" } as never));
-  const rc5 = step("RC standard user over threshold goes to approval", () => rc.createReceipt(businessId, standardId, {
-    ...rate(D(18)), customerId, date: D(18), bankAccountId: bankId, amount: "1500.00", reference: "RC-PENDING",
-  }))!;
-  step("RC standard user under threshold posts", () => rc.createReceipt(businessId, standardId, {
+  step("RC standard user posts", () => rc.createReceipt(businessId, standardId, {
     ...rate(D(18)), customerId, date: D(18), bankAccountId: bankId, amount: "20.00", allocations: [{ invoiceId: si2, amount: "20.00" }],
   }));
   step("RC clerk denied", () => rc.createReceipt(businessId, clerkId, { ...rate(D(18)), customerId, date: D(18), bankAccountId: bankId, amount: "1.00" }));
-  step("RC post pending", () => rc.postPendingReceipt(businessId, adminId, rc5.id));
-  step("RC post pending twice rejected", () => rc.postPendingReceipt(businessId, adminId, rc5.id));
-  const rc6 = step("RC standard user pending 2", () => rc.createReceipt(businessId, standardId, {
+  const rc6 = step("RC standard user posts 2", () => rc.createReceipt(businessId, standardId, {
     ...rate(D(19)), customerId, date: D(19), bankAccountId: bankId, amount: "1200.00", allocations: [{ invoiceId: si2, amount: "200.00" }],
   }))!;
-  step("RC revert pending to draft", () => rc.revertReceiptToDraft(businessId, adminId, rc6.id));
-  step("RC revert draft rejected", () => rc.revertReceiptToDraft(businessId, adminId, rc6.id));
-  step("RC submit draft for approval", () => rc.submitOrPostDraftReceipt(businessId, adminId, rc6.id, "submit_approval"));
-  step("RC revert again", () => rc.revertReceiptToDraft(businessId, adminId, rc6.id));
-  step("RC standard user posts draft over threshold goes to approval", () => rc.submitOrPostDraftReceipt(businessId, standardId, rc6.id));
-  step("RC revert third time", () => rc.revertReceiptToDraft(businessId, adminId, rc6.id));
-  step("RC post draft (admin)", () => rc.submitOrPostDraftReceipt(businessId, adminId, rc6.id));
-  step("RC post posted rejected", () => rc.submitOrPostDraftReceipt(businessId, adminId, rc6.id));
-  const rc7 = step("RC standard user pending 3", () => rc.createReceipt(businessId, standardId, {
+  step("RC as an old draft", () => asOldDraft(sqlite, "receipts", rc6.id));
+  step("RC post draft", () => rc.postDraftReceipt(businessId, standardId, rc6.id));
+  step("RC post posted rejected", () => rc.postDraftReceipt(businessId, adminId, rc6.id));
+  const rc7 = step("RC standard user posts 3", () => rc.createReceipt(businessId, standardId, {
     ...rate(D(19)), customerId, date: D(19), bankAccountId: bankId, amount: "1100.00",
   }))!;
-  step("RC delete pending rejected", () => rc.deleteDraftReceipt(businessId, adminId, rc7.id));
-  step("RC revert 3 to draft", () => rc.revertReceiptToDraft(businessId, adminId, rc7.id));
+  step("RC 3 as an old draft", () => asOldDraft(sqlite, "receipts", rc7.id));
   step("RC delete draft", () => rc.deleteDraftReceipt(businessId, adminId, rc7.id));
   step("RC delete posted rejected", () => rc.deleteDraftReceipt(businessId, adminId, rc1.id));
   step("RC apply credit", () => rc.applyReceiptCredit(businessId, adminId, { receiptId: rc3.id, invoiceId: si2, amount: "80.00" }));
@@ -686,30 +663,19 @@ function runSettlementScenario() {
   }));
   step("SP invalid schema rejected", () => sp.createSupplierPayment(businessId, adminId, { supplierId: "nope", date: D(17), bankAccountId: bankId, amount: "1.00" } as never));
   step("SP standard user denied", () => sp.createSupplierPayment(businessId, standardId, { ...rate(D(18)), supplierId, date: D(18), bankAccountId: bankId, amount: "1.00" }));
-  const sp5 = step("SP clerk over threshold goes to approval", () => sp.createSupplierPayment(businessId, clerkId, {
-    ...rate(D(18)), supplierId, date: D(18), bankAccountId: bankId, amount: "1500.00", reference: "SP-PENDING",
-  }))!;
-  step("SP clerk under threshold posts", () => sp.createSupplierPayment(businessId, clerkId, {
+  step("SP clerk posts", () => sp.createSupplierPayment(businessId, clerkId, {
     ...rate(D(18)), supplierId, date: D(18), bankAccountId: bankId, amount: "20.00", allocations: [{ invoiceId: pi2, amount: "20.00" }],
   }));
-  step("SP post pending", () => sp.postPendingSupplierPayment(businessId, adminId, sp5.id));
-  step("SP post pending twice rejected", () => sp.postPendingSupplierPayment(businessId, adminId, sp5.id));
-  const sp6 = step("SP clerk pending 2", () => sp.createSupplierPayment(businessId, clerkId, {
+  const sp6 = step("SP clerk posts 2", () => sp.createSupplierPayment(businessId, clerkId, {
     ...rate(D(19)), supplierId, date: D(19), bankAccountId: bankId, amount: "1200.00", allocations: [{ invoiceId: pi2, amount: "200.00" }],
   }))!;
-  step("SP revert pending to draft", () => sp.revertSupplierPaymentToDraft(businessId, adminId, sp6.id));
-  step("SP revert draft rejected", () => sp.revertSupplierPaymentToDraft(businessId, adminId, sp6.id));
-  step("SP submit draft for approval", () => sp.submitOrPostDraftSupplierPayment(businessId, adminId, sp6.id, "submit_approval"));
-  step("SP revert again", () => sp.revertSupplierPaymentToDraft(businessId, adminId, sp6.id));
-  step("SP clerk posts draft over threshold goes to approval", () => sp.submitOrPostDraftSupplierPayment(businessId, clerkId, sp6.id));
-  step("SP revert third time", () => sp.revertSupplierPaymentToDraft(businessId, adminId, sp6.id));
-  step("SP post draft (admin)", () => sp.submitOrPostDraftSupplierPayment(businessId, adminId, sp6.id));
-  step("SP post posted rejected", () => sp.submitOrPostDraftSupplierPayment(businessId, adminId, sp6.id));
-  const sp7 = step("SP clerk pending 3", () => sp.createSupplierPayment(businessId, clerkId, {
+  step("SP as an old draft", () => asOldDraft(sqlite, "supplier_payments", sp6.id));
+  step("SP post draft", () => sp.postDraftSupplierPayment(businessId, clerkId, sp6.id));
+  step("SP post posted rejected", () => sp.postDraftSupplierPayment(businessId, adminId, sp6.id));
+  const sp7 = step("SP clerk posts 3", () => sp.createSupplierPayment(businessId, clerkId, {
     ...rate(D(19)), supplierId, date: D(19), bankAccountId: bankId, amount: "1100.00",
   }))!;
-  step("SP delete pending rejected", () => sp.deleteDraftSupplierPayment(businessId, adminId, sp7.id));
-  step("SP revert 3 to draft", () => sp.revertSupplierPaymentToDraft(businessId, adminId, sp7.id));
+  step("SP 3 as an old draft", () => asOldDraft(sqlite, "supplier_payments", sp7.id));
   step("SP delete draft", () => sp.deleteDraftSupplierPayment(businessId, adminId, sp7.id));
   step("SP delete posted rejected", () => sp.deleteDraftSupplierPayment(businessId, adminId, sp1.id));
   step("SP apply credit", () => sp.applySupplierPaymentCredit(businessId, adminId, { paymentId: sp3.id, invoiceId: pi2, amount: "60.00" }));

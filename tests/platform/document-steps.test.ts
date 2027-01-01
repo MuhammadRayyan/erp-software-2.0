@@ -100,7 +100,7 @@ test("the server refuses each step to whoever lacks the right it is offered with
     for (const [name, step] of Object.entries(DOCUMENT_STEPS[kind].steps)) {
       if (!step.run) continue;
       for (const right of [step.permission].flat()) {
-        const answer = await answerOf(await without(right), () => step.run!(b, randomUUID(), false));
+        const answer = await answerOf(await without(right), () => step.run!(b, randomUUID()));
         // Bringing an earlier version back in force asks for the right to approve when it is about to: there is none here.
         if (name === "current" && right === "approve") continue;
         assert.match(answer, DENIED, `${kind} ${name} without ${right}: ${answer}`);
@@ -127,14 +127,14 @@ test("drafts of delivery notes, goods receipts and adjustments are posted as sav
   let before = onHand();
   for (const [kind, table, id, after] of drafts) {
     const post = DOCUMENT_STEPS[kind].steps.issue!;
-    assert.match(await answerOf(typist, () => post.run!(b, id, false)), DENIED);
+    assert.match(await answerOf(typist, () => post.run!(b, id)), DENIED);
     assert.equal(pluck(`SELECT document_status FROM ${table} WHERE id = ?`, id), "draft");
     assert.equal(onHand(), before, "a draft moved nothing");
-    assert.equal(await answerOf(poster, () => post.run!(b, id, false)), "", kind);
+    assert.equal(await answerOf(poster, () => post.run!(b, id)), "", kind);
     assert.equal(pluck(`SELECT document_status FROM ${table} WHERE id = ?`, id), "posted");
     assert.equal(onHand(), after * 10, `${kind}: stock`);
     before = onHand();
-    assert.match(await answerOf(poster, () => post.run!(b, id, false)), /Only a draft/, "and once only");
+    assert.match(await answerOf(poster, () => post.run!(b, id)), /Only a draft/, "and once only");
   }
   reconcileBusinessDatabase(sqlite);
 });
@@ -168,7 +168,7 @@ test("changing an issued quote or order is logged as a change, with the old and 
 test("a copy is valid as many days as the original; the customer's PO number stays on quotes only", async () => {
   const copyOf = async (kind: Kind, table: string, id: string) => {
     const known = new Set(sqlite.prepare(`SELECT id FROM ${table}`).pluck().all());
-    await answerOf(u, () => DOCUMENT_STEPS[kind].steps.duplicate!.run!(b, id, false) as Promise<unknown>);
+    await answerOf(u, () => DOCUMENT_STEPS[kind].steps.duplicate!.run!(b, id) as Promise<unknown>);
     const made = (sqlite.prepare(`SELECT id FROM ${table}`).pluck().all() as string[]).filter((entry) => !known.has(entry));
     assert.equal(made.length, 1, `${kind}: one copy`);
     return sqlite.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(made[0]) as Record<string, unknown>;

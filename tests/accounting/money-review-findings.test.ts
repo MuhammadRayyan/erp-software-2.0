@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { approvalTest } from "../support/approvals";
+import { asOldDraft } from "../support/draft-money";
 import { createElement, type ReactNode } from "react";
 import { renderNode } from "../support/render-node";
 
@@ -32,7 +32,6 @@ const { reconcileBusinessDatabase } = await import("../../src/core/db/reconcilia
 const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { getBusinessAccess } = await import("../../src/core/permissions/permissions");
 const { PermissionsProvider } = await import("../../src/components/permissions-provider");
-const { approvalsEnabled } = await import("../../src/modules/approvals/approvals-switch");
 const { TooltipProvider } = await import("../../src/components/ui/tooltip");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
@@ -46,8 +45,6 @@ const { saveDebitNote, voidDebitNote } = await import("../../src/modules/debit-n
 const credit = await import("../../src/modules/settlement/party-credit-service");
 const refunds = await import("../../src/modules/settlement/refund-service");
 const { getRefundFormData } = await import("../../src/modules/settlement/refund-form-data");
-const { saveApprovalRule } = await import("../../src/modules/approvals/approval-policy");
-const { approveDocumentRequest, listApprovalRequests, rejectDocumentRequest } = await import("../../src/modules/approvals/approval-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
 const { getProfitAndLoss } = await import("../../src/modules/reports/report-service");
@@ -57,7 +54,6 @@ const { saveBankAccount } = await import("../../src/modules/banking/bank-account
 const { importBankStatement } = await import("../../src/modules/banking/statement-service");
 const { applyBankRule, createBankRule } = await import("../../src/modules/banking/bank-rule-service");
 const { saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
-const { MoneyFormPage } = await import("../../src/modules/settlement/money-form-page");
 const { default: CustomerPage } = await import("../../src/app/b/[businessId]/customers/[customerId]/page");
 const { default: SupplierPage } = await import("../../src/app/b/[businessId]/suppliers/[supplierId]/page");
 
@@ -98,14 +94,14 @@ const books = {
       receipts.createReceipt(b, userId, { customerId: party, date: DAY, bankAccountId: main.ledger, amount, currencyCode: "AED", allocations: on.map(([invoiceId, share]) => ({ invoiceId, amount: share })), ...extra } as never).id,
     editPayment: (id: string, party: string, amount: string, on: [string, string][] = [], extra: object = {}) =>
       receipts.updateReceipt(b, u, id, { customerId: party, date: DAY, bankAccountId: main.ledger, amount, currencyCode: "AED", allocations: on.map(([invoiceId, share]) => ({ invoiceId, amount: share })), ...extra } as never),
-    postDraft: (id: string) => receipts.submitOrPostDraftReceipt(b, u, id),
+    postDraft: (id: string) => receipts.postDraftReceipt(b, u, id),
     voidPayment: (id: string) => receipts.voidReceipt(b, u, id),
     note: (party: string, source: string, amount: string, id?: string, extra: object = {}) =>
       idOf(saveCreditNote(b, u, { customerId: party, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: source, date: LATER, reason: "Returned", lines: [line(amount)], ...extra } as never, "post", id)),
     voidNote: (id: string) => voidCreditNote(b, u, id),
     aging: (asOf: string) => getReceivablesAging(b, u, asOf).tieOut.differenceMinor,
     fxType: "sales_credit_note_allocation",
-    paymentTable: "receipts",
+    paymentTable: "receipts" as const,
   },
   supplier: {
     party: (name: string) => idOf(createSupplier(b, u, { name: `${name} ${randomUUID().slice(0, 4)}` } as never)),
@@ -118,14 +114,14 @@ const books = {
       payments.createSupplierPayment(b, userId, { supplierId: party, date: DAY, bankAccountId: main.ledger, amount, currencyCode: "AED", allocations: on.map(([invoiceId, share]) => ({ invoiceId, amount: share })), ...extra } as never).id,
     editPayment: (id: string, party: string, amount: string, on: [string, string][] = [], extra: object = {}) =>
       payments.updateSupplierPayment(b, u, id, { supplierId: party, date: DAY, bankAccountId: main.ledger, amount, currencyCode: "AED", allocations: on.map(([invoiceId, share]) => ({ invoiceId, amount: share })), ...extra } as never),
-    postDraft: (id: string) => payments.submitOrPostDraftSupplierPayment(b, u, id),
+    postDraft: (id: string) => payments.postDraftSupplierPayment(b, u, id),
     voidPayment: (id: string) => payments.voidSupplierPayment(b, u, id),
     note: (party: string, source: string, amount: string, id?: string, extra: object = {}) =>
       idOf(saveDebitNote(b, u, { supplierId: party, purchaseInvoiceId: source, date: LATER, lines: [line(amount)], ...extra } as never, "post", id)),
     voidNote: (id: string) => voidDebitNote(b, u, id),
     aging: (asOf: string) => getPayablesAging(b, u, asOf).tieOut.differenceMinor,
     fxType: "debit_note_allocation",
-    paymentTable: "supplier_payments",
+    paymentTable: "supplier_payments" as const,
   },
 };
 type Share = [kind: "payment" | "note", sourceId: string, amount: string];
@@ -159,7 +155,7 @@ const asUser = <T>(userId: string, run: () => Promise<T>): Promise<T> => {
 };
 const html = (userId: string, node: ReactNode) => {
   const access = getBusinessAccess(b, userId)!;
-  const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", approvalsEnabled: approvalsEnabled(), requiresApproval: access.requiresApproval, children: createElement(TooltipProvider, null, node) };
+  const permissions: Parameters<typeof PermissionsProvider>[0] = { capabilities: access.capabilities, isAdministrator: access.membership.role === "administrator", children: createElement(TooltipProvider, null, node) };
   return renderNode(createElement(AppRouterContext.Provider, { value: {} as never },
     createElement(PathnameContext.Provider, { value: `/b/${b}` },
       createElement(SearchParamsContext.Provider, { value: new URLSearchParams() }, createElement(PermissionsProvider, permissions)))));
@@ -167,49 +163,40 @@ const html = (userId: string, node: ReactNode) => {
 
 // ---------------------------------------------------------------- 1. waiting money
 
-approvalTest("money that waits for approval is not posted onto an invoice that was voided or given to someone else meanwhile", async () => {
-  const maker = await member({ sales: ["view", "create", "edit"], purchases: ["view", "create", "edit"] }, { requiresApproval: true });
+test("a draft receipt or payment is not posted onto an invoice that was voided or given to someone else meanwhile", () => {
   for (const side of SIDES) {
     const s = books[side];
     for (const change of ["voided", "moved"] as const) {
       const [who, other] = [s.party("Waiting"), s.party("Other")];
       const target = s.invoice(who, "100.00");
-      const waiting = s.pays(who, "140.00", [[target, "100.00"]], {}, maker);
-      const request = () => listApprovalRequests(b, u, { status: "pending" }).find((row) => row.entityId === waiting)!;
+      const draft = asOldDraft(sqlite, s.paymentTable, s.pays(who, "140.00", [[target, "100.00"]]));
       if (change === "voided") s.voidInvoice(target); else s.editInvoice(target, other, "100.00");
 
       const noun = side === "customer" ? "receipt" : "payment";
-      const refusal = new RegExp(`INV-\\d+ ${change === "voided" ? "is cancelled now" : `belongs to another ${side} now`}\\. (Reject this ${noun}, then edit it and take the invoice off|Edit this ${noun} and take the invoice off)\\.`.replace("INV-", side === "customer" ? "INV-" : "PI-"));
-      const id = request().id;
-      assert.throws(() => approveDocumentRequest(b, u, id), refusal);
-      assert.equal(statusOf(s.paymentTable, waiting), "pending_approval");
+      const refusal = new RegExp(`${side === "customer" ? "INV-" : "PI-"}\\d+ ${change === "voided" ? "is cancelled now" : `belongs to another ${side} now`}\\. Edit this ${noun} and take the invoice off\\.`);
+      assert.throws(() => s.postDraft(draft), refusal);
+      assert.equal(statusOf(s.paymentTable, draft), "draft");
       sound();
 
-      // What the sentence says works: rejected it is a draft, which posts once the invoice is off it.
-      rejectDocumentRequest(b, u, id, "Voided");
-      assert.throws(() => s.postDraft(waiting), refusal);
-      s.editPayment(waiting, who, "140.00");
-      s.postDraft(waiting);
-      assert.deepEqual([statusOf(s.paymentTable, waiting), left(side, "payment", waiting)], ["posted", 14_000]);
+      // What the sentence says works: it posts once the invoice is off it.
+      s.editPayment(draft, who, "140.00");
+      s.postDraft(draft);
+      assert.deepEqual([statusOf(s.paymentTable, draft), left(side, "payment", draft)], ["posted", 14_000]);
       sound();
     }
   }
 });
 
-approvalTest("a draft that waits is checked when it is sent for approval too, and one whose invoice was paid meanwhile says which", async () => {
-  const maker = await member({ sales: ["view", "create", "edit"] }, { requiresApproval: true });
+test("a draft receipt whose invoice was paid meanwhile says which", () => {
   const s = books.customer;
   const who = s.party("Draft");
   const target = s.invoice(who, "100.00");
-  const waiting = s.pays(who, "100.00", [[target, "100.00"]], {}, maker);
-  const request = listApprovalRequests(b, u, { status: "pending" }).find((row) => row.entityId === waiting)!;
+  const draft = asOldDraft(sqlite, "receipts", s.pays(who, "100.00", [[target, "100.00"]]));
   const quick = s.pays(who, "30.00", [[target, "30.00"]]);
-  assert.throws(() => approveDocumentRequest(b, u, request.id), /INV-\d+ no longer has enough open balance for this receipt\. Reject this receipt, then edit it\./);
-  rejectDocumentRequest(b, u, request.id, "Paid");
-  assert.throws(() => receipts.submitOrPostDraftReceipt(b, maker, waiting), /no longer has enough open balance for this receipt\. Edit this receipt first\./);
+  assert.throws(() => s.postDraft(draft), /INV-\d+ no longer has enough open balance for this receipt\. Edit this receipt first\./);
   s.voidPayment(quick);
   s.voidInvoice(target);
-  assert.throws(() => receipts.submitOrPostDraftReceipt(b, maker, waiting), /is cancelled now\. Edit this receipt/);
+  assert.throws(() => s.postDraft(draft), /is cancelled now\. Edit this receipt/);
 });
 
 // ---------------------------------------------------------------- 2. a cancelled invoice stays settled
@@ -383,61 +370,31 @@ test("saving a foreign note again after its invoice opened books what it takes o
   }
 });
 
-// ---------------------------------------------------------------- 4. other money follows the approval rules
+// ---------------------------------------------------------------- 4. other money
 
-approvalTest("other money follows the approval rules: payments for money out, receipts for money in", async () => {
+test("other money: kept as a draft without the right to post, and a bank statement line is recorded by hand or by a rule", async () => {
   const other = (type: "money_in" | "money_out", amount: string, userId: string, intent: "draft" | "post" = "post", extra: object = {}, id?: string) =>
     saveBankTransaction(b, userId, {
       bankAccountId: main.id, date: DAY, type, description: "Other",
       lines: [{ accountId: type === "money_in" ? income : expense, taxCodeId: "tax-out-of-scope", description: "Other", amount }], ...extra,
     } as never, intent, id);
-  const maker = await member({ banking: all }, { requiresApproval: true });
+  const maker = await member({ banking: ["view", "create", "edit"] });
   const clerk = await member({ banking: all });
   for (const type of ["money_in", "money_out"] as const) {
-    assert.throws(() => other(type, "0.01", maker), /^Error: Ask an approver to post this\.$/);
+    assert.throws(() => other(type, "0.01", maker), /PERMISSION_DENIED/);
     const draft = other(type, "80.00", maker, "draft");
     assert.equal(statusOf("bank_transactions", draft), "draft");
-    assert.throws(() => other(type, "80.00", maker, "post", {}, draft), /Ask an approver to post this\./);
+    assert.throws(() => other(type, "80.00", maker, "post", {}, draft), /PERMISSION_DENIED/);
     other(type, "80.00", clerk, "post", {}, draft);
     assert.equal(statusOf("bank_transactions", draft), "posted");
   }
-
-  // By amount, each kind by its own rule, on the amount in the base currency.
-  const rule = (entityType: string, isEnabled: boolean) => saveApprovalRule(b, u, { entityType, isEnabled, thresholdMinor: 5_000, requireCheckerSeparation: true });
-  rule("supplier_payment", true);
-  assert.equal(statusOf("bank_transactions", other("money_out", "49.99", clerk)), "posted");
-  assert.throws(() => other("money_out", "50.00", clerk), /Ask an approver/);
-  other("money_in", "50.00", clerk);
-  other("money_out", "50.00", u);
-  const dollars = newBank("Review dollars", "USD");
-  assert.throws(() => other("money_out", "14.00", clerk, "post", { bankAccountId: dollars.id }), /Ask an approver/, "14 dollars are more than 50 dirhams");
-  rule("supplier_payment", false);
-  rule("receipt", true);
-  other("money_out", "50.00", clerk);
-  assert.throws(() => other("money_in", "50.00", clerk), /Ask an approver/);
-  rule("receipt", false);
   assert.throws(() => other("money_out", "1.00", clerk, "post", { statementLineId: randomUUID() }), /belongs to another bank account/);
 
-  // On a bank statement line the money has moved already: recording it needs nobody's approval, by hand or by a rule.
   importBankStatement(b, u, main.id, "review.csv", `Date,Description,Amount\n${DAY},Bank fee one,-500.00\n${DAY},Bank fee two,-600.00\n`, { date: "Date", description: "Description", amount: "Amount", dateFormat: "yyyy-mm-dd" } as never);
   const lineOf = (description: string) => pluck<string>("SELECT id FROM bank_statement_lines WHERE description = ?", description);
-  assert.equal(statusOf("bank_transactions", other("money_out", "500.00", maker, "post", { statementLineId: lineOf("Bank fee one") })), "posted");
+  assert.equal(statusOf("bank_transactions", other("money_out", "500.00", clerk, "post", { statementLineId: lineOf("Bank fee one") })), "posted");
   const ruleId = idOf(createBankRule(b, u, { name: "Fees", direction: "money_out", matchField: "description", matchType: "contains", matchText: "Bank fee", bankAccountId: main.id, targetAccountId: expense, targetTaxCodeId: "", autoDescription: "", isActive: true } as never));
-  assert.equal(statusOf("bank_transactions", applyBankRule(b, maker, ruleId, lineOf("Bank fee two")).transactionId), "posted");
-});
-
-approvalTest("whoever needs approval saves a draft: the form offers no Post and says who to ask", async () => {
-  const maker = await member({ banking: all }, { requiresApproval: true });
-  const paymentPage = (userId: string, query: Record<string, string> = {}) => asUser(userId, async () => html(userId, await MoneyFormPage({ list: "payments", params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ to: "other", ...query }) })));
-  const receiptPage = (userId: string) => asUser(userId, async () => html(userId, await MoneyFormPage({ list: "receipts", params: Promise.resolve({ businessId: b }), searchParams: Promise.resolve({ from: "other" }) })));
-  for (const page of [await paymentPage(maker), await receiptPage(maker)]) {
-    assert.ok(page.includes("Ask an approver to post this.") && page.includes("Save draft"));
-    assert.ok(!/Post (payment|receipt)/.test(page));
-  }
-  for (const page of [await paymentPage(u)]) assert.ok(/Post payment/.test(page) && !page.includes("Ask an approver"));
-  importBankStatement(b, u, main.id, "form.csv", `Date,Description,Amount\n${DAY},Form fee,-12.00\n`, { date: "Date", description: "Description", amount: "Amount", dateFormat: "yyyy-mm-dd" } as never);
-  const onLine = await paymentPage(maker, { bankAccountId: main.id, statementLineId: pluck<string>("SELECT id FROM bank_statement_lines WHERE description = 'Form fee'") });
-  assert.ok(onLine.includes("Post payment") && !onLine.includes("Ask an approver"));
+  assert.equal(statusOf("bank_transactions", applyBankRule(b, clerk, ruleId, lineOf("Bank fee two")).transactionId), "posted");
 });
 
 // ---------------------------------------------------------------- the pages of cancelled invoices and of notes

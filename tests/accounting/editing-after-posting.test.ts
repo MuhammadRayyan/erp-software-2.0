@@ -426,10 +426,10 @@ test("a finished VAT return: the VAT is claimed in the next one, with a word whe
   finishVat(day(-60), day(-31));
   const draft = idOf(bills.savePurchaseInvoice(b, u, purchase(s, "1000", { invoiceDate: day(-40), dueDate: today }) as never, "draft"));
   assert.throws(() => bills.postPurchaseInvoiceDoc(b, u, draft), /finalized/);
-  const question = asked(() => bills.postPurchaseInvoiceDoc(b, u, draft, "post", { answers: {} }));
+  const question = asked(() => bills.postPurchaseInvoiceDoc(b, u, draft, { answers: {} }));
   assert.equal(question?.book?.day, day(-30));
   assert.equal(question!.book!.advice, undefined);
-  bills.postPurchaseInvoiceDoc(b, u, draft, "post", { answers: { bookOn: day(-30) } });
+  bills.postPurchaseInvoiceDoc(b, u, draft, { answers: { bookOn: day(-30) } });
   assert.equal(pluck("SELECT SUM(recoverable_vat_minor) FROM tax_entries WHERE source_id = ? AND tax_date = ?", draft, day(-30)), 5_000);
   // Without VAT the return doesn't mind.
   assert.equal(asked(() => bill(purchase(s, "10", { invoiceDate: day(-40), lines: priced([{ unitPrice: "10" }], { expenseAccountId: EXPENSE, taxCodeId: "tax-out-of-scope" }) }), undefined, {})), null);

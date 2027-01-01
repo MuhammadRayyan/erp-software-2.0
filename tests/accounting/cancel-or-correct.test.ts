@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import test, { afterEach } from "node:test";
-import { approvalTest } from "../support/approvals";
 
 // "Refund or cancel" on sales and purchase invoices: which way is offered and
 // why, what the dialog says will happen, and that afterwards the money, the
@@ -255,24 +254,21 @@ test("what changed meanwhile, or fails half way, changes nothing", () => {
   assert.deepEqual([statusOf(billId), pluck("SELECT COUNT(*) FROM supplier_payment_allocations WHERE payment_id = ?", paymentId), pluck("SELECT COUNT(*) FROM journal_entries")], ["posted", 1, before]);
 });
 
-approvalTest("rights and approval: nobody cancels alone what they could not have posted alone", async () => {
-  const member = async (name: string, sales: string[], requiresApproval = false) =>
-    (await createAndAddBusinessUser(b, u, { name, email: `${name}@cancel.test`, password: "password123", role: "standard", capabilities: { sales, purchases: sales }, requiresApproval } as never)).userId;
-  const [viewer, voider, poster, bound] = [await member("viewer", ["view"]), await member("voider", ["view", "delete"]), await member("poster", ["view", "create", "edit", "post"]), await member("bound", ["view", "create", "edit", "post", "delete"], true)];
+test("rights: who may not cancel can credit, and who may not post does neither", async () => {
+  const member = async (name: string, sales: string[]) =>
+    (await createAndAddBusinessUser(b, u, { name, email: `${name}@cancel.test`, password: "password123", role: "standard", capabilities: { sales, purchases: sales } } as never)).userId;
+  const [viewer, voider, poster] = [await member("viewer", ["view"]), await member("voider", ["view", "delete"]), await member("poster", ["view", "create", "edit", "post"])];
   const id = invoice();
   assert.deepEqual(offered("sales", id, voider), ["cancel:void", "cancel:note blocked", "copy:void blocked", "copy:note blocked"]);
   assert.ok(plan("sales", id, voider).question, "still asked: a void is wrong when the customer has it");
   assert.deepEqual(offered("sales", id, poster), ["cancel:note", "copy:note"]);
   assert.match(outcome("sales", id, "cancel", "note", poster)!.lines[0], /because you don't have the right to cancel it\.$/);
-  assert.equal(outcome("sales", id, "cancel", "note", bound)!.blocked, "Ask an approver to cancel this invoice.");
   assert.deepEqual(plan("sales", id, viewer).outcomes.map((entry) => entry.blocked), ["You don't have the right to post credit notes. Ask someone who does.", "You don't have the right to post credit notes. Ask someone who does."]);
   for (const way of ["void", "note"] as const) assert.throws(() => run("sales", id, "cancel", way, "x", viewer), /PERMISSION_DENIED/);
-  assert.throws(() => run("sales", id, "cancel", "note", "x", bound), /Ask an approver to cancel this invoice/);
   assert.equal(statusOf(id), "posted");
 
   const billId = bill();
   assert.deepEqual(plan("purchases", billId, poster).outcomes.map((entry) => entry.blocked), ["You don't have the right to cancel purchase invoices. Ask someone who does."], "a debit note is no way round it");
-  closed([billId], () => assert.equal(outcome("purchases", billId, "cancel", "note", bound)!.blocked, "Ask an approver to cancel this purchase invoice."));
   run("sales", id, "cancel", "note", "Not needed", poster);
 });
 
@@ -357,7 +353,7 @@ test("a corrected bill: same supplier number, order, receipts, fields and files;
   assert.ok(existsSync(path.join(paths.attachments, scanPath)));
 });
 
-approvalTest("settled by credit alone: nobody says money was received; receipts and payments waiting for approval are named", async () => {
+test("settled by credit alone: nobody says money was received", async () => {
   const other = invoice();
   receipt(other, "105.00");
   const credited = creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: other, date: today, taxDate: today, currencyCode: "AED", lines: priced([{ ...work, unitPrice: "50" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
@@ -366,20 +362,6 @@ approvalTest("settled by credit alone: nobody says money was received; receipts 
   assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full AED 105.00 is issued. ${nr(id)} can't be cancelled, because receipts or credit are applied to it.`]);
   assert.equal(outcome("sales", id, "cancel", "note")!.freedMinor, 5_250);
 
-  const bound = (await createAndAddBusinessUser(b, u, { name: "Cashier", email: "cashier@cancel.test", password: "password123", role: "standard", capabilities: { sales: ["view", "create", "edit", "post"], purchases: ["view", "create", "edit", "post"] }, requiresApproval: true } as never)).userId;
-  const waits = (invoiceId: string, amount: string) => createReceipt(b, bound, { customerId, date: today, bankAccountId: BANK, amount, allocations: [{ invoiceId, amount }] } as never).id;
-  const number = (receiptId: string) => pluck<string>("SELECT receipt_number FROM receipts WHERE id = ?", receiptId);
-  const open = invoice();
-  const first = waits(open, "5.00");
-  assert.equal(pluck("SELECT document_status FROM receipts WHERE id = ?", first), "pending_approval");
-  const line = `Receipt ${number(first)} is waiting for approval and can't be posted until ${nr(open)} is taken off it.`;
-  for (const [choice, way] of [["cancel", "void"], ["cancel", "note"], ["copy", "void"], ["copy", "note"]] as const) assert.equal(outcome("sales", open, choice, way)!.lines[1], line);
-  const second = waits(open, "6.00");
-  assert.equal(outcome("sales", open, "cancel", "void")!.lines[1], `Receipts ${number(first)} and ${number(second)} are waiting for approval and can't be posted until ${nr(open)} is taken off them.`);
-
-  const billId = bill();
-  const paymentId = createSupplierPayment(b, bound, { supplierId, date: today, bankAccountId: BANK, amount: "5.00", allocations: [{ invoiceId: billId, amount: "5.00" }] } as never).id;
-  assert.deepEqual(outcome("purchases", billId, "cancel", "void")!.lines.slice(1), [`Payment ${pluck("SELECT payment_number FROM supplier_payments WHERE id = ?", paymentId)} is waiting for approval and can't be posted until ${nr(billId)} is taken off it.`]);
 });
 
 test("a delivery note or goods receipt on a cancelled invoice says how to invoice the goods again", () => {
