@@ -1,12 +1,6 @@
 {
   "everyPage": { "queries": 150, "moreQueriesWhenLarge": 25, "kb": 460, "ms": 700 },
   "pages": {
-    "/sales/receipts/new": { "kb": 1800, "why": "sends every open invoice; should load the chosen customer's" },
-    "/sales/receipts/:id/edit": { "kb": 1800, "why": "as /sales/receipts/new" },
-    "/sales/credit-notes/new": { "kb": 1800, "why": "sends every invoice that can still be credited" },
-    "/purchases/payments/new": { "kb": 700, "why": "sends every open bill" },
-    "/purchases/debit-notes/new": { "kb": 700, "why": "sends every bill that can still be debited" },
-    "/sales/delivery-notes/new": { "kb": 1000, "why": "sends every invoice a delivery note can be linked to" },
     "/reports/cash-flow-forecast": { "kb": 3000, "why": "sends every open invoice and bill for its Money in and Money out tabs" },
     "/reports/sales-by-customer": { "kb": 900, "why": "one row per customer, not paged" },
     "/accounting/find-and-recode": { "kb": 850, "why": "sends every line it found" }

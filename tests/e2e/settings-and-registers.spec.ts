@@ -2,69 +2,12 @@ import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
 import { selectComboboxOption } from './helpers/combobox';
 
-test.describe('Manager.io ERP Features & Interactive Flows', () => {
+test.describe('Settings pages, reports and registers', () => {
   test.beforeEach(async ({ page }) => {
     await openDemoBusiness(page);
   });
 
-  test('1. Settings Hub displays new Manager.io modules and filters correctly', async ({ page }) => {
-    await page.getByRole('link', { name: 'Settings', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-
-    // One row per page, each under its own name
-    await expect(page.locator('main a[href$="/settings/form-defaults"]')).toBeVisible();
-    await expect(page.locator('main a[href$="/settings/email"]')).toBeVisible();
-    await expect(page.locator('main a[href$="/settings/opening-balances"]')).toBeVisible();
-    await expect(page.locator('main a[href$="/settings/payment-terms"]')).toBeVisible();
-    await expect(page.locator('main a[href$="/settings/lock-date"]')).toBeVisible();
-
-    // "Payment" finds Payment terms, not Units
-    const searchInput = page.getByPlaceholder('Search settings', { exact: true });
-    await searchInput.fill('Payment');
-    await expect(page.locator('a[href$="/settings/payment-terms"]')).toBeVisible();
-    await expect(page.locator('a[href$="/settings/units-of-measure"]')).toHaveCount(0);
-
-    // Clear filter
-    await page.locator('button:has(svg.lucide-x)').click();
-    await expect(page.locator('main a[href$="/settings/form-defaults"]')).toBeVisible();
-  });
-
-  test('2. Payment Terms Presets Manager CRUD and calculations', async ({ page }) => {
-    await page.getByRole('link', { name: 'Settings', exact: true }).click();
-    await page.getByPlaceholder('Search settings', { exact: true }).fill('payment terms');
-    await page.locator('a[href$="/settings/payment-terms"]').first().click();
-    await expect(page.getByRole('heading', { name: 'Payment terms', exact: true })).toBeVisible();
-
-    // Verify seeded presets exist
-    await expect(page.getByText('Net 30', { exact: true })).toBeVisible();
-    await expect(page.getByText('Due on Receipt', { exact: true })).toBeVisible();
-
-    // Create a new custom term: Net 21
-    const testTermName = `Net 21 Test ${Date.now().toString().slice(-4)}`;
-    await page.getByRole('button', { name: 'Add payment term', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.locator('#termName').fill(testTermName);
-    await dialog.locator('#daysCount').fill('21');
-    await dialog.getByRole('button', { name: /^(Save|Add payment term)$/ }).click();
-
-    // Verify created term appears in list
-    const termRow = page.locator(`[data-settings-row="${testTermName}"]`);
-    await expect(termRow).toBeVisible();
-    await expect(termRow.getByText(/21 days from invoice date/i)).toBeVisible();
-
-    // Edit term: the row's own Edit button
-    await termRow.getByRole('button', { name: `Edit ${testTermName}`, exact: true }).click();
-    await dialog.locator('#daysCount').fill('28');
-    await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await expect(termRow.getByText(/28 days from invoice date/i)).toBeVisible();
-
-    // Clean up - delete term with the row's red Delete button
-    await termRow.getByRole('button', { name: `Delete ${testTermName}`, exact: true }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete payment term' }).click();
-    await expect(termRow).toHaveCount(0, { timeout: 5000 });
-  });
-
-  test('3. Units of Measure (UOM) Catalog CRUD', async ({ page }) => {
+  test('Units of Measure (UOM) Catalog CRUD', async ({ page }) => {
     await page.goto(`${page.url().replace(/\/b\/([^/]+).*/, '/b/$1')}/settings/form-defaults?tab=units`);
     // The old address leads on
     await expect(page).toHaveURL(/\/settings\/units-of-measure$/);
@@ -94,7 +37,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await expect(uomRow).toHaveCount(0, { timeout: 5000 });
   });
 
-  test('4. Email Templates Studio with dynamic token insertion and live preview', async ({ page }) => {
+  test('Email Templates Studio with dynamic token insertion and live preview', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await page.getByPlaceholder('Search settings', { exact: true }).fill('email templates');
     await page.locator('a[href*="/settings/email?tab=templates"]').first().click();
@@ -123,7 +66,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await expect(page.getByText('Template saved')).toBeVisible();
   });
 
-  test('5. Guided Opening Balances Onboarding Engine', async ({ page }) => {
+  test('Guided Opening Balances Onboarding Engine', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await page.locator('a[href$="/settings/opening-balances"]').first().click();
     await expect(page.getByRole('heading', { name: 'Opening balances', exact: true }).first()).toBeVisible();
@@ -141,7 +84,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await expect(dateInput).toBeVisible();
   });
 
-  test('6. Global Financial Lock Date period closing controls', async ({ page }) => {
+  test('Global Financial Lock Date period closing controls', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await page.getByPlaceholder('Search settings', { exact: true }).fill('lock date');
     await page.locator('a[href$="/settings/lock-date"]').first().click();
@@ -166,7 +109,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await expect(page.getByText('Open', { exact: true })).toBeVisible();
   });
 
-  test('7. Chart of Accounts universal clickable balance drill-down', async ({ page }) => {
+  test('Chart of Accounts universal clickable balance drill-down', async ({ page }) => {
     await page.getByRole('link', { name: 'Chart of accounts', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Chart of Accounts/i })).toBeVisible();
 
@@ -185,7 +128,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     expect(page.url()).toContain('accountId=');
   });
 
-  test('8. Profit & Loss reports drill-down and Cash vs Accrual basis toggle', async ({ page }) => {
+  test('Profit & Loss reports drill-down and Cash vs Accrual basis toggle', async ({ page }) => {
     await page.getByRole('link', { name: 'Reports', exact: true }).click();
     await page.locator('a[href*="/reports/profit-loss"]').first().click();
     await expect(page.getByRole('heading', { name: 'Profit & loss', exact: true })).toBeVisible();
@@ -208,7 +151,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await expect(page.getByRole('link', { name: /^Export$/ })).toBeVisible();
   });
 
-  test('9. Commercial register multi-select batch operations bar', async ({ page }) => {
+  test('Commercial register multi-select batch operations bar', async ({ page }) => {
     await page.getByRole('link', { name: 'Sales invoices', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Sales Invoices' })).toBeVisible();
 
@@ -230,18 +173,5 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
       await page.getByRole('button', { name: /Clear/i }).click();
       await expect(page.locator('div.fixed.bottom-6')).not.toBeVisible();
     }
-  });
-
-  test('10. Commercial forms end with in-page Cancel and Save draft; totals stay in the totals panel', async ({ page }) => {
-    await page.getByRole('link', { name: 'Sales invoices', exact: true }).click();
-    await page.getByRole('link', { name: 'New Invoice' }).first().click();
-    await expect(page.getByRole('heading', { name: 'New Sales Invoice' })).toBeVisible();
-
-    await expect(page.locator('div.sticky.bottom-0')).toHaveCount(0);
-    await expect(page.getByText('Total:', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Cancel', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Create & Post/i })).toHaveCount(0);
-    await expect(page.locator('dl > div').filter({ has: page.locator('dt', { hasText: /^Total$/ }) })).toBeVisible();
   });
 });

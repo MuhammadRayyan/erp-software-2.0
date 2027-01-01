@@ -6,7 +6,7 @@ import { saveDraftThen } from "./helpers/document-actions";
 import { documentPaper, documentPaperFrame } from "./helpers/paper";
 import { convertTo } from './helpers/convert';
 
-test.describe('Top-Down Visual and Architecture Flow Verification', () => {
+test.describe('Documents as they print, from quote to invoice', () => {
   let businessId = '';
 
   test.beforeEach(async ({ page }) => {
@@ -19,7 +19,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     }
   });
 
-  test('1. Visual Paper Document View: Sales Invoice, Zoom, Print CSS, Tabs & PDF Download', async ({ page }) => {
+  test('Visual Paper Document View: Sales Invoice, Zoom, Print CSS, Tabs & PDF Download', async ({ page }) => {
     test.setTimeout(60000);
     // Navigate to Sales Invoices
     await page.goto(`/b/${businessId}/sales/invoices`);
@@ -104,7 +104,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     expect(pdfBody.length).toBeGreaterThan(1000); // Valid PDF binary
   });
 
-  test('2. Customer Form Validation: inline field feedback on submit, cleared live on correction', async ({ page }) => {
+  test('Customer Form Validation: inline field feedback on submit, cleared live on correction', async ({ page }) => {
     test.setTimeout(45000);
     await page.goto(`/b/${businessId}/customers/new`);
     await expect(page.getByRole('heading', { name: 'New Customer' })).toBeVisible();
@@ -130,7 +130,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await page.screenshot({ path: 'test-results/visual/04-customer-email-validation-resolved.png' });
   });
 
-  test('3. Top-Down Sales Architecture Flow & Calculation Math: Quote -> Order -> Invoice -> Paper Canvas', async ({ page }) => {
+  test('Top-Down Sales Architecture Flow & Calculation Math: Quote -> Order -> Invoice -> Paper Canvas', async ({ page }) => {
     test.setTimeout(120000);
     const ts = Date.now();
     const customerName = `Flow Customer ${ts}`;
@@ -216,7 +216,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await page.screenshot({ path: 'test-results/visual/07-invoice-flow-paper.png', fullPage: true });
   });
 
-  test('4. Visual Paper Document View across all modules: Customer Receipt, Purchase Bill, Purchase Order, Debit Note, Supplier Payment', async ({ page }) => {
+  test('Visual Paper Document View across all modules: Customer Receipt, Purchase Bill, Purchase Order, Debit Note, Supplier Payment', async ({ page }) => {
     test.setTimeout(90000);
 
     // 1. Customer Receipts

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { saveDraftThen } from "./helpers/document-actions";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 
 // Cancel a posted invoice, credit a part of it and give the money back, and
@@ -129,8 +130,7 @@ test.describe("Cancel, credit note and refund", () => {
     await page.getByRole("combobox", { name: "Reason" }).click();
     await page.getByRole("option").first().click();
     await shot(page, "goods-back");
-    await page.getByRole("button", { name: /^Post credit note|^Issue credit note/ }).click();
-    await page.waitForURL(/\/sales\/credit-notes\/[0-9a-f-]{36}/);
+    await saveDraftThen(page, "Post credit note");
     await expect(page.getByText(/525\.00/).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Refund", exact: true })).toBeVisible();
   });
