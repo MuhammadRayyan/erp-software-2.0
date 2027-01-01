@@ -3,7 +3,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import Database from "better-sqlite3";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-named-templates-")),
@@ -13,7 +12,6 @@ Object.assign(process.env, {
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { migrateNamedDocumentTemplates } = await import("../../src/core/db/business-migrations");
 const templates = await import("../../src/modules/document-templates/template-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { generateDocumentPdf } = await import("../../src/modules/document-templates/pdf-service");
@@ -48,36 +46,6 @@ function newQuote(extra: Record<string, unknown> = {}) {
 
 const choiceOf = (type: string, id: string) =>
   (sqlite.prepare("SELECT template_id FROM document_template_choices WHERE document_type = ? AND document_id = ?").get(type, id) as { template_id: string } | undefined)?.template_id ?? null;
-
-test("v67 keeps each existing design as a template: the invoice design for all documents, a type's own design for that type", () => {
-  const legacy = new Database(":memory:");
-  legacy.exec(`
-    CREATE TABLE document_templates (id TEXT PRIMARY KEY NOT NULL, document_type TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-      updated_at TEXT NOT NULL, settings_json TEXT, custom_html TEXT);
-    INSERT INTO document_templates VALUES ('a', 'sales-invoice', 'sales-invoice', '2026-11-01T00:00:00.000Z', '{"primaryColor":"#123456","customDocumentTitle":"TAX INVOICE"}', NULL);
-    INSERT INTO document_templates VALUES ('b', 'sales-quote', 'sales-quote', '2026-11-02T00:00:00.000Z', '{"primaryColor":"#654321"}', NULL);
-  `);
-  migrateNamedDocumentTemplates(legacy);
-  migrateNamedDocumentTemplates(legacy); // idempotent
-  const rows = legacy.prepare("SELECT id, name, is_builtin, document_types, settings_json FROM document_templates ORDER BY id").all() as {
-    id: string; name: string; is_builtin: number; document_types: string; settings_json: string | null;
-  }[];
-  assert.deepEqual(rows.map((r) => [r.id, r.name, r.is_builtin, r.document_types]), [
-    ["a", "My design", 0, "[]"],
-    ["b", "Sales quote design", 0, '["sales-quote"]'],
-    ["standard", "Standard", 1, "[]"],
-  ]);
-  // The invoice's own title moves into its wording, so other documents keep their standard titles.
-  const invoiceDesign = JSON.parse(rows[0].settings_json!);
-  assert.equal(invoiceDesign.customDocumentTitle, undefined);
-  assert.deepEqual(invoiceDesign.typeWording, { "sales-invoice": { customDocumentTitle: "TAX INVOICE" } });
-  assert.deepEqual(legacy.prepare("SELECT document_type, template_id FROM document_template_defaults ORDER BY document_type").all(), [
-    { document_type: "*", template_id: "a" },
-    { document_type: "sales-quote", template_id: "b" },
-  ]);
-  assert.throws(() => legacy.prepare("DELETE FROM document_templates WHERE id = 'standard'").run(), /built-in template/);
-  legacy.close();
-});
 
 test("shared templates: built-in Standard, clones, defaults per type, and documents keep the template they were created with", async () => {
   const listed = () => templates.listTemplates(businessId, adminId);

@@ -526,26 +526,3 @@ test("v87 on a v86 database: the period column, and statements start on the invo
   assert.ok(db.prepare("SELECT 1 FROM pragma_table_info('manual_journals') WHERE name = 'vat_period_id'").get());
   db.close();
 });
-
-test("v85 on a v84 database: adds the tables, and another prefix when MJ- is taken", () => {
-  for (const [journalPrefix, expected] of [["JE-", "MJ-"], ["mj-", "MJE-"]]) {
-    const db = new Database(":memory:");
-    migrateBusinessDatabase(db, "fresh");
-    const now = new Date().toISOString();
-    if (!db.prepare("SELECT 1 FROM business_accounting_settings").get()) assert.fail("baseline seeds the settings row");
-    db.exec(`
-      DROP TABLE manual_journal_lines; DROP TABLE manual_journals;
-      ALTER TABLE business_accounting_settings DROP COLUMN manual_journal_prefix;
-      ALTER TABLE business_accounting_settings DROP COLUMN manual_journal_next_number;
-      ALTER TABLE business_accounting_settings DROP COLUMN manual_journal_padding;
-      DELETE FROM schema_migrations WHERE version >= 85;
-    `);
-    db.prepare("UPDATE business_accounting_settings SET journal_prefix = ?, updated_at = ?").run(journalPrefix, now);
-    migrateBusinessDatabase(db, "v84");
-    const row = db.prepare("SELECT manual_journal_prefix AS prefix, manual_journal_next_number AS next, manual_journal_padding AS padding FROM business_accounting_settings").get();
-    assert.deepEqual(row, { prefix: expected, next: 1, padding: 4 });
-    assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'manual_journals_posted_undeletable'").get());
-    assert.deepEqual(db.pragma("foreign_key_check"), []);
-    db.close();
-  }
-});

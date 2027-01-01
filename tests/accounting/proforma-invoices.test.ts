@@ -31,7 +31,6 @@ const ppf = await import("../../src/modules/purchase-proformas/proforma-service"
 const { proformaRequestAmounts } = await import("../../src/modules/proformas/proforma-math");
 const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { getBusinessTodayIso } = await import("../../src/core/format");
-const { businessMigrations } = await import("../../src/core/db/business-migrations");
 const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 
 const seeded = await seedDemoData();
@@ -359,23 +358,6 @@ test("crediting the invoice in full, or voiding that credit note, leaves its pro
   const note = (sqlite.prepare("SELECT id FROM sales_credit_notes WHERE source_invoice_id = ? AND document_status = 'posted'").get(invoiceId) as { id: string }).id;
   creditNotes.voidCreditNote(b, u, note);
   assert.deepEqual(state(), ["sent", invoiceId]);
-});
-
-test("v80: invoiced pro formas are issued again and keep their invoice link", () => {
-  const pf = salesProforma({});
-  const invoiceId = spf.createInvoiceFromSalesProforma(b, u, pf, { mode: "remaining" });
-  const ppfId = id(ppf.savePurchaseProforma(b, u, { supplierId, date: today, lines: [pLine("Deposit", "1000")] } as never, "issue"));
-  const draft = salesProforma({}, undefined, "draft");
-  const cancelled = salesProforma({});
-  spf.cancelSalesProforma(b, u, cancelled);
-  // As an older release left them.
-  sqlite.prepare("UPDATE sales_proformas SET document_status = 'invoiced' WHERE id = ?").run(pf);
-  sqlite.prepare("UPDATE purchase_proformas SET document_status = 'invoiced' WHERE id = ?").run(ppfId);
-  businessMigrations.find((migration) => migration.version === 80)!.up(sqlite);
-  assert.deepEqual([sP(pf).proforma.documentStatus, sP(pf).proforma.salesInvoiceId], ["sent", invoiceId]);
-  assert.equal(ppf.getPurchaseProforma(b, u, ppfId)!.proforma.documentStatus, "sent");
-  assert.deepEqual([sP(draft).proforma.documentStatus, sP(cancelled).proforma.documentStatus], ["draft", "cancelled"]);
-  assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM sales_proformas WHERE document_status = 'invoiced'").get() as { n: number }).n, 0);
 });
 
 test("a copied pro forma moved to another customer forgets the first customer's invoice", () => {

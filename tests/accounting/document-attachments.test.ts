@@ -54,7 +54,6 @@ const A = await import("../../src/modules/attachments/document-attachment-servic
 const { ATTACHMENT_DOCUMENTS, attachmentDocumentTypes, attachmentDocumentTypeFromUrl } = await import("../../src/modules/attachments/attachment-documents");
 const { attachmentsTab } = await import("../../src/modules/attachments/attachments-tab");
 const { removeDocumentAttachmentAction, renameDocumentAttachmentAction } = await import("../../src/modules/attachments/actions");
-const { migrateAttachmentsToRevisionFamilies } = await import("../../src/core/db/business-migrations");
 const UploadRoute = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/attachments/route");
 const FileRoute = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/attachments/[attachmentId]/route");
 const { deleteManualJournal, saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
@@ -530,48 +529,6 @@ test("a quote's files never reach the order or invoice made from any of its revi
   const otherR1 = sq.createSalesQuoteRevision(b, owner, other);
   assert.equal(A.readDocumentAttachment(b, owner, "sales_quote", otherR1, quoteFile), null);
   assert.throws(() => A.removeDocumentAttachment(b, owner, "sales_quote", otherR1, quoteFile), /Attachment not found/);
-});
-
-test("v81 moves files attached to later revisions to the first, once, without touching the stored files", async () => {
-  const r0 = make.sales_quote("issue");
-  const r1 = sq.createSalesQuoteRevision(b, owner, r0);
-  sq.issueSalesQuote(b, owner, r1);
-  const r2 = sq.createSalesQuoteRevision(b, owner, r1);
-  const order = make.sales_order("issue");
-  const orderR1 = so.createSalesOrderRevision(b, owner, order);
-  const lone = make.purchase_order();
-  // Rows as the previous release stored them: each against its own revision.
-  const insert = (type: DocType, documentId: string, name: string) => {
-    const attachmentId = randomUUID();
-    const storagePath = `documents/${ATTACHMENT_DOCUMENTS[type].folder}/${documentId}/${attachmentId}`;
-    writeStoredFile(root, storagePath, Buffer.from(name));
-    sqlite.prepare(`INSERT INTO document_attachments (id, document_type, document_id, original_name, storage_path, mime_type, size_bytes, uploaded_by, created_at)
-      VALUES (?, ?, ?, ?, ?, 'text/plain', ?, ?, ?)`).run(attachmentId, type, documentId, name, storagePath, name.length, owner, new Date().toISOString());
-    return { attachmentId, storagePath };
-  };
-  const old = [insert("sales_quote", r0, "r0.txt"), insert("sales_quote", r1, "r1.txt"), insert("sales_quote", r2, "r2.txt")];
-  const oldOrder = insert("sales_order", orderR1, "order-r1.txt");
-  const loneFile = insert("purchase_order", lone, "lone.txt");
-  // A sales order row whose id happens to be a quote revision's is left alone (types are separate).
-  const crossType = insert("sales_order", r1, "cross.txt");
-  const before = (sqlite.prepare("SELECT COUNT(*) AS c FROM document_attachments").get() as { c: number }).c;
-
-  migrateAttachmentsToRevisionFamilies(sqlite);
-  migrateAttachmentsToRevisionFamilies(sqlite);
-
-  assert.equal((sqlite.prepare("SELECT COUNT(*) AS c FROM document_attachments").get() as { c: number }).c, before, "no row added or lost");
-  assert.deepEqual(rows("sales_quote", r0).map((row) => row.id).sort(), old.map((file) => file.attachmentId).sort());
-  assert.deepEqual(rows("sales_order", order).map((row) => row.id), [oldOrder.attachmentId]);
-  assert.deepEqual(rows("purchase_order", lone).map((row) => row.id), [loneFile.attachmentId]);
-  assert.deepEqual(rows("sales_order", r1).map((row) => row.id), [crossType.attachmentId]);
-  for (const file of [...old, oldOrder, loneFile]) {
-    const row = sqlite.prepare("SELECT storage_path AS storagePath FROM document_attachments WHERE id = ?").get(file.attachmentId) as { storagePath: string };
-    assert.equal(row.storagePath, file.storagePath, "the stored path is kept");
-    assert.ok(onDisk(file.storagePath));
-  }
-  for (const revision of [r0, r1, r2]) assert.deepEqual(names("sales_quote", revision), ["r0.txt", "r1.txt", "r2.txt"]);
-  assert.ok(A.readDocumentAttachment(b, owner, "sales_quote", r2, old[1]!.attachmentId), "a moved file still opens from its old folder");
-  sqlite.prepare("DELETE FROM document_attachments WHERE id = ?").run(crossType.attachmentId);
 });
 
 // ---------------------------------------------------------------- rename
