@@ -43,9 +43,8 @@ test.describe("Overview financial summary", () => {
       ? await rowAmount(profitLoss, "Total cost of sales")
       : 0;
     expect(netProfit).toBe(income - costOfSales - expenses);
-    // All time: this year's profit and that of earlier years, when there is any.
-    const earlier = await balanceSheet.getByRole("link", { name: /^Profit of earlier years/ }).count() ? await rowAmount(balanceSheet, "Profit of earlier years") : 0;
-    expect(await rowAmount(balanceSheet, "Profit this year") + earlier).toBe(netProfit);
+    // Both open on this year.
+    expect(await rowAmount(balanceSheet, "Profit this year")).toBe(netProfit);
 
     // With no end date the figures run to today, and so does every report they open.
     await expect(balanceSheet.getByRole("link", { name: /^Accounts Receivable/ }))
@@ -67,7 +66,7 @@ test.describe("Overview financial summary", () => {
     await expect(page).toHaveURL(/from=2026-01-01/);
     await expect(page).toHaveURL(/to=2026-01-31/);
     await expect(page.getByText("As of 31 Jan 2026", { exact: true })).toBeVisible();
-    await expect(page.getByText("1 Jan 2026 – 31 Jan 2026", { exact: true })).toBeVisible();
+    await expect(page.locator("span", { hasText: /^1 Jan 2026 – 31 Jan 2026$/ }).last()).toBeVisible();
     const profitLoss = page.locator("section", { has: page.getByRole("heading", { name: "Profit & loss", exact: true }) });
     await expect(profitLoss.getByRole("link", { name: /^Net profit \(loss\)/ }))
       .toHaveAttribute("href", `/b/${businessId}/reports/profit-loss?dateFrom=2026-01-01&dateTo=2026-01-31`);

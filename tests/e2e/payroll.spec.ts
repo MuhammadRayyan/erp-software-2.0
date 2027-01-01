@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { selectComboboxOption } from "./helpers/combobox";
 import { openDemoBusiness } from "./helpers/session";
 
@@ -20,6 +20,13 @@ async function payrollBusiness() {
   saveBankAccount(id, admin, { name: "Payroll bank", currencyCode: "AED", isActive: true } as never);
   saveEmployee(id, admin, { name: "Cash Worker", payMethod: "cash", joiningDate: "2025-01-01", payItems: [{ itemId: "item-basic-salary", amountMinor: 150_000 }] } as never);
   return id;
+}
+
+/** In an open month picker, which starts at the year of its value or of today. */
+async function pickMonth(page: Page, label: string) {
+  const month = page.getByRole("button", { name: label, exact: true });
+  for (let step = 0; step < 5 && !(await month.isVisible()); step += 1) await page.getByRole("button", { name: "Year before", exact: true }).click();
+  await month.click();
 }
 
 test("a month of payroll: employee, advance, payslips, payment and WPS file", async ({ page }) => {
@@ -52,7 +59,7 @@ test("a month of payroll: employee, advance, payslips, payment and WPS file", as
   await page.locator("#monthly").fill("100");
   await page.getByRole("checkbox", { name: "Start in another month", exact: true }).check();
   await page.locator("#deductFrom").click();
-  await page.getByRole("button", { name: "October 2026", exact: true }).click();
+  await pickMonth(page, "October 2026");
   await expect(page.getByText("5 months, October 2026 to February 2027.")).toBeVisible();
   await page.getByRole("button", { name: "Give advance", exact: true }).click();
   await expect(page).toHaveURL(/\/payroll\/advances\/[a-f0-9-]{36}/);
@@ -126,7 +133,7 @@ test("a raise from a month already posted pays the difference with the next pays
   await page.getByRole("button", { name: "Change salary", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.locator("#salary-from").click();
-  await page.getByRole("button", { name: "October 2026", exact: true }).click();
+  await pickMonth(page, "October 2026");
   await dialog.getByLabel(/^Basic salary, new amount$/i).fill("1700");
   await expect(dialog.getByText("Pay the difference of AED 200.00 for October 2026 with the next payslip")).toBeVisible();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();

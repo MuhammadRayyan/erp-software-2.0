@@ -124,7 +124,8 @@ test("Without a second location no stock screen names one; a new item takes open
     await expect(page.locator("#date")).toBeVisible();
     await expect(page.locator("#locationId"), path).toHaveCount(0);
   }
-  for (const report of ["stock-on-hand", "inventory-movement"]) {
+  // The demo's movements may be of last year, and the report opens on this one.
+  for (const report of ["stock-on-hand", "inventory-movement?dateFrom=2026-01-01"]) {
     await page.goto(`/b/${businessId}/reports/${report}`);
     await expect(page.locator("table.data-table")).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Location", exact: true }), report).toHaveCount(0);
