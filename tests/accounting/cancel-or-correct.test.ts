@@ -149,7 +149,7 @@ test("sales, paid in part: credit note only, the money becomes customer credit a
   const receiptId = receipt(id, "40.00");
   assert.equal(plan("sales", id).question, null, "one way only, so nothing is asked");
   const full = `AED ${(total / 100).toFixed(2)}`;
-  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full ${full} is issued, because receipts or credit are applied to it.`]);
+  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full ${full} is issued, because receipts or credit are applied to it.`, "AED 40.00 is unused afterwards: refund it, or use it on another invoice."]);
   assert.equal(outcome("sales", id, "cancel", "note")!.freedMinor, 4_000);
   assert.equal(outcome("sales", id, "copy", "note")!.lines.at(-1), "The AED 40.00 already paid moves to it when you post it.");
 
@@ -280,7 +280,7 @@ test("a paid bill is voided: its payments, and credit from another bill, come of
   const paymentId = payment(id, "60.00");
   applyPartyCredit(b, u, "supplier", { sourceKind: "note", sourceId: debitId, documentId: id, amount: "21.00" });
   assert.equal(plan("purchases", id).question, null);
-  assert.deepEqual(outcome("purchases", id, "cancel", "void")!.lines, [`${nr(id)} is cancelled. It stays in the list and no longer counts.`]);
+  assert.deepEqual(outcome("purchases", id, "cancel", "void")!.lines, [`${nr(id)} is cancelled. It stays in the list and no longer counts.`, "AED 81.00 is unused afterwards: refund it, or use it on another purchase invoice."]);
   assert.equal(outcome("purchases", id, "cancel", "void")!.freedMinor, 8_100);
   const vat = vatInput();
   run("purchases", id, "cancel", "void", "Sent twice");
@@ -359,7 +359,7 @@ test("settled by credit alone: nobody says money was received", async () => {
   const credited = creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: other, date: today, taxDate: today, currencyCode: "AED", lines: priced([{ ...work, unitPrice: "50" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
   const id = invoice();
   applyPartyCredit(b, u, "customer", { sourceKind: "note", sourceId: credited, documentId: id, amount: "52.50" });
-  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full AED 105.00 is issued, because receipts or credit are applied to it.`]);
+  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full AED 105.00 is issued, because receipts or credit are applied to it.`, "AED 52.50 is unused afterwards: refund it, or use it on another invoice."]);
   assert.equal(outcome("sales", id, "cancel", "note")!.freedMinor, 5_250);
 
 });

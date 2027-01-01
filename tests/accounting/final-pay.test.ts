@@ -579,7 +579,7 @@ test("the leaving date decides who works here: lists, totals and pickers, while 
   assert.throws(() => recordLastWorkingDay(b, u, [people.stays], "2026-02-30"), /last working day/);
   // Taken back while nothing is settled; afterwards only as a new employment.
   activateEmployees(b, u, [people.inside, people.off]);
-  assert.deepEqual([names().includes("Inside"), names().includes("Off"), getEmployee(b, u, people.inside)!.leavingDate], [true, true, null]);
+  assert.deepEqual([names().includes("Inside"), names().includes("Off"), getEmployee(b, u, people.inside)!.leavingDate], [true, true, day < today ? null : today], "on the 1st his last day is today, which stays");
   assert.equal(getEmployee(b, u, people.soon)!.leavingDate, tomorrow);
   activateEmployees(b, u, [people.soon]);
   assert.equal(getEmployee(b, u, people.soon)!.leavingDate, tomorrow, "a date still to come stays");

@@ -138,7 +138,7 @@ test("after an invoice, receipt, bill and expense the summary matches the ledger
     lines: [{ accountId: operatingExpenses, taxCodeId: "tax-out-of-scope", description: "Charges", amount: "50.00" }],
   }, "post");
 
-  const all = getOverviewSummary(businessId, userId, {});
+  const all = getOverviewSummary(businessId, userId, { to: "2026-12-31" });
   assert.equal(amountOf(all.assets, bankLedger), 550_00);
   assert.equal(amountOf(all.assets, settings.ar), 450_00);
   assert.equal(amountOf(all.assets, settings.input_vat), 15_00);

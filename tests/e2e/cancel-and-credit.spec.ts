@@ -32,6 +32,7 @@ async function services() {
   const supplierId = idOf(createSupplier(businessId, admin, { name: `Cancel Supplier ${stamp}`, defaultCurrencyCode: "AED" } as never));
   return {
     base: `/b/${businessId}`,
+    customerName: `Cancel Customer ${stamp}`,
     invoice: () => createInvoice(businessId, admin, { customerId, invoiceDate: date, taxDate: date, dueDate: date, lines: [{ description: "AC maintenance", quantity: "1", unitPrice: "1000.00", salesAccountId: sales, taxCodeId: "tax-uae-vat-5" }] } as never, "post"),
     receipt: (invoiceId: string) => createReceipt(businessId, admin, { customerId, date, bankAccountId: bank, amount: "1050.00", allocations: [{ invoiceId, amount: "1050.00" }] }),
     bill: () => idOf(savePurchaseInvoice(businessId, admin, { supplierId, supplierInvoiceNumber: `B-${stamp}`, invoiceDate: date, dueDate: date, lines: [{ description: "Cables", quantity: "1", unitPrice: "500.00", expenseAccountId: expense, taxCodeId: "tax-uae-vat-5" }] } as never, "post")),
@@ -141,10 +142,13 @@ test.describe("Cancel, credit note and refund", () => {
     s.payment(id);
     await page.goto(`${s.base}/purchases/invoices/${id}`);
     const dialog = await openDialog(page);
+    await expect(dialog).toContainText("525.00 is unused afterwards");
     await shot(page, "cancel-paid-bill");
     await dialog.getByRole("button", { name: "Cancel invoice" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
+    // Its payment opens, with the money that is unused now.
+    await page.waitForURL(/\/purchases\/payments\/[0-9a-f-]{36}/);
+    await expect(page.getByRole("button", { name: "Refund", exact: true })).toBeVisible();
   });
 
   test("delivery notes are added to an invoice together and taken off again", async ({ page }) => {
@@ -199,5 +203,30 @@ test.describe("Cancel, credit note and refund", () => {
     await page.goto(`${s.base}/sales/invoices/${id}?composeEmail=1`);
     await expect(page.getByText(`${number} is cancelled with a credit note. Email the credit note instead.`)).toBeVisible();
     await expect(page).not.toHaveURL(/composeEmail/);
+  });
+
+  test("an amount typed while the invoices are on their way still pays the oldest one, and a failed read can be tried again", async ({ page }) => {
+    const s = await services();
+    s.invoice();
+    await page.goto(`${s.base}/sales/receipts/new`);
+    let refuse = true;
+    await page.route("**/sales/receipts/new**", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      if (refuse) return route.abort();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    const customer = page.getByLabel(/^Customer\*?$/);
+    await customer.click();
+    await page.locator("[cmdk-input]:visible").fill(s.customerName);
+    await page.locator("[cmdk-item]:visible", { hasText: s.customerName }).first().click();
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Post receipt" })).toBeDisabled();
+    refuse = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.getByLabel(/^Amount received/).fill("500.00");
+    await expect(page.getByLabel(/^For this invoice: /).first()).toHaveValue("500.00");
+    await expect(page.getByLabel(/^Amount received/)).toHaveValue("500.00");
+    await expect(page.getByRole("button", { name: "Post receipt" })).toBeEnabled();
   });
 });

@@ -39,6 +39,7 @@ import type { TermsSectionOption } from "@/modules/document-sections/terms-optio
 import { saveDeliveryNoteAction } from "./delivery-note-actions";
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
 import { stockDocumentLinksAction } from "./stock-document-link-actions";
+import { NotRead } from "@/components/documents/not-read";
 import { usePartyDocuments } from "@/hooks/use-party-documents";
 import { saveGoodsReceiptAction } from "./goods-receipt-actions";
 import { goodsReceiptInputSchema, type GoodsReceiptInput } from "./goods-receipt-input";
@@ -239,7 +240,7 @@ export function StockDocumentForm({
             clearLabel={`No ${label.toLowerCase()}`}
             placeholder={`Choose a ${label.toLowerCase()}…`}
             searchPlaceholder={`Search ${label.toLowerCase()}s…`}
-            emptyText={theirs.isReading ? "Loading…" : theirs.error ?? undefined}
+            emptyText={theirs.isReading ? "Loading…" : partyId ? undefined : `Not found. Choose the ${party.noun} to see older ones.`}
           />
         )}
       />
@@ -277,6 +278,7 @@ export function StockDocumentForm({
               )}
             />
             <FieldError name={party.field} message={partyError} />
+            <NotRead error={theirs.error} retry={theirs.retry} />
           </div>
           <Held when={holds(held, "dates")}>
             <div className="space-y-1.5">

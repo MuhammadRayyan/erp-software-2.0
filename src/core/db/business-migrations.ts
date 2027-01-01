@@ -25,7 +25,7 @@ function olderThanBaseline(version: number) {
   return () => {
     throw new Error(
       `This business database is at schema version ${version - 1}, older than the v${SQUASHED_THROUGH} baseline this release starts from. ` +
-        "Restore a backup made by a newer release.",
+        "Open it with the release of 28 December 2026 first, or restore a newer backup.",
     );
   };
 }

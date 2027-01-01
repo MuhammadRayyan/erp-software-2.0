@@ -13,6 +13,7 @@ import { startNoteFromInvoiceAction } from "@/modules/documents/note-start-actio
 import type { NoteFormStart } from "@/modules/documents/note-start-service";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch, type Control, type FieldErrors, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
+import { NotRead } from "@/components/documents/not-read";
 import { usePartyDocuments } from "@/hooks/use-party-documents";
 import { useSaveForm } from "@/hooks/use-save-form";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
@@ -439,6 +440,7 @@ export function NoteDocumentForm({
                 )}
               />
               <FieldError name={partyField} message={partyError?.message as string | undefined} />
+              <NotRead error={theirs.error} retry={theirs.retry} />
             </div>
           </Held>
 
@@ -479,7 +481,7 @@ export function NoteDocumentForm({
                     clearLabel={config.invoice.clearLabel}
                     placeholder={config.invoice.placeholder}
                     searchPlaceholder={config.invoice.searchPlaceholder}
-                    emptyText={!partyId ? config.invoice.noPartyText : theirs.isReading ? "Loading…" : theirs.error ?? config.invoice.emptyText}
+                    emptyText={!partyId ? config.invoice.noPartyText : theirs.isReading ? "Loading…" : config.invoice.emptyText}
                   />
                 )}
               />

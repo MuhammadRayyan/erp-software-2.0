@@ -32,7 +32,7 @@ export async function getCancelPlanAction(businessId: string, side: InvoiceSide,
   }
 }
 
-/** Does it. `href`: the corrected copy, or the note when money is unused on it: there it is used or refunded. */
+/** Does it. `href`: the corrected copy, or where the money that is unused now is used or refunded: the note, or the payment of a purchase invoice that was taken out. */
 export async function cancelInvoiceAction(businessId: string, side: InvoiceSide, invoiceId: string, input: unknown): Promise<{ done?: string; href?: string; error?: string; links?: DocumentLink[] }> {
   try {
     sideSchema.parse(side);
@@ -48,7 +48,13 @@ export async function cancelInvoiceAction(businessId: string, side: InvoiceSide,
     const first = note ? `${note.number} issued` : way === "void" ? pages.voided : "";
     if (copyId) return { done: `${first && `${first}. `}Correct the copy and post it.`, href: `${businessPath(businessId, pages.invoices)}/${copyId}/edit` };
     if (note && note.unallocatedMinor > 0) return { done: `${first}. ${formatMinor(sqlite, note.unallocatedMinor, note.currencyCode)} is unused: use or refund it here`, href: `${businessPath(businessId, pages.notes)}/${noteId}` };
-    return { done: freed.some((row) => row.amountMinor > 0) ? `${first}. What was paid stays unused` : first };
+    const paid = freed.filter((row) => row.amountMinor > 0);
+    if (!paid.length) return { done: first };
+    // On the payment itself it is used or refunded; of several, on the supplier's page.
+    const [only] = paid;
+    const state = getCreditState(sqlite, pages.party, only.kind, only.sourceId)!;
+    const amount = formatMinor(sqlite, paid.reduce((sum, row) => sum + row.amountMinor, 0), state.currencyCode);
+    return { done: `${first}. ${amount} is unused: use or refund it here`, href: businessPath(businessId, paid.length > 1 ? `suppliers/${state.partyId}` : `${only.kind === "payment" ? "purchases/payments" : pages.notes}/${only.sourceId}`) };
   } catch (error) {
     return { error: actionErrorMessage(error, "This could not be saved."), links: errorLinks(error) };
   }

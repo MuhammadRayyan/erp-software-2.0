@@ -38,7 +38,8 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
     if (!step || !offersOf(kind, status).includes(name)) return false;
     if (name === "edit") return mayEdit(status, module, id);
     if (name === "pay") return canRecordPayment;
-    if (name === "cancelInvoice") return may("delete", module) || may("post", module);
+    // Posting alone is enough for the credit note of a sales invoice; a purchase invoice is taken out.
+    if (name === "cancelInvoice") return may("delete", module) || (kind === "sales-invoice" && may("post", module));
     if (name === "email" && !emailOn) return false;
     return may(step.permission, step.module ?? module, id);
   }

@@ -29,6 +29,7 @@ import { FormError } from "@/components/form-error";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { cn } from "@/lib/cn";
 import type { DocumentExtras, DocumentFormExtras } from "@/modules/documents/document-extras-input";
+import { NotRead } from "@/components/documents/not-read";
 import { usePartyDocuments } from "@/hooks/use-party-documents";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import { convertToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -512,27 +513,34 @@ export function SettlementAllocationForm({
     setValue("counterpartyId", newId, { shouldValidate: true, shouldDirty: true });
     setValue("allocations", {}, { shouldDirty: true });
     if (!readDocuments) return startWith(newId, documents);
+    startWhenRead(newId);
+  }
+
+  function startWhenRead(newId: string) {
     theirs.of(newId).then((rows) => { if (form.getValues("counterpartyId") === newId) startWith(newId, rows); }, () => undefined);
   }
 
-  /** The currency and the rows of the party that was chosen. */
+  /** The currency and the rows of the party that was chosen. What was typed or chosen while they were read counts, so it is asked of the form. */
   function startWith(newId: string, documents: SettlementOpenDocument[]) {
+    const now = form.getValues();
+    const currencyCode = now.currencyCode || currency;
+    const ownCurrency = accountCurrency(now.bankAccountId);
     const openForCounterparty = documents.filter((doc) => doc.counterpartyId === newId);
     // Their documents may be in another currency than the one chosen now.
-    const targetCode = editing?.posted || accountCurrency(selectedBankAccountId) || openForCounterparty.some((doc) => doc.currencyCode === currencyCode)
+    const targetCode = editing?.posted || ownCurrency || openForCounterparty.some((doc) => doc.currencyCode === currencyCode)
       ? currencyCode
       : openForCounterparty[0]?.currencyCode ?? (currencies.some((entry) => entry.code === currencyCode && entry.offered !== false) ? currencyCode : currency);
     rowsByHand.current = false;
-    const amount = carryLine(targetCode);
+    const amount = carryLine(targetCode, { currencyCode, ownCurrency, amount: now.amount ?? "", bankAmount: now.bankAmount ?? "" });
     if (amountByHand.current) spread(amount, documentsOf(documents, newId, targetCode));
     else setValue("amount", "", { shouldDirty: true });
     if (targetCode !== currencyCode) switchCurrency(targetCode);
   }
 
   /** The amount in the currency it changes to. A bank line in dirhams stays what arrived: the euros are those of the invoices. */
-  function carryLine(code: string) {
-    if (!fromLine || code === currencyCode || accountCurrency(selectedBankAccountId)) return watchedAmount;
-    const [amount, arrived] = currencyCode === currency ? ["", watchedAmount] : [bankAmount, ""];
+  function carryLine(code: string, now = { currencyCode, ownCurrency: accountCurrency(selectedBankAccountId), amount: watchedAmount, bankAmount }) {
+    if (!fromLine || code === now.currencyCode || now.ownCurrency) return now.amount;
+    const [amount, arrived] = now.currencyCode === currency ? ["", now.amount] : [now.bankAmount, ""];
     amountByHand.current = Boolean(amount);
     setValue("amount", amount, { shouldDirty: true });
     setValue("bankAmount", arrived, { shouldDirty: true });
@@ -543,7 +551,7 @@ export function SettlementAllocationForm({
     if (!fromLine) setValue("bankAmount", "");
     setValue("currencyCode", code, { shouldDirty: true });
     setValue("exchangeRateToBase", code === currency ? "1" : "");
-    setValue("exchangeRateDate", code === currency ? settlementDate : "");
+    setValue("exchangeRateDate", code === currency ? form.getValues("date") : "");
     setValue("exchangeRateSource", code === currency ? "Base" : "");
   }
 
@@ -692,6 +700,7 @@ export function SettlementAllocationForm({
               )}
             />
             <FieldError name="counterpartyId" message={errors.counterpartyId?.message} />
+            <NotRead error={theirs.error} retry={() => { theirs.retry(); startWhenRead(counterpartyId); }} />
           </div>
 
           <div className="space-y-1.5">
@@ -821,8 +830,8 @@ export function SettlementAllocationForm({
           <div className="mt-4 rounded-md border border-dashed border-border bg-surface-muted/30 p-6 text-center text-sm text-muted-foreground">
             {copy.chooseCounterpartyHint}
           </div>
-        ) : theirs.isReading || theirs.error ? (
-          <p role="status" className={cn("mt-4 text-sm", theirs.error ? "text-danger" : "text-muted-foreground")}>{theirs.error ?? "Loading…"}</p>
+        ) : theirs.error ? null : theirs.isReading ? (
+          <p role="status" className="mt-4 text-sm text-muted-foreground">Loading…</p>
         ) : nothingOwed ? null : refund && filteredDocuments.length === 0 ? (
           <Callout tone="warning" icon={Coins} className="mt-4">
             {refund.noCredit(counterpartyName, currencyCode)}

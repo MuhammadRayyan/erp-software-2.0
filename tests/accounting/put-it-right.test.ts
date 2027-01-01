@@ -177,7 +177,7 @@ test("a paid invoice of which a part was credited: the rest becomes credit, and 
   const id = invoice([{ description: "Work", unitPrice: "1000" }]);
   receipt(id, "1050.00");
   const first = credit(id, [{ description: "Work", unitPrice: "100" }]);
-  assert.deepEqual(outcome("sales", id).lines, [`A credit note for the rest, AED 945.00, is issued. Credit note ${nr(first)} for AED 105.00 stays.`]);
+  assert.deepEqual(outcome("sales", id).lines, [`A credit note for the rest, AED 945.00, is issued. Credit note ${nr(first)} for AED 105.00 stays.`, "AED 945.00 is unused afterwards: refund it, or use it on another invoice."]);
   assert.equal(outcome("sales", id).freedMinor, 94_500);
   const { noteId } = run("sales", id, "note");
   const refund = createCustomerRefund(b, u, { customerId, date: today, bankAccountId: BANK, sourceKind: "note", sourceId: noteId!, amount: "600.00" } as never);

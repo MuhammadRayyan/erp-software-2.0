@@ -7,7 +7,7 @@ import { actionErrorMessage } from "@/lib/action-result";
  * The documents a form offers for the chosen customer or supplier. The page
  * brings those of the one it starts with (`start`); another one's are read when
  * chosen, so a business with thousands of open invoices never sends them all.
- * `of`: the same, to wait for. While they are on their way `rows` is still
+ * `of`: the same, to wait for; `retry` after an `error`, shown with `NotRead`. While they are on their way `rows` is still
  * `start`'s, so the form filters by party as it always did.
  */
 export function usePartyDocuments<Rows>(partyId: string, start: { partyId: string; rows: Rows }, read?: (partyId: string) => Promise<{ rows?: Rows; error?: string }>) {
@@ -31,9 +31,8 @@ export function usePartyDocuments<Rows>(partyId: string, start: { partyId: strin
     });
     running.current.set(id, reading);
     reading.catch((cause) => {
-      // Chosen again, it is tried again.
       running.current.delete(id);
-      setFailed({ partyId: id, message: `${actionErrorMessage(cause, "The documents could not be read.")} Choose the name again.` });
+      setFailed({ partyId: id, message: actionErrorMessage(cause, "The documents could not be read.") });
     });
     return reading;
   }, []);
@@ -41,5 +40,9 @@ export function usePartyDocuments<Rows>(partyId: string, start: { partyId: strin
   // Also when a draft that was put back brought the party, not a click.
   useEffect(() => { of(partyId).catch(() => undefined); }, [of, partyId]);
   const error = failed && failed.partyId === partyId ? failed.message : null;
-  return useMemo(() => ({ rows: known ?? start.rows, isReading: known === undefined && !error, error, of }), [known, start.rows, error, of]);
+  const retry = useCallback(() => {
+    setFailed(null);
+    of(partyId).catch(() => undefined);
+  }, [of, partyId]);
+  return useMemo(() => ({ rows: known ?? start.rows, isReading: known === undefined && !error, error, of, retry }), [known, start.rows, error, of, retry]);
 }

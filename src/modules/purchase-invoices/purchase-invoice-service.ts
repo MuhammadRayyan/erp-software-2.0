@@ -28,7 +28,7 @@ import { assertInvoiceEditable, invoiceEditLock } from "@/modules/documents/engi
 import { invoiceLineProjects, moveNotesWithInvoice } from "@/modules/documents/engine/note-project";
 import { assertEditBillsOnce, assertKnowsJob, invoiceJob, purchaseInvoiceLinks } from "@/modules/documents/engine/job-documents";
 import { PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { cancelledWithNotes, notFullyCredited, PURCHASE_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
+import { cancelledWithNotes, notFullyCredited, PURCHASE_ORDER_SIDE, withCorrectedCopy } from "@/modules/documents/engine/order-invoicing";
 import { assertNoteNotNeeded, assertNotesStillFit, listInvoiceNotes, notesCancelling, notesOnInvoice, noteVoidBlock, PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { linkProformaToInvoice, PURCHASE_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
@@ -232,7 +232,7 @@ export type PurchaseInvoiceListFilters = {
  * rows for the requested page; `total` is the filtered count across matching rows.
  */
 export type PaginatedPurchaseInvoices = {
-  rows: (ReturnType<typeof listPurchaseInvoices>[number] & { cancelledWithNote: boolean })[];
+  rows: (ReturnType<typeof listPurchaseInvoices>[number] & { cancelledWithNote: boolean; hasCopy: boolean })[];
   total: number;
   summary: InvoiceListSummary;
   /** 1-indexed page number actually returned (clamped to the last valid page). */
@@ -384,7 +384,8 @@ export function listPurchaseInvoicesPaginated(
   const offset = (effectivePage - 1) * pageSize;
   const rows = listPurchaseInvoices(businessId, userId, { ...filters, take: pageSize, skip: offset });
   const cancelled = cancelledWithNotes(sqlite, PURCHASE_ORDER_SIDE, rows.map((row) => row.id));
-  return { rows: rows.map((row) => ({ ...row, cancelledWithNote: cancelled.has(row.id) })), total: filteredTotal, summary, page: effectivePage, pageSize, totalPages: maxPage };
+  const copied = withCorrectedCopy(sqlite, PURCHASE_ORDER_SIDE, [...cancelled]);
+  return { rows: rows.map((row) => ({ ...row, cancelledWithNote: cancelled.has(row.id), hasCopy: copied.has(row.id) })), total: filteredTotal, summary, page: effectivePage, pageSize, totalPages: maxPage };
 }
 
 /** List purchase invoices, optionally filtered (one supplier, status, dates, a page). */

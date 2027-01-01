@@ -70,6 +70,8 @@ export type InvoiceListRow = {
   paymentStatus: string | null;
   /** Cancelled in full with credit (debit) notes: its page offers no Edit, Email or note either. */
   cancelledWithNote?: boolean;
+  /** Its corrected copy is made already. */
+  hasCopy?: boolean;
   customValues?: Record<string, string>;
 };
 
@@ -465,7 +467,7 @@ export function InvoiceListTable({
     <DocumentRowMenus<InvoiceListRow & { status: string }>
       businessId={businessId}
       kind={config.pdfKind}
-      without={(inv) => [...(inv.balanceMinor > 0 ? [] : ["pay" as const]), ...(isEditLocked?.(inv) ? ["edit" as const] : []), ...(inv.cancelledWithNote ? ["edit" as const, "email" as const, "credit" as const, "cancelInvoice" as const] : ["correctedCopy" as const])]}
+      without={(inv) => [...(inv.balanceMinor > 0 ? [] : ["pay" as const]), ...(isEditLocked?.(inv) ? ["edit" as const] : []), ...(inv.cancelledWithNote ? ["edit" as const, "email" as const, "credit" as const, "cancelInvoice" as const, ...(inv.hasCopy ? ["correctedCopy" as const] : [])] : ["correctedCopy" as const])]}
       onPay={(inv) => setPaymentTarget({ businessId, documentId: inv.id })}
       onCancel={(inv) => setCancelTarget({ id: inv.id, number: inv.number })}
     >

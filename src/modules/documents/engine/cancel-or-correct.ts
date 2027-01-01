@@ -344,7 +344,7 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
       : deliverySentence(side, deliveries, `comes off it and can be invoiced again.`, `come off it and can be invoiced again.`);
     return {
       choice, way,
-      lines: [first, ...closedLines(way), ...goods, ...(choice === "copy" ? [opens, ...goesToCopy(creditMinor[way])] : [])],
+      lines: [first, ...(choice === "cancel" && creditMinor[way] > 0 ? [`${money(creditMinor[way])} is unused afterwards: refund it, or use it on ${s.another}.`] : []), ...closedLines(way), ...goods, ...(choice === "copy" ? [opens, ...goesToCopy(creditMinor[way])] : [])],
       blocked: null,
       freedMinor: Math.max(0, creditMinor[way]),
       ...(choice === "cancel" ? { day: cancelDay(sqlite, side, invoice, way) } : {}),

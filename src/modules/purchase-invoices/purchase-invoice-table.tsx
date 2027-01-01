@@ -27,6 +27,7 @@ type Row = {
   document_status: PurchaseInvoiceStatus;
   paymentStatus: PurchasePaymentStatus | null;
   cancelledWithNote?: boolean;
+  hasCopy?: boolean;
   purchase_order_id?: string | null;
   order_number?: string | null;
   projectIds: string[];

@@ -18,7 +18,7 @@ import { linkProformaToInvoice, SALES_PROFORMA_SIDE, unlinkProformasOfInvoice } 
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { returnChequesOfCopy } from "@/modules/banking/invoice-cheques";
 import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
-import { cancelledWithNotes, notFullyCredited, releaseSalesQuoteIfUnused, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
+import { cancelledWithNotes, notFullyCredited, releaseSalesQuoteIfUnused, SALES_ORDER_SIDE, withCorrectedCopy } from "@/modules/documents/engine/order-invoicing";
 import { assertCanBeInvoiced, assertDeliveriesKeepParty, assertDeliveriesOfOrder, deliveryVoidBlock, holdDeliveryLines, listInvoiceDeliveries, logDeliveries, moveDeliveriesToOrder, putOnInvoice, releaseDeliveries, returnDeliveries, suppliedOnInvoice, type Delivery } from "@/modules/documents/engine/invoice-deliveries";
 import { keptRecords, type KeptFrom } from "@/modules/documents/engine/kept-records";
 import { buyerOnSave, logBuyerDetails } from "@/modules/documents/engine/buyer-details";
@@ -182,7 +182,7 @@ export type InvoiceListFilters = {
  * and `summary` holds database-wide aggregates over all matching rows.
  */
 export type PaginatedInvoices = {
-  rows: (ReturnType<typeof listInvoiceRows>[number] & { cancelledWithNote: boolean })[];
+  rows: (ReturnType<typeof listInvoiceRows>[number] & { cancelledWithNote: boolean; hasCopy: boolean })[];
   total: number;
   summary: InvoiceListSummary;
   /** 1-indexed page number actually returned (clamped to the last valid page). */
@@ -335,7 +335,8 @@ export function listInvoicesPaginated(
   const offset = (effectivePage - 1) * pageSize;
   const rows = listInvoiceRows(businessId, userId, undefined, { ...filters, take: pageSize, skip: offset });
   const cancelled = cancelledWithNotes(sqlite, SALES_ORDER_SIDE, rows.map((row) => row.id));
-  return { rows: rows.map((row) => ({ ...row, cancelledWithNote: cancelled.has(row.id) })), total: filteredTotal, summary, page: effectivePage, pageSize, totalPages: maxPage };
+  const copied = withCorrectedCopy(sqlite, SALES_ORDER_SIDE, [...cancelled]);
+  return { rows: rows.map((row) => ({ ...row, cancelledWithNote: cancelled.has(row.id), hasCopy: copied.has(row.id) })), total: filteredTotal, summary, page: effectivePage, pageSize, totalPages: maxPage };
 }
 
 function listInvoiceRows(

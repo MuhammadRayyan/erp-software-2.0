@@ -126,6 +126,11 @@ export function notFullyCredited(side: OrderSide) {
         (SELECT SUM(n.total_minor) FROM ${side.notes} n WHERE n.${side.noteInvoice} = si.id AND n.document_status = 'posted'), 0))`;
 }
 
+/** Which of these invoices have a corrected copy that counts: one question for a page of a list. */
+export function withCorrectedCopy(sqlite: Sqlite, side: OrderSide, ids: readonly string[]): Set<string> {
+  return new Set(sqlite.prepare(`SELECT DISTINCT r.${side.replaces} FROM ${side.invoices} r WHERE r.${side.replaces} IN (SELECT value FROM json_each(?)) AND r.document_status <> 'void'`).pluck().all(JSON.stringify(ids)) as string[]);
+}
+
 /** Which of these invoices posted notes cancel in full: one question for a page of a list. */
 export function cancelledWithNotes(sqlite: Sqlite, side: OrderSide, ids: readonly string[]): Set<string> {
   return new Set(sqlite.prepare(`SELECT si.id FROM ${side.invoices} si WHERE si.id IN (SELECT value FROM json_each(?)) AND NOT ${notFullyCredited(side)}`).pluck().all(JSON.stringify(ids)) as string[]);
