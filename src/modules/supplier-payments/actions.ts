@@ -1,5 +1,8 @@
 "use server";
 
+import { requirePermission } from "@/core/permissions/require-module";
+import { actionErrorMessage } from "@/lib/action-result";
+import { getOpenBillOptions } from "./supplier-payment-form-data";
 import { supplierPaymentInputSchema } from "./supplier-payment-input";
 import { createSupplierPayment, updateSupplierPayment, submitOrPostDraftSupplierPayment, deleteDraftSupplierPayment } from "./supplier-payment-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
@@ -56,4 +59,14 @@ export async function deleteDraftSupplierPaymentAction(businessId: string, payme
 
 export async function batchDeleteDraftSupplierPaymentsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {
   return batchSettlementDocumentAction(PAYMENTS, businessId, ids, ["approvals"], (userId, id) => deleteDraftSupplierPayment(businessId, userId, id));
+}
+
+/** Open purchase invoices of a supplier, for the form when another one is chosen. */
+export async function openBillsAction(businessId: string, partyId: string): Promise<{ invoices?: ReturnType<typeof getOpenBillOptions>; error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "purchases", "view");
+    return { invoices: getOpenBillOptions(businessId, user.id, String(partyId)) };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The purchase invoices could not be read.") };
+  }
 }

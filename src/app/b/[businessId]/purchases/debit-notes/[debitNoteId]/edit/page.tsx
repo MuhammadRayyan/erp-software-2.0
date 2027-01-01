@@ -1,5 +1,4 @@
 import { shownNumber } from "@/lib/document-name";
-import { ownPurchaseNumber, purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { PageHeader } from "@/components/page-header";
@@ -17,9 +16,8 @@ import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getPurchaseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
-import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
-import { listDebitableBillAmounts } from "@/modules/debit-notes/debit-note-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
+import { getDebitableBills } from "@/modules/debit-notes/debitable-bills";
 import { DebitNoteForm } from "@/modules/debit-notes/debit-note-form";
 import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
@@ -62,9 +60,6 @@ export default async function EditDebitNotePage({
     (code) => code.vatCategory && ["purchases", "both"].includes(code.direction),
   );
   const projects = listProjectOptions(businessId, user.id, [record.note.projectId, ...record.lines.map((line) => line.projectId)]);
-  const allInvoices = listPurchaseInvoices(businessId, user.id);
-  const debitable = listDebitableBillAmounts(businessId, user.id, debitNoteId);
-  const eligibleInvoices = allInvoices.filter((inv) => inv.document_status === "posted");
   const currencySettings = getCurrencySettings(businessId, user.id);
   const documentMinorUnit =
     currencySettings.currencies.find((entry) => entry.code === record.note.currencyCode)?.minor_unit ?? 2;
@@ -88,18 +83,7 @@ export default async function EditDebitNotePage({
         noteId={debitNoteId}
         documentStatus={record.note.documentStatus}
         suppliers={suppliers}
-        invoices={eligibleInvoices.map((inv) => ({
-          id: inv.id,
-          invoiceNumber: purchaseDocumentName({ supplierInvoiceNumber: inv.supplier_invoice_number, internalNumber: inv.internal_number }),
-          otherNumber: ownPurchaseNumber({ supplierInvoiceNumber: inv.supplier_invoice_number, internalNumber: inv.internal_number }),
-          supplierId: inv.supplier_id,
-          balanceMinor: debitable.get(inv.id) ?? 0,
-          currencyCode: inv.currency_code,
-          minorUnit: inv.currency_minor_unit ?? 2,
-          exchangeRateToBase: String(inv.exchange_rate_to_base ?? "1"),
-          exchangeRateDate: inv.exchange_rate_date ?? "",
-          exchangeRateSource: inv.exchange_rate_source ?? "Base",
-        }))}
+        invoices={getDebitableBills(businessId, user.id, record.note.supplierId, { id: debitNoteId, invoiceId: record.note.purchaseInvoiceId ?? undefined })}
         expenseAccounts={expenseAccounts}
         taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}

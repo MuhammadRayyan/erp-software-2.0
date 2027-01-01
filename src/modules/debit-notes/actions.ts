@@ -1,5 +1,6 @@
 "use server";
 
+import { getDebitableBills } from "./debitable-bills";
 import { errorLinks, type DocumentLink } from "@/lib/document-links";
 import { openSaved } from "@/lib/open-saved";
 import { documentNotice } from "@/lib/saved-notice";
@@ -88,4 +89,14 @@ export async function postDraftDebitNoteAction(businessId: string, noteId: strin
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId]);
   return {};
+}
+
+/** Invoices of a supplier that can be debited, for the form when another one is chosen. */
+export async function debitableBillsAction(businessId: string, partyId: string, noteId?: string): Promise<{ invoices?: ReturnType<typeof getDebitableBills>; error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "purchases", "view");
+    return { invoices: getDebitableBills(businessId, user.id, String(partyId), { id: noteId }) };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The purchase invoices could not be read.") };
+  }
 }

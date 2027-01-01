@@ -30,6 +30,7 @@ import { useActionPermission, useSubmitsForApproval } from "@/components/permiss
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { cn } from "@/lib/cn";
 import type { DocumentExtras, DocumentFormExtras } from "@/modules/documents/document-extras-input";
+import { usePartyDocuments } from "@/hooks/use-party-documents";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import { convertToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import {
@@ -228,7 +229,12 @@ export interface SettlementAllocationFormProps {
   businessId: string;
   currency: string;
   counterparties: SettlementOption[];
+  /** With `readDocuments` only those of the party it starts with. */
   documents: SettlementOpenDocument[];
+  /** Reads another one's when it is chosen. */
+  readDocuments?: (partyId: string) => Promise<{ rows?: SettlementOpenDocument[]; error?: string }>;
+  /** With `readDocuments`: the inactive ones that still have something open, who can be chosen too. */
+  owing?: readonly string[];
   bankAccounts: SettlementOption[];
   /** Of money out: what is in each cash box (`cashInHand`). */
   cash?: Record<string, number>;
@@ -320,7 +326,9 @@ export function SettlementAllocationForm({
   businessId,
   currency,
   counterparties,
-  documents,
+  documents: startDocuments,
+  readDocuments,
+  owing,
   bankAccounts,
   cash,
   currencies,
@@ -367,6 +375,8 @@ export function SettlementAllocationForm({
   } = form;
 
   const counterpartyId = useWatch({ control, name: "counterpartyId" }) || "";
+  const theirs = usePartyDocuments(counterpartyId, { partyId: readDocuments ? initial.counterpartyId : "", rows: startDocuments }, readDocuments);
+  const documents = theirs.rows;
   const watchedAmount = useWatch({ control, name: "amount" }) || "";
   const currencyCode = useWatch({ control, name: "currencyCode" }) || currency;
   const exchangeRateToBase = useWatch({ control, name: "exchangeRateToBase" }) || "";
@@ -385,8 +395,8 @@ export function SettlementAllocationForm({
 
   const counterpartyOptions = useMemo<ComboboxOption[]>(() => {
     if (!refund) {
-      const owing = new Set(documents.map((doc) => doc.counterpartyId));
-      return partyOptions(counterpartyList, (id) => owing.has(id));
+      const open = new Set(owing ?? documents.map((doc) => doc.counterpartyId));
+      return partyOptions(counterpartyList, (id) => open.has(id));
     }
     // Whoever has credit comes first, with the amount beside the name.
     const credit = new Map<string, Map<string, { minor: number; minorUnit: number }>>();
@@ -401,7 +411,7 @@ export function SettlementAllocationForm({
       badge: [...(credit.get(c.id) ?? [])].filter(([, { minor }]) => minor > 0).map(([code, { minor, minorUnit }]) => formatMoney(minor, code, minorUnit)).join(" + ") || undefined,
     }));
     return [...options.filter((option) => option.badge), ...options.filter((option) => !option.badge)];
-  }, [counterpartyList, documents, refund]);
+  }, [counterpartyList, documents, owing, refund]);
 
   // Accounts in the business's own currency settle any currency, a foreign one only its own: choosing it sets the currency. A posted one keeps its currency.
   const bankOptions = useMemo<ComboboxOption[]>(
@@ -433,12 +443,12 @@ export function SettlementAllocationForm({
   const totalCreditMinor = filteredDocuments.reduce((sum, doc) => sum + doc.balanceMinor, 0);
   /** More than what is owed, and what it is for can be said. */
   const restOverMinor = restField && counterpartyId ? Math.max(0, totalAmountMinor - totalCreditMinor) : 0;
-  const nothingOwed = Boolean(restField && counterpartyId) && filteredDocuments.length === 0;
+  const nothingOwed = !theirs.isReading && Boolean(restField && counterpartyId) && filteredDocuments.length === 0;
   const isRefundRefused = Boolean(refund && counterpartyId) && (
     (!restField && totalAmountMinor > totalCreditMinor)
     || filteredDocuments.some((doc) => safeParseMinorAmount(watchedAllocations[doc.id], doc.minorUnit) > doc.balanceMinor)
   );
-  const cannotSave = isOverAllocated || isRefundRefused;
+  const cannotSave = isOverAllocated || isRefundRefused || theirs.isReading || Boolean(theirs.error);
 
   /** The invoices, and what was paid back already, take more than there is. */
   const tooMuchText = (usedMinor: number, amountMinor: number) => `The invoices ${refundedMinor > 0 ? "and refunds " : ""}take ${formatMoney(usedMinor + refundedMinor, currencyCode, minorUnit)}, more than the ${formatMoney(amountMinor, currencyCode, minorUnit)} ${copy.refund ? "" : copy.moneyTyped}.`;
@@ -504,7 +514,12 @@ export function SettlementAllocationForm({
   function handleCounterpartyChange(newId: string) {
     setValue("counterpartyId", newId, { shouldValidate: true, shouldDirty: true });
     setValue("allocations", {}, { shouldDirty: true });
+    if (!readDocuments) return startWith(newId, documents);
+    theirs.of(newId).then((rows) => { if (form.getValues("counterpartyId") === newId) startWith(newId, rows); }, () => undefined);
+  }
 
+  /** The currency and the rows of the party that was chosen. */
+  function startWith(newId: string, documents: SettlementOpenDocument[]) {
     const openForCounterparty = documents.filter((doc) => doc.counterpartyId === newId);
     // Their documents may be in another currency than the one chosen now.
     const targetCode = editing?.posted || accountCurrency(selectedBankAccountId) || openForCounterparty.some((doc) => doc.currencyCode === currencyCode)
@@ -809,6 +824,8 @@ export function SettlementAllocationForm({
           <div className="mt-4 rounded-md border border-dashed border-border bg-surface-muted/30 p-6 text-center text-sm text-muted-foreground">
             {copy.chooseCounterpartyHint}
           </div>
+        ) : theirs.isReading || theirs.error ? (
+          <p role="status" className={cn("mt-4 text-sm", theirs.error ? "text-danger" : "text-muted-foreground")}>{theirs.error ?? "Loading…"}</p>
         ) : nothingOwed ? null : refund && filteredDocuments.length === 0 ? (
           <Callout tone="warning" icon={Coins} className="mt-4">
             {refund.noCredit(counterpartyName, currencyCode)}

@@ -1,6 +1,5 @@
 import { getBusinessDb } from "@/core/db/business";
 import { partyStartCurrency } from "@/modules/currency/currency";
-import { ownPurchaseNumber, purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
 import { SetupMissing } from "@/components/documents/setup-missing";
 import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
@@ -14,10 +13,10 @@ import { getPurchaseAccountOptions } from "@/modules/accounting/services/account
 import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { noteFormStart } from "@/modules/documents/note-start-service";
-import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
-import { debitableSourceBill, listDebitableBillAmounts } from "@/modules/debit-notes/debit-note-service";
+import { debitableSourceBill } from "@/modules/debit-notes/debit-note-service";
 import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
+import { getDebitableBills } from "@/modules/debit-notes/debitable-bills";
 import { DebitNoteForm } from "@/modules/debit-notes/debit-note-form";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
@@ -49,13 +48,6 @@ export default async function NewDebitNotePage({
   );
   const settings = getAccountingSettings(businessId, user.id);
   const projects = listProjectOptions(businessId, user.id, [sourceInvoice?.invoice.projectId ?? null, ...usedLines.map((line) => line.projectId)]);
-  const allInvoices = listPurchaseInvoices(businessId, user.id, { status: "document:posted" });
-  // Paid bills can be debited too: the part above the open balance becomes supplier credit.
-  const debitable = listDebitableBillAmounts(businessId, user.id);
-  const eligibleInvoices = allInvoices
-    .filter((inv) => inv.document_status === "posted")
-    .map((inv) => ({ ...inv, balanceMinor: debitable.get(inv.id) ?? 0 }))
-    .filter((inv) => inv.balanceMinor > 0);
 
   const selectedSupplierId =
     sourceInvoice?.invoice.supplierId ??
@@ -110,18 +102,7 @@ export default async function NewDebitNotePage({
           businessId={businessId}
           suppliers={suppliers.map(({ id, name, isActive, countryCode, trn }) => ({ id, name, isActive, countryCode, trn }))}
           taxDefaults={taxDefaults}
-          invoices={eligibleInvoices.map((inv) => ({
-            id: inv.id,
-            invoiceNumber: purchaseDocumentName({ supplierInvoiceNumber: inv.supplier_invoice_number, internalNumber: inv.internal_number }),
-            otherNumber: ownPurchaseNumber({ supplierInvoiceNumber: inv.supplier_invoice_number, internalNumber: inv.internal_number }),
-            supplierId: inv.supplier_id,
-            balanceMinor: inv.balanceMinor,
-            currencyCode: inv.currency_code,
-            minorUnit: inv.currency_minor_unit ?? 2,
-            exchangeRateToBase: String(inv.exchange_rate_to_base ?? "1"),
-            exchangeRateDate: inv.exchange_rate_date ?? "",
-            exchangeRateSource: inv.exchange_rate_source ?? "Base",
-          }))}
+          invoices={getDebitableBills(businessId, user.id, selectedSupplierId)}
           expenseAccounts={expenseAccounts}
           taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
           projects={projects}

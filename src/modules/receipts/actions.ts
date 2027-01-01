@@ -1,5 +1,8 @@
 "use server";
 
+import { requirePermission } from "@/core/permissions/require-module";
+import { actionErrorMessage } from "@/lib/action-result";
+import { getOpenInvoiceOptions } from "./receipt-form-data";
 import { receiptInputSchema } from "./receipt-input";
 import { createReceipt, updateReceipt, submitOrPostDraftReceipt, deleteDraftReceipt } from "./receipt-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
@@ -56,4 +59,14 @@ export async function deleteDraftReceiptAction(businessId: string, receiptId: st
 
 export async function batchDeleteDraftReceiptsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {
   return batchSettlementDocumentAction(RECEIPTS, businessId, ids, ["approvals"], (userId, id) => deleteDraftReceipt(businessId, userId, id));
+}
+
+/** Open invoices of a customer, for the form when another one is chosen. */
+export async function openInvoicesAction(businessId: string, partyId: string): Promise<{ invoices?: ReturnType<typeof getOpenInvoiceOptions>; error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "sales", "view");
+    return { invoices: getOpenInvoiceOptions(businessId, user.id, String(partyId)) };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The invoices could not be read.") };
+  }
 }

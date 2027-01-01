@@ -38,12 +38,15 @@ import { useDocumentFormExtras } from "@/modules/documents/use-document-form-ext
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { saveDeliveryNoteAction } from "./delivery-note-actions";
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
+import { stockDocumentLinksAction } from "./stock-document-link-actions";
+import { usePartyDocuments } from "@/hooks/use-party-documents";
 import { saveGoodsReceiptAction } from "./goods-receipt-actions";
 import { goodsReceiptInputSchema, type GoodsReceiptInput } from "./goods-receipt-input";
 import type { InventoryDocumentStatus } from "./inventory-document";
 
 export type StockDocumentKind = "delivery-note" | "goods-receipt";
 export type StockDocumentLinkOption = { id: string; number: string; date: string; partyId: string };
+export type StockDocumentLinks = Record<"quotes" | "orders" | "invoices", StockDocumentLinkOption[]>;
 
 /** What differs between a delivery note and a goods receipt; the lines, sections, stock and saving are shared. */
 const CONFIG = {
@@ -93,9 +96,8 @@ export type StockDocumentFormProps = {
   /** False while the business has only one location: the field is not shown and the server fills it in. */
   usesLocations: boolean;
   projects: Project[];
-  quotes: StockDocumentLinkOption[];
-  orders: StockDocumentLinkOption[];
-  invoices: StockDocumentLinkOption[];
+  /** Those of the party it starts with, or the newest of everyone. */
+  links: StockDocumentLinks;
   termsOptions: TermsSectionOption[];
   /** The business keeps stock, or this document moved some. Off: proof only, and no word about stock. */
   stockKept: boolean;
@@ -124,6 +126,8 @@ function PlainTotal({ control, field, currencyCode, minorUnit }: { control: Cont
   );
 }
 
+const initialPartyOf = (initial: DeliveryNoteInput | GoodsReceiptInput) => ("customerId" in initial ? initial.customerId : "supplierId" in initial ? initial.supplierId : "") || "";
+
 export function StockDocumentForm({
   kind,
   businessId,
@@ -134,9 +138,7 @@ export function StockDocumentForm({
   locations,
   usesLocations,
   projects,
-  quotes,
-  orders,
-  invoices,
+  links: startLinks,
   termsOptions,
   stockKept,
   movedStock,
@@ -163,13 +165,18 @@ export function StockDocumentForm({
   const [errorLinks, setErrorLinks] = useState<readonly DocumentLink[]>();
   const meanwhile = useMadeMeanwhile({ setValue, orderField: links.order[0], setLines: replace, onFilled: () => setServerError("") });
   const { order: orderSince } = meanwhile;
-  const orderList = orderSince && !orders.some((order) => order.id === orderSince.id) ? [...orders, { ...orderSince, date: "" }] : orders;
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions, behindMore: kind === "goods-receipt" });
   const columns = useDocumentColumnVisibility({ lines: initial.lines, discounts: false, lineTaxCodes: false });
   const [pricesShown, setPricesShown] = useState(!price.optional && mayPrice);
   const plainPrice = useMemo(() => ({ field: price.field, label: price.label, shown: pricesShown }), [price.field, price.label, pricesShown]);
 
   const partyId: string = useWatch({ control, name: party.field }) || "";
+  const theirs = usePartyDocuments(partyId, { partyId: initialPartyOf(initial), rows: startLinks }, async (id) => {
+    const { links, error } = await stockDocumentLinksAction(businessId, kind, id);
+    return { rows: links, error };
+  });
+  const { quotes, orders, invoices } = theirs.rows;
+  const orderList = orderSince && !orders.some((order) => order.id === orderSince.id) ? [...orders, { ...orderSince, date: "" }] : orders;
   const tracked = useMemo(() => new Set(items.filter((item) => item.trackStock).map((item) => item.id)), [items]);
   const hasStockItem = useWatch({ control, name: "lines", compute: (lines: { itemId?: string }[] | undefined) => Boolean(lines?.some((line) => tracked.has(line.itemId ?? ""))) });
   const asksStock = stockKept && (movedStock || hasStockItem);
@@ -232,6 +239,7 @@ export function StockDocumentForm({
             clearLabel={`No ${label.toLowerCase()}`}
             placeholder={`Choose a ${label.toLowerCase()}…`}
             searchPlaceholder={`Search ${label.toLowerCase()}s…`}
+            emptyText={theirs.isReading ? "Loading…" : theirs.error ?? undefined}
           />
         )}
       />

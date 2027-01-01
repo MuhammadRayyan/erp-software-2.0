@@ -8,7 +8,7 @@ import type { MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { MoneyLock } from "@/modules/settlement/settlement-edit-lock";
-import { createReceiptAction, updateReceiptAction } from "./actions";
+import { createReceiptAction, openInvoicesAction, updateReceiptAction } from "./actions";
 import type { ReceiptInput } from "./receipt-input";
 
 type Option = { id: string; name: string; isActive?: boolean };
@@ -28,10 +28,13 @@ export type InvoiceOption = {
   cheques?: HeldCheque[];
 };
 
+const toDocument = (invoice: InvoiceOption) => ({ ...invoice, documentNumber: invoice.invoiceNumber, counterpartyId: invoice.customerId });
+
 export function ReceiptForm({
   businessId,
   currency,
   customers,
+  owing,
   invoices,
   bankAccounts,
   currencies,
@@ -45,6 +48,9 @@ export function ReceiptForm({
   businessId: string;
   currency: string;
   customers: Option[];
+  /** Inactive customers with an open invoice. */
+  owing: string[];
+  /** Those of the customer it starts with. */
   invoices: InvoiceOption[];
   bankAccounts: Option[];
   currencies: DocumentCurrencyOption[];
@@ -56,10 +62,7 @@ export function ReceiptForm({
   /** The bank statement line it is recorded from. */
   statementLineId?: string;
 }) {
-  const documents = useMemo(
-    () => invoices.map((invoice) => ({ ...invoice, documentNumber: invoice.invoiceNumber, counterpartyId: invoice.customerId })),
-    [invoices],
-  );
+  const documents = useMemo(() => invoices.map(toDocument), [invoices]);
   const formInitial = useMemo(
     () => settlementFormInitial(initial, { partyId: initial.customerId, singleDocumentId: initial.invoiceId, documents, currency, spread: !editing }),
     [initial, documents, currency, editing],
@@ -73,6 +76,11 @@ export function ReceiptForm({
       currency={currency}
       counterparties={customers}
       documents={documents}
+      owing={owing}
+      readDocuments={async (customerId) => {
+        const { invoices, error } = await openInvoicesAction(businessId, customerId);
+        return { rows: invoices?.map(toDocument), error };
+      }}
       bankAccounts={bankAccounts}
       currencies={currencies}
       rates={rates}

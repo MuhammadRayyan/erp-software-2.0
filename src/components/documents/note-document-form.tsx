@@ -13,6 +13,7 @@ import { startNoteFromInvoiceAction } from "@/modules/documents/note-start-actio
 import type { NoteFormStart } from "@/modules/documents/note-start-service";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch, type Control, type FieldErrors, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
+import { usePartyDocuments } from "@/hooks/use-party-documents";
 import { useSaveForm } from "@/hooks/use-save-form";
 import { UnfinishedBanner } from "@/components/unfinished-banner";
 import type { z } from "zod";
@@ -155,7 +156,8 @@ export function NoteDocumentForm({
   noteId,
   documentStatus = "draft",
   parties,
-  invoices,
+  invoices: startInvoices,
+  readInvoices,
   accounts: allAccounts,
   defaultSalesAccountId,
   taxCodes: allTaxCodes,
@@ -180,7 +182,10 @@ export function NoteDocumentForm({
   noteId?: string;
   documentStatus?: string;
   parties: Option[];
+  /** Those of the party it starts with. */
   invoices: NoteDocumentInvoice[];
+  /** Reads another one's when it is chosen. */
+  readInvoices: (partyId: string) => Promise<{ invoices?: NoteDocumentInvoice[]; error?: string }>;
   accounts: Option[];
   /** Credit notes: what a new line posts to; the Account column shows only when a line differs. */
   defaultSalesAccountId?: string;
@@ -248,6 +253,11 @@ export function NoteDocumentForm({
 
   const partyId: string = useWatch({ control, name: partyField });
   const invoiceId: string = useWatch({ control, name: invoiceField });
+  const theirs = usePartyDocuments(partyId, { partyId: initial[partyField] ?? "", rows: startInvoices }, async (id) => {
+    const { invoices: rows, error } = await readInvoices(id);
+    return { rows, error };
+  });
+  const invoices = theirs.rows;
   const eligibleInvoices = useMemo(
     () => invoices.filter((invoice) => invoice.partyId === partyId),
     [partyId, invoices],
@@ -494,7 +504,7 @@ export function NoteDocumentForm({
                     clearLabel={config.invoice.clearLabel}
                     placeholder={config.invoice.placeholder}
                     searchPlaceholder={config.invoice.searchPlaceholder}
-                    emptyText={partyId ? config.invoice.emptyText : config.invoice.noPartyText}
+                    emptyText={!partyId ? config.invoice.noPartyText : theirs.isReading ? "Loading…" : theirs.error ?? config.invoice.emptyText}
                   />
                 )}
               />

@@ -5,6 +5,7 @@ import "server-only";
 
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
+import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { quantityMicrosToInput, roundMinorRatio } from "@/modules/accounting/calculations/money";
 import { getBaseCurrency } from "@/modules/currency/currency";
@@ -30,7 +31,7 @@ import { hasMovedStock } from "@/modules/documents/engine/stock-document-engine"
 import { itemLineText } from "./item-line-text";
 import { keepsStock } from "./stock-use";
 import { getDefaultInventoryLocation, listInventoryLocations, usesInventoryLocations } from "./inventory-location-service";
-import type { StockDocumentKind, StockDocumentLinkOption } from "./stock-document-form";
+import type { StockDocumentKind, StockDocumentLinkOption, StockDocumentLinks } from "./stock-document-form";
 
 /** The document a new delivery note or goods receipt is made from. */
 export type StockDocumentSource = { quoteId?: string; orderId?: string; invoiceId?: string; itemId?: string; /** The customer or supplier, where no document says it. */ partyId?: string };
@@ -52,17 +53,34 @@ const SOURCES: Record<StockDocumentKind, { party: string; quote: SourceTable; or
 };
 
 /** What a saved document uses: shown by name, also when it was made inactive since. */
-type UsedRecords = { projectId?: string; locationId?: string; lines: readonly { itemId?: string; projectId?: string }[] };
+type UsedRecords = { customerId?: string; supplierId?: string; projectId?: string; locationId?: string; lines: readonly { itemId?: string; projectId?: string }[] };
 
-/** Lists the form of either document picks from. `linked`: documents already linked, offered whatever their status. */
-export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId: string, userId: string, linked: { quoteId?: string; orderId?: string; invoiceId?: string } = {}, documentId?: string, used?: UsedRecords) {
-  const { sqlite } = getBusinessDb(businessId, userId);
+type Linked = { quoteId?: string; orderId?: string; invoiceId?: string };
+/** Without a customer or supplier the newest are offered: choosing one of them chooses the party. */
+const NEWEST = 200;
+
+/** The quotes, orders and invoices of one party that can be linked; `linked`: already linked, offered whatever their status. */
+function linkOptions(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], kind: StockDocumentKind, partyId: string, linked: Linked = {}): StockDocumentLinks {
   const { party, quote, order, invoice } = SOURCES[kind];
   const links = (source: SourceTable, linkedId?: string) =>
     sqlite
       .prepare(`SELECT id, ${source.number} AS number, ${source.date} AS date, ${party} AS partyId FROM ${source.table}
-        WHERE (${source.status} IN (${source.linkable.map(() => "?").join(",")}) ${source.revised ? "AND is_latest_revision = 1" : ""}) OR id = ? ORDER BY ${source.date} DESC, created_at DESC, rowid DESC`)
-      .all(...source.linkable, linkedId ?? "") as StockDocumentLinkOption[];
+        WHERE (${source.status} IN (SELECT value FROM json_each(@linkable)) ${source.revised ? "AND is_latest_revision = 1" : ""} AND (@party = '' OR ${party} = @party)) OR id = @linked
+        ORDER BY id = @linked DESC, ${source.date} DESC, created_at DESC, rowid DESC LIMIT @most`)
+      .all({ linkable: JSON.stringify(source.linkable), party: partyId, linked: linkedId ?? "", most: partyId ? -1 : NEWEST }) as StockDocumentLinkOption[];
+  return { quotes: links(quote, linked.quoteId), orders: links(order, linked.orderId), invoices: links(invoice, linked.invoiceId) };
+}
+
+/** Those of another customer or supplier, when one is chosen on the form. */
+export function getStockDocumentLinks(kind: StockDocumentKind, businessId: string, userId: string, partyId: string): StockDocumentLinks {
+  assertMutationPermission(businessId, userId, kind === "delivery-note" ? "delivery-notes" : "goods-receipts", "view");
+  return linkOptions(getBusinessDb(businessId, userId).sqlite, kind, partyId);
+}
+
+/** Lists the form of either document picks from. `linked`: documents already linked, offered whatever their status. */
+export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId: string, userId: string, linked: Linked = {}, documentId?: string, used?: UsedRecords) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const partyId = used?.customerId || used?.supplierId || "";
   const movedStock = Boolean(documentId && hasMovedStock(sqlite, kind === "delivery-note" ? "delivery_note" : "goods_receipt", documentId));
   const parties = kind === "delivery-note" ? listCustomers(businessId, userId, true) : listAllSuppliers(businessId, userId);
   return {
@@ -71,9 +89,7 @@ export function getStockDocumentFormOptions(kind: StockDocumentKind, businessId:
     locations: listInventoryLocations(businessId, userId).filter((location) => location.is_active || location.id === used?.locationId).map(({ id, code, name }) => ({ id, code, name })),
     usesLocations: usesInventoryLocations(businessId, userId),
     projects: listProjectOptions(businessId, userId, used && [used.projectId || null, ...used.lines.map((line) => line.projectId || null)]),
-    quotes: links(quote, linked.quoteId),
-    orders: links(order, linked.orderId),
-    invoices: links(invoice, linked.invoiceId),
+    links: linkOptions(sqlite, kind, partyId, linked),
     termsOptions: getTermsSectionOptions(businessId, userId),
     /** Off: nothing on the form speaks of stock, and the document is proof only. */
     stockKept: movedStock || keepsStock(businessId, userId),

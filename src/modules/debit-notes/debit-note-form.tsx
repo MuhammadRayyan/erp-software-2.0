@@ -1,30 +1,18 @@
 "use client";
 
-import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/documents/note-document-form";
+import { NoteDocumentForm, type NoteDocumentFormConfig, type NoteDocumentInvoice } from "@/components/documents/note-document-form";
 import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
 import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
-import { saveDebitNoteAction } from "./actions";
+import { debitableBillsAction, saveDebitNoteAction } from "./actions";
 import { SUPPLIER_NOTE_NUMBER, debitNoteInputSchema, type DebitNoteInput } from "./debit-note-input";
 import type { DebitNoteStatus } from "./debit-note-service";
 
 type Option = { id: string; name: string; isActive?: boolean; countryCode?: string | null; trn?: string | null };
 type AccountOption = { id: string; name: string; group?: string };
 type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
-type InvoiceOption = {
-  id: string;
-  invoiceNumber: string;
-  otherNumber?: string | null;
-  supplierId: string;
-  balanceMinor: number;
-  currencyCode: string;
-  minorUnit: number;
-  exchangeRateToBase: string;
-  exchangeRateDate: string;
-  exchangeRateSource: string;
-};
 type ProjectOption = {
   id: string;
   code: string;
@@ -88,7 +76,7 @@ export function DebitNoteForm({
   noteId?: string;
   documentStatus?: DebitNoteStatus;
   suppliers: Option[];
-  invoices: InvoiceOption[];
+  invoices: NoteDocumentInvoice[];
   salesAccounts?: AccountOption[];
   expenseAccounts?: AccountOption[];
   taxCodes: TaxOption[];
@@ -106,7 +94,8 @@ export function DebitNoteForm({
       noteId={noteId}
       documentStatus={documentStatus}
       parties={suppliers}
-      invoices={invoices.map(({ supplierId, ...invoice }) => ({ ...invoice, partyId: supplierId }))}
+      invoices={invoices}
+      readInvoices={(supplierId) => debitableBillsAction(businessId, supplierId, noteId)}
       accounts={expenseAccounts ?? salesAccounts ?? []}
       taxCodes={taxCodes}
       taxDefaults={taxDefaults}

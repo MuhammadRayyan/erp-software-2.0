@@ -154,7 +154,7 @@ test("off: a dollar invoice is edited, printed, part paid from a dirham and a do
   invoices.updateInvoice(b, u, paidLater, sold({ ...usd, invoiceDate: addDaysIso(today, -1) }, "120"), "post");
   assert.match(JSON.stringify(getDocumentViewData(b, u, "Demo", "AED", "sales-invoice", paidLater)), /1 USD = 3\.6725 AED/);
   // The form knows the dollars of the open invoice, but offers dirhams only.
-  const form = getReceiptFormData(b, u, "AED");
+  const form = getReceiptFormData(b, u, "AED", undefined, { customerId: dollarCustomer });
   assert.equal(form.invoices.find((entry) => entry.id === paidLater)?.currencyCode, "USD");
   assert.deepEqual(form.currencies.filter((entry) => entry.offered).map((entry) => entry.code), ["AED"]);
   assert.ok(form.currencies.some((entry) => entry.code === "USD" && entry.minorUnit === 2));

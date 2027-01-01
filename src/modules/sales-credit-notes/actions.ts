@@ -1,5 +1,6 @@
 "use server";
 
+import { getCreditableInvoices } from "./creditable-invoices";
 import { errorLinks, type DocumentLink } from "@/lib/document-links";
 import { openSaved } from "@/lib/open-saved";
 import { documentNotice } from "@/lib/saved-notice";
@@ -76,4 +77,14 @@ export async function postDraftCreditNoteAction(businessId: string, noteId: stri
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId]);
   return {};
+}
+
+/** Invoices of a customer that can be credited, for the form when another one is chosen. */
+export async function creditableInvoicesAction(businessId: string, partyId: string, noteId?: string): Promise<{ invoices?: ReturnType<typeof getCreditableInvoices>; error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "sales", "view");
+    return { invoices: getCreditableInvoices(businessId, user.id, String(partyId), { id: noteId }) };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The invoices could not be read.") };
+  }
 }

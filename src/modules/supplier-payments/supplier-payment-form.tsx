@@ -8,7 +8,7 @@ import type { MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { MoneyLock } from "@/modules/settlement/settlement-edit-lock";
-import { createSupplierPaymentAction, updateSupplierPaymentAction } from "./actions";
+import { createSupplierPaymentAction, openBillsAction, updateSupplierPaymentAction } from "./actions";
 import type { SupplierPaymentInput } from "./supplier-payment-input";
 
 type Option = { id: string; name: string; isActive?: boolean };
@@ -29,10 +29,13 @@ export type InvoiceOption = {
   cheques?: HeldCheque[];
 };
 
+const toDocument = (invoice: InvoiceOption) => ({ ...invoice, documentNumber: invoice.name, counterpartyId: invoice.supplierId });
+
 export function SupplierPaymentForm({
   businessId,
   currency,
   suppliers,
+  owing,
   invoices,
   bankAccounts,
   cash,
@@ -47,6 +50,9 @@ export function SupplierPaymentForm({
   businessId: string;
   currency: string;
   suppliers: Option[];
+  /** Inactive suppliers with an open invoice. */
+  owing: string[];
+  /** Those of the supplier it starts with. */
   invoices: InvoiceOption[];
   bankAccounts: Option[];
   cash: Record<string, number>;
@@ -59,10 +65,7 @@ export function SupplierPaymentForm({
   /** The bank statement line it is recorded from. */
   statementLineId?: string;
 }) {
-  const documents = useMemo(
-    () => invoices.map((invoice) => ({ ...invoice, documentNumber: invoice.name, counterpartyId: invoice.supplierId })),
-    [invoices],
-  );
+  const documents = useMemo(() => invoices.map(toDocument), [invoices]);
   const formInitial = useMemo(
     () => settlementFormInitial(initial, { partyId: initial.supplierId, singleDocumentId: initial.purchaseInvoiceId || initial.invoiceId, documents, currency, spread: !editing }),
     [initial, documents, currency, editing],
@@ -76,6 +79,11 @@ export function SupplierPaymentForm({
       currency={currency}
       counterparties={suppliers}
       documents={documents}
+      owing={owing}
+      readDocuments={async (supplierId) => {
+        const { invoices, error } = await openBillsAction(businessId, supplierId);
+        return { rows: invoices?.map(toDocument), error };
+      }}
       bankAccounts={bankAccounts}
       cash={cash}
       currencies={currencies}

@@ -87,7 +87,7 @@ function startingValues(context: Context, kind: MoneyKind, options: FormOptions,
 
 function receipt(context: Context): Loaded {
   const { businessId, userId, baseCurrency, query, choice } = context;
-  const { minorUnitOf, ...form } = getReceiptFormData(businessId, userId, baseCurrency);
+  const { minorUnitOf, ...form } = getReceiptFormData(businessId, userId, baseCurrency, undefined, query);
   const invoice = form.invoices.find((entry) => entry.id === query.invoiceId);
   const initial = { ...startingValues(context, "receipt", { ...form, minorUnitOf }, invoice), customerId: invoice?.customerId ?? query.customerId ?? "", invoiceId: invoice?.id ?? "" };
   return {
@@ -98,7 +98,7 @@ function receipt(context: Context): Loaded {
 
 function payment(context: Context): Loaded {
   const { businessId, userId, baseCurrency, query, choice } = context;
-  const { minorUnitOf, ...form } = getSupplierPaymentFormData(businessId, userId, baseCurrency);
+  const { minorUnitOf, ...form } = getSupplierPaymentFormData(businessId, userId, baseCurrency, undefined, query);
   const invoice = form.invoices.find((entry) => entry.id === query.invoiceId);
   const initial = { ...startingValues(context, "supplier_payment", { ...form, minorUnitOf }, invoice), supplierId: invoice?.supplierId ?? query.supplierId ?? "", purchaseInvoiceId: invoice?.id ?? "" };
   return {

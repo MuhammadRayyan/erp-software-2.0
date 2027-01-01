@@ -1,6 +1,6 @@
 "use client";
 
-import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/documents/note-document-form";
+import { NoteDocumentForm, type NoteDocumentFormConfig, type NoteDocumentInvoice } from "@/components/documents/note-document-form";
 import { Held, holds } from "@/components/documents/held-fields";
 import { SupplyEmirateField } from "@/components/documents/supply-emirate-field";
 import { FormSelect } from "@/components/ui/select";
@@ -14,7 +14,7 @@ import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
-import { saveCreditNoteAction } from "./actions";
+import { creditableInvoicesAction, saveCreditNoteAction } from "./actions";
 import { CREDIT_REASON_OPTIONS } from "./credit-reasons";
 import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input";
 import type { CreditNoteStatus } from "./credit-note-service";
@@ -22,17 +22,6 @@ import type { CreditNoteStatus } from "./credit-note-service";
 type Option = { id: string; name: string };
 type AccountOption = { id: string; name: string };
 type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
-type InvoiceOption = {
-  id: string;
-  invoiceNumber: string;
-  customerId: string;
-  balanceMinor: number;
-  currencyCode: string;
-  minorUnit: number;
-  exchangeRateToBase: string;
-  exchangeRateDate: string;
-  exchangeRateSource: string;
-};
 type ProjectOption = {
   id: string;
   code: string;
@@ -100,7 +89,7 @@ export function CreditNoteForm({
   documentStatus?: CreditNoteStatus;
   showSupplyEmirate?: boolean;
   customers: Option[];
-  invoices: InvoiceOption[];
+  invoices: NoteDocumentInvoice[];
   salesAccounts: AccountOption[];
   defaultSalesAccountId: string;
   taxCodes: TaxOption[];
@@ -120,7 +109,8 @@ export function CreditNoteForm({
       noteId={noteId}
       documentStatus={documentStatus}
       parties={customers}
-      invoices={invoices.map(({ customerId, ...invoice }) => ({ ...invoice, partyId: customerId }))}
+      invoices={invoices}
+      readInvoices={(customerId) => creditableInvoicesAction(businessId, customerId, noteId)}
       accounts={salesAccounts}
       defaultSalesAccountId={defaultSalesAccountId}
       taxCodes={taxCodes}

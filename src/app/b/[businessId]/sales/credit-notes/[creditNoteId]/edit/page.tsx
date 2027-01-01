@@ -22,8 +22,8 @@ import { salesTaxCodesForEdit } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { CreditNoteForm } from "@/modules/sales-credit-notes/credit-note-form";
-import { getCreditNote, listCreditableInvoiceAmounts } from "@/modules/sales-credit-notes/credit-note-service";
-import { listInvoices } from "@/modules/sales-invoices/invoice-service";
+import { getCreditableInvoices } from "@/modules/sales-credit-notes/creditable-invoices";
+import { getCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -40,11 +40,6 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
   const lineFields = getLineCustomFieldsForForm(businessId, user.id, "sales_credit_note_line", record.lines.map((line) => line.id));
   // What it uses is shown by name, also when it was made inactive since.
   const customers = listCustomers(businessId, user.id, true);
-  const creditable = listCreditableInvoiceAmounts(businessId, user.id, creditNoteId);
-  const invoices = listInvoices(businessId, user.id, { status: "document:posted" })
-    .filter((invoice) => invoice.documentStatus === "posted")
-    .map((invoice) => ({ ...invoice, balanceMinor: creditable.get(invoice.id) ?? 0 }))
-    .filter((invoice) => invoice.balanceMinor > 0 || invoice.id === record.note.sourceInvoiceId);
   const accounts = getSalesAccountOptions(businessId, user.id, record.lines.map((line) => line.salesAccountId));
   const taxCodeIds = record.lines.map((line) => line.taxCodeId);
   const taxes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id, taxCodeIds), taxCodeIds);
@@ -73,7 +68,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
       documentStatus={record.note.documentStatus}
       showSupplyEmirate={Boolean(otherEmirate)}
       customers={customers.map(({ id, name, isActive }) => ({ id, name, isActive }))}
-      invoices={invoices.map((invoice) => ({ id: invoice.id, invoiceNumber: invoice.invoiceNumber, customerId: invoice.customerId, balanceMinor: invoice.balanceMinor, currencyCode: invoice.currencyCode, minorUnit: minorUnits.get(invoice.currencyCode) ?? 2, exchangeRateToBase: invoice.exchangeRateToBase, exchangeRateDate: invoice.exchangeRateDate, exchangeRateSource: invoice.exchangeRateSource }))}
+      invoices={getCreditableInvoices(businessId, user.id, record.note.customerId, { id: creditNoteId, invoiceId: record.note.sourceInvoiceId })}
       salesAccounts={accounts.map(({ id, name }) => ({ id, name }))}
       defaultSalesAccountId={defaultInvoiceLineAccountId(sqlite, "sales", getFormDefaults(businessId, user.id, "sales-credit-note").defaultSalesAccountId)}
       taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
