@@ -171,7 +171,7 @@ test("an invoice whose VAT return was due is cancelled by a credit note; before 
   const [first, second] = [sell("100.00"), sell("50.00")];
   const today = getBusinessTodayIso();
   V.createVatPeriod(b, u, { periodReference: "Q1 2026", startDate: "2026-01-01", endDate: "2026-03-31", filingDueDate: "2026-04-28" });
-  assert.throws(() => invoices.voidInvoice(b, u, first), /The VAT return Q1 2026 was due on .+ and is probably filed\. Use .+ for a credit note/);
+  assert.throws(() => invoices.voidInvoice(b, u, first), /The VAT return Q1 2026 was due on .+ and is probably filed\. Cancel .+ on its own page: it gets a credit note/);
   sqlite.prepare("UPDATE vat_periods SET filing_due_date = ?").run(today);
   invoices.voidInvoice(b, u, first);
   assert.equal(sqlite.prepare("SELECT COUNT(*) FROM tax_entries WHERE source_id = ?").pluck().get(first), 0);

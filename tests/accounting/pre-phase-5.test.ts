@@ -536,7 +536,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
     assert.equal(readMigrationState(fresh, businessMigrations, "fresh regression DB").current, true);
     fresh.close();
 
-    // Databases from before the v65 baseline (no history, or a partial schema) are refused.
+    // Databases from before the v85 baseline (no history, or a partial schema) are refused.
     const incomplete = new Database(":memory:");
     incomplete.exec(`
       CREATE TABLE sales_invoices (
@@ -546,7 +546,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
     `);
     assert.throws(
       () => migrateBusinessDatabase(incomplete, "incomplete legacy regression DB"),
-      /older than the v65 baseline/i,
+      /older than the v85 baseline/i,
     );
     incomplete.close();
 

@@ -147,7 +147,7 @@ for (const type of TYPES) {
   });
 }
 
-test("notes, other money and Refund or cancel by whoever may post", async () => {
+test("notes, other money and Cancel by whoever may post", async () => {
   const { postDraftCreditNote, saveCreditNote } = credits;
   const { postDraftDebitNote, saveDebitNote } = debits;
   const invoice = documents.sales_invoice.create(clerk, "post");
