@@ -12,8 +12,8 @@ import { updateInvoice } from "./invoice-service";
 /**
  * An edit of an invoice the customer has by email, corrected the way the VAT
  * law asks for (articles 61 and 62): a credit note cancels it, and what was
- * typed stands in its corrected draft copy. The same as "The invoice was
- * wrong" under Refund or cancel, with the correction already made.
+ * typed stands in its corrected draft copy. The same as Cancel with the tick
+ * for a corrected copy, with the correction already made.
  */
 
 /**

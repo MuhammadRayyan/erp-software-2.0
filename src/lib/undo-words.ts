@@ -3,9 +3,11 @@
  * can be changed in a minute.
  */
 
-/** The one way to credit, refund, cancel or correct a posted invoice: its menu entry, its window and every message that sends somebody there. */
-export const REFUND_OR_CANCEL = "Refund or cancel";
-/** Menu entry and button on everything else that was posted. */
+/** What a message says about a posted invoice that can't be edited: the window Cancel has a tick for the copy. */
+export const CORRECT_IT = "cancel it with a corrected copy";
+/** The tick in that window, and what is left to do on an invoice its notes cancelled. */
+export const CORRECTED_COPY = "Make a corrected copy";
+/** Menu entry and button on everything that was posted. */
 export const VOID = "Cancel";
 /** Menu entry of a receipt or payment the bank took back: a bounced cheque, a returned transfer. */
 export const CAME_BACK = "Came back from the bank";

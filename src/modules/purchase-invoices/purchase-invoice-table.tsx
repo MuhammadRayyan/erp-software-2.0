@@ -2,7 +2,7 @@
 
 import { isDraftNumber } from "@/lib/document-name";
 import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
-import { REFUND_OR_CANCEL, VOID } from "@/lib/undo-words";
+import { VOID } from "@/lib/undo-words";
 import { useMemo, type ReactNode } from "react";
 import { countLabel } from "@/core/format";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
@@ -67,7 +67,7 @@ const CONFIG: InvoiceListTableConfig = {
   voidDialog: {
     title: "Cancel selected purchase invoices",
     description:
-      `They stay in the list and no longer count. Drafts are not affected; delete them separately. For those that were paid, use ${REFUND_OR_CANCEL} on the purchase invoice.`,
+      `They stay in the list and no longer count. Drafts are not affected; delete them separately. Cancel those that were paid one by one.`,
     confirmLabel: `${VOID} purchase invoices`,
     itemLabel: "purchase invoices",
   },

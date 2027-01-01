@@ -39,7 +39,7 @@ export function useDocumentSteps(businessId: string, kind: DocumentKind) {
     if (!step || !offersOf(kind, status).includes(name)) return false;
     if (name === "edit") return mayEdit(status, module, id);
     if (name === "pay") return canRecordPayment;
-    if (name === "correct") return may("delete", module) || may("post", module);
+    if (name === "cancelInvoice") return may("delete", module) || may("post", module);
     if (name === "issue" && submits) return may("edit", module);
     if (name === "email" && !emailOn) return false;
     return may(step.permission, step.module ?? module, id);
@@ -100,16 +100,16 @@ export const DocumentRowMenu = ({ row }: { row: RowDocument }) => use(RowMenus)(
 /**
  * Around a list: the menu of each of its rows (`DocumentRowMenu`), and one
  * confirmation window for all of them. `without`: steps this row's own figures
- * rule out. `onPay` and `onCorrect` open the windows the table has for them.
+ * rule out. `onPay` and `onCancel` open the windows the table has for them.
  */
-export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, only, without, onPay, onCorrect, children }: {
+export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, only, without, onPay, onCancel, children }: {
   businessId: string;
   kind: DocumentKind;
   /** In a list of several kinds, one inside the other: the rows this one is for. */
   only?: (row: Row) => boolean;
   without?: (row: Row) => readonly StepName[];
   onPay?: (row: Row) => void;
-  onCorrect?: (row: Row) => void;
+  onCancel?: (row: Row) => void;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -123,7 +123,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, on
 
   function choose(name: StepName, row: Row) {
     if (name === "pay") return onPay?.(row);
-    if (name === "correct") return onCorrect?.(row);
+    if (name === "cancelInvoice" || name === "correctedCopy") return onCancel?.(row);
     if (name === "email") return router.push(`${page(row.id)}?${COMPOSE_EMAIL}=1`);
     const step = stepOf(name);
     if (step.asks) {
@@ -149,7 +149,7 @@ export function DocumentRowMenus<Row extends RowDocument>({ businessId, kind, on
     if (name === "edit") return <DropdownMenuItem key={name} asChild><DetourLink href={`${page(row.id)}/edit`}>{content}</DetourLink></DropdownMenuItem>;
     if (name === "pdf") return <DropdownMenuItem key={name} asChild><a href={`/api/businesses/${businessId}/documents/${DOCUMENT_STEPS[kind].paper ?? kind}/${row.id}/pdf`} target="_blank" rel="noreferrer">{content}</a></DropdownMenuItem>;
     if (step.form) return <DropdownMenuItem key={name} asChild><DetourLink back="cancel" href={`/b/${businessId}${step.form(row.id)}`}>{content}</DetourLink></DropdownMenuItem>;
-    const danger = ["cancel", "void", "deleteDraft", "delete"].includes(name);
+    const danger = ["cancel", "cancelInvoice", "void", "deleteDraft", "delete"].includes(name);
     return (
       <DropdownMenuItem key={name} className={danger ? "text-danger focus:text-danger" : undefined} onSelect={() => choose(name, row)}>
         {danger ? <><step.icon className="size-4" /> {step.label}</> : content}

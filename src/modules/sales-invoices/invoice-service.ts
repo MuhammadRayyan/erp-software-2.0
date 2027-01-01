@@ -3,7 +3,7 @@ import { makeRoom, paymentsOnlyFor, putBack } from "@/modules/settlement/paid-do
 import { EditQuestionError, type EditAnswers } from "@/modules/documents/edit-question";
 import { chosenVoidDay, earliestInvoiceVoid, laterOf, onDayText, takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
 import { countEdits, keepVersion } from "@/modules/history/history-service";
-import { REFUND_OR_CANCEL } from "@/lib/undo-words";
+import { CORRECT_IT } from "@/lib/undo-words";
 import { payCopyFromOriginal } from "@/modules/settlement/copy-credit";
 import { listOpenCredits } from "@/modules/settlement/credit-sources";
 import { openInvoicesToday } from "@/modules/reports/aging-service";
@@ -1101,7 +1101,7 @@ export function updateInvoice(
     || current.exchangeRateToBase !== rate.exchangeRateToBase
     || current.exchangeRateDate !== rate.exchangeRateDate
     || current.exchangeRateSource !== rate.exchangeRateSource
-  )) throw new Error(`The currency and exchange rate of a posted invoice stay. Use ${REFUND_OR_CANCEL} for another one.`);
+  )) throw new Error(`The currency and exchange rate of a posted invoice stay. For another one, ${CORRECT_IT}.`);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), keptProjectIds: [...keptProjectIds, ...kept.projectIds] });
   // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.
   const calculationVersion = calculationVersionFor(current);
@@ -1588,7 +1588,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   const noteBlock = noteVoidBlock(context.sqlite, SALES_NOTES, invoice);
   if (noteBlock) throw new Error(noteBlock);
   if (allocatedForInvoice(context.sqlite, invoiceId) > 0) {
-    throw new Error(`Receipts or credit are applied to it. Use ${REFUND_OR_CANCEL} on ${invoice.invoiceNumber}.`);
+    throw new Error(`Receipts or credit are applied to it. Cancel ${invoice.invoiceNumber} on its own page.`);
   }
   const deliveryBlock = deliveryVoidBlock(context.sqlite, SALES_FULFILMENT, invoiceId);
   if (deliveryBlock) throw new Error(deliveryBlock.message);
@@ -1600,7 +1600,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     const source = { type: "sales_invoice", id: invoiceId, date: invoice.invoiceDate, taxDate: invoice.taxDate };
     const day = chosenVoidDay(context.sqlite, source, laterOf(options.day, earliestInvoiceVoid(context.sqlite, "sales", source)));
     const due = overdueVatReturn(context.sqlite, invoice.taxDate, getBusinessTodayIso());
-    if (due) throw new Error(`The VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed. Use ${REFUND_OR_CANCEL} on ${invoice.invoiceNumber} for a credit note.`);
+    if (due) throw new Error(`The VAT return ${due.name} was due on ${formatDate(due.dueDate)} and is probably filed. Cancel ${invoice.invoiceNumber} on its own page: it gets a credit note.`);
     keepVersion(context.sqlite, { type: "sales_invoice", id: invoiceId, action: "voided", reason: options.reason });
     takeOutOfBooks(context.sqlite, source, day);
     takenOut = onDayText(day);
@@ -1812,8 +1812,8 @@ export function batchVoidInvoices(businessId: string, userId: string, invoiceIds
         result.errors.push({ id, number: record.invoice.invoiceNumber, error: "Only posted invoices can be cancelled. Delete drafts instead." });
         continue;
       }
-      // Here nobody is asked whether the customer has the invoice, as Refund or cancel does.
-      if (wasEmailed(getBusinessDb(businessId, userId).sqlite, id)) throw new Error(`It was emailed to the customer. Use ${REFUND_OR_CANCEL} on ${record.invoice.invoiceNumber}.`);
+      // Here nobody is asked whether the customer has the invoice, as the window Cancel does.
+      if (wasEmailed(getBusinessDb(businessId, userId).sqlite, id)) throw new Error(`It was emailed to the customer. Cancel ${record.invoice.invoiceNumber} on its own page: it gets a credit note.`);
       voidInvoice(businessId, userId, id);
       result.successCount++;
     } catch (err) {

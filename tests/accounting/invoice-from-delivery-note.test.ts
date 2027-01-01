@@ -607,7 +607,7 @@ test("credited in full or in part, or re-issued before notes went along: not off
   creditNotes.cancelInvoiceWithCreditNote(businessId, userId, invoiceId);
   assert.equal(offered(deliveryId), false);
   const refusal = `Delivery note ${numberOf(deliveryId)} is already on sales invoice ${invoiceNumber(invoiceId)}`;
-  assert.throws(() => prefillOf(deliveryId), { message: `${refusal}. That invoice is cancelled: make a corrected copy of it with Refund or cancel.` });
+  assert.throws(() => prefillOf(deliveryId), { message: `${refusal}. That invoice is cancelled: make a corrected copy of it.` });
 
   // As re-issues left it until now: the note on the credited original, the copy without it.
   const copy = invoices.duplicateInvoice(businessId, userId, invoiceId, { replacesInvoiceId: invoiceId });

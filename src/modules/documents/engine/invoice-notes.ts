@@ -1,4 +1,4 @@
-import { REFUND_OR_CANCEL } from "@/lib/undo-words";
+import { CORRECT_IT } from "@/lib/undo-words";
 import "server-only";
 
 import type Database from "better-sqlite3";
@@ -138,7 +138,7 @@ export function noteVoidBlock(sqlite: Sqlite, side: NoteSide, invoice: { id: str
   if (!notes.length) return draftNoteOn(sqlite, side, invoice.id)?.message ?? null;
   return sumOf(notes) >= invoice.totalMinor
     ? `${named(side, notes, "already cancels", "already cancel")} this ${side.invoiceLabel}. Cancel ${notes.length > 1 ? "them" : "it"} first.`
-    : `${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}. Use ${REFUND_OR_CANCEL}.`;
+    : `${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}. Cancel it on its own page.`;
 }
 
 const noteLinks = (side: NoteSide, notes: readonly { id: string; number: string }[]): DocumentLink[] =>
@@ -158,7 +158,7 @@ export function assertNotesStillFit(
   const notes = postedNotesAgainst(sqlite, side, invoiceId);
   if (!notes.length) return;
   if (edited.partyChanged) {
-    throw new LinkedError(`${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}, so its ${side.party} stays. For another ${side.party}, use ${REFUND_OR_CANCEL}.`, noteLinks(side, notes));
+    throw new LinkedError(`${named(side, notes, "is", "are")} issued against this ${side.invoiceLabel}, so its ${side.party} stays. For another ${side.party}, ${CORRECT_IT}.`, noteLinks(side, notes));
   }
   const noted = sumOf(notes);
   if (edited.totalMinor < noted) throw new LinkedError(`${named(side, notes, "takes", "take")} ${moneyText(noted, edited.currencyCode, edited.minorUnit)} off this ${side.invoiceLabel}, so its total can't be lower than that.`, noteLinks(side, notes));

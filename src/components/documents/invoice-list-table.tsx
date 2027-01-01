@@ -7,7 +7,7 @@ import { exportInvoiceListAction } from "@/modules/documents/lists/invoice-list-
 import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { PartyLink } from "@/components/documents/party-link";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
-import { RefundOrCancelDialog } from "@/components/documents/refund-or-cancel-lazy";
+import { CancelInvoiceDialog } from "@/components/documents/cancel-invoice-lazy";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
@@ -478,9 +478,9 @@ export function InvoiceListTable({
     <DocumentRowMenus<InvoiceListRow & { status: string }>
       businessId={businessId}
       kind={config.pdfKind}
-      without={(inv) => [...(inv.balanceMinor > 0 ? [] : ["pay" as const]), ...(isEditLocked?.(inv) ? ["edit" as const] : []), ...(inv.cancelledWithNote ? ["edit" as const, "email" as const] : [])]}
+      without={(inv) => [...(inv.balanceMinor > 0 ? [] : ["pay" as const]), ...(isEditLocked?.(inv) ? ["edit" as const] : []), ...(inv.cancelledWithNote ? ["edit" as const, "email" as const, "credit" as const, "cancelInvoice" as const] : ["correctedCopy" as const])]}
       onPay={(inv) => setPaymentTarget({ businessId, documentId: inv.id })}
-      onCorrect={(inv) => setCancelTarget({ id: inv.id, number: inv.number })}
+      onCancel={(inv) => setCancelTarget({ id: inv.id, number: inv.number })}
     >
       <ListToolbar>
         <SearchInput
@@ -661,7 +661,7 @@ export function InvoiceListTable({
         />
       )}
 
-      {cancelTarget && <RefundOrCancelDialog businessId={businessId} side={isCustomer ? "sales" : "purchases"} invoiceId={cancelTarget.id} invoiceNumber={cancelTarget.number} onClose={() => setCancelTarget(null)} />}
+      {cancelTarget && <CancelInvoiceDialog businessId={businessId} side={isCustomer ? "sales" : "purchases"} invoiceId={cancelTarget.id} invoiceNumber={cancelTarget.number} onClose={() => setCancelTarget(null)} />}
 
       {paymentTarget ? (
         <RecordPaymentSheet

@@ -5,7 +5,7 @@ import {
   Ban, CheckCircle2, CircleDollarSign, Copy, Download, FileClock, FileEdit, GitBranch, History, Mail,
   PackageCheck, ReceiptText, RotateCcw, Send, ShoppingCart, ThumbsDown, Trash2, Truck, Undo2 } from "lucide-react";
 import type { ActionKey, PermissionScope } from "@/core/permissions/module-access";
-import { CAME_BACK, REFUND_OR_CANCEL, MARK_AS_COMPLETED, NO_LONGER_COUNTS, VOID } from "@/lib/undo-words";
+import { CAME_BACK, CORRECTED_COPY, MARK_AS_COMPLETED, NO_LONGER_COUNTS, VOID } from "@/lib/undo-words";
 import { deleteDraftBankTransactionAction, postDraftBankTransactionAction } from "@/modules/banking/actions";
 import { deletePostedDocumentAction } from "@/modules/history/actions";
 import { DELETE_POSTED_TEXT, type DeletableType } from "@/modules/history/deletable";
@@ -58,8 +58,8 @@ export const CONVERSIONS = ["order", "invoice", "proforma", "deliver"] as const;
 /** In the order they stand in a menu: Edit and what sends the paper out, what is made from it, what ends it. */
 const ORDER = [
   ["edit", "issue", "pay", "email", "pdf"],
-  ["order", "invoice", "proforma", "deliver", "revise", "duplicate"],
-  ["accept", "complete", "decline", "current", "reopen", "correct", "cancel", "void", "cameBack", "deleteDraft", "delete"],
+  ["order", "invoice", "proforma", "deliver", "revise", "credit", "duplicate"],
+  ["accept", "complete", "decline", "current", "reopen", "correctedCopy", "cancelInvoice", "cancel", "void", "cameBack", "deleteDraft", "delete"],
 ] as const;
 export type StepName = (typeof ORDER)[number][number];
 export const STEP_GROUPS: readonly (readonly StepName[])[] = ORDER;
@@ -116,7 +116,11 @@ const order = (path: string): Step => ({ label: convertTo("order"), icon: Shoppi
 /** `key`: how the form is told what it is made from. */
 const salesInvoice = (key: string): Step => ({ label: convertTo("invoice"), icon: ReceiptText, permission: "create", module: "sales", form: (id) => `/sales/invoices/new?${key}=${id}` });
 const purchaseInvoice = (key: string): Step => ({ label: convertTo("purchase invoice"), icon: ReceiptText, permission: "create", module: "purchases", form: (id) => `/purchases/invoices/new?${key}=${id}` });
-const correct: Step = { label: REFUND_OR_CANCEL, icon: Ban, permission: "view" };
+/** Opens its window (components/documents/cancel-invoice-dialog.tsx), which says what happens. */
+const cancelInvoice: Step = { label: VOID, icon: Ban, permission: "view" };
+/** What is left to make of one its notes cancel in full: the same window, with the copy only. */
+const correctedCopy: Step = { label: CORRECTED_COPY, icon: Copy, permission: "create" };
+const credit = (label: string, path: string): Step => ({ label, icon: ReceiptText, permission: "create", form: (id) => `/${path}/new?invoiceId=${id}` });
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const quoteOffers = (more: readonly StepName[]) => ({
@@ -248,9 +252,9 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
   },
   "sales-invoice": {
     path: "/sales/invoices", module: "sales",
-    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "email", "pdf", "duplicate", "correct"], void: ["pdf", "duplicate"] },
+    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "email", "pdf", "credit", "duplicate", "correctedCopy", "cancelInvoice"], void: ["pdf", "duplicate"] },
     steps: {
-      edit, email, pdf, correct,
+      edit, email, pdf, correctedCopy, cancelInvoice, credit: credit("Credit note", "sales/credit-notes"),
       issue: post("invoice", (businessId, id, submit) => postInvoiceAction(businessId, id, submit ? "submit_approval" : "post"), { approvable: true }),
       pay: { label: "Record receipt", icon: CircleDollarSign, permission: "create" },
       duplicate: duplicate(duplicateInvoiceAction), deleteDraft: deleteDraft("invoice", deleteInvoiceAction),
@@ -258,9 +262,9 @@ export const DOCUMENT_STEPS: Record<DocumentKind, Kind> = {
   },
   "purchase-invoice": {
     path: "/purchases/invoices", module: "purchases",
-    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "pdf", "duplicate", "correct"], void: ["pdf", "duplicate"] },
+    offers: { draft: ["edit", "issue", "pdf", "duplicate", "deleteDraft"], pending_approval: ["pdf", "duplicate"], posted: ["edit", "pay", "pdf", "credit", "duplicate", "correctedCopy", "cancelInvoice"], void: ["pdf", "duplicate"] },
     steps: {
-      edit, pdf, correct,
+      edit, pdf, correctedCopy, cancelInvoice, credit: credit("Debit note", "purchases/debit-notes"),
       issue: post("purchase invoice", (businessId, id, submit, _day, answers) => postPurchaseInvoiceAction(businessId, id, submit ? "submit_approval" : "post", answers), { approvable: true }),
       pay: { label: "Record payment", icon: CircleDollarSign, permission: "create" },
       duplicate: duplicate(duplicatePurchaseInvoiceAction), deleteDraft: deleteDraft("purchase invoice", deletePurchaseInvoiceAction),

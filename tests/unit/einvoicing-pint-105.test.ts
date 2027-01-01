@@ -698,8 +698,8 @@ test("status words: one label per status, the same vocabulary in toasts, refusal
   assert.equal(refusal("send", "Accepted"), "This e-invoice can't be sent: it is \"Delivered\".");
   assert.equal(lockMessage("sales_invoice", "Ready"), null);
   assert.match(lockMessage("sales_credit_note", "Queued")!, /^This credit note's e-invoice is being sent\. Cancel sending first/);
-  assert.match(lockMessage("sales_invoice", "Accepted")!, /^Delivered as an e-invoice\. To change it: Refund or cancel\.$/);
-  assert.equal(lockMessage("sales_invoice", "Failed"), "The provider may have this e-invoice already. To change it: Refund or cancel.");
+  assert.match(lockMessage("sales_invoice", "Accepted")!, /^Delivered as an e-invoice\. To change it, cancel it with a corrected copy\.$/);
+  assert.equal(lockMessage("sales_invoice", "Failed"), "The provider may have this e-invoice already. To change it, cancel it with a corrected copy.");
 });
 
 test("a zero-rated sale abroad that is not marked as an export is held, with the question asked once", { skip: NO_105 }, () => {

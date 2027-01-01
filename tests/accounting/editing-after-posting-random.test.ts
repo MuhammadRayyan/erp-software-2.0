@@ -24,7 +24,7 @@ const { minorToDecimalString } = await import("../../src/core/format");
 const { getCustomerStatement, getCustomerAging } = await import("../../src/modules/reports/customer-statement-service");
 const { getSupplierStatement } = await import("../../src/modules/reports/supplier-statement-service");
 const { deletePostedDocument } = await import("../../src/modules/history/delete-posted-service");
-const { refundOrCancelInvoice, getRefundOrCancelPlan } = await import("../../src/modules/documents/engine/refund-or-cancel");
+const { cancelOrCorrectInvoice, getCancelPlan } = await import("../../src/modules/documents/engine/cancel-or-correct");
 const { isVatDateLocked } = await import("../../src/modules/tax/tax-lock-service");
 const vatPeriods = await import("../../src/modules/tax/vat-period-service");
 const { setFinancialLockDate, isDateLocked } = await import("../../src/modules/accounting/services/financial-lock-service");
@@ -127,9 +127,9 @@ for (const seed of (process.env.EDIT_SEEDS ?? "5,23").split(",").map(Number)) te
       const rows = posted(side);
       if (!rows.length) return false;
       const row = pick(rows);
-      const outcome = pick(getRefundOrCancelPlan(b, u, side, row.id).outcomes);
+      const outcome = pick(getCancelPlan(b, u, side, row.id).outcomes);
       if (outcome.blocked) return false;
-      refundOrCancelInvoice(b, u, side, row.id, { answer: outcome.choice === "copy" ? "wrong" : "cancelled", way: outcome.way, quantities: [], amounts: [], startKey: "", reason: "Cancelled", reference: "", noteMinor: 0, freedMinor: 0, money: { to: "keep" }, day: outcome.day && random() < 0.5 ? pick([outcome.day.earliest, day(), "2026-12-02"]) : undefined });
+      cancelOrCorrectInvoice(b, u, side, row.id, { choice: outcome.choice, way: outcome.way, reason: "Cancelled", day: outcome.day && random() < 0.5 ? pick([outcome.day.earliest, day(), "2026-12-02"]) : undefined });
       return true;
     },
     takeOut: () => {

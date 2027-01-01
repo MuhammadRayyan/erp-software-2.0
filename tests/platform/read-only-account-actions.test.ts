@@ -45,7 +45,7 @@ const BusinessActions = await import("../../src/app/businesses/actions");
 const SalesQuoteActions = await import("../../src/modules/sales-quotes/actions");
 const SalesOrderActions = await import("../../src/modules/sales-orders/actions");
 const InvoiceActions = await import("../../src/modules/sales-invoices/actions");
-const CancelActions = await import("../../src/modules/documents/refund-or-cancel-actions");
+const CancelActions = await import("../../src/modules/documents/cancel-invoice-actions");
 const CreditNoteActions = await import("../../src/modules/sales-credit-notes/actions");
 const PurchaseQuoteActions = await import("../../src/modules/purchase-quotes/actions");
 const PurchaseOrderActions = await import("../../src/modules/purchase-orders/actions");
@@ -171,9 +171,9 @@ test("1b. guards that refuse inside other server actions come back as { error },
     ["sales order close", await SalesOrderActions.closeSalesOrderAction(business.id, "o")],
     ["invoice create", await InvoiceActions.createInvoiceAction(business.id, {}, "draft")],
     ["invoice update", await InvoiceActions.updateInvoiceAction(business.id, "i", {}, "draft")],
-    ["invoice corrected copy", await CancelActions.refundOrCancelInvoiceAction(business.id, "sales", "i", { answer: "wrong", way: "void", reason: "Wrong address", quantities: [], amounts: [], startKey: "", reference: "", noteMinor: 0, freedMinor: 0, money: { to: "keep" } })],
-    ["invoice void", await CancelActions.refundOrCancelInvoiceAction(business.id, "sales", "i", { answer: "cancelled", way: "void", reason: "", quantities: [], amounts: [], startKey: "", reference: "", noteMinor: 0, freedMinor: 0, money: { to: "keep" } })],
-    ["bill debit note", await CancelActions.refundOrCancelInvoiceAction(business.id, "purchases", "i", { answer: "cancelled", way: "note", reason: "Wrong address", quantities: [], amounts: [], startKey: "", reference: "", noteMinor: 0, freedMinor: 0, money: { to: "keep" } })],
+    ["invoice corrected copy", await CancelActions.cancelInvoiceAction(business.id, "sales", "i", { choice: "copy", way: "void", reason: "Wrong address", reference: "" })],
+    ["invoice void", await CancelActions.cancelInvoiceAction(business.id, "sales", "i", { choice: "cancel", way: "void", reason: "", reference: "" })],
+    ["bill debit note", await CancelActions.cancelInvoiceAction(business.id, "purchases", "i", { choice: "cancel", way: "note", reason: "Wrong address", reference: "" })],
     ["refund of unused money", await PartyCreditActions.refundUnusedMoneyAction(business.id, "customer", { partyId: "c", currencyCode: "AED" }, { amount: "1", date: "2026-01-01", bankAccountId: "a" })],
     ["money from a supplier", await RefundActions.recordMoneyFromSupplierAction(business.id, { partyId: "s", currencyCode: "AED", date: "2026-01-01", bankAccountId: "a", amount: "1", lines: [], rest: { for: "other", accountId: "x" } })],
     ["credit note save", await CreditNoteActions.saveCreditNoteAction(business.id, null, {}, "draft")],

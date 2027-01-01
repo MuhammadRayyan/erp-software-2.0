@@ -26,7 +26,7 @@ const { getSupplierStatement } = await import("../../src/modules/reports/supplie
 const { getProfitAndLoss } = await import("../../src/modules/reports/report-service");
 const { deletePostedDocument } = await import("../../src/modules/history/delete-posted-service");
 const { getVoidDay } = await import("../../src/modules/history/void-day");
-const { refundOrCancelInvoice, getRefundOrCancelPlan } = await import("../../src/modules/documents/engine/refund-or-cancel");
+const { cancelOrCorrectInvoice, getCancelPlan } = await import("../../src/modules/documents/engine/cancel-or-correct");
 const { editQuestionOf } = await import("../../src/modules/documents/edit-question");
 const { correctWithCreditNote, withCreditNote } = await import("../../src/modules/sales-invoices/correct-emailed");
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
@@ -281,8 +281,8 @@ test("a void leaves its own month while it is open, else today; the day can be c
   const [own, chosen] = [invoice(c, "1000", { invoiceDate: day(-30), dueDate: day(-30) }), invoice(c, "200", { invoiceDate: day(-30), dueDate: day(-30) })];
   assert.equal(income(from, to) - before, 120_000);
   assert.deepEqual(getVoidDay(b, u, "sales_invoice", own), { day: day(-30), earliest: day(-30), latest: today, own: true, why: null });
-  const cancel = (id: string, on?: string) => refundOrCancelInvoice(b, u, "sales", id, { answer: "cancelled", way: "void", quantities: [], amounts: [], startKey: "", reason: "", reference: "", noteMinor: 0, freedMinor: 0, money: { to: "keep" }, day: on });
-  assert.equal(getRefundOrCancelPlan(b, u, "sales", own).outcomes.find((entry) => entry.way === "void")?.day?.day, day(-30));
+  const cancel = (id: string, on?: string) => cancelOrCorrectInvoice(b, u, "sales", id, { choice: "cancel", way: "void", day: on });
+  assert.equal(getCancelPlan(b, u, "sales", own).outcomes.find((entry) => entry.way === "void")?.day?.day, day(-30));
   cancel(own);
   assert.deepEqual(entryDates(own), []);
   assert.throws(() => cancel(chosen, day(-31)), /Choose/);

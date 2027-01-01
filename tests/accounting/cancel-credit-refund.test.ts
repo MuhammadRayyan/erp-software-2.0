@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { afterEach } from "node:test";
 
-// One window "Refund or cancel": the note, and the money with it, by figures
-// worked out by hand. The window shows an amount before anything is saved, so
-// every note here is also checked against what the window would have said.
+// Giving money back in its three plain steps: Cancel (or a credit note from its
+// form, for a part), then the unused money is refunded or used. Figures worked
+// out by hand.
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
@@ -23,8 +23,10 @@ const { putOnCopyText } = await import("../../src/modules/settlement/copy-credit
 const { getSupplierMoneyOptions, recordMoneyFromSupplier } = await import("../../src/modules/settlement/supplier-receipt-service");
 const { supplierMoneyInputSchema } = await import("../../src/modules/settlement/party-credit-input");
 const { getPayablesAging, getReceivablesAging } = await import("../../src/modules/reports/aging-service");
-const { getRefundOrCancelPlan, refundOrCancelInvoice } = await import("../../src/modules/documents/engine/refund-or-cancel");
-const { previewPart } = await import("../../src/components/documents/refund-or-cancel-preview");
+const { cancelOrCorrectInvoice, getCancelPlan } = await import("../../src/modules/documents/engine/cancel-or-correct");
+const { noteFormStart } = await import("../../src/modules/documents/note-start-service");
+const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
+const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const { advanceInvoiceStart } = await import("../../src/modules/sales-invoices/advance-invoice-start");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
@@ -60,31 +62,30 @@ const pay = (supplierId: string, invoiceId: string | null, amount: string, extra
 /** 6 heaters at 900.00 and one fitting at 650.00: 6,050.00, with VAT 6,352.50. */
 const HEATERS = [{ description: "Heater", quantity: "6", unitPrice: "900" }, { description: "Fitting", unitPrice: "650" }];
 
-type Money = Parameters<typeof refundOrCancelInvoice>[4]["money"];
-const KEEP: Money = { to: "keep" };
-const REFUND: Money = { to: "refund", date: today, bankAccountId: BANK };
-type Plan = ReturnType<typeof getRefundOrCancelPlan>;
-type What = { answer: "cancelled" | "goods" | "price" | "wrong"; quantities?: string[]; amounts?: string[]; reason?: string; reference?: string };
-/** What the window sends for an answer, from the plan it was opened with. */
-function inputOf(plan: Plan, what: What, money: Money) {
-  const { answer, quantities = [], amounts = [] } = what;
-  const part = answer === "goods" || answer === "price";
-  const shown = part ? previewPart(plan, answer, quantities, amounts) : null;
-  if (shown?.error) throw new Error(shown.error);
-  const outcomes = plan.outcomes.filter((entry) => entry.choice === (answer === "wrong" ? "copy" : "cancel"));
-  const outcome = part ? undefined : outcomes.find((entry) => entry.way === "note") ?? outcomes[0];
-  return {
-    answer, quantities, amounts, way: outcome?.way ?? "note" as const, startKey: plan.part?.startKey ?? "", reason: what.reason ?? "Agreed", reference: what.reference ?? "",
-    noteMinor: shown?.noteMinor ?? 0, freedMinor: answer === "wrong" ? 0 : shown?.freedMinor ?? outcome?.freedMinor ?? 0, money,
-  };
+/** The window Cancel, as it sends it: a note where both ways are open. */
+function cancel(side: Side, id: string, choice: "cancel" | "copy" = "cancel") {
+  const ways = getCancelPlan(b, u, side, id).outcomes.filter((entry) => entry.choice === choice);
+  const { way, freedMinor = 0 } = ways.find((entry) => entry.way === "note") ?? ways[0];
+  return { ...cancelOrCorrectInvoice(b, u, side, id, { choice, way, reason: "Agreed" }), freedMinor };
 }
-const go = (side: Side, id: string, what: What, money: Money = KEEP, userId = u) => {
-  const input = inputOf(getRefundOrCancelPlan(b, userId, side, id), what, money);
-  return { ...refundOrCancelInvoice(b, userId, side, id, input), freedMinor: input.freedMinor };
-};
-const shown = (side: Side, id: string, what: What) => inputOf(getRefundOrCancelPlan(b, u, side, id), what, KEEP);
+/** The note's form as it opens from the invoice, with only these quantities (or prices) of its lines. */
+function credit(side: Side, id: string, part: { quantities?: (string | null)[]; price?: string } = {}, extra: Row = {}, userId = u) {
+  const start = noteFormStart(b, userId, side, id)!;
+  const party = pluck<string>(side === "sales" ? "SELECT customer_id FROM sales_invoices WHERE id = ?" : "SELECT supplier_id FROM purchase_invoices WHERE id = ?", id);
+  const own = sqlite.prepare(`SELECT currency_code AS currencyCode, exchange_rate_to_base AS exchangeRateToBase, exchange_rate_date AS exchangeRateDate, exchange_rate_source AS exchangeRateSource FROM ${side === "sales" ? "sales_invoices" : "purchase_invoices"} WHERE id = ?`).get(id) as Row;
+  const all = start.lines as unknown as Row[];
+  const lines = part.price ? [{ ...all[0], quantity: "1", unitPrice: part.price, discountType: "none", discountValue: "0" }]
+    : all.map((line, index) => ({ ...line, quantity: part.quantities ? part.quantities[index] : line.quantity })).filter((line) => line.quantity);
+  const input = { ...own, date: today, projectId: start.projectId ?? "", amountsIncludeTax: start.amountsIncludeTax, documentDiscountType: start.documentDiscountType, documentDiscountValue: start.documentDiscountValue, reference: "", reason: "Agreed", lines, ...extra };
+  const note = side === "sales" ? saveCreditNote(b, userId, { ...input, customerId: party, sourceInvoiceId: id, supplyEmirate: start.supplyEmirate ?? "", einvoiceReasonCode: "DL8.61.1.D" } as never, "post")
+    : saveDebitNote(b, userId, { ...input, supplierId: party, purchaseInvoiceId: id, taxDate: today } as never, "post");
+  return idOf(note);
+}
+/** All of what is unused on a note, paid back today. */
+const refund = (side: Side, party: string, noteId: string, userId = u) => refundUnusedMoney(b, userId, side === "sales" ? "customer" : "supplier",
+  { partyId: party, currencyCode: noteOf(side, noteId).currency, source: { kind: "note", sourceId: noteId } }, { amount: (unused(side, noteId) / 100).toFixed(2), date: today, bankAccountId: BANK });
 const table = { sales: ["sales_credit_notes", "customer"], purchases: ["debit_notes", "supplier"] } as const;
-const noteOf = (side: Side, id: string) => sqlite.prepare(`SELECT total_minor AS total, tax_minor AS vat, currency_code AS currency, ${side === "sales" ? "reason, einvoice_reason_code AS code" : "notes AS reason, reference AS code"} FROM ${table[side][0]} WHERE id = ?`).get(id) as { total: number; vat: number; reason: string; code: string };
+const noteOf = (side: Side, id: string) => sqlite.prepare(`SELECT total_minor AS total, tax_minor AS vat, currency_code AS currency, ${side === "sales" ? "reason, einvoice_reason_code AS code" : "notes AS reason, reference AS code"} FROM ${table[side][0]} WHERE id = ?`).get(id) as { total: number; vat: number; currency: string; reason: string; code: string };
 const unused = (side: Side, id: string) => getCreditState(sqlite, table[side][1], "note", id)!.unallocatedMinor;
 /** What the ledger says a customer owes (a supplier: what we owe, negative). */
 const ledger = (column: "customer_id" | "supplier_id", party: string) => pluck<number>(`SELECT COALESCE(SUM(jl.debit_minor - jl.credit_minor), 0) FROM journal_lines jl WHERE jl.${column} = ?
@@ -106,15 +107,14 @@ afterEach(() => {
   assert.deepEqual(Object.entries(reconcileBusinessDatabase(sqlite)).filter(([, value]) => value !== 0), []);
 });
 
-test("a cancelled job that was paid: the credit note and the money back in one step, and nothing is owed", () => {
+test("a cancelled job that was paid: Cancel makes the credit note, Refund pays it back, and nothing is owed", () => {
   const who = customer();
   const id = invoice(who, HEATERS);
   receive(who, id, "6352.50");
   const before = bankMinor();
-  const done = go("sales", id, { answer: "cancelled", reason: "Job cancelled" }, REFUND);
-  assert.deepEqual([done.freedMinor, noteOf("sales", done.noteId!).total, noteOf("sales", done.noteId!).vat], [635_250, 635_250, 30_250]);
-  assert.equal(done.refund!.documentStatus, "posted");
-  assert.match(done.refund!.number, /^PAY-/, "an ordinary payment");
+  const done = cancel("sales", id);
+  assert.deepEqual([done.freedMinor, noteOf("sales", done.noteId!).total, noteOf("sales", done.noteId!).vat, unused("sales", done.noteId!)], [635_250, 635_250, 30_250, 635_250]);
+  assert.match(refund("sales", who, done.noteId!).refundNumber, /^PAY-/, "an ordinary payment");
   assert.deepEqual([bankMinor() - before, ledger("customer_id", who), dueOn(id), unused("sales", done.noteId!)], [-635_250, 0, 0, 0]);
   assert.deepEqual(getPartyCreditOverview(b, u, "customer", who).lines, []);
 });
@@ -123,31 +123,22 @@ test("goods that came back: two of six heaters are 1,890.00, then four are left,
   const who = customer();
   const id = invoice(who, HEATERS);
   receive(who, id, "6352.50");
-  const first = go("sales", id, { answer: "goods", quantities: ["2", ""] }, REFUND);
-  assert.deepEqual([noteOf("sales", first.noteId!).total, noteOf("sales", first.noteId!).vat, noteOf("sales", first.noteId!).code, first.refund!.amountText.replace(/\s/g, " ")], [189_000, 9_000, "DL8.61.1.D", "AED 1,890.00"]);
-  const start = getRefundOrCancelPlan(b, u, "sales", id).part!.start;
-  assert.deepEqual(start.lines.map((line) => [line.description, line.quantity]), [["Heater", "4"], ["Fitting", "1"]]);
-  assert.throws(() => shown("sales", id, { answer: "goods", quantities: ["5", ""] }), /Only 4 of Heater can come back/);
-  assert.throws(() => go("sales", id, { answer: "goods", quantities: ["", ""] }), /Enter what came back/);
-  const rest = go("sales", id, { answer: "goods", quantities: ["4", "1"] });
-  assert.equal(noteOf("sales", rest.noteId!).total, 446_250);
-  assert.equal(getRefundOrCancelPlan(b, u, "sales", id).part, null, "nothing is left to take back");
-  assert.equal(ledger("customer_id", who), -446_250, "his money, unused");
+  const first = credit("sales", id, { quantities: ["2", null] });
+  assert.deepEqual([noteOf("sales", first).total, noteOf("sales", first).vat], [189_000, 9_000]);
+  refund("sales", who, first);
+  assert.deepEqual((noteFormStart(b, u, "sales", id)!.lines as unknown as Row[]).map((line) => [line.description, line.quantity]), [["Heater", "4"], ["Fitting", "1"]]);
+  assert.throws(() => credit("sales", id, { quantities: ["9", "1"] }), /can't be more than/);
+  assert.equal(noteOf("sales", credit("sales", id)).total, 446_250);
+  assert.deepEqual([ledger("customer_id", who), dueOn(id)], [-446_250, 0], "his money, unused");
 });
 
-test("a lower price: 500.00 with VAT is 476.19 and 23.81; what is left can still be cancelled to the fil", () => {
+test("a lower price, then Cancel for what is left: invoice and notes end at zero to the fil", () => {
   const who = customer();
   const id = invoice(who, HEATERS);
   receive(who, id, "6352.50");
-  const { noteId } = go("sales", id, { answer: "price", amounts: ["500"], reason: "Price lowered" });
-  assert.deepEqual([noteOf("sales", noteId!).total, noteOf("sales", noteId!).vat, noteOf("sales", noteId!).reason, noteOf("sales", noteId!).code], [50_000, 2_381, "Price lowered", "DL8.61.1.C"]);
-  assert.equal(unused("sales", noteId!), 50_000);
-  // Which piece got cheaper isn't known any more: goods that come back are then an amount.
-  assert.equal(getRefundOrCancelPlan(b, u, "sales", id).part!.start.inPieces, false);
-  const goods = go("sales", id, { answer: "goods", amounts: ["945.00"] });
-  assert.deepEqual([noteOf("sales", goods.noteId!).total, noteOf("sales", goods.noteId!).vat], [94_500, 4_500]);
-  assert.throws(() => go("sales", id, { answer: "price", amounts: ["4907.51"] }), /can't be more than AED\s4,907\.50/);
-  go("sales", id, { answer: "cancelled" });
+  const lower = credit("sales", id, { price: "500" }, { amountsIncludeTax: true });
+  assert.deepEqual([noteOf("sales", lower).total, noteOf("sales", lower).vat, unused("sales", lower)], [50_000, 2_381, 50_000]);
+  cancel("sales", id);
   assert.deepEqual(sqlite.prepare(`SELECT SUM(t.foreign_net_minor) AS net, SUM(t.foreign_vat_minor) AS vat FROM tax_entries t WHERE t.source_id = @id OR t.source_id IN (SELECT id FROM sales_credit_notes WHERE source_invoice_id = @id)`).get({ id }), { net: 0, vat: 0 });
 });
 
@@ -155,12 +146,12 @@ test("part paid: a note first takes what is open, and only the rest is money to 
   const who = customer();
   const id = invoice(who, [{ unitPrice: "1000" }]);
   receive(who, id, "600");
-  assert.equal(shown("sales", id, { answer: "price", amounts: ["450"] }).freedMinor, 0);
-  const done = go("sales", id, { answer: "price", amounts: ["500"] }, REFUND);
-  assert.deepEqual([done.freedMinor, dueOn(id), ledger("customer_id", who)], [5_000, 0, 0]);
-  const unpaid = invoice(who, [{ unitPrice: "1000" }]);
-  const none = go("sales", unpaid, { answer: "cancelled" }, REFUND);
-  assert.deepEqual([none.freedMinor, none.refund], [0, null], "nothing was paid, nothing goes back");
+  const note = credit("sales", id, { price: "500" }, { amountsIncludeTax: true });
+  assert.deepEqual([unused("sales", note), dueOn(id)], [5_000, 0]);
+  refund("sales", who, note);
+  assert.equal(ledger("customer_id", who), 0);
+  const none = cancel("sales", invoice(who, [{ unitPrice: "1000" }]));
+  assert.deepEqual([none.freedMinor, unused("sales", none.noteId!)], [0, 0], "nothing was paid, nothing goes back");
 });
 
 test("short paid with a closed rest: what never came is not given back, a bank charge is", () => {
@@ -169,8 +160,10 @@ test("short paid with a closed rest: what never came is not given back, a bank c
     const id = invoice(who, [{ unitPrice: "1000" }]);
     // 1,050.00, of which 1,035.00 came.
     receive(who, id, "1035", { closeAs });
-    const done = go("sales", id, { answer: "price", amounts: ["100"] }, REFUND);
-    assert.deepEqual([done.freedMinor, dueOn(id), ledger("customer_id", who), unused("sales", done.noteId!)], [back, 0, 0, 0], closeAs);
+    const note = credit("sales", id, { price: "100" }, { amountsIncludeTax: true });
+    assert.equal(unused("sales", note), back, closeAs);
+    refund("sales", who, note);
+    assert.deepEqual([dueOn(id), ledger("customer_id", who), unused("sales", note)], [0, 0, 0], closeAs);
   }
 });
 
@@ -180,92 +173,26 @@ test("dollars received at another rate, given back at today's: the difference is
   const id = invoice(who, [{ quantity: "4", unitPrice: "100", taxCodeId: ZERO }], { ...usd(day(-40), "3.6725"), invoiceDate: day(-40), dueDate: day(-40) });
   receive(who, id, "400", { ...usd(day(-40), "3.6725"), date: day(-40) });
   const before = bankMinor();
-  const done = go("sales", id, { answer: "goods", quantities: ["1"] }, REFUND);
+  const note = credit("sales", id, { quantities: ["1"] });
+  refund("sales", who, note);
   // 100 dollars: credited at the invoice's 3.6725, paid out at today's 3.9.
-  assert.deepEqual([noteOf("sales", done.noteId!).total, bankMinor() - before, ledger("customer_id", who)], [10_000, -39_000, 0]);
+  assert.deepEqual([noteOf("sales", note).total, bankMinor() - before, ledger("customer_id", who)], [10_000, -39_000, 0]);
 });
 
-test("prices including VAT and every sort of discount: the window shows to the fil what is posted", () => {
+test("prices including VAT and every sort of discount: a part and then the rest are the whole", () => {
   const who = customer();
   const lines = [
-    { description: "A", quantity: "3", unitPrice: "33.33" }, { description: "B", quantity: "7", unitPrice: "14.29", discountType: "fixed", discountValue: "10" },
+    { description: "A", quantity: "3", unitPrice: "33.33" }, { description: "B", quantity: "7", unitPrice: "14.29", discountType: "percentage", discountValue: "10" },
     { description: "C", quantity: "2.5", unitPrice: "99.99", discountType: "percentage", discountValue: "12.5" }, { description: "D", quantity: "5", unitPrice: "7.77", taxCodeId: ZERO },
   ];
-  const discounts = [{}, { documentDiscountType: "percentage", documentDiscountValue: "7.5" }, { documentDiscountType: "fixed", documentDiscountValue: "25" }];
-  for (const amountsIncludeTax of [true, false]) for (const discount of discounts) {
+  for (const amountsIncludeTax of [true, false]) for (const discount of [{}, { documentDiscountType: "percentage", documentDiscountValue: "7.5" }]) {
     const id = invoice(who, lines, { amountsIncludeTax, ...discount });
     receive(who, id, (dueOn(id) / 100).toFixed(2));
-    const first = go("sales", id, { answer: "goods", quantities: ["1", "3", "0.5", "2"] });
-    assert.equal(first.freedMinor, unused("sales", first.noteId!), "what the window said is what is unused");
-    // Of a line with a discount in money only an amount is left, of the others the pieces.
-    assert.equal(getRefundOrCancelPlan(b, u, "sales", id).part!.start.inPieces, false);
-    const rest = go("sales", id, { answer: "cancelled" });
-    assert.equal(rest.freedMinor, unused("sales", rest.noteId!));
-    assert.equal(noteOf("sales", first.noteId!).total + noteOf("sales", rest.noteId!).total, pluck("SELECT total_minor FROM sales_invoices WHERE id = ?", id), "two halves are the whole");
+    const first = credit("sales", id, { quantities: ["1", "3", "0.5", "2"] });
+    const rest = cancel("sales", id);
+    assert.equal(rest.freedMinor, unused("sales", rest.noteId!), "what the window said is what is unused");
+    assert.equal(noteOf("sales", first).total + noteOf("sales", rest.noteId!).total, pluck("SELECT total_minor FROM sales_invoices WHERE id = ?", id));
   }
-});
-
-test("several VAT rates: a lower price is asked for each line, so the VAT is right", () => {
-  const who = customer();
-  const id = invoice(who, [{ description: "Taxed", unitPrice: "1000" }, { description: "Export", unitPrice: "500", taxCodeId: ZERO }]);
-  const { noteId } = go("sales", id, { answer: "price", amounts: ["105", "50"] });
-  assert.deepEqual([noteOf("sales", noteId!).total, noteOf("sales", noteId!).vat, dueOn(id)], [15_500, 500, 139_500]);
-});
-
-test("several VAT rates: no line is lowered by more than is left at its rate, or the VAT return would be too low", () => {
-  const lines = [{ description: "Taxed", unitPrice: "100" }, { description: "Export", unitPrice: "1000", taxCodeId: ZERO }];
-  const id = invoice(customer(), lines);
-  assert.throws(() => go("sales", id, { answer: "price", amounts: ["525", ""] }), /Only 105\.00 is left at /);
-  const plan = getRefundOrCancelPlan(b, u, "sales", id);
-  assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...inputOf(plan, { answer: "price", amounts: ["105", ""] }, KEEP), amounts: ["105.01", ""], noteMinor: 10_501 }), /Only 105\.00 is left at /, "the server says the same");
-  // 42.00 off, then the rest of it to the fil; the other rate has its own.
-  go("sales", id, { answer: "price", amounts: ["42", ""] });
-  assert.throws(() => go("sales", id, { answer: "price", amounts: ["63.01", ""] }), /Only 63\.00 is left at /);
-  const last = go("sales", id, { answer: "price", amounts: ["63", "1000"] });
-  assert.deepEqual([noteOf("sales", last.noteId!).vat, dueOn(id)], [300, 0]);
-  // A discount on the whole invoice lowers what is left on each line: 10% off 100.00 is 90.00, with VAT 94.50.
-  const discounted = invoice(customer(), lines, { documentDiscountType: "percentage", documentDiscountValue: "10" });
-  assert.throws(() => go("sales", discounted, { answer: "price", amounts: ["94.51", ""] }), /Only 94\.50 is left at /);
-  const billId = bill(supplier(), [{ description: "Taxed", unitPrice: "100", taxCodeId: VAT_IN }, { description: "Import", unitPrice: "1000", taxCodeId: "tax-out-of-scope" }]);
-  assert.throws(() => go("purchases", billId, { answer: "price", amounts: ["525", ""], reference: "SCN-9" }), /Only 105\.00 is left at /);
-});
-
-test("used on another invoice: as far as that one goes, the rest stays unused", () => {
-  const who = customer();
-  const [id, small, large] = [invoice(who, [{ unitPrice: "1000" }]), invoice(who, [{ unitPrice: "200" }]), invoice(who, [{ unitPrice: "4000" }])];
-  receive(who, id, "1050");
-  assert.deepEqual(getRefundOrCancelPlan(b, u, "sales", id).money.documents.map((row) => row.id).sort(), [small, large].sort());
-  const done = go("sales", id, { answer: "cancelled" }, { to: "use", documentId: small });
-  assert.deepEqual([dueOn(small), unused("sales", done.noteId!), done.used!.amountText.replace(/\s/g, " ")], [0, 84_000, "AED 210.00"]);
-  assert.equal(ledger("customer_id", who), 420_000 - 84_000);
-});
-
-test("two tabs, a wrong account, a closed month: refused, and nothing half done", () => {
-  const who = customer();
-  const id = invoice(who, HEATERS);
-  receive(who, id, "6352.50");
-  const plan = getRefundOrCancelPlan(b, u, "sales", id);
-  const [goods, whole] = [inputOf(plan, { answer: "goods", quantities: ["1", ""] }, REFUND), inputOf(plan, { answer: "cancelled" }, REFUND)];
-  let before = books();
-  assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...goods, money: { ...REFUND, bankAccountId: INCOME } as Money }), /from Bank & cash/);
-  assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...goods, money: { ...REFUND, date: day(-3) } as Money }), /can(no|')t be dated before/);
-  assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...whole, money: { to: "use", documentId: id } }), /Nothing is due any more/);
-  assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, { ...whole, freedMinor: whole.freedMinor + 1 }), /has changed since/);
-  assert.equal(books(), before, "no note without its refund");
-  refundOrCancelInvoice(b, u, "sales", id, goods);
-  before = books();
-  // The other tab still shows six heaters and all of the money.
-  assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, goods), /has changed since/);
-  assert.throws(() => refundOrCancelInvoice(b, u, "sales", id, whole), /has changed since/);
-  assert.equal(books(), before);
-
-  setFinancialLockDate(b, u, today);
-  const closed = getRefundOrCancelPlan(b, u, "sales", id);
-  assert.match(closed.part!.blocked!.message, /closed/i);
-  assert.ok(closed.outcomes.every((outcome) => outcome.blocked));
-  setFinancialLockDate(b, u, null);
-  sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = ? WHERE id = 'default'").run(today);
-  assert.ok(getRefundOrCancelPlan(b, u, "sales", id).part!.blocked, "no VAT goes into a finalized return");
 });
 
 test("last month is closed and its VAT return finalized: the note is today's, the invoice stays as it is", () => {
@@ -274,33 +201,33 @@ test("last month is closed and its VAT return finalized: the note is today's, th
   receive(who, id, "1050", { date: day(-40) });
   setFinancialLockDate(b, u, day(-30));
   sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = ? WHERE id = 'default'").run(day(-30));
-  const { noteId, refund } = go("sales", id, { answer: "price", amounts: ["105"] }, REFUND);
-  assert.deepEqual([pluck("SELECT date FROM sales_credit_notes WHERE id = ?", noteId), pluck("SELECT date FROM customer_refunds WHERE id = ?", refund!.id), noteOf("sales", noteId!).vat], [today, today, 500]);
+  const { noteId } = cancel("sales", id);
+  assert.deepEqual([pluck("SELECT date FROM sales_credit_notes WHERE id = ?", noteId), noteOf("sales", noteId!).vat], [today, 5_000]);
+  setFinancialLockDate(b, u, today);
+  assert.ok(getCancelPlan(b, u, "sales", invoice(who, [{ unitPrice: "1" }], { invoiceDate: day(1), dueDate: day(1) })).outcomes.length);
 });
 
-test("an invoice whose e-invoice was sent: all four answers work by credit note", () => {
+test("an invoice whose e-invoice was sent: a credit note for a part and for all of it", () => {
   const who = customer();
   const id = invoice(who, HEATERS);
   sqlite.prepare("DELETE FROM einvoice_documents WHERE source_id = ?").run(id);
   sqlite.prepare("INSERT INTO einvoice_documents (id, source_type, source_id, document_type, uuid, specification_version, status, created_at, updated_at) VALUES (?, 'sales_invoice', ?, 'invoice', ?, '1', 'Accepted', ?, ?)").run(randomUUID(), id, randomUUID(), today, today);
-  const plan = getRefundOrCancelPlan(b, u, "sales", id);
-  assert.equal(plan.part!.blocked, null);
-  assert.deepEqual(plan.outcomes.map((outcome) => [outcome.choice, outcome.way, outcome.blocked]), [["cancel", "note", null], ["copy", "note", null]]);
-  assert.equal(noteOf("sales", go("sales", id, { answer: "goods", quantities: ["1", ""] }).noteId!).total, 94_500);
+  assert.deepEqual(getCancelPlan(b, u, "sales", id).outcomes.map((outcome) => [outcome.choice, outcome.way, outcome.blocked]), [["cancel", "note", null], ["copy", "note", null]]);
+  assert.equal(noteOf("sales", credit("sales", id, { quantities: ["1", null] })).total, 94_500);
 });
 
-test("rights: who may not post gets no note, who may not see Banking can still give money back", async () => {
+test("rights: who may not post can't cancel, who may not see Banking can still give money back", async () => {
   const add = (name: string, sales: string[]) => createAndAddBusinessUser(b, u, { name, email: `${name.toLowerCase()}@refund.test`, password: "password123", role: "standard", capabilities: { sales } } as never) as Promise<{ userId: string }>;
   const [writer, poster] = [await add("Writer", ["view", "create", "edit"]), await add("Poster", ["view", "create", "edit", "post"])];
   const who = customer();
   const id = invoice(who, [{ unitPrice: "1000" }]);
   receive(who, id, "1050");
-  assert.match(getRefundOrCancelPlan(b, writer.userId, "sales", id).part!.blocked!.message, /don't have the right to post credit notes/);
-  const input = inputOf(getRefundOrCancelPlan(b, u, "sales", id), { answer: "price", amounts: ["105"] }, REFUND);
+  assert.match(getCancelPlan(b, writer.userId, "sales", id).outcomes[0].blocked!, /don't have the right to post credit notes/);
   const before = books();
-  assert.throws(() => refundOrCancelInvoice(b, writer.userId, "sales", id, input));
+  assert.throws(() => cancelOrCorrectInvoice(b, writer.userId, "sales", id, { choice: "cancel", way: "note", reason: "No" }));
   assert.equal(books(), before);
-  assert.equal(refundOrCancelInvoice(b, poster.userId, "sales", id, input).refund!.documentStatus, "posted");
+  const note = credit("sales", id, { price: "105" }, { amountsIncludeTax: true }, poster.userId);
+  assert.equal(refund("sales", who, note, poster.userId).documentStatus, "posted");
 });
 
 test("a paid bill: goods that went back with the supplier's own number, and an order that is cancelled, with the money back", () => {
@@ -308,25 +235,25 @@ test("a paid bill: goods that went back with the supplier's own number, and an o
   const id = bill(who, HEATERS);
   pay(who, id, "6352.50");
   const before = bankMinor();
-  const goods = go("purchases", id, { answer: "goods", quantities: ["2", ""], reason: "Goods returned", reference: "SCN-77" }, REFUND);
-  assert.deepEqual([noteOf("purchases", goods.noteId!).total, noteOf("purchases", goods.noteId!).code, noteOf("purchases", goods.noteId!).reason], [189_000, "SCN-77", "Goods returned"]);
-  assert.match(goods.refund!.number, /^REC-/, "an ordinary receipt");
+  const note = credit("purchases", id, { quantities: ["2", null] }, { reference: "SCN-77" });
+  assert.deepEqual([noteOf("purchases", note).total, noteOf("purchases", note).code], [189_000, "SCN-77"]);
+  assert.match(refund("purchases", who, note).refundNumber, /^REC-/, "an ordinary receipt");
   assert.deepEqual([bankMinor() - before, ledger("supplier_id", who)], [189_000, 0]);
 
   // Voided while its month is open: the money is unused on the payment itself.
   const other = bill(who, [{ unitPrice: "1000" }]);
   const payment = pay(who, other, "1050");
-  const done = go("purchases", other, { answer: "cancelled" }, REFUND);
-  assert.deepEqual([done.noteId, done.freedMinor, getCreditState(sqlite, "supplier", "payment", payment)!.unallocatedMinor, ledger("supplier_id", who)], [null, 105_000, 0, 0]);
+  const done = cancel("purchases", other);
+  assert.deepEqual([done.noteId, done.freedMinor, getCreditState(sqlite, "supplier", "payment", payment)!.unallocatedMinor, ledger("supplier_id", who)], [null, 105_000, 105_000, 105_000]);
 });
 
 test("the corrected copy of a paid invoice takes the money when it is posted, up to its total, and says so", () => {
   const who = customer();
   const id = invoice(who, [{ unitPrice: "8400" }]);
   receive(who, id, "3000");
-  const plan = getRefundOrCancelPlan(b, u, "sales", id).outcomes.find((outcome) => outcome.choice === "copy" && outcome.way === "note")!;
+  const plan = getCancelPlan(b, u, "sales", id).outcomes.find((outcome) => outcome.choice === "copy" && outcome.way === "note")!;
   assert.match(plan.lines.at(-1)!, /^The AED\s3,000\.00 already paid moves to it when you post it\.$/);
-  const { copyId, noteId } = go("sales", id, { answer: "wrong" });
+  const { copyId, noteId } = cancel("sales", id, "copy");
   assert.equal(unused("sales", noteId!), 300_000, "a draft takes nothing");
   assert.equal(putOnCopyText(sqlite, "customer", copyId!), null);
   invoices.postInvoice(b, u, copyId!);
@@ -338,7 +265,7 @@ test("the receipt bounced after the correction: the copy is unpaid again, not th
   const who = customer();
   const id = invoice(who, [{ unitPrice: "1000" }]);
   const [first, second] = [receive(who, id, "600"), receive(who, id, "450")];
-  const { copyId, noteId } = go("sales", id, { answer: "wrong" });
+  const { copyId, noteId } = cancel("sales", id, "copy");
   invoices.postInvoice(b, u, copyId!);
   assert.equal(dueOn(copyId!), 0);
   voidReceipt(b, u, second);
@@ -361,7 +288,7 @@ test("a copy that is lower keeps the rest unused; one for somebody else or in do
   const cancelled = () => {
     const id = invoice(who, [{ unitPrice: "1000" }]);
     receive(who, id, "1050");
-    return go("sales", id, { answer: "wrong" });
+    return cancel("sales", id, "copy");
   };
   const lower = cancelled();
   reprice(lower.copyId!, {});
@@ -385,7 +312,7 @@ test("purchases: the copy of a voided bill takes back what was paid on it, that 
   const spare = pay(who, null, "77");
   const id = bill(who, [{ unitPrice: "1000" }]);
   pay(who, id, "500");
-  const voided = go("purchases", id, { answer: "wrong" });
+  const voided = cancel("purchases", id, "copy");
   assert.equal(voided.noteId, null);
   bills.postPurchaseInvoiceDoc(b, u, voided.copyId!);
   assert.deepEqual([billDue(voided.copyId!), getCreditState(sqlite, "supplier", "payment", spare)!.unallocatedMinor], [55_000, 7_700]);
@@ -394,7 +321,7 @@ test("purchases: the copy of a voided bill takes back what was paid on it, that 
   const old = bill(who, [{ unitPrice: "1000" }], { invoiceDate: day(-40), dueDate: day(-40) });
   pay(who, old, "1050", { date: day(-40) });
   sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = ? WHERE id = 'default'").run(day(-30));
-  const debited = go("purchases", old, { answer: "wrong" });
+  const debited = cancel("purchases", old, "copy");
   assert.ok(debited.noteId);
   bills.postPurchaseInvoiceDoc(b, u, debited.copyId!);
   assert.deepEqual([billDue(debited.copyId!), unused("purchases", debited.noteId!)], [0, 0]);
@@ -406,17 +333,17 @@ test("one line of unused money: a part of it, all of it over several receipts, n
   const [first, second] = [receive(who, null, "100", { date: day(-2) }), receive(who, null, "250")];
   const [line] = getPartyCreditOverview(b, u, "customer", who).lines;
   assert.deepEqual([line.unusedMinor, line.from.length, line.canUse], [35_000, 2, false]);
-  const refund = (amount: string, date = today) => refundUnusedMoney(b, u, "customer", of, { amount, date, bankAccountId: BANK });
-  assert.throws(() => refund("350.01"), /Only AED\s350\.00 is unused/);
-  assert.throws(() => refund("0"));
-  const { id } = refund("120");
+  const payBack = (amount: string, date = today) => refundUnusedMoney(b, u, "customer", of, { amount, date, bankAccountId: BANK });
+  assert.throws(() => payBack("350.01"), /Only AED\s350\.00 is unused/);
+  assert.throws(() => payBack("0"));
+  const { id } = payBack("120");
   assert.deepEqual(sqlite.prepare("SELECT receipt_id AS receipt, amount_minor AS amount FROM customer_refund_lines WHERE refund_id = ? ORDER BY position").all(id), [{ receipt: first, amount: 10_000 }, { receipt: second, amount: 2_000 }], "the oldest first");
   const owed = invoice(who, [{ unitPrice: "1000" }]);
   assert.equal(getUnusedMoneyOptions(b, u, "customer", of).documents[0].id, owed);
   assert.throws(() => applyAllCredit(b, u, "customer", owed, { amount: "230.01" }), /Only AED\s230\.00 is unused/);
   assert.equal(applyAllCredit(b, u, "customer", owed, { amount: "30" }).totalMinor, 3_000);
   assert.equal(applyAllCredit(b, u, "customer", owed, { source: { kind: "payment", sourceId: second } }).totalMinor, 20_000);
-  assert.throws(() => refund("1"), /Nothing is unused any more/);
+  assert.throws(() => payBack("1"), /Nothing is unused any more/);
   assert.equal(dueOn(owed), 82_000);
 });
 

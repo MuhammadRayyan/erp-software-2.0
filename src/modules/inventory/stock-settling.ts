@@ -4,7 +4,6 @@ import { settleDebitedGoods } from "@/modules/accounting/services/debit-note-pos
 import { isDateLocked } from "@/modules/accounting/services/financial-lock-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { debitedGoodsOfBill } from "@/modules/debit-notes/debited-goods";
-import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import { onInventorySql } from "./billed-goods";
 import { formatQuantityMicros } from "./inventory-format";
 import { billsOfAgreement, coverDifferences, flowOf } from "./paper-goods";
@@ -69,7 +68,7 @@ export function openStock(sqlite: Sqlite, itemId: string, item: { name: string; 
     if (!group.billed && !group.stock) continue;
     const came = group.stock + Math.max(0, group.paper - group.cost);
     if (group.billed > came) {
-      return `${of(group.billed - came)} on purchase invoice ${group.bill} are still to receive. Receive them first. If they were never ${item.what ?? "for stock"}, use ${REFUND_OR_CANCEL} on that invoice, change the item, then post the copy.`;
+      return `${of(group.billed - came)} on purchase invoice ${group.bill} are still to receive. Receive them first. If they were never ${item.what ?? "for stock"}, cancel that invoice with a corrected copy, change the item, then post the copy.`;
     }
     if (group.stock && came > group.billed) return `${of(came - group.billed)} on goods receipt ${group.receipt} are not on a purchase invoice yet. Bill them first.`;
     if (group.short) return `${item.name} is billed in part on purchase invoice ${group.bill}. Bill the rest first.`;

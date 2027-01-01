@@ -1,9 +1,9 @@
 "use client";
 
-import { REFUND_OR_CANCEL } from "@/lib/undo-words";
 import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
 import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
 import { useState } from "react";
+import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
 import { Ban, BookOpenText, CircleDollarSign } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { useActionPermission } from "@/components/permissions-provider";
 import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import type { StepName } from "@/modules/documents/document-steps";
-import { RefundOrCancelDialog } from "@/components/documents/refund-or-cancel-lazy";
+import { CancelInvoiceDialog } from "@/components/documents/cancel-invoice-lazy";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 
 export function PurchaseInvoiceViewActions({
@@ -28,8 +28,7 @@ export function PurchaseInvoiceViewActions({
   /** Something on the bill has not been received yet. */
   goodsToReceive: boolean;
 }) {
-  const { question, offered, stepOf, hintOf, run, page, listHref, may } = useDocumentSteps(businessId, "purchase-invoice");
-  const canCreate = may("create");
+  const { question, offered, stepOf, hintOf, run, page, listHref } = useDocumentSteps(businessId, "purchase-invoice");
   const canViewAccounting = useActionPermission("view", "accounting");
   const [posting, setPosting] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -38,7 +37,8 @@ export function PurchaseInvoiceViewActions({
   const has = (name: StepName) => offered(name, documentStatus);
   const live = cancelledState === "live";
   // Cancelled in full, all that is left to make is its corrected copy; the dialog says what this person may do.
-  const showCancel = documentStatus === "posted" && (live ? has("correct") : cancelledState === "cancelled" && canCreate);
+  const ending: StepName | null = live && has("cancelInvoice") ? "cancelInvoice" : cancelledState === "cancelled" && has("correctedCopy") ? "correctedCopy" : null;
+  const credit = live && has("credit") ? stepOf("credit") : null;
   const showRecordPayment = has("pay") && balanceMinor > 0;
   const issue = stepOf("issue");
 
@@ -80,8 +80,9 @@ export function PurchaseInvoiceViewActions({
         ) : undefined
       }
       extraActions={
-        goodsToReceive || canAddDeliveries || (canViewAccounting && (journalEntryId || reversalJournalEntryId)) ? (
+        credit || goodsToReceive || canAddDeliveries || (canViewAccounting && (journalEntryId || reversalJournalEntryId)) ? (
           <>
+            {credit && <DropdownMenuItem asChild><DetourLink back="cancel" href={`/b/${businessId}${credit.form!(invoiceId)}`}><credit.icon className="size-4" /> {credit.label}</DetourLink></DropdownMenuItem>}
             {goodsToReceive && <StockDocumentMenuItem kind="goods-receipt" businessId={businessId} source={{ invoiceId }} />}
             {canAddDeliveries && <AddDeliveriesMenuItem kind="goods-receipt" onSelect={() => setAddDeliveriesOpen(true)} />}
             {canViewAccounting && journalEntryId && (
@@ -97,9 +98,9 @@ export function PurchaseInvoiceViewActions({
           </>
         ) : undefined
       }
-      moreEndings={showCancel ? <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> {REFUND_OR_CANCEL}</DropdownMenuItem> : undefined}
+      moreEndings={ending ? <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> {stepOf(ending).label}</DropdownMenuItem> : undefined}
     />
-    {cancelOpen && <RefundOrCancelDialog businessId={businessId} side="purchases" invoiceId={invoiceId} invoiceNumber={name} onClose={() => setCancelOpen(false)} />}
+    {cancelOpen && <CancelInvoiceDialog businessId={businessId} side="purchases" invoiceId={invoiceId} invoiceNumber={name} onClose={() => setCancelOpen(false)} />}
     {addDeliveriesOpen && <AddDeliveriesDialog businessId={businessId} kind="goods-receipt" invoiceId={invoiceId} onClose={() => setAddDeliveriesOpen(false)} />}
     {showRecordPayment ? (
       <RecordPaymentSheet businessId={businessId} kind="payment" documentId={invoiceId} open={paymentOpen} onOpenChange={setPaymentOpen} />

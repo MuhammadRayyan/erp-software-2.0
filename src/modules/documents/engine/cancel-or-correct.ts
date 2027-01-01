@@ -2,7 +2,7 @@ import { isDateOnly } from "@/core/dates";
 import { earliestInvoiceVoid } from "@/modules/accounting/services/void-day-service";
 import { shortList } from "@/lib/and-list";
 import type { DocumentLink } from "@/lib/document-links";
-import { REFUND_OR_CANCEL, NO_LONGER_COUNTS } from "@/lib/undo-words";
+import { NO_LONGER_COUNTS } from "@/lib/undo-words";
 import { noteVoidLock } from "@/modules/documents/engine/note-edit-lock";
 import { noteStart, restUnclear } from "@/modules/documents/engine/note-rest";
 import "server-only";
@@ -38,8 +38,8 @@ import { assertVatDateUnlocked, assertVatSourceUnlocked, overdueVatReturn } from
 
 /**
  * Cancelling a posted sales or purchase invoice, with or without a corrected
- * copy: two of the four answers of "Refund or cancel" (refund-or-cancel.ts), the
- * way worked out here.
+ * copy: the window "Cancel" (components/documents/cancel-invoice-dialog.tsx).
+ * A part of an invoice is an ordinary credit (debit) note instead.
  *
  *  - It is voided, or cancelled by a credit (debit) note for its full amount.
  *    A sales invoice the customer has is corrected by a credit note (UAE VAT
@@ -290,7 +290,7 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
   if (cancelledBy.length) {
     const names = cancelledBy.map((note) => note.number).join(", ");
     const inStock = side === "purchases" && debitNoteStockBlock(sqlite, invoice.id)
-      ? `The cost of the inventory items on ${number} is still on the inventory account, so a copy would count it twice. Cancel debit note${cancelledBy.length > 1 ? "s" : ""} ${names} first, then use ${REFUND_OR_CANCEL} on ${number}.`
+      ? `The cost of the inventory items on ${number} is still on the inventory account, so a copy would count it twice. Cancel debit note${cancelledBy.length > 1 ? "s" : ""} ${names} first, then cancel ${number} with a corrected copy.`
       : null;
     const blocked = copyObstacle(businessId, userId, sqlite, side, invoice) ?? inStock;
     return { question: null, outcomes: [{ choice: "copy", way: "none", lines: blocked ? [] : [`${number} stays cancelled with ${s.note}${cancelledBy.length > 1 ? "s" : ""} ${names}. ${opens}`, ...goesToCopy(cancelledBy.reduce((sum, note) => sum + (getCreditState(sqlite, s.party, "note", note.id)?.unallocatedMinor ?? 0), 0)), ...toCopy], blocked, ...noteLinks(side, cancelledBy), reasonRequired: true }] };

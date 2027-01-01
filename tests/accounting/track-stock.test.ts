@@ -142,7 +142,7 @@ test("turned off only without stock and with nothing to receive; what it posted 
   assert.throws(() => track(valve, false), /^Error: There are 5 pcs of Valve in stock\. Adjust the stock to 0 first\.|There are 5 pcs of Valve in stock\. Adjust the stock to 0 first\./);
   const invoice = bill([line(valve, "2", "10.00")]);
   const out = deliver(valve, "5");
-  assert.throws(() => track(valve, false), /2 pcs of Valve on purchase invoice \S+ are still to receive\. Receive them first\. If they were never for stock, use Refund or cancel/);
+  assert.throws(() => track(valve, false), /2 pcs of Valve on purchase invoice \S+ are still to receive\. Receive them first\. If they were never for stock, cancel that invoice with a corrected copy/);
   receive({ invoiceId: invoice });
   const last = deliver(valve, "2");
   const before = ledger();
@@ -344,7 +344,7 @@ test("migration: on for goods that moved, also with none left, and for goods bil
 test("a bill that waits on the inventory account for goods nobody stocks goes to the cost with Cancel or correct", () => {
   const door = newItem("Fire door", { trackStock: true });
   const invoice = bill([line(door, "10", "300.00")]);
-  assert.throws(() => track(door, false), /are still to receive\. .* use Refund or cancel on that invoice, change the item, then post the copy\./);
+  assert.throws(() => track(door, false), /are still to receive\. .* cancel that invoice with a corrected copy, change the item, then post the copy\./);
   const copyId = cancelOrCorrectInvoice(b, u, "purchases", invoice, { choice: "copy", way: "void", reason: "It is a cost" }).copyId!;
   track(door, false);
   bills.postPurchaseInvoiceDoc(b, u, copyId);

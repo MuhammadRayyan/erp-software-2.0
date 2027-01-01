@@ -124,7 +124,7 @@ test("guard blocks fiscal changes only while the e-invoice is locked", () => {
   const on = () => true;
   assert.equal(eInvoiceLockReason(fake("Ready"), "sales_invoice", "x", "fiscal", on), null);
   assert.equal(eInvoiceLockReason(fake("Accepted"), "sales_invoice", "x", "internal", on), null);
-  assert.match(eInvoiceLockReason(fake("Accepted"), "sales_invoice", "x", "void", on)!, /^Delivered as an e-invoice\. To change it: Refund or cancel\.$/);
+  assert.match(eInvoiceLockReason(fake("Accepted"), "sales_invoice", "x", "void", on)!, /^Delivered as an e-invoice\. To change it, cancel it with a corrected copy\.$/);
   assert.match(eInvoiceLockReason(fake("Queued"), "sales_credit_note", "x", "fiscal", on)!, /is being sent\. Cancel sending first/);
   assert.equal(eInvoiceLockReason(fake("Rejected", "provider"), "sales_invoice", "x", "fiscal", on), null);
   assert.match(eInvoiceLockReason(fake("Rejected", "reporting"), "sales_invoice", "x", "fiscal", on)!, /rejected after it was sent/);

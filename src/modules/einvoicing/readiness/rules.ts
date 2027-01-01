@@ -1,4 +1,4 @@
-import { REFUND_OR_CANCEL } from "@/lib/undo-words";
+import { CORRECT_IT } from "@/lib/undo-words";
 import Decimal from "decimal.js";
 import { countries, creditNoteReasons, exemptionReasons, unitCodes } from "@/modules/einvoicing/domain/codelists";
 import { EMIRATE_PINT_CODES } from "@/modules/einvoicing/domain/codelists/emirates";
@@ -305,7 +305,7 @@ export function documentIssues(doc: CanonicalDocument, context: DocumentContext)
     for (const group of doc.vatBreakdown.filter((entry) => entry.category === "S" && entry.rate)) {
       const expected = new Decimal(group.taxableAmount).mul(group.rate!).div(100);
       if (expected.minus(group.taxAmount).abs().gt("0.02")) {
-        found.push(issue("VAT_ROUNDING", "vatBreakdown", `VAT ${group.taxAmount} differs from ${expected.toFixed(2)} (5% of ${group.taxableAmount}) by more than 0.02: this document predates per-rate VAT. Use ${REFUND_OR_CANCEL} on it to make a corrected copy.`, ["aligned-ibrp-s-09"], { target: "document" }));
+        found.push(issue("VAT_ROUNDING", "vatBreakdown", `VAT ${group.taxAmount} differs from ${expected.toFixed(2)} (5% of ${group.taxableAmount}) by more than 0.02: this document predates per-rate VAT. To send it, ${CORRECT_IT}.`, ["aligned-ibrp-s-09"], { target: "document" }));
       }
     }
   }

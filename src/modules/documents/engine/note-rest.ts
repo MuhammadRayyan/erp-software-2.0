@@ -17,7 +17,7 @@ import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 
 /**
  * What is left to credit (debit) on an invoice, for everything that takes the
- * rest: a new note, "Refund or cancel" and the save of either. Counted from
+ * rest: a new note, the window Cancel and the save of either. Counted from
  * the posted notes issued against it.
  */
 

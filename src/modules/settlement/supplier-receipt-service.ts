@@ -12,7 +12,7 @@ import { saveBankTransaction } from "@/modules/banking/bank-transaction-service"
 import type { MatchSourceType } from "@/modules/banking/matching-types";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getCurrency } from "@/modules/currency/currency";
-import { postAmountOffBill } from "@/modules/documents/engine/refund-or-cancel";
+import { postAmountOffBill } from "@/modules/documents/engine/amount-off-bill";
 import { getCreditState } from "./credit-sources";
 import type { SupplierMoneyInput } from "./party-credit-input";
 import { createRefund } from "./refund-service";

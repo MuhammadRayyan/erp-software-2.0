@@ -4,7 +4,7 @@ import { ChevronRight, Download, FileCode2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { REFUND_OR_CANCEL } from "@/lib/undo-words";
+import { CORRECT_IT } from "@/lib/undo-words";
 import { formatDate, formatDateTime, getBusinessTodayIso } from "@/core/format";
 import type { DocumentViewTab } from "@/modules/document-templates/components/document-view-layout";
 import type { EInvoicePanelData } from "@/modules/einvoicing/einvoice-service";
@@ -164,7 +164,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, number, e
                 {step && <p className="text-muted-foreground">{step}</p>}
                 {doc.nameChanged && (
                   <p className="text-muted-foreground">
-                    This {sourceType === "sales_invoice" ? "invoice" : "credit note"} names your company &quot;{doc.nameChanged.on}&quot;, your business details now say &quot;{doc.nameChanged.now}&quot;.{sourceType === "sales_invoice" && ` To change it: ${REFUND_OR_CANCEL}.`}
+                    This {sourceType === "sales_invoice" ? "invoice" : "credit note"} names your company &quot;{doc.nameChanged.on}&quot;, your business details now say &quot;{doc.nameChanged.now}&quot;.{sourceType === "sales_invoice" && ` To change it, ${CORRECT_IT}.`}
                   </p>
                 )}
                 {doc.typeCode && <p className="text-muted-foreground">{DOCUMENT_TYPE_LABEL[doc.typeCode] ?? doc.typeCode}{showDeadline && (

@@ -462,7 +462,7 @@ test("a draft bill can be edited, posted and deleted; posted it is locked, and v
   assert.equal(bills.postPurchaseInvoiceDoc(businessId, userId, billId), "posted");
   assert.deepEqual([stockValue(item), gap()], [2_400, start]);
   assert.equal(pluck("SELECT unit_cost_minor FROM goods_receipt_lines WHERE goods_receipt_id = ?", receiptId), 1_200);
-  const lock = `Goods receipt ${numberOf(receiptId)} moved stock for this purchase invoice. Only the due date, reference and wording can be changed. For the rest, make a corrected copy with Refund or cancel.`;
+  const lock = `Goods receipt ${numberOf(receiptId)} moved stock for this purchase invoice. Only the due date, reference and wording can be changed. For the rest, cancel it with a corrected copy.`;
   assert.equal(bills.getPurchaseInvoice(businessId, userId, billId)!.editLock?.text, lock);
   assert.throws(() => bills.savePurchaseInvoice(businessId, userId, billInput(billId, { lines: formOfLines("13") }), "post", billId), { message: lock });
 
@@ -606,7 +606,7 @@ test("10 received at 40, 15 delivered, billed at 55: nothing left on the invento
   // Its words can change; its price is held. Find & recode moves the difference to the line's new project.
   bills.savePurchaseInvoice(businessId, userId, billInput(first, { projectId, reference: "Ours" }), "post", first);
   const [line] = (billInput(first) as { lines: object[] }).lines;
-  assert.throws(() => bills.savePurchaseInvoice(businessId, userId, billInput(first, { projectId, lines: [{ ...line, unitPrice: "50" }] }), "post", first), /make a corrected copy/);
+  assert.throws(() => bills.savePurchaseInvoice(businessId, userId, billInput(first, { projectId, lines: [{ ...line, unitPrice: "50" }] }), "post", first), /with a corrected copy/);
   const tower = idOf(createProject(businessId, userId, { name: "Second tower", code: "TW2", customerId, status: "active" } as never));
   const lineId = pluck<string>("SELECT id FROM purchase_invoice_lines WHERE purchase_invoice_id = ?", first);
   recodeSelectedLines(businessId, userId, { lines: [{ lineId, sourceType: "purchase_invoice", sourceId: first }], action: { type: "project", targetProjectId: tower } });
@@ -623,7 +623,7 @@ test("10 received at 40, 15 delivered, billed at 55: nothing left on the invento
   const second = billReceipt(receiptId, "post", at("30"));
   assert.deepEqual([booked(second, INVENTORY), booked(second, COST), differences(second), gap()], [40_000, -10_000, [-10_000], start]);
 
-  // Refund or cancel: the copy at another price books its own difference.
+  // Cancelled with a corrected copy: the copy at another price books its own difference.
   const copyId = cancelOrCorrectInvoice(businessId, userId, "purchases", second, { choice: "copy", way: "void", reason: "Price" }).copyId!;
   bills.savePurchaseInvoice(businessId, userId, billInput(copyId, { ...at50(copyId), supplierInvoiceNumber: `SI-${++billNo}` }), "post", copyId);
   assert.deepEqual([booked(second, INVENTORY), booked(second, COST)], [0, 0]);
@@ -725,7 +725,7 @@ test("a bill debited in full still holds the receipt until it is void; the list 
   // A debit note takes nothing off the inventory account: a second bill would count the goods twice.
   const note = debit("100");
   assert.deepEqual(offered(), [false, false]);
-  assert.throws(() => goodsReceiptBillInput(businessId, userId, receiptId), { message: `Goods receipt ${numberOf(receiptId)} is already on purchase invoice ${billNumber(billId)}. Use Refund or cancel on that invoice first.` });
+  assert.throws(() => goodsReceiptBillInput(businessId, userId, receiptId), { message: `Goods receipt ${numberOf(receiptId)} is already on purchase invoice ${billNumber(billId)}. Cancel that invoice first.` });
   debitNotes.voidDebitNote(businessId, userId, note);
   bills.voidPurchaseInvoice(businessId, userId, billId);
   assert.deepEqual(offered(), [true, true]);

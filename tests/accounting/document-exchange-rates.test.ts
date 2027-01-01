@@ -306,7 +306,7 @@ test("once something is paid on it, only a date with the same rate goes", () => 
   const id = invoice("EUR", day(10));
   const bank = pluck<string>("SELECT ledger_account_id FROM bank_accounts WHERE is_cash_account = 0 LIMIT 1");
   createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "10", currencyCode: "EUR", exchangeRateToBase: "4.2", exchangeRateDate: day(2), exchangeRateSource: "CBUAE", allocations: [{ invoiceId: id, amount: "10" }] } as never);
-  assert.throws(() => invoices.updateInvoice(b, u, id, input("EUR", day(8)), "post"), { message: "Its rate is fixed at 4.00, because something is paid on it. Use Refund or cancel to give it another date." });
+  assert.throws(() => invoices.updateInvoice(b, u, id, input("EUR", day(8)), "post"), { message: "Its rate is fixed at 4.00, because something is paid on it. To give it another date, cancel it with a corrected copy." });
   const dollars = invoice("USD", day(20));
   createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "10", currencyCode: "USD", allocations: [{ invoiceId: dollars, amount: "10" }] } as never);
   invoices.updateInvoice(b, u, dollars, input("USD", day(19)), "post");

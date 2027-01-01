@@ -194,7 +194,7 @@ test("a paid invoice of which a part was credited: the rest becomes credit, and 
   assert.equal(statusOf(noteId!), "void");
 });
 
-test("Refund or cancel with a credit note in an earlier month's other tax code: the rest can't be told, and it says so", () => {
+test("Cancel with a credit note in an earlier month's other tax code: the rest can't be told, and it says so", () => {
   const id = invoice([{ description: "Work", unitPrice: "1000" }]);
   credit(id, [{ description: "Work", unitPrice: "100", taxCodeId: taxCode("zero_rated", "sales") }]);
   assert.match(outcome("sales", id).blocked!, /take off more at one VAT rate than the invoice has there/);
@@ -308,7 +308,7 @@ test("the customer's money and an invoice's total: who paid what, with links, an
   assert.equal(unused(), 37_500);
   edit("4000");
   const note = credit(id, [{ description: "Work", unitPrice: "500" }]);
-  assert.deepEqual(refusal(() => edit("4000", { customerId: other })), { text: `Credit note ${nr(note)} is issued against this invoice, so its customer stays. For another customer, use Refund or cancel.`, links: [nr(note)] });
+  assert.deepEqual(refusal(() => edit("4000", { customerId: other })), { text: `Credit note ${nr(note)} is issued against this invoice, so its customer stays. For another customer, cancel it with a corrected copy.`, links: [nr(note)] });
   assert.deepEqual(refusal(() => edit("400")), { text: `Credit note ${nr(note)} takes AED 525.00 off this invoice, so its total can't be lower than that.`, links: [nr(note)] });
   edit("3400");
   // In a closed month it speaks of the month, not of the receipt.

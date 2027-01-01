@@ -5,7 +5,7 @@ import path from "node:path";
 import test, { afterEach } from "node:test";
 import { approvalTest } from "../support/approvals";
 
-// "Refund or cancel" on sales and purchase invoices: which way is offered and
+// "Cancel" on sales and purchase invoices: which way is offered and
 // why, what the dialog says will happen, and that afterwards the money, the
 // VAT, the order, the deliveries and the stock are where it said.
 
@@ -175,7 +175,7 @@ test("sales, cancelled already: a corrected copy alone, with its order and its d
   assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines[1], `Delivery note ${nr(noteId)} stays on it. To invoice the goods again, make a corrected copy.`);
   const { noteId: creditId, copyId: none } = run("sales", id, "cancel", "note", "Not needed");
   assert.deepEqual([none, on(noteId)], [null, id]);
-  assert.throws(() => deliveryNoteInvoiceInput(b, u, noteId, undefined), { message: `Delivery note ${nr(noteId)} is already on sales invoice ${nr(id)}. That invoice is cancelled: make a corrected copy of it with Refund or cancel.` });
+  assert.throws(() => deliveryNoteInvoiceInput(b, u, noteId, undefined), { message: `Delivery note ${nr(noteId)} is already on sales invoice ${nr(id)}. That invoice is cancelled: make a corrected copy of it.` });
 
   assert.deepEqual(plan("sales", id), { question: null, outcomes: [{ links: [{ number: nr(creditId!), path: `sales/credit-notes/${creditId}` }], choice: "copy", way: "none", lines: [`${nr(id)} stays cancelled with credit note ${nr(creditId!)}. A draft copy with a new number opens for you to correct and post.`, `Delivery note ${nr(noteId)} goes to the copy.`], blocked: null, reasonRequired: true }] });
   for (const way of ["void", "note"] as const) assert.throws(() => run("sales", id, "cancel", way, "Twice"), /has changed since this window was opened/);
@@ -413,7 +413,7 @@ test("a delivery note or goods receipt on a cancelled invoice says how to invoic
   const free = debited([{ ...work, description: "Cleaning" }]);
   assert.deepEqual([advice(free.receiptId), offered("purchases", free.billId)], [copyIt, ["copy:none"]]);
   const stock = debited([{ itemId: newItem("Consulting"), description: "Consulting", quantity: "1" }]);
-  assert.deepEqual([advice(stock.receiptId), offered("purchases", stock.billId)], ["To invoice these goods again, cancel its debit note, then use Refund or cancel on it.", ["copy:none blocked"]]);
+  assert.deepEqual([advice(stock.receiptId), offered("purchases", stock.billId)], ["To invoice these goods again, cancel its debit note, then cancel it with a corrected copy.", ["copy:none blocked"]]);
 });
 
 test("a bill in a closed period: a full debit note, and its copy takes the supplier's number and receipts over", () => {

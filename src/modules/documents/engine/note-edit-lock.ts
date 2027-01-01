@@ -76,7 +76,7 @@ export function assertNoteEditable(
   return used;
 }
 
-/** For its page; the reason inside another sentence is for Refund or cancel alone. */
+/** For its page; the reason inside another sentence is for the window Cancel alone. */
 export type NoteVoidLock = Pick<EditLock, "text" | "links"> | null;
 
 /**

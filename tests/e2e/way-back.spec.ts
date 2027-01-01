@@ -95,9 +95,7 @@ test("Edit from a list goes back to the list with its filters, and an address ou
 test("Back loses nothing: the text of a form made from an invoice is offered again", async ({ page }) => {
   await page.goto(`${own.base}/sales/invoices/${own.invoiceId}`);
   await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Refund or cancel" }).click();
-  await page.getByRole("dialog").getByRole("radio", { name: "Goods came back" }).click();
-  await page.getByRole("dialog").getByRole("link", { name: "Open full form" }).click();
+  await page.getByRole("menuitem", { name: "Credit note", exact: true }).click();
   await page.getByLabel("Line 1 description").fill("Typed before Back");
   await page.goBack();
   await at(page, `/sales/invoices/${own.invoiceId}`);

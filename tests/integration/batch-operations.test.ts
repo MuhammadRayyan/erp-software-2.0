@@ -232,7 +232,7 @@ test("Batch Operations & Bulk Document Actions Suite", async (t) => {
     assert.equal(voidResult.successCount, 1, "invA without allocations should succeed");
     assert.equal(voidResult.failedCount, 1, "invB with allocations should fail");
     assert.ok(voidResult.errors[0], "Error must be recorded for invB");
-    assert.match(voidResult.errors[0].error, /Receipts or credit are applied to it\. Use Refund or cancel on /);
+    assert.match(voidResult.errors[0].error, /Receipts or credit are applied to it\. Cancel /);
 
     // invA is void and out of the books
     const voidedA = getInvoice(businessId, userId, invAId);
@@ -411,7 +411,7 @@ test("Batch Operations & Bulk Document Actions Suite", async (t) => {
     assert.equal(voidRes.successCount, 1, "Bill 1 without payments should void");
     assert.equal(voidRes.failedCount, 1, "Bill 2 with payment allocation must fail");
     assert.ok(voidRes.errors[0], "Error must be recorded for bill2");
-    assert.match(voidRes.errors[0].error, /Payments or credit are applied to it\. Use Refund or cancel on /);
+    assert.match(voidRes.errors[0].error, /Payments or credit are applied to it\. Cancel /);
 
     assert.equal(getPurchaseInvoice(businessId, userId, bill1Id)?.invoice.documentStatus, "void");
     assert.equal(getPurchaseInvoice(businessId, userId, bill2Id)?.invoice.documentStatus, "posted");
