@@ -150,7 +150,7 @@ test("sales, paid in part: credit note only, the money becomes customer credit a
   const receiptId = receipt(id, "40.00");
   assert.equal(plan("sales", id).question, null, "one way only, so nothing is asked");
   const full = `AED ${(total / 100).toFixed(2)}`;
-  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full ${full} is issued. ${nr(id)} can't be cancelled, because receipts or credit are applied to it.`]);
+  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full ${full} is issued, because receipts or credit are applied to it.`]);
   assert.equal(outcome("sales", id, "cancel", "note")!.freedMinor, 4_000);
   assert.equal(outcome("sales", id, "copy", "note")!.lines.at(-1), "The AED 40.00 already paid moves to it when you post it.");
 
@@ -189,7 +189,7 @@ test("sales, cancelled already: a corrected copy alone, with its order and its d
 });
 
 test("sales, why it can't be voided: closed period, finalized VAT return, another VAT period, stock delivered", () => {
-  const because = (id: string) => /can't be cancelled, because (.+)\.$/.exec(outcome("sales", id, "cancel", "note")!.lines[0])?.[1];
+  const because = (id: string) => /(?:can't be cancelled|is issued), because (.+)\.$/.exec(outcome("sales", id, "cancel", "note")!.lines[0])?.[1];
   const id = invoice();
   closed([id], () => assert.equal(because(id), "it is in a closed period"));
 
@@ -363,7 +363,7 @@ approvalTest("settled by credit alone: nobody says money was received; receipts 
   const credited = creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: other, date: today, taxDate: today, currencyCode: "AED", lines: priced([{ ...work, unitPrice: "50" }], { salesAccountId: INCOME, taxCodeId: VAT }) } as never, "post");
   const id = invoice();
   applyPartyCredit(b, u, "customer", { sourceKind: "note", sourceId: credited, documentId: id, amount: "52.50" });
-  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full AED 105.00 is issued. ${nr(id)} can't be cancelled, because receipts or credit are applied to it.`]);
+  assert.deepEqual(outcome("sales", id, "cancel", "note")!.lines, [`A credit note for the full AED 105.00 is issued, because receipts or credit are applied to it.`]);
   assert.equal(outcome("sales", id, "cancel", "note")!.freedMinor, 5_250);
 
   const bound = (await createAndAddBusinessUser(b, u, { name: "Cashier", email: "cashier@cancel.test", password: "password123", role: "standard", capabilities: { sales: ["view", "create", "edit", "post"], purchases: ["view", "create", "edit", "post"] }, requiresApproval: true } as never)).userId;
@@ -424,7 +424,7 @@ test("a bill in a closed period: a full debit note, and its copy takes the suppl
   payment(id, "5.00");
   const { noteId, copyId } = closed([id], () => {
     assert.deepEqual(outcome("purchases", id, "copy", "note")!.lines, [
-      `A debit note for the full AED ${(total / 100).toFixed(2)} is issued today. ${nr(id)} can't be cancelled, because it is in a closed period.`,
+      `A debit note for the full AED ${(total / 100).toFixed(2)} is issued today, because it is in a closed period.`,
       `Goods receipt ${nr(proof)} goes to the copy.`, "A draft copy with a new number opens for you to correct and post.",
       "The AED 5.00 already paid moves to it when you post it.",
     ]);

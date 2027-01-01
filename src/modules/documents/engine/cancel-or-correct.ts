@@ -327,6 +327,8 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
   const waiting = waitingFor(sqlite, side, invoice);
   // That an earlier credit note stands in the way of a void is no news beside a note for the rest.
   const cantVoid = noVoid && !(side === "sales" && invoice.notes.length) ? `${number} can't be cancelled, because ${noVoid.because}.` : "";
+  /** Why a note is needed for it, when that is so. */
+  const why = cantVoid ? `, because ${noVoid!.because}` : "";
   const noteNumbers = shortList(invoice.notes.map((note) => note.number));
   const several = invoice.notes.length > 1;
   const outcome = (choice: CancelChoice, way: CancelWay): CancelOutcome => {
@@ -338,8 +340,8 @@ function planFor(businessId: string, userId: string, sqlite: Sqlite, side: Invoi
     const today = choice === "copy" ? " today" : "";
     const first = way === "void"
       ? invoice.notes.length ? `${number} and ${s.note}${several ? "s" : ""} ${noteNumbers} are cancelled. They stay in the list and no longer count.` : `${number} is cancelled. ${NO_LONGER_COUNTS}`
-      : invoice.notes.length ? `${side === "sales" ? "A credit note" : "A debit note"} for the rest, ${money(leftMinor)}, is issued${today}. ${s.note.charAt(0).toUpperCase()}${s.note.slice(1)}${several ? "s" : ""} ${noteNumbers} for ${money(invoice.notedMinor)} ${several ? "stay" : "stays"}.${cantVoid && ` ${cantVoid}`}`
-      : `${side === "sales" ? "A credit note" : "A debit note"} for the full ${money(invoice.totalMinor)} is issued${today}.${cantVoid && ` ${cantVoid}`}`;
+      : invoice.notes.length ? `${side === "sales" ? "A credit note" : "A debit note"} for the rest, ${money(leftMinor)}, is issued${today}${why}. ${s.note.charAt(0).toUpperCase()}${s.note.slice(1)}${several ? "s" : ""} ${noteNumbers} for ${money(invoice.notedMinor)} ${several ? "stay" : "stays"}.`
+      : `${side === "sales" ? "A credit note" : "A debit note"} for the full ${money(invoice.totalMinor)} is issued${today}${why}.`;
     const goods = choice === "copy" ? toCopy
       : way === "note" ? deliverySentence(side, deliveries, `stays on it. To invoice the goods again, make a corrected copy.`, `stay on it. To invoice the goods again, make a corrected copy.`)
       : invoice.replacesId ? deliverySentence(side, deliveries, "comes off it.", "come off it.")

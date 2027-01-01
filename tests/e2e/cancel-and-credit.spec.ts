@@ -66,8 +66,8 @@ test.describe("Cancel, credit note and refund", () => {
     await shot(page, "cancel-unpaid");
     const question = dialog.getByRole("radiogroup", { name: "Does the customer have this invoice?" }).or(dialog.getByRole("group", { name: "Does the customer have this invoice?" }));
     await question.getByText("Yes", { exact: true }).click();
-    await expect(dialog).toContainText("A credit note for the full AED 1,050.00 is issued.");
-    await dialog.getByRole("button", { name: "Cancel invoice" }).click();
+    await expect(dialog).toContainText("A credit note for the full AED 1,050.00 is issued");
+    await dialog.getByRole("button", { name: "Cancel with credit note" }).click();
     await expect(dialog.getByText("Enter a reason.")).toBeVisible();
     await dialog.getByLabel("Reason").fill("Job cancelled");
     await question.getByText("No", { exact: true }).click();
@@ -89,7 +89,7 @@ test.describe("Cancel, credit note and refund", () => {
     await expect(dialog.getByText("Does the customer have this invoice?")).toHaveCount(0);
     await shot(page, "cancel-paid");
     await dialog.getByLabel("Reason").fill("Ordered twice");
-    await dialog.getByRole("button", { name: "Cancel invoice" }).click();
+    await dialog.getByRole("button", { name: "Cancel with credit note" }).click();
     // The credit note opens, because its money is unused.
     await page.waitForURL(/\/sales\/credit-notes\/[0-9a-f-]{36}/);
     await expect(page.getByRole("button", { name: "Refund", exact: true })).toBeVisible();

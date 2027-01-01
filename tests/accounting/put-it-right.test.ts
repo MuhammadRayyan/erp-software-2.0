@@ -225,7 +225,7 @@ test("a bill whose debit note is used elsewhere, or whose VAT return is closed: 
   createSupplierPayment(b, u, { supplierId, date: today, bankAccountId: BANK, amount: "105.00", allocations: [{ invoiceId: id, amount: "105.00" }] } as never);
   const note = debit(id, [{ description: "Fans", unitPrice: "20" }]);
   applyPartyCredit(b, u, "supplier", { sourceKind: "note", sourceId: note, documentId: other, amount: "21.00" });
-  assert.deepEqual([outcome("purchases", id).way, outcome("purchases", id).lines[0]], ["note", `A debit note for the rest, AED 84.00, is issued. Debit note ${nr(note)} for AED 21.00 stays. ${nr(id)} can't be cancelled, because the credit of ${nr(note)} is used.`]);
+  assert.deepEqual([outcome("purchases", id).way, outcome("purchases", id).lines[0]], ["note", `A debit note for the rest, AED 84.00, is issued, because the credit of ${nr(note)} is used. Debit note ${nr(note)} for AED 21.00 stays.`]);
   const { noteId } = run("purchases", id, "note");
   assert.deepEqual([totalOf(noteId!), vatLeft("purchases", id)], [8_400, []]);
 

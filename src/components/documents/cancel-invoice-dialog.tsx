@@ -134,7 +134,7 @@ export function CancelInvoiceDialog({ businessId, side, invoiceId, invoiceNumber
           {canCopy && <CheckboxField label={CORRECTED_COPY} checked={copy} onCheckedChange={(value) => { setCopy(value === true); setTypedDay(null); setRefusal(null); }} />}
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button type="button" press variant="secondary" disabled={pending} onClick={onClose}>{ready && !onlyCopy ? KEEP_IT : "Close"}</Button>
-            {ready && <Button type="submit" variant={wantsCopy ? "primary" : "danger"} loading={pending}>{wantsCopy ? CORRECTED_COPY : `${VOID} invoice`}</Button>}
+            {ready && <Button type="submit" variant={wantsCopy ? "primary" : "danger"} loading={pending}>{wantsCopy ? CORRECTED_COPY : outcome?.way === "note" ? `${VOID} with ${side === "sales" ? "credit" : "debit"} note` : `${VOID} invoice`}</Button>}
           </div>
         </form>
       </DialogContent>
