@@ -9,9 +9,7 @@ import { createElement } from "react";
 import { renderNode } from "../support/render-node";
 
 // A refund is a document like a receipt or payment: several credits in one,
-// edited and voided the same way, approved by the rules of payments (money out
-// to a customer) and receipts (money back from a supplier), matched on the
-// bank statement. And an invoice that a credit note cancelled stays settled
+// edited and voided the same way, matched on the bank statement. And an invoice that a credit note cancelled stays settled
 // when the money on it is taken off.
 
 Object.assign(process.env, {

@@ -268,7 +268,7 @@ test("a purchase invoice the same; two tabs and no right to post", async () => {
   const c = customer();
   const invoiceId = invoice(c, "100");
   const receipt = receive(c, invoiceId, "105");
-  const clerk = (await createAndAddBusinessUser(b, u, { name: "Clerk", email: "clerk@editing.test", password: "password123", role: "standard", capabilities: { sales: ["view", "create", "edit"] }, requiresApproval: false } as never)).userId;
+  const clerk = (await createAndAddBusinessUser(b, u, { name: "Clerk", email: "clerk@editing.test", password: "password123", role: "standard", capabilities: { sales: ["view", "create", "edit"] } } as never)).userId;
   assert.throws(() => invoices.updateInvoice(b, clerk, invoiceId, sale(c, "50") as never, "post"), /permission|right|FORBIDDEN|DENIED/i);
   assert.equal(unused(receipt), 0);
   assert.throws(() => getVoidDay(b, clerk, "receipt", receipt), /permission|right|FORBIDDEN|DENIED/i);
