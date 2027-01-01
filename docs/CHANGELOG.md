@@ -132,7 +132,7 @@ Where a line here differs from an older entry below, this one counts. In short: 
 ### Database
 
 - Business schema v96 to v103: VAT rows of other money without VAT are taken out (v96), history and opened months (v97), employees (v98), parts of sales documents (v99), closed rests of invoices (v100), *Track stock* (v101), the switch for other currencies (v102), the date on a supplier's paper (v103). Sales without an emirate in open returns get the one of the VAT details (v97). No account balance or VAT total changes.
-- Steps 66 to 85 are folded into the starting schema. Backups from version 85 on (23 December 2026) still open; older ones need the release of 28 December first.
+- Steps 66 to 85 are folded into the starting schema. Backups since the release of 25 December 2026 still open; older ones need the release of 28 December first.
 
 ### Tests
 
