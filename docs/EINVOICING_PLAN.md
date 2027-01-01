@@ -318,14 +318,13 @@ Phase 0 shows no e-invoicing feature yet, but it changes everyday screens. Check
 - [ ] Unit is a picker from Units of Measure; item type (goods/services/both) and HS code in an *E-invoicing* section.
 
 **Documents (all modules)**
-- [ ] Draft numbers: saving a draft (or submitting for approval) gives `DRAFT-…`; posting gives the next real number; deleting a draft leaves no gap. Applies to sales invoices, credit notes, purchase invoices, debit notes, receipts and supplier payments. Quotes, orders, delivery notes and goods receipts are unchanged.
+- [ ] Draft numbers: saving a draft gives `DRAFT-…`; posting gives the next real number; deleting a draft leaves no gap. Applies to sales invoices, credit notes, purchase invoices, debit notes, receipts and supplier payments. Quotes, orders, delivery notes and goods receipts are unchanged.
 - [ ] VAT: new documents compute VAT per tax rate (e.g. 30 lines of 0.10 at 5% = 0.15 VAT); form totals equal saved totals; editing a document posted before the change keeps its old per-line VAT.
 - [ ] Line units: every document's PDF shows the unit after the quantity ("2 pcs"); free-text lines show `ea`.
 - [ ] Sales invoice form: *Payment method* and *Pay into* (bank account with IBAN).
 - [ ] Credit note form: *Credit reason code* (DL8.61.1.A–E, VD); creating a credit note from an invoice carries the items.
 - [ ] Posted sales invoice: More → *Cancel or correct* → *Cancel it*, the customer has it: *Yes* → *Issue credit note* issues and posts a full credit note (reason DL8.61.1.A).
 - [ ] Editing a posted credit note or debit note: the journal keeps one entry with the new amounts, and the History of the note shows the version before.
-- [ ] A user who needs approval cannot change the total or VAT of a posted sales or purchase invoice; an approver can.
 - [ ] Batch void (sales and purchase invoices) voids only posted documents and leaves drafts untouched.
 - [ ] Find & Recode (tax code): foreign-currency documents keep correct base totals; tax-inclusive documents keep their gross; a change that would drop a total below the paid amount is refused; the entry is overwritten and the History shows the version before.
 - [ ] Receipts and supplier payments: the journal reads "Customer Receipt REC-…" / "Supplier Payment PAY-…" (never "undefined") and the customer or supplier statement lists them.
@@ -618,7 +617,7 @@ Owner's answers recorded 2026-11-28; D8–D9 on 2026-12-10.
 | D3 | VAT rounding: keep per-line or move to category level | **Decided 2026-11-28: category level** for new documents (calculation version 2), after the spike (5.8) |
 | D4 | Drop free-text `billing_address` in favour of structured address fields | **Decided: yes**, after the reader audit |
 | D5 | Foreign-currency invoices in Phase 1 | **Decided: no.** Phase 1 is AED only; a foreign-currency document gets `NotApplicable`/"not supported yet". The canonical model still carries the FX block so Phase 2 needs no schema change **2026-12-23: foreign-currency documents are now e-invoiced (6.9).** |
-| D6 | Should posted-invoice amendments require approval again | **Decided: yes** when the total or tax changes |
+| D6 | Should posted-invoice amendments require approval again | Decided yes, then dropped with the approval process (2027-01-01): who may edit and post may change them |
 | D7 | ASP shortlist for Phase 2 (affects adapter shape only) | **Decided:** compare two with free sandboxes before Phase 2 |
 | D8 | Read-only accounts (trial ended or switched by the platform admin) and e-invoicing | **Decided 2026-12-10:** e-invoice jobs (validate, submit, poll) keep running so invoices already posted are still reported; every other job and every write pauses |
 | D9 | Rebuilding an e-invoice in a newer PINT AE version | **Decided 2026-12-10:** only when it was never sent; a document with any earlier attempt in its environment keeps its stored version (no second transmission) |
@@ -638,7 +637,6 @@ Applies to sales invoices and sales credit notes only. Other documents keep toda
 Implementation notes for step 0.4:
 
 - `sales_invoices.invoice_number` and `sales_credit_notes.credit_note_number` are `NOT NULL` and unique today. **[RESEARCH]** choose between making them nullable until posting plus a new `draft_number` column, or another shape; check every reader that assumes a number exists (lists, search, sorting, PDFs, emails, statements, approvals for `pending_approval`, CSV export, Manager importer, duplicate and convert actions).
-- Decide which number a `pending_approval` document shows (draft reference recommended, fiscal number only on approval and posting).
 - Existing drafts at migration time already hold a fiscal-series number. **[RESEARCH]** decide whether they keep it or are moved to the draft series; do not renumber anything already posted.
 - `batchPostInvoices` must allocate numbers in a deterministic order (invoice date, then creation time).
 

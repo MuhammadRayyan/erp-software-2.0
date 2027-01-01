@@ -4,7 +4,7 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
-## Unreleased (Walk through the whole app: every path from a new business to the first closed month; edits overwrite and keep a History; business schema v103)
+## Unreleased (Walk through the whole app: every path from a new business to the first closed month; edits overwrite and keep a History; business schema v104)
 
 Where a line here differs from an older entry below, this one counts. In short: *Refund or cancel* replaces *Cancel or correct*, a document is *cancelled*, no longer *void*, *Convert* opens the next form instead of a window, refunds take the payment and receipt numbers, and other currencies are off until someone switches them on.
 
@@ -101,6 +101,7 @@ Where a line here differs from an older entry below, this one counts. In short: 
 - **Get started:** a new business shows six steps on its Overview, a short menu, plain account names and ten accounts for everyday costs. Existing businesses keep theirs.
 - **E-invoicing** shows nowhere while it is off. When it is on, everything missing is named at once, with a link to the field. *Private person* takes a customer out of it.
 - **Signing in:** 100 sign-ins from one address in 15 minutes; five wrong passwords stop that one account, no longer the whole office.
+- **Approvals are gone for good.** Hidden since 28 December, the process is now out of the program: queue, rules, *Always needs approval*, its emails and the bell. Who may post does so alone; who may not keeps a draft. What still waited is a draft.
 - **Activity log** says from what to what for changes of settings. Old activity is deleted only by hand, by an administrator.
 
 ### Forms, lists and words
@@ -130,6 +131,7 @@ Where a line here differs from an older entry below, this one counts. In short: 
 
 ### Database
 
+- Business schema v104 and system schema v19 take the tables and the mark of the approval process out.
 - Business schema v96 to v103: VAT rows of other money without VAT are taken out (v96), history and opened months (v97), employees (v98), parts of sales documents (v99), closed rests of invoices (v100), *Track stock* (v101), the switch for other currencies (v102), the date on a supplier's paper (v103). Sales without an emirate in open returns get the one of the VAT details (v97). No account balance or VAT total changes.
 
 ### Known
