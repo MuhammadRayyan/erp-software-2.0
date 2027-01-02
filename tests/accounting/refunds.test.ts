@@ -489,8 +489,10 @@ test("a refund's page links its party, what it pays back, the bank account, its 
   const note = creditNote(who, paid, "200.00");
   const made = refund("customer", [from("payment", receipt.id, "100.00"), from("note", note, "50.00")]);
   const html = await page("customer", made.id);
+  // What it pays back stands in Details; everything else is on the page one lands on.
+  const whole = html + await page("customer", made.id, u, "tab=operations");
   const hrefs = (markup: string) => new Set([...markup.matchAll(/href="([^"]+)"/g)].map((match) => match[1].replace(`/b/${b}/`, "")));
-  for (const href of [`customers/${who}?returnTo=${encodeURIComponent(`/sales/refunds/${made.id}`)}`, `sales/receipts/${receipt.id}`, `sales/credit-notes/${note}`, "purchases/payments", `sales/refunds/${made.id}/edit`, `/api/businesses/${b}/documents/customer-refund/${made.id}/pdf`]) assert.ok(hrefs(html).has(href), href);
+  for (const href of [`customers/${who}?returnTo=${encodeURIComponent(`/sales/refunds/${made.id}`)}`, `sales/receipts/${receipt.id}`, `sales/credit-notes/${note}`, "purchases/payments", `sales/refunds/${made.id}/edit`, `/api/businesses/${b}/documents/customer-refund/${made.id}/pdf`]) assert.ok(hrefs(whole).has(href), href);
   assert.match(html, new RegExp(`${made.refundNumber}[\\s\\S]*AED.150\\.00[\\s\\S]*PAID TO`));
   assert.match(html, />\s*Email</);
 
