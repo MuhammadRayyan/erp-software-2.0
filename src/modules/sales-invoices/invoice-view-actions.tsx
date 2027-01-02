@@ -1,7 +1,7 @@
 "use client";
 
-import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
-import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
+import { ConvertMenu } from "@/components/documents/convert-menu";
+import { stockDocumentConversion } from "@/modules/inventory/stock-document-conversion";
 import { useCallback, useState } from "react";
 import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
@@ -27,7 +27,6 @@ export function InvoiceViewActions({
   invoiceNumber,
   documentStatus,
   balanceMinor,
-  canAddDeliveries,
   goodsToDeliver,
   journalEntryId,
   reversalJournalEntryId,
@@ -40,8 +39,6 @@ export function InvoiceViewActions({
   invoiceNumber: string;
   documentStatus: DocumentStatus;
   balanceMinor: number;
-  /** Delivery notes can be put on it. */
-  canAddDeliveries: boolean;
   /** Something on the invoice has not been delivered yet. */
   goodsToDeliver: boolean;
   journalEntryId: string | null;
@@ -57,7 +54,6 @@ export function InvoiceViewActions({
   const [emailOpen, setEmailOpen] = useState(false);
   const [posting, setPosting] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
-  const [addDeliveriesOpen, setAddDeliveriesOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const has = (name: StepName) => offered(name, documentStatus);
   const live = cancelledState === "live";
@@ -68,6 +64,9 @@ export function InvoiceViewActions({
   const ending: StepName | null = live && has("cancelInvoice") ? "cancelInvoice" : cancelledState === "cancelled" && has("correctedCopy") ? "correctedCopy" : null;
   const credit = live && has("credit") ? stepOf("credit") : null;
   const showReceive = has("pay") && balanceMinor > 0;
+  const mayConvert = useActionPermission("create", "delivery-notes");
+  const converts = goodsToDeliver && mayConvert;
+  const removal = (["deleteDraft", "delete"] as const).find(has);
   const issue = stepOf("issue");
 
   const handlePost = async () => {
@@ -84,14 +83,14 @@ export function InvoiceViewActions({
         pdfHref={`/api/businesses/${businessId}/documents/sales-invoice/${invoiceId}/pdf`}
         onEmail={has("email") && live ? () => setEmailOpen(true) : undefined}
         onDuplicate={has("duplicate") ? async () => { await run("duplicate", invoiceId); } : undefined}
-        onDelete={has("deleteDraft") ? {
-          label: stepOf("deleteDraft").label,
-          description: stepOf("deleteDraft").asks!.description,
-          action: async () => run("deleteDraft", invoiceId, { quiet: true, after: listHref }),
+        onDelete={removal ? {
+          label: stepOf(removal).label,
+          description: stepOf(removal).asks!.description,
+          action: async () => run(removal, invoiceId, { quiet: true, after: listHref }),
         } : undefined}
         hint={hintOf(documentStatus)}
         extraPrimaryActions={
-          has("issue") || showReceive ? (
+          has("issue") || showReceive || converts ? (
             <>
               {has("issue") && (
                 <Button onClick={handlePost} loading={posting} className="gap-1.5">
@@ -103,15 +102,14 @@ export function InvoiceViewActions({
                   <CircleDollarSign className="size-4" /> {stepOf("pay").label}
                 </Button>
               )}
+              {converts && <ConvertMenu conversions={[stockDocumentConversion("delivery-note", businessId, { invoiceId })]} />}
             </>
           ) : undefined
         }
         extraActions={
-          credit || goodsToDeliver || canAddDeliveries || (canViewAccounting && (journalEntryId || reversalJournalEntryId)) ? (
+          credit || (canViewAccounting && (journalEntryId || reversalJournalEntryId)) ? (
             <>
               {credit && <DropdownMenuItem asChild><DetourLink back="cancel" href={`/b/${businessId}${credit.form!(invoiceId)}`}><credit.icon className="size-4" /> {credit.label}</DetourLink></DropdownMenuItem>}
-              {goodsToDeliver && <StockDocumentMenuItem kind="delivery-note" businessId={businessId} source={{ invoiceId }} />}
-              {canAddDeliveries && <AddDeliveriesMenuItem kind="delivery-note" onSelect={() => setAddDeliveriesOpen(true)} />}
               {canViewAccounting && journalEntryId && (
                 <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
                   <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View journal entry</Link>
@@ -138,7 +136,6 @@ export function InvoiceViewActions({
         pdfAvailable
       />
       {cancelOpen && <CancelInvoiceDialog businessId={businessId} side="sales" invoiceId={invoiceId} invoiceNumber={invoiceNumber} onClose={() => setCancelOpen(false)} />}
-      {addDeliveriesOpen && <AddDeliveriesDialog businessId={businessId} kind="delivery-note" invoiceId={invoiceId} onClose={() => setAddDeliveriesOpen(false)} />}
       {showReceive ? (
         <RecordPaymentSheet businessId={businessId} kind="receipt" documentId={invoiceId} open={paymentOpen} onOpenChange={setPaymentOpen} />
       ) : null}

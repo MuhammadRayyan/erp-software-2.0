@@ -23,7 +23,7 @@ export const bankTransactionInputSchema = z.object({
   contactTrn: z.string().trim().max(50).refine((value) => !value || validateUaeTrn(value).validFormat, "A TRN has 15 digits and starts with 1")
     .transform((value) => (value ? normalizeTrnInput(value) : "")).optional().default(""),
   reference: z.string().trim().max(100).optional().default(""),
-  /** Typed once: here or on a line. */
+  /** The form asks for it on the lines only; empty here: what the first described line says. */
   description: z.string().trim().max(300).optional().default(""),
   statementLineId: optionalUuid,
   /** Of an account in another currency; empty: the one that counts on the date. */
@@ -34,12 +34,12 @@ export const bankTransactionInputSchema = z.object({
     accountId: z.string().min(1, "Choose an account"),
     taxCodeId: z.string().min(1, "Choose a tax code"),
     projectId: optionalUuid,
-    /** Empty: the line is for what the description above says. */
+    /** Empty: it is for what the first described line says. */
     description: z.string().trim().max(300).optional().default(""),
     amount: positiveMoney,
   })).min(1, "Add at least one line").max(50),
 }).superRefine((data, context) => {
-  if (!data.description && !data.lines.some((line) => line.description)) context.addIssue({ code: "custom", path: ["description"], message: "Enter a description" });
+  if (!data.description && !data.lines.some((line) => line.description)) context.addIssue({ code: "custom", path: ["lines", 0, "description"], message: "Enter a description" });
 }).transform((data) => {
   const description = data.description || data.lines.find((line) => line.description)?.description || "";
   return { ...data, description, lines: data.lines.map((line) => ({ ...line, description: line.description || description })) };

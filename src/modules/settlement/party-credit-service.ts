@@ -441,7 +441,7 @@ export function listOpenDocumentsForCredit(sqlite: Database.Database, side: Part
 
 type OpenDocument = { id: string; number: string; date: string; openMinor: number };
 
-/** A party's unused money, for the line on its page: per currency, with where it comes from. The base amount is what the ledger has. */
+/** A party's unused money, for the Credits tab of its page: each receipt, payment or note with what is left of it, and the sum per currency. The base amount is what the ledger has. */
 export function getPartyCreditOverview(businessId: string, userId: string, side: PartySide, partyId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const sources = listPartyCredits(businessId, userId, side, partyId);
@@ -452,7 +452,11 @@ export function getPartyCreditOverview(businessId: string, userId: string, side:
     from: own.map((source) => ({ number: source.number, path: creditSourcePath(side, source.kind, source.sourceId) })),
     canUse: listOpenDocumentsForCredit(sqlite, side, partyId, currencyCode).length > 0,
   }));
-  return { lines, sources, totalBaseMinor: sources.reduce((sum, source) => sum + source.unallocatedBaseMinor, 0) };
+  const credits = sources.map(({ kind, sourceId, number, date, currencyCode, totalMinor, allocatedMinor, refundedMinor, unallocatedMinor }) => {
+    const { minorUnit, canUse } = lines.find((line) => line.currencyCode === currencyCode)!;
+    return { kind, sourceId, number, date, currencyCode, minorUnit, totalMinor, allocatedMinor, refundedMinor, unallocatedMinor, canUse, path: creditSourcePath(side, kind, sourceId) };
+  });
+  return { lines, sources, credits, totalBaseMinor: sources.reduce((sum, source) => sum + source.unallocatedBaseMinor, 0) };
 }
 
 /**

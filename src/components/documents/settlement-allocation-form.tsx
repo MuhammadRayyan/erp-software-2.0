@@ -26,7 +26,7 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
-import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { countLabel, formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { cn } from "@/lib/cn";
 import type { DocumentExtras, DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import { NotRead } from "@/components/documents/not-read";
@@ -656,6 +656,7 @@ export function SettlementAllocationForm({
   }
 
   const today = getBusinessTodayIso();
+  const tickedCount = filteredDocuments.filter((doc) => safeParseMinorAmount(watchedAllocations[doc.id] || "", doc.minorUnit) > 0).length;
 
   return (
     <>
@@ -1017,7 +1018,7 @@ export function SettlementAllocationForm({
         )}
       </section>
 
-      <DocumentFormFooter cancelHref={cancelHref}>
+      <DocumentFormFooter cancelHref={cancelHref} floating={tickedCount > 0 && filteredDocuments.length > 5 && <>{countLabel(tickedCount, refund ? "credit" : "invoice")} · <span className="money">{formatMoney(totalAllocatedMinor, currencyCode, minorUnit)}</span></>}>
         {editing ? (
           <Button permission={editing.posted ? ["edit", "post"] : "edit"} permissionModule={copy.module} type="submit" disabled={cannotSave} loading={isSubmitting}>
             Save changes

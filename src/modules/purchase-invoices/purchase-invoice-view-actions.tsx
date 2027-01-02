@@ -1,7 +1,7 @@
 "use client";
 
-import { AddDeliveriesDialog } from "@/modules/inventory/delivery-links-ui";
-import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "@/modules/inventory/stock-document-menu-item";
+import { ConvertMenu } from "@/components/documents/convert-menu";
+import { stockDocumentConversion } from "@/modules/inventory/stock-document-conversion";
 import { useState } from "react";
 import { DetourLink } from "@/components/detour-link";
 import Link from "@/components/ui/link";
@@ -17,14 +17,12 @@ import { CancelInvoiceDialog } from "@/components/documents/cancel-invoice-lazy"
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
 
 export function PurchaseInvoiceViewActions({
-  businessId, invoiceId, name, documentStatus, balanceMinor, journalEntryId, reversalJournalEntryId, cancelledState, canAddDeliveries, goodsToReceive
+  businessId, invoiceId, name, documentStatus, balanceMinor, journalEntryId, reversalJournalEntryId, cancelledState, goodsToReceive
 }: {
   businessId: string; invoiceId: string; /** What it is called: the supplier's number, or ours. */
   name: string; documentStatus: PurchaseInvoiceStatus; balanceMinor: number; journalEntryId: string | null; reversalJournalEntryId?: string | null;
   /** Whether debit notes cancel it in full already, and whether it has its corrected copy. */
   cancelledState: "live" | "cancelled" | "corrected";
-  /** Goods receipts can be put on it. */
-  canAddDeliveries: boolean;
   /** Something on the bill has not been received yet. */
   goodsToReceive: boolean;
 }) {
@@ -32,7 +30,6 @@ export function PurchaseInvoiceViewActions({
   const canViewAccounting = useActionPermission("view", "accounting");
   const [posting, setPosting] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
-  const [addDeliveriesOpen, setAddDeliveriesOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const has = (name: StepName) => offered(name, documentStatus);
   const live = cancelledState === "live";
@@ -40,6 +37,9 @@ export function PurchaseInvoiceViewActions({
   const ending: StepName | null = live && has("cancelInvoice") ? "cancelInvoice" : cancelledState === "cancelled" && has("correctedCopy") ? "correctedCopy" : null;
   const credit = live && has("credit") ? stepOf("credit") : null;
   const showRecordPayment = has("pay") && balanceMinor > 0;
+  const mayConvert = useActionPermission("create", "goods-receipts");
+  const converts = goodsToReceive && mayConvert;
+  const removal = (["deleteDraft", "delete"] as const).find(has);
   const issue = stepOf("issue");
 
   const handlePost = async () => {
@@ -57,14 +57,14 @@ export function PurchaseInvoiceViewActions({
       editHref={has("edit") && live ? `${page(invoiceId)}/edit` : undefined}
       pdfHref={`/api/businesses/${businessId}/documents/purchase-invoice/${invoiceId}/pdf`}
       onDuplicate={has("duplicate") ? async () => { await run("duplicate", invoiceId); } : undefined}
-      onDelete={has("deleteDraft") ? {
-        label: stepOf("deleteDraft").label,
-        description: stepOf("deleteDraft").asks!.description,
-        action: async () => run("deleteDraft", invoiceId, { quiet: true, after: listHref }),
-      } : undefined}
+      onDelete={removal ? {
+          label: stepOf(removal).label,
+          description: stepOf(removal).asks!.description,
+          action: async () => run(removal, invoiceId, { quiet: true, after: listHref }),
+        } : undefined}
       hint={hintOf(documentStatus)}
         extraPrimaryActions={
-        has("issue") || showRecordPayment ? (
+        has("issue") || showRecordPayment || converts ? (
           <>
             {has("issue") && (
               <Button onClick={handlePost} loading={posting} className="gap-1.5">
@@ -76,16 +76,15 @@ export function PurchaseInvoiceViewActions({
                 <CircleDollarSign className="size-4" /> {stepOf("pay").label}
               </Button>
             )}
+              {converts && <ConvertMenu conversions={[stockDocumentConversion("goods-receipt", businessId, { invoiceId })]} />}
           </>
         ) : undefined
       }
       extraActions={
-        credit || goodsToReceive || canAddDeliveries || (canViewAccounting && (journalEntryId || reversalJournalEntryId)) ? (
+        credit || (canViewAccounting && (journalEntryId || reversalJournalEntryId)) ? (
           <>
             {credit && <DropdownMenuItem asChild><DetourLink back="cancel" href={`/b/${businessId}${credit.form!(invoiceId)}`}><credit.icon className="size-4" /> {credit.label}</DetourLink></DropdownMenuItem>}
-            {goodsToReceive && <StockDocumentMenuItem kind="goods-receipt" businessId={businessId} source={{ invoiceId }} />}
-            {canAddDeliveries && <AddDeliveriesMenuItem kind="goods-receipt" onSelect={() => setAddDeliveriesOpen(true)} />}
-            {canViewAccounting && journalEntryId && (
+              {canViewAccounting && journalEntryId && (
               <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
                 <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View journal entry</Link>
               </DropdownMenuItem>
@@ -101,7 +100,6 @@ export function PurchaseInvoiceViewActions({
       moreEndings={ending ? <DropdownMenuItem onSelect={() => setCancelOpen(true)}><Ban className="size-4" /> {stepOf(ending).label}</DropdownMenuItem> : undefined}
     />
     {cancelOpen && <CancelInvoiceDialog businessId={businessId} side="purchases" invoiceId={invoiceId} invoiceNumber={name} onClose={() => setCancelOpen(false)} />}
-    {addDeliveriesOpen && <AddDeliveriesDialog businessId={businessId} kind="goods-receipt" invoiceId={invoiceId} onClose={() => setAddDeliveriesOpen(false)} />}
     {showRecordPayment ? (
       <RecordPaymentSheet businessId={businessId} kind="payment" documentId={invoiceId} open={paymentOpen} onOpenChange={setPaymentOpen} />
     ) : null}

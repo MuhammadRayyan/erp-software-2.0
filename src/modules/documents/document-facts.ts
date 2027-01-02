@@ -2,7 +2,6 @@ import "server-only";
 
 import { isDraftNumber } from "@/lib/document-name";
 import { getBusinessDb } from "@/core/db/business";
-import { userNames } from "@/modules/shared/user-names";
 
 type Source = { table: string; lines?: string; parent?: string; /** Papers a supplier numbers: our number, and the column with his, which is the title. */ ours?: string; theirs?: string };
 
@@ -35,15 +34,13 @@ export type DocumentFactsData = {
   ourNumber: string | null;
   /** Of its lines; a line without one has the document's. */
   projects: { id: string; name: string }[];
-  /** Null when the person is gone. */
-  madeBy: string | null;
 };
 
 /** What every document page says about its document beside its own figures. */
 export function documentFacts(businessId: string, userId: string, kind: FactKind, id: string): DocumentFactsData {
   const { sqlite } = getBusinessDb(businessId, userId);
   const source: Source = SOURCES[kind];
-  const row = sqlite.prepare(`SELECT reference, created_by, ${source.ours ?? "NULL"} AS ours, NULLIF(TRIM(${source.theirs ?? "NULL"}), '') AS theirs FROM ${source.table} WHERE id = ?`).get(id) as { reference: string | null; created_by: string | null; ours: string | null; theirs: string | null } | undefined;
+  const row = sqlite.prepare(`SELECT reference, ${source.ours ?? "NULL"} AS ours, NULLIF(TRIM(${source.theirs ?? "NULL"}), '') AS theirs FROM ${source.table} WHERE id = ?`).get(id) as { reference: string | null; ours: string | null; theirs: string | null } | undefined;
   const projects = source.lines
     ? sqlite.prepare(`
         SELECT id, name FROM projects WHERE id IN (
@@ -55,6 +52,5 @@ export function documentFacts(businessId: string, userId: string, kind: FactKind
     reference: (source.theirs !== "reference" && row?.reference?.trim()) || null,
     ourNumber: row?.theirs && !isDraftNumber(row.ours) ? row.ours : null,
     projects,
-    madeBy: userNames([row?.created_by]).get(row?.created_by ?? "") ?? null,
   };
 }

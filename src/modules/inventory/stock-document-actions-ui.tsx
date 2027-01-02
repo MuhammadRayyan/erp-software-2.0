@@ -32,7 +32,7 @@ export function StockDocumentViewActions({ kind, businessId, documentId, number,
   const day = useRef<string | undefined>(undefined);
   const has = (name: StepName) => offered(name, status);
   const edit = has("edit") ? `${page(documentId)}/edit` : undefined;
-  const ask = (name: "void" | "deleteDraft", after?: string) => ({
+  const ask = (name: "void" | "deleteDraft" | "delete", after?: string) => ({
     label: stepOf(name).label,
     description: name === "void" && !movedStock ? NO_LONGER_COUNTS : stepOf(name).asks!.description,
     content: name === "void" && movedStock && <VoidDayText businessId={businessId} id={documentId} text={stepOf(name).asks!.description} dayRef={day} {...stepOf(name).asks!.day!} />,
@@ -56,7 +56,7 @@ export function StockDocumentViewActions({ kind, businessId, documentId, number,
         ) : undefined}
         onEmail={emailDefaults && has("email") ? () => setEmailOpen(true) : undefined}
         onVoid={has("void") ? ask("void") : undefined}
-        onDelete={has("deleteDraft") ? ask("deleteDraft", listHref) : undefined}
+        onDelete={has("deleteDraft") ? ask("deleteDraft", listHref) : has("delete") ? ask("delete", listHref) : undefined}
       />
       {emailDefaults && kind !== "stock-adjustment" && (
         <DocumentEmailDialog

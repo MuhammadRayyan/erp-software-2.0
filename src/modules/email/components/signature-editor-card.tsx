@@ -23,6 +23,7 @@ export function SignatureEditorCard({
   logoUrl,
   readOnly = false,
   footer,
+  onChange,
 }: {
   businessId: string;
   kind: "business" | "personal";
@@ -33,9 +34,12 @@ export function SignatureEditorCard({
   logoUrl?: string | null;
   readOnly?: boolean;
   footer?: ReactNode;
+  /** What is in the editor, for a preview beside it. */
+  onChange?: (html: string) => void;
 }) {
   const [saved, setSaved] = useState(initialHtml ?? "");
-  const [html, setHtml] = useState(initialHtml ?? "");
+  const [html, setTyped] = useState(initialHtml ?? "");
+  const setHtml = (next: string) => { setTyped(next); onChange?.(next); };
   const [editorKey, setEditorKey] = useState(0);
   const [pending, startTransition] = useTransition();
   const dirty = html !== saved;

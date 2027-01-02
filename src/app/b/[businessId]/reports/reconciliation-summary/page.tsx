@@ -39,7 +39,7 @@ export default async function ReconciliationSummaryPage({ params }: { params: Pr
             </tbody>
           </table>
         </div>
-      ) : <EmptyState title="No bank accounts" description="Add a bank account under Bank & cash first." />}
+      ) : <EmptyState title="No bank accounts" description="Add a bank account under Accounts first." />}
     </div>
   );
 }

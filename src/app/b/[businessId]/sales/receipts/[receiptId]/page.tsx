@@ -112,25 +112,6 @@ export default async function ReceiptViewPage({ params }: {
         stacked
         title={<>{receiptName("")}<DetourLink href={`/b/${businessId}/customers/${String(receipt.customer_id)}`} className="hover:text-primary hover:underline transition-colors">{String(receipt.customer_name)}</DetourLink></>}
         badges={<StatusBadge status={status} />}
-        meta={<>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-receipt" id={receiptId} facts={facts} edits={record.edits}>
-            {formatDate(String(receipt.date))}
-            {!isDraftNumber(number) && number}
-          </DocumentFactLine>
-          <p className="money mt-3 text-xl font-semibold">
-            {formatMoney(Number(receipt.amount_minor), String(receipt.currency_code))}
-          </p>
-          {receipt.closed_minor > 0 && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {closedText(receipt.closed_as)} <span className="money">{formatMoney(receipt.closed_minor, String(receipt.currency_code))}</span>
-            </p>
-          )}
-          {String(receipt.currency_code) !== access.business.currency && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Bank {formatMoney(Number(receipt.base_amount_minor), access.business.currency)} at 1 {String(receipt.currency_code)} = {String(receipt.exchange_rate_to_base)} {access.business.currency} · Exchange difference {formatMoney(Number(receipt.realized_fx_amount_minor), access.business.currency)}
-            </p>
-          )}
-        </>}
       >
         <SettlementDocumentViewActions
           kind="sales-receipt"
@@ -160,7 +141,22 @@ export default async function ReceiptViewPage({ params }: {
         documentNumber={number}
         extraTabs={attachmentsTab(businessId, user.id, access, "receipt", receiptId)}
       >
-        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
+        <DocumentDetails flow={flowSteps} about={<>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-receipt" id={receiptId} facts={facts} edits={record.edits}>
+            {formatDate(String(receipt.date))}
+            {!isDraftNumber(number) && number}
+          </DocumentFactLine>
+          {receipt.closed_minor > 0 && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {closedText(receipt.closed_as)} <span className="money">{formatMoney(receipt.closed_minor, String(receipt.currency_code))}</span>
+            </p>
+          )}
+          {String(receipt.currency_code) !== access.business.currency && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Bank {formatMoney(Number(receipt.base_amount_minor), access.business.currency)} at 1 {String(receipt.currency_code)} = {String(receipt.exchange_rate_to_base)} {access.business.currency} · Exchange difference {formatMoney(Number(receipt.realized_fx_amount_minor), access.business.currency)}
+            </p>
+          )}
+        </>}>
           {creditPanel ? <UsedFor businessId={businessId} side="customer" {...creditPanel} /> : (
             <SettlementAllocations
               documentLabel="Sales invoice"

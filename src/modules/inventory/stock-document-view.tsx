@@ -57,15 +57,6 @@ export function StockDocumentView({ businessId, list, label, number, status, dat
         title={number}
         titleClassName="tabular"
         badges={<StatusBadge status={status} />}
-        meta={<>
-          <p className="mt-2 font-medium">
-            <DetourLink href={party.href} className="hover:text-primary hover:underline transition-colors">{party.name}</DetourLink>
-          </p>
-          <DocumentFactLine businessId={businessId} userId={userId} kind={kind} id={id} facts={facts}>
-            {formatDate(date)}
-            {location}
-          </DocumentFactLine>
-        </>}
       >
         {actions}
       </PageHeader>
@@ -76,7 +67,15 @@ export function StockDocumentView({ businessId, list, label, number, status, dat
       )}
       {notice && <Callout className="mb-5"><p>{notice}</p></Callout>}
       <DocumentViewLayout data={view.data} settings={view.settings} variant={view.variant} pdfUrl={view.pdfUrl} templatePicker={view.templatePicker} documentNumber={number} extraTabs={attachments}>
-        <DocumentDetails flow={flow} madeBy={facts.madeBy}>
+        <DocumentDetails flow={flow} about={<>
+          <p className="font-medium">
+            <DetourLink href={party.href} className="hover:text-primary hover:underline transition-colors">{party.name}</DetourLink>
+          </p>
+          <DocumentFactLine businessId={businessId} userId={userId} kind={kind} id={id} facts={facts}>
+            {formatDate(date)}
+            {location}
+          </DocumentFactLine>
+        </>}>
           {journal}
         </DocumentDetails>
       </DocumentViewLayout>

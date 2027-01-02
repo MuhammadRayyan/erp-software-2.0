@@ -40,7 +40,7 @@ export function NoteDocumentViewActions({
   const [emailOpen, setEmailOpen] = useState(false);
   const day = useRef<string | undefined>(undefined);
   const has = (name: StepName) => offered(name, documentStatus);
-  const ask = (name: "void" | "deleteDraft", after?: string) => ({
+  const ask = (name: "void" | "deleteDraft" | "delete", after?: string) => ({
     label: stepOf(name).label,
     description: stepOf(name).asks!.description,
     content: name === "void" && <VoidDayText businessId={businessId} id={noteId} text={stepOf(name).asks!.description} dayRef={day} {...stepOf(name).asks!.day!} />,
@@ -57,7 +57,7 @@ export function NoteDocumentViewActions({
         pdfHref={`/api/businesses/${businessId}/documents/${kind}/${noteId}/pdf`}
         onEmail={emailDefaults && has("email") ? () => setEmailOpen(true) : undefined}
         onVoid={has("void") && !locked ? (voidLock ? { label: stepOf("void").label, description: voidLock.text, links: voidLock.links, action: null } : ask("void")) : undefined}
-        onDelete={has("deleteDraft") ? ask("deleteDraft", listHref) : undefined}
+        onDelete={has("deleteDraft") ? ask("deleteDraft", listHref) : has("delete") ? ask("delete", listHref) : undefined}
         extraActions={
           journalEntryId && canViewAccounting ? (
             <DropdownMenuItem permission="view" permissionModule="accounting" asChild>

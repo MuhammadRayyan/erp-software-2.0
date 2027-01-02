@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { showsOtherCurrencies } from "@/modules/currency/exchange-rate";
 import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
@@ -16,7 +17,7 @@ import { BankAccountTransactionsTable } from "@/modules/banking/bank-account-sec
 import { ImportedLinesTable, type ImportedLinesPage } from "@/modules/banking/imported-lines-table";
 import { accountEntryFilters, pageBankEntries } from "@/modules/banking/bank-entries";
 import { ReconciliationList } from "@/modules/banking/reconciliation-list";
-import { BANK_AND_CASH, BANK_LINES_TO_CHECK, BANK_SAID } from "@/modules/banking/words";
+import { ACCOUNTS, BANK_LINES_TO_CHECK, BANK_SAID } from "@/modules/banking/words";
 import { LaterBalance } from "@/components/later-balance";
 import { suggestMatchesForLines } from "@/modules/banking/matching-service";
 import { getSourceHref } from "@/modules/banking/matching-types";
@@ -49,10 +50,21 @@ export default async function BankAccountViewPage({ params, searchParams }: {
   const listQuery = loadDocumentListParams(query);
   const imported = section === "imported" ? importedLines(businessId, user.id, accountId, listQuery) : null;
   const reconciliations = section === "reconciliation" ? listReconciliations(businessId, user.id, accountId) : [];
-  return <div className="page-container">    <Breadcrumbs
+  const details: { label: string; value: ReactNode }[] = [
+    { label: "Account type", value: account.is_cash_account ? "Cash" : "Bank" },
+    ...(account.is_cash_account ? [] : [{ label: "Bank", value: account.bank_name || "—" }]),
+    ...(isForeign || showsOtherCurrencies(businessId, user.id) ? [{ label: "Currency", value: `${currency} · ${isForeign ? "Foreign currency" : "Base currency"}` }] : []),
+    ...(account.is_cash_account ? [] : [
+      { label: "Account number", value: account.account_number_masked ? <span className="tabular">{account.account_number_masked}</span> : "—" },
+      { label: "IBAN", value: account.iban ? <span className="tabular">{formatIban(account.iban)}</span> : "—" },
+      ...(account.swift_bic ? [{ label: "SWIFT/BIC", value: <span className="tabular">{account.swift_bic}</span> }] : []),
+    ]),
+  ];
+  return <div className="page-container">
+    <Breadcrumbs
       businessId={businessId}
       items={[
-        { label: BANK_AND_CASH, href: `/b/${businessId}/banking/accounts` },
+        { label: ACCOUNTS, href: `/b/${businessId}/banking/accounts` },
         { label: account.name },
       ]}
     />
@@ -96,7 +108,16 @@ export default async function BankAccountViewPage({ params, searchParams }: {
       </div>
     )}
     {section === "reconciliation" && (reconciliations.length ? <ReconciliationList businessId={businessId} accountId={accountId} currency={currency} rows={reconciliations} /> : <EmptyState title="No reconciliations yet" action={!account.is_cash_account && account.is_active ? <Button permission="create" asChild><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile`}>Start reconciliation</Link></Button> : undefined} />)}
-    {section === "details" && <dl className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-5"><div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">Account type</dt><dd className="mt-1 font-medium">{account.is_cash_account ? "Cash" : "Bank"}</dd></div>{!account.is_cash_account && <div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">Bank</dt><dd className="mt-1 font-medium">{account.bank_name || "—"}</dd></div>}{(isForeign || showsOtherCurrencies(businessId, user.id)) && <div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">Currency</dt><dd className="mt-1 font-medium">{account.currency_code} · {isForeign ? "Foreign currency" : "Base currency"}</dd></div>}{!account.is_cash_account && <><div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">Account number</dt><dd className="mt-1">{account.account_number_masked || "—"}</dd></div><div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">IBAN</dt><dd className="mt-1 font-mono text-sm">{account.iban ? formatIban(account.iban) : "—"}</dd></div>{account.swift_bic ? <div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">SWIFT/BIC</dt><dd className="mt-1 font-mono text-sm">{account.swift_bic}</dd></div> : null}</>}</dl>}
+    {section === "details" && (
+      <dl className="max-w-2xl divide-y divide-border rounded-lg border border-border bg-surface-raised px-4 text-sm">
+        {details.map(({ label, value }) => (
+          <div key={label} className="grid gap-0.5 py-3 sm:grid-cols-[11rem_1fr] sm:gap-4">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 break-words font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    )}
   </div>;
 }
 

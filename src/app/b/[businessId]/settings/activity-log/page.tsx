@@ -9,7 +9,9 @@ import { getActivityLogSettings, getActivityLogUsers, listActivityLogValues, lis
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { ActivityLogTable } from "./activity-log-table";
+import { DeletedDocuments } from "./deleted-documents";
 import { DeleteOldActivity } from "./delete-old-activity";
+import { listDeletedDocuments } from "@/modules/history/delete-cancelled-service";
 
 export default async function ActivityLogPage({
   params,
@@ -54,6 +56,11 @@ export default async function ActivityLogPage({
       ),
     },
   ];
+  tabs.push({
+    value: "deleted",
+    label: "Deleted documents",
+    content: <DeletedDocuments businessId={businessId} {...listDeletedDocuments(businessId, user.id, new Set(access.modules))} />,
+  });
   if (isAdmin) {
     tabs.push({
       value: "retention",

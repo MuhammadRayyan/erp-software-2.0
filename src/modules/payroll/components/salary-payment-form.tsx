@@ -130,7 +130,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
       return setError(actionErrorMessage(problem, "Check the amounts."));
     }
     setSaving(intent);
-    const result = await saveAnswer(saveSalaryPaymentAction(businessId, { id: paymentId, version: values.version, date: values.date, bankAccountId, reference: showReference ? values.reference : "", notes: showNotes ? values.notes : "", lines, separately: !paymentId && separately, statementLineId: other?.statementLineId }, intent));
+    const result = await saveAnswer(saveSalaryPaymentAction(businessId, { id: paymentId, version: values.version, date: values.date, bankAccountId, reference: showReference ? values.reference : "", notes: showNotes ? values.notes : "", lines, separately: !paymentId && separately && chosen.length > 1, statementLineId: other?.statementLineId }, intent));
     if (result.error || !result.ids) {
       setSaving(null);
       return setError(result.error ?? "The salary payment could not be saved.");
@@ -163,6 +163,12 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
           <FormField label="Date" htmlFor="date" required error={closed ? undefined : closedDateText(values.date, lockDate)}>
             <Input id="date" type="date" className={FIELD_WIDTH.sm} value={values.date} onChange={(event) => set({ date: event.target.value })} />
           </FormField>
+          {!paymentId && rows.length > 1 && (
+            <div className="flex items-center gap-1.5 sm:col-span-2">
+              <CheckboxField checked={separately} onCheckedChange={(on) => { setDirty(true); setSeparately(on === true); }} label="A separate payment for each employee" />
+              <InfoTip label="About separate payments">Tick it when your bank statement shows one line per employee. A WPS file or a bulk transfer is one line: leave it unticked.</InfoTip>
+            </div>
+          )}
         </div>
       </section>
 
@@ -211,12 +217,6 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
       </section>
 
       <section className="form-section space-y-4">
-        {!paymentId && chosen.length > 1 && (
-          <div className="flex items-center gap-1.5">
-            <CheckboxField checked={separately} onCheckedChange={(on) => { setDirty(true); setSeparately(on === true); }} label="A separate payment for each employee" />
-            <InfoTip label="About separate payments">Tick it when your bank statement shows one line per employee. A WPS file or a bulk transfer is one line: leave it unticked.</InfoTip>
-          </div>
-        )}
         {mixed && !separately && <p className="text-sm text-muted-foreground">These employees are paid in different ways. Pay each group on its own to match your bank and cash.</p>}
         <RevealField label="Reference" checked={showReference} onCheckedChange={setShowReference} contentClassName={FIELD_WIDTH.md}>
           <Input aria-label="Reference" value={values.reference} onChange={(event) => set({ reference: event.target.value })} />
@@ -226,7 +226,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
         </RevealField>
       </section>
 
-      <DocumentFormFooter cancelHref={other ? other.cancelHref : paymentId ? `${base}/${paymentId}` : base} status={status}>
+      <DocumentFormFooter cancelHref={other ? other.cancelHref : paymentId ? `${base}/${paymentId}` : base} status={status} floating={chosen.length > 0 && <>{countLabel(chosen.length, "payslip")} · <span className="money">{money(total)}</span></>}>
         {!posted && <Button press permission="save" permissionModule="payroll" type="button" variant="secondary" loading={saving === "draft"} disabled={Boolean(saving)} onClick={() => void save("draft")}>Save draft</Button>}
         <Button press permission={["save", "post"]} permissionModule="payroll" type="button" loading={saving === "post"} disabled={Boolean(saving)} onClick={() => void save("post")}>{posted ? "Save changes" : "Post payment"}</Button>
       </DocumentFormFooter>

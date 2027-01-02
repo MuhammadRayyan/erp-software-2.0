@@ -10,7 +10,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import Link from "../../src/components/ui/link";
 import { getEmptyCapabilities, getFullCapabilities, mayOpen, moduleKeys, rightsToOpen, rightToAskFor, type ActionKey, type ModuleCapabilities, type ModuleKey } from "../../src/core/permissions/module-access";
 import { capabilitiesForPreset, PERMISSION_PRESETS } from "../../src/core/permissions/permission-presets";
-import { AddDeliveriesMenuItem, StockDocumentMenuItem } from "../../src/modules/inventory/stock-document-menu-item";
+import { ConvertMenu } from "../../src/components/documents/convert-menu";
+import { stockDocumentConversion } from "../../src/modules/inventory/stock-document-conversion";
 import { roleName, roleOfRights } from "../../src/modules/permissions/permission-editor";
 import { actionErrorMessage, NO_LONGER_ACCESS } from "../../src/lib/action-result";
 import { withMade } from "../../src/lib/way-back";
@@ -84,8 +85,9 @@ test("a menu with nothing in it for this person has no button", () => {
   const edit = h(DropdownMenuItem, { permission: "edit", permissionModule: "sales", key: "e" }, "Edit");
   const viewer = rights({ inventory: ["view"] });
   assert.equal(markup(menu(profile, h(DropdownMenuSeparator, { key: "s" }), edit), viewer), "");
-  assert.equal(markup(menu(null, false, h(StockDocumentMenuItem, { key: "d", kind: "delivery-note", businessId: "x", source: { invoiceId: "1" } }), h(AddDeliveriesMenuItem, { key: "a", kind: "delivery-note", onSelect: () => {} })), viewer), "", "entries in components of their own");
-  assert.match(markup(menu(h(StockDocumentMenuItem, { kind: "delivery-note", businessId: "x", source: { invoiceId: "1" } })), rights({ inventory: ["view", "create"] })), /More/);
+  const convert = h(ConvertMenu, { conversions: [stockDocumentConversion("delivery-note", "x", { invoiceId: "1" })] });
+  assert.equal(markup(convert, viewer), "", "the Convert button likewise");
+  assert.match(markup(convert, rights({ inventory: ["view", "create"] })), /Convert/);
   assert.match(markup(menu(profile, edit), rights({ sales: ["view"] })), /More/);
   // Something it can't look into counts as an entry.
   assert.match(markup(menu(h(function Unknown() { return null; })), viewer), /More/);

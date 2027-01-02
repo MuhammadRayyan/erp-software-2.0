@@ -14,7 +14,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getPartyCreditOverview } from "@/modules/settlement/party-credit-service";
-import { UnusedMoney } from "@/modules/settlement/unused-money";
+import { PartyCredits } from "@/modules/settlement/unused-money";
 import { PartyRefunds } from "@/modules/settlement/party-refunds";
 import { listRefundsForParty } from "@/modules/settlement/refund-service";
 import { formatCustomFieldValue } from "@/modules/custom-fields/custom-field-display";
@@ -36,9 +36,9 @@ import { partyAddressLines } from "@/modules/shared/party-identity";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { BUYER_DELIVERY_OPTIONS } from "@/modules/einvoicing/domain/codelists/buyer-delivery";
 
-const TABS = ["overview", "transactions", "statement", "projects"] as const;
+const TABS = ["overview", "transactions", "statement", "credits", "projects"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABELS: Record<Tab, string> = { overview: "Overview", transactions: "Transactions", statement: "Statement", projects: "Projects" };
+const TAB_LABELS: Record<Tab, string> = { overview: "Overview", transactions: "Transactions", statement: "Statement", credits: "Credits", projects: "Projects" };
 
 const DOCUMENT_VIEWS = ["invoices", "receipts", "credit-notes", "refunds", "orders", "quotes"] as const;
 type DocumentView = (typeof DOCUMENT_VIEWS)[number];
@@ -58,7 +58,7 @@ export default async function CustomerPage({ params, searchParams }: {
   const credit = getPartyCreditOverview(businessId, user.id, "customer", customerId);
   const canViewProjects = access.modules.includes("projects");
 
-  const visibleTabs = TABS.filter((tab) => tab !== "projects" || canViewProjects);
+  const visibleTabs = TABS.filter((tab) => (tab === "credits" ? credit.credits.length > 0 : tab !== "projects" || canViewProjects));
   const tab: Tab = (visibleTabs as readonly string[]).includes(query.tab ?? "") ? (query.tab as Tab) : "overview";
   const tabHref = (key: Tab) => (key === "overview" ? pageHref : `${pageHref}?tab=${key}`);
 
@@ -80,7 +80,6 @@ export default async function CustomerPage({ params, searchParams }: {
         { label: "Credit notes", value: formatMoney(summary.totalCreditedMinor, currency), href: `${pageHref}?tab=transactions&view=credit-notes` },
       ]}
     />
-    {credit.lines.map((line) => <UnusedMoney key={line.currencyCode} businessId={businessId} side="customer" of={{ partyId: customerId, currencyCode: line.currencyCode }} minorUnit={line.minorUnit} unusedMinor={line.unusedMinor} canUse={line.canUse} from={line.from} />)}
     <TabNav className="mb-5" ariaLabel="Customer sections" active={tab} items={visibleTabs.map((key) => ({ key, label: TAB_LABELS[key], href: tabHref(key) }))} />
 
     {tab === "overview" && <CustomerOverview businessId={businessId} userId={user.id} customer={customer} currency={currency} />}
@@ -88,6 +87,7 @@ export default async function CustomerPage({ params, searchParams }: {
     {tab === "statement" && (
       <PartyStatementPanel business={access.business} userId={user.id} side="customer" partyId={customerId} filters={query} />
     )}
+    {tab === "credits" && <PartyCredits businessId={businessId} side="customer" partyId={customerId} baseCurrency={currency} totalBaseMinor={credit.totalBaseMinor} credits={credit.credits} />}
     {tab === "projects" && <CustomerProjects businessId={businessId} userId={user.id} customerId={customerId} currency={currency} />}
   </div>;
 }

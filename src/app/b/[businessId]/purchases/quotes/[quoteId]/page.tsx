@@ -19,7 +19,6 @@ import { DocumentRevisionSwitcher } from "@/components/documents/document-revisi
 import { toRevisionItems } from "@/components/documents/revision-items";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
 import { quoteStatus } from "@/modules/documents/quote-status";
 import { RevisionBanner } from "@/components/documents/revision-banner";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
@@ -40,7 +39,6 @@ export default async function PurchaseQuoteViewPage({ params }: {
   const record = getPurchaseQuote(businessId, user.id, quoteId);
   if (!record) notFound();
   const { quote, supplier } = record;
-  const currency = quote.currencyCode;
   const proformas = listPurchaseProformasFor(businessId, user.id, "quote", quoteId);
 
   const viewBundle = getDocumentViewData(
@@ -69,10 +67,6 @@ export default async function PurchaseQuoteViewPage({ params }: {
   );
   const emailDefaults = buildDocumentEmailDefaults(emailContext, record.supplier.email ?? "", { businessId, userId: user.id });
 
-  // What carries on from here once it is more than a draft: changes are made there.
-  const carriedOn = ["accepted", "sent"].includes(quote.documentStatus)
-    ? record.linkedOrders.filter((order) => order.status !== "draft").map((order) => ({ number: order.order_number, href: `/b/${businessId}/purchases/orders/${order.id}` }))
-    : [];
   const invoiceRows = listPurchaseQuoteInvoices(businessId, user.id, quoteId);
   const deliveries = listQuoteDeliveries(businessId, user.id, "purchases", quoteId);
   const request = isPriceRequest(quote);
@@ -116,21 +110,7 @@ export default async function PurchaseQuoteViewPage({ params }: {
         badges={<>
           <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/purchases/quotes`} revisions={revisions} />
           <StatusBadge status={shownStatus} label={shownStatus === quote.documentStatus ? purchaseQuoteStatusLabel(quote.documentStatus, quote) : undefined} />
-        </>}
-        meta={<>
-          <p className="mt-2 text-base font-medium">
-            <DetourLink href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
-              {supplier.name}
-            </DetourLink>
-          </p>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-quote" id={quoteId} facts={facts}>
-            {`Quote date: ${formatDate(quote.quoteDate)}`}
-            {quote.expiryDate && `Valid until: ${formatDate(quote.expiryDate)}`}
-          </DocumentFactLine>
-          {request
-            ? <p className="mt-3 text-sm font-medium">Request for prices</p>
-            : <p className="money mt-3 text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</p>}
-          <AlreadyMade documents={carriedOn} rest={ALREADY_MADE.changesThere} className="mt-2 text-sm text-muted-foreground" />
+          {request && <span className="text-sm font-medium text-muted-foreground">Request for prices</span>}
         </>}
       >
         <PurchaseQuoteViewActions
@@ -155,7 +135,17 @@ export default async function PurchaseQuoteViewPage({ params }: {
         leadTab={supplierPaperTab(businessId, user.id, "purchase_quote", quoteId)}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_quote", quoteId)}
       >
-        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
+        <DocumentDetails flow={flowSteps} about={<>
+          <p className="font-medium">
+            <DetourLink href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
+              {supplier.name}
+            </DetourLink>
+          </p>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-quote" id={quoteId} facts={facts}>
+            {`Quote date: ${formatDate(quote.quoteDate)}`}
+            {quote.expiryDate && `Valid until: ${formatDate(quote.expiryDate)}`}
+          </DocumentFactLine>
+        </>}>
           <LinkedOrders businessId={businessId} side="purchases" rows={record.linkedOrders} />
           <RelatedPurchaseInvoices businessId={businessId} rows={invoiceRows} showOrder />
           <RelatedDocuments

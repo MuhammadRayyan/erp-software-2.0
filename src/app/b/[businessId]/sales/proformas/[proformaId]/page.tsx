@@ -57,20 +57,6 @@ export default async function SalesProformaViewPage({
         title={proforma.proformaNumber}
         titleClassName="tabular"
         badges={<StatusBadge status={proforma.documentStatus} />}
-        meta={<>
-          <p className="mt-2 text-base font-medium">
-            <DetourLink href={`${b}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</DetourLink>
-          </p>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-proforma" id={proformaId} facts={facts}>
-            {`Date: ${formatDate(proforma.proformaDate)}`}
-            {proforma.expiryDate && `Valid until: ${formatDate(proforma.expiryDate)}`}
-            Not a tax invoice
-          </DocumentFactLine>
-          <p className="money mt-3 text-xl font-semibold">{formatMoney(proforma.requestTotalMinor, currency)}</p>
-          {proforma.requestMode !== "full" && (
-            <p className="mt-1 text-sm text-muted-foreground">{askedLabel} of <span className="money">{formatMoney(proforma.totalMinor, currency)}</span></p>
-          )}
-        </>}
       >
         <SalesProformaViewActions
           businessId={businessId}
@@ -93,7 +79,19 @@ export default async function SalesProformaViewPage({
         documentNumber={proforma.proformaNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "sales_proforma", proformaId)}
       >
-        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy} />
+        <DocumentDetails flow={flowSteps} about={<>
+          <p className="font-medium">
+            <DetourLink href={`${b}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</DetourLink>
+          </p>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-proforma" id={proformaId} facts={facts}>
+            {`Date: ${formatDate(proforma.proformaDate)}`}
+            {proforma.expiryDate && `Valid until: ${formatDate(proforma.expiryDate)}`}
+            Not a tax invoice
+          </DocumentFactLine>
+          {proforma.requestMode !== "full" && (
+            <p className="mt-1 text-sm text-muted-foreground">{askedLabel} of <span className="money">{formatMoney(proforma.totalMinor, currency)}</span></p>
+          )}
+        </>} />
       </DocumentViewLayout>
     </div>
   );

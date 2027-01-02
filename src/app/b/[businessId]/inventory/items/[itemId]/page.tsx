@@ -3,7 +3,7 @@ import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { StatusBadge } from "@/components/status-badge";
-import { ArrowDownToLine, ArrowUpFromLine, Pencil, SlidersHorizontal } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { getInventoryItem } from "@/modules/inventory/inventory-item-service";
 import { formatQuantityMicros, formatUnitCostMicros, movementTypeLabel, STOCK_TRANSFER_SOURCE } from "@/modules/inventory/inventory-format";
-import { DeleteStockTransferButton, StockAtLocationActions, TransferStockButton } from "@/modules/inventory/stock-transfer-controls";
+import { DeleteStockTransferButton, StockMenu } from "@/modules/inventory/stock-transfer-controls";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 
 const SECTION = "mt-7 border-t border-border pt-5";
@@ -90,14 +90,7 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
         meta={<p className="mt-1 tabular text-sm text-muted-foreground">{[item.sku, `Unit ${unit}`, item.item_type === "S" ? "Service" : null].filter(Boolean).join(" · ")}</p>}
       >
         <Button permission="edit" asChild><DetourLink back="pass" href={`/b/${businessId}/inventory/items/${itemId}/edit`}><Pencil className="size-4" /> Edit</DetourLink></Button>
-        {inStock && (
-          <>
-            {Boolean(item.track_stock) && <Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`/b/${businessId}/purchases/goods-receipts/new?itemId=${itemId}`}><ArrowDownToLine className="size-4" /> Receive stock</DetourLink></Button>}
-            {Boolean(item.track_stock) && <Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`/b/${businessId}/sales/delivery-notes/new?itemId=${itemId}`}><ArrowUpFromLine className="size-4" /> Deliver stock</DetourLink></Button>}
-            <Button press permission="create" asChild variant="secondary"><DetourLink back="cancel" href={`/b/${businessId}/inventory/adjustments/new?itemId=${itemId}`}><SlidersHorizontal className="size-4" /> Adjust stock</DetourLink></Button>
-            <TransferStockButton businessId={businessId} item={transferItem} locations={transferLocations} />
-          </>
-        )}
+        {inStock && <StockMenu businessId={businessId} item={transferItem} locations={transferLocations} tracked={Boolean(item.track_stock)} />}
       </PageHeader>
       <div className="mb-6 flex flex-wrap gap-px overflow-hidden rounded-lg border border-border bg-border">
         {cards.map((card) => (
@@ -124,7 +117,7 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
             <h2 className="text-sm font-semibold">Stock by location</h2>
             <div className="mt-3 overflow-x-auto rounded-md border border-border">
               <table className="data-table min-w-table-md">
-                <thead><tr><th>Location</th><th className="text-right!">Quantity</th>{showsCosts && <><th className="text-right!">Average cost</th><th className="text-right!">Value</th></>}<th className="w-12"><span className="sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th>Location</th><th className="text-right!">Quantity</th>{showsCosts && <><th className="text-right!">Average cost</th><th className="text-right!">Value</th></>}</tr></thead>
                 <tbody>
                   {record.locations.map((row) => (
                     <tr key={row.id}>
@@ -134,7 +127,6 @@ export default async function InventoryItemViewPage({ params }: { params: Promis
                         <td className="money text-right">{formatUnitCostMicros(row.average_unit_cost_micros, currency)}</td>
                         <td className="money text-right">{formatMoney(row.value_minor, currency)}</td>
                       </>}
-                      <td><StockAtLocationActions businessId={businessId} item={transferItem} locations={transferLocations} locationId={row.id} /></td>
                     </tr>
                   ))}
                 </tbody>

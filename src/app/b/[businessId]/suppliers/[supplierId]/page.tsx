@@ -15,7 +15,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getPartyCreditOverview } from "@/modules/settlement/party-credit-service";
-import { UnusedMoney } from "@/modules/settlement/unused-money";
+import { PartyCredits } from "@/modules/settlement/unused-money";
 import { PartyRefunds } from "@/modules/settlement/party-refunds";
 import { listRefundsForParty } from "@/modules/settlement/refund-service";
 import { formatCustomFieldValue } from "@/modules/custom-fields/custom-field-display";
@@ -33,9 +33,9 @@ import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, owedFigure, Pa
 import { partyAddressLines } from "@/modules/shared/party-identity";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 
-const TABS = ["overview", "transactions", "statement"] as const;
+const TABS = ["overview", "transactions", "statement", "credits"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABELS: Record<Tab, string> = { overview: "Overview", transactions: "Transactions", statement: "Statement" };
+const TAB_LABELS: Record<Tab, string> = { overview: "Overview", transactions: "Transactions", statement: "Statement", credits: "Credits" };
 
 const DOCUMENT_VIEWS = ["invoices", "payments", "debit-notes", "refunds", "orders", "quotes"] as const;
 type DocumentView = (typeof DOCUMENT_VIEWS)[number];
@@ -75,7 +75,6 @@ export default async function SupplierPage({ params, searchParams }: {
         { label: "Debit notes", value: formatMoney(summary.totalDebitedMinor, currency), href: `${pageHref}?tab=transactions&view=debit-notes` },
       ]}
     />
-    {credit.lines.map((line) => <UnusedMoney key={line.currencyCode} businessId={businessId} side="supplier" of={{ partyId: supplierId, currencyCode: line.currencyCode }} minorUnit={line.minorUnit} unusedMinor={line.unusedMinor} canUse={line.canUse} from={line.from} />)}
     <TabNav className="mb-5" ariaLabel="Supplier sections" active={tab} items={TABS.map((key) => ({ key, label: TAB_LABELS[key], href: tabHref(key) }))} />
 
     {tab === "overview" && <SupplierOverview businessId={businessId} userId={user.id} supplier={supplier} />}
@@ -83,6 +82,7 @@ export default async function SupplierPage({ params, searchParams }: {
     {tab === "statement" && (
       <PartyStatementPanel business={access.business} userId={user.id} side="supplier" partyId={supplierId} filters={query} />
     )}
+    {tab === "credits" && <PartyCredits businessId={businessId} side="supplier" partyId={supplierId} baseCurrency={currency} totalBaseMinor={credit.totalBaseMinor} credits={credit.credits} />}
   </div>;
 }
 

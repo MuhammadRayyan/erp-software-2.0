@@ -169,16 +169,16 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await expect(rail).toHaveAttribute("data-sidebar-collapsed", "false");
 
     // 2. Collapsible nav group persists across reload
-    const bankingToggle = page.locator("aside nav button", { hasText: "Bank & cash" }).first();
+    const bankingToggle = page.locator("aside nav button", { hasText: "Accounts" }).first();
     await expect(bankingToggle).toHaveAttribute("aria-expanded", "true");
     await bankingToggle.click();
     await expect(bankingToggle).toHaveAttribute("aria-expanded", "false");
     await page.reload();
-    await expect(page.locator("aside nav button", { hasText: "Bank & cash" }).first()).toHaveAttribute(
+    await expect(page.locator("aside nav button", { hasText: "Accounts" }).first()).toHaveAttribute(
       "aria-expanded",
       "false",
     );
-    await page.locator("aside nav button", { hasText: "Bank & cash" }).first().click();
+    await page.locator("aside nav button", { hasText: "Accounts" }).first().click();
 
     // 3. Static active business label on top-left (no Switcher popover; switch lives in profile menu) & no Flow & Audit Guide
     await expect(rail.getByLabel(/Active business:/i)).toBeVisible();
@@ -447,8 +447,8 @@ test.describe("Phase 3 UX Unification", () => {
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
     await expect(page.getByText("Legal name, tax number and registration")).toHaveCount(0);
     await page.getByPlaceholder("Search settings", { exact: true }).fill("logo");
-    await page.locator("main").getByRole("link", { name: /Business details › Branding/ }).click();
-    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/business-profile\\?tab=branding$`));
+    await page.locator("main").getByRole("link", { name: /Business details › Details/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/business-profile\\?tab=details$`));
     await expect(page.getByLabel("Jump to setting", { exact: true })).toHaveCount(0);
 
     expect(errors).toEqual([]);

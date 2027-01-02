@@ -112,6 +112,7 @@ export function DateRangeFilter({
   fromAriaLabel = "Date from",
   toAriaLabel = "Date to",
   presets: offerPresets = true,
+  showDays = false,
   className,
 }: {
   fromDate: string;
@@ -129,6 +130,8 @@ export function DateRangeFilter({
    * "until today" where the end is a date that prints (a statement): this month, quarter and year then end today.
    */
   presets?: boolean | "until today";
+  /** The button says the days, not the period's name: that stands beside it. */
+  showDays?: boolean;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -144,7 +147,7 @@ export function DateRangeFilter({
   const chosen = matching.find((preset) => preset.label === clicked) ?? matching.at(onChoose ? -1 : 0);
   const text = !has
     ? anyText
-    : chosen
+    : chosen && !showDays
       ? chosen.label
       : fromDate && toDate
         ? `${shortDate(fromDate)} – ${shortDate(toDate)}`

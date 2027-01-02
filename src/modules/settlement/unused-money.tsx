@@ -13,7 +13,6 @@ import Link from "@/components/ui/link";
 import { Select } from "@/components/ui/select";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { saveAnswer } from "@/lib/action-result";
-import type { DocumentLink } from "@/lib/document-links";
 import { toast } from "@/lib/toast";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
@@ -24,8 +23,6 @@ import { useApplyCredit } from "./use-apply-credit";
 
 type Side = "customer" | "supplier";
 const moduleOf = (side: Side) => (side === "customer" ? "sales" as const : "purchases" as const);
-/** Named beside the amount; what more there is stands on the statement. */
-const NAMED = 3;
 
 type LineProps = {
   businessId: string;
@@ -38,34 +35,82 @@ type LineProps = {
   canUse: boolean;
 };
 
-/**
- * Money of a customer or supplier that settles nothing yet: one line with two
- * buttons, the same on a receipt, a payment, a note and on the page of the
- * customer or supplier, there with where it comes from. Nothing when nothing
- * is unused.
- */
-export function UnusedMoney({ from = [], children, ...line }: LineProps & { from?: readonly DocumentLink[]; children?: ReactNode }) {
-  const { businessId, side, of, minorUnit, unusedMinor, canUse } = line;
-  const canPost = useActionPermission("post", moduleOf(side));
-  const canRefund = useCanRefund(moduleOf(side));
+/** What can be done with unused money: put it on an invoice, or pay it back. */
+function UnusedMoneyButtons(line: LineProps) {
+  const canPost = useActionPermission("post", moduleOf(line.side));
+  const canRefund = useCanRefund(moduleOf(line.side));
   const [open, setOpen] = useState<"use" | "refund" | null>(null);
+  return (
+    <div className="flex flex-wrap justify-end gap-2">
+      {canPost && line.canUse && <Button type="button" size="sm" variant="secondary" onClick={() => setOpen("use")}><ArrowRightLeft className="size-4" /> {DOCUMENT_WORDS.useOnInvoice}</Button>}
+      {canRefund && <Button type="button" size="sm" variant="secondary" onClick={() => setOpen("refund")}><Banknote className="size-4" /> Refund</Button>}
+      {open && <UnusedMoneyDialog {...line} job={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+export type PartyCredit = {
+  kind: "payment" | "note"; sourceId: string; number: string; path: string; date: string; currencyCode: string; minorUnit: number;
+  totalMinor: number; allocatedMinor: number; refundedMinor: number; unallocatedMinor: number; canUse: boolean;
+};
+
+/** The Credits tab of a customer or supplier: each receipt, payment or note with something left on it. The rows add up to what is unused. */
+export function PartyCredits({ businessId, side, partyId, baseCurrency, totalBaseMinor, credits }: {
+  businessId: string;
+  side: Side;
+  partyId: string;
+  baseCurrency: string;
+  totalBaseMinor: number;
+  credits: readonly PartyCredit[];
+}) {
+  return (
+    <section aria-label="Credits" className="data-panel">
+      <div className="overflow-x-auto">
+        <table className="data-table min-w-table-lg">
+          <thead>
+            <tr><th>From</th><th>Date</th><th className="text-right!">Amount</th><th className="text-right!">Used</th><th className="text-right!">Refunded</th><th className="text-right!">{DOCUMENT_WORDS.unused}</th><th><span className="sr-only">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            {credits.map((credit) => {
+              const money = (minor: number) => (minor ? formatMoney(minor, credit.currencyCode, credit.minorUnit) : "—");
+              return (
+                <tr key={`${credit.kind}-${credit.sourceId}`}>
+                  <td><Link href={`/b/${businessId}/${credit.path}`} className="tabular font-medium text-primary hover:underline">{credit.number}</Link></td>
+                  <td>{formatDate(credit.date)}</td>
+                  <td className="money text-right">{money(credit.totalMinor)}</td>
+                  <td className="money text-right">{money(credit.allocatedMinor)}</td>
+                  <td className="money text-right">{money(credit.refundedMinor)}</td>
+                  <td className="money text-right font-semibold">{money(credit.unallocatedMinor)}</td>
+                  <td><UnusedMoneyButtons businessId={businessId} side={side} of={{ partyId, currencyCode: credit.currencyCode, source: { kind: credit.kind, sourceId: credit.sourceId } }} minorUnit={credit.minorUnit} unusedMinor={credit.unallocatedMinor} canUse={credit.canUse} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {credits.length > 1 && (
+        <div className="flex justify-end gap-3 border-t border-border px-4 py-3 text-sm"><span className="text-muted-foreground">Total unused</span><span className="money font-semibold">{formatMoney(totalBaseMinor, baseCurrency)}</span></div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Money of a receipt, a payment or a note that settles nothing yet: one line
+ * with two buttons on its page. Nothing when nothing is unused.
+ */
+export function UnusedMoney({ children, ...line }: LineProps & { children?: ReactNode }) {
+  const { of, minorUnit, unusedMinor } = line;
   if (unusedMinor <= 0) return null;
   return (
     <section aria-label={DOCUMENT_WORDS.unused} className="no-print mb-5 space-y-3 rounded-lg border border-border bg-surface-raised p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p>
           <span className="money mr-1 text-base font-semibold">{formatMoney(unusedMinor, of.currencyCode, minorUnit)}</span> {DOCUMENT_WORDS.unused.toLowerCase()}
-          {from.length > 0 && <> from {from.slice(0, NAMED).map(({ number, path }, index) => (
-            <span key={path}>{index > 0 && (index === from.length - 1 ? " and " : ", ")}<Link href={`/b/${businessId}/${path}`} className="tabular font-medium text-primary hover:underline">{number}</Link></span>
-          ))}{from.length > NAMED && ` and ${from.length - NAMED} more`}</>}
         </p>
-        <div className="flex flex-wrap gap-2">
-          {canPost && canUse && <Button type="button" size="sm" variant="secondary" onClick={() => setOpen("use")}><ArrowRightLeft className="size-4" /> {DOCUMENT_WORDS.useOnInvoice}</Button>}
-          {canRefund && <Button type="button" size="sm" variant="secondary" onClick={() => setOpen("refund")}><Banknote className="size-4" /> Refund</Button>}
-        </div>
+        <UnusedMoneyButtons {...line} />
       </div>
       {children}
-      {open && <UnusedMoneyDialog {...line} job={open} onClose={() => setOpen(null)} />}
     </section>
   );
 }

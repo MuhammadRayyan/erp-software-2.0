@@ -42,5 +42,5 @@ export function deactivateQuestion(account: { book_balance_minor: number; later_
 export type EntryState = "" | "open" | "matched" | "reconciled";
 export const ENTRY_STATE: Record<Exclude<EntryState, "">, string> = { reconciled: "Reconciled", matched: "Matched", open: NOT_ON_STATEMENT };
 
-/** The menu entry and page of the bank and cash accounts; "Accounts" beside "Chart of accounts" meant two things. */
-export const BANK_AND_CASH = "Bank & cash";
+/** The menu entry and page of the bank and cash accounts, as the owner wants it; the group in the chart of accounts is called "Bank & cash". */
+export const ACCOUNTS = "Accounts";

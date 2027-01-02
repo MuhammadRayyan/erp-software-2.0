@@ -69,7 +69,7 @@ export function getSetupChecklist(businessId: string, userId: string): SetupChec
     {
       key: "logo",
       title: "Logo",
-      path: "/settings/business-profile?tab=branding",
+      path: "/settings/business-profile",
       done: Boolean(done.logo),
     },
   ];

@@ -8,6 +8,23 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 
 Where a line here differs from an older entry below, this one counts. In short: *Cancel* and *Credit note* replace *Cancel or correct*, a document is *cancelled*, no longer *void*, *Convert* opens the next form instead of a window, refunds take the payment and receipt numbers, and other currencies are off until someone switches them on.
 
+### After the owner's test of 2 January 2027
+
+Where a line here differs from one below, this one counts.
+
+- **Overview:** *This month*, *Last month*, *This quarter*, *This year* and *All dates* stand on the page again, with the date button beside them for other periods.
+- **Accounts** is the name of the bank and cash accounts again, in the menu and on the page. The lists of accounts show one balance; what it becomes *with later entries* stands on the account's own page. Its Details are fields under each other.
+- **Ticked rows:** in a salary payment, and in a receipt or payment with many invoices, the buttons float at the bottom of the window while something is ticked, and settle in their place at the end of the form.
+- **An expense is described on its lines only.** The text above the lines is gone.
+- **Document pages** start with the paper: customer, dates and total no longer stand above it. They are in *Details*, with the project, the reference and when it was emailed. An invoice says its *Balance due* beside its status. *Made by* is gone; the activity log has it.
+- **Convert** is a button of its own on every document that leads to another one, never an entry under *More*. Linking a delivery note (goods receipt) that exists already is in *Details*: *Add delivery notes*.
+- **Credits** is a tab of customers and suppliers again: each receipt, payment or note with something unused, with *Use on an invoice* and *Refund*.
+- **A cancelled document can be deleted:** invoices, credit and debit notes, delivery notes, goods receipts and stock adjustments. Its links go with it, and its number isn't given out again. It stays when it was emailed or sent as an e-invoice, when a note or refund is made for it, or when it left the books or the stock on a later day.
+- **Deleted documents** is a tab of the activity log: everything deleted after it was posted, each with the full copy its history keeps. Shortening the activity log doesn't touch it.
+- **Inventory items** have one *Stock* button: Receive, Deliver, Adjust, Transfer. A location has *Adjust stock* once, and *Transfer* on its items.
+- **Email templates:** the look, the text for each document and the signature are on one page, beside the email as it will arrive.
+- **The logo** is uploaded in *Business details → Details*. PDF templates and email signatures take it from there.
+
 ### Editing, History and closed months
 
 - **One document, one journal entry.** Editing a posted document overwrites its entry, which keeps its number. No more *earlier version* and *reversal* lines in the journal, the ledger and the VAT lists. Old ones move into the history; no figure changes.

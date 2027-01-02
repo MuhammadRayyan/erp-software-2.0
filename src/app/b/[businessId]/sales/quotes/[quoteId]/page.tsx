@@ -19,7 +19,6 @@ import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DetailsSection, DocumentDetails } from "@/components/documents/document-details";
 import { goodsFlowStep, linkedDocumentsFlowStep, proformaFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
 import { InvoicingOverview } from "@/components/documents/invoicing-overview";
 import { leavesSomethingToInvoice } from "@/modules/documents/engine/order-invoicing-math";
 import { quoteStatus } from "@/modules/documents/quote-status";
@@ -88,14 +87,7 @@ export default async function QuoteViewPage({ params }: { params: Promise<{ busi
   const emailDefaults = buildDocumentEmailDefaults(emailContext, record.customer.email ?? "", { businessId, userId: user.id });
   
   const { invoicing } = record.invoicing;
-  const b = `/b/${businessId}`;
   const hasOrders = record.linkedOrders.length > 0;
-  // What carries on from here once it is more than a draft: changes are made there.
-  const carriedOn = ["accepted", "sent"].includes(quote.documentStatus)
-    ? hasOrders
-      ? record.linkedOrders.filter((order) => order.document_status !== "draft").map((order) => ({ number: order.order_number, href: `${b}/sales/orders/${order.id}` }))
-      : record.directInvoices.filter((invoice) => invoice.document_status !== "draft" && invoice.payment_status !== "credited").map((invoice) => ({ number: invoice.invoice_number, href: `${b}/sales/invoices/${invoice.id}` }))
-    : [];
   const partlyInvoiced = !hasOrders && invoicing.invoiceCount > 0 && invoicing.remainingMinor > 0;
   return (
     <div className="page-container">
@@ -116,22 +108,6 @@ export default async function QuoteViewPage({ params }: { params: Promise<{ busi
         badges={<>
           <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/sales/quotes`} revisions={revisions} />
           <StatusBadge status={partlyInvoiced && invoicing.status === "partly_invoiced" ? "partly_invoiced" : quoteStatus(quote.documentStatus, quote.expiryDate)} />
-        </>}
-        meta={<>
-          <p className="mt-2 text-base font-medium">
-            <DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
-              {customer.name}
-            </DetourLink>
-          </p>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-quote" id={quoteId} facts={facts}>
-            {`Quote date: ${formatDate(quote.quoteDate)}`}
-            {quote.expiryDate && `Valid until: ${formatDate(quote.expiryDate)}`}
-          </DocumentFactLine>
-          <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-            <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
-            {partlyInvoiced && <span className="money text-sm text-muted-foreground">Left to invoice <strong className="font-semibold text-foreground">{formatMoney(invoicing.amounts.remaining.total, currency)}</strong></span>}
-          </div>
-          <AlreadyMade documents={carriedOn} rest={ALREADY_MADE.changesThere} className="mt-2 text-sm text-muted-foreground" />
         </>}
       >
         <SalesQuoteViewActions
@@ -156,7 +132,18 @@ export default async function QuoteViewPage({ params }: { params: Promise<{ busi
         documentNumber={quote.quoteNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "sales_quote", quoteId)}
       >
-        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
+        <DocumentDetails flow={flowSteps} about={<>
+          <p className="font-medium">
+            <DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
+              {customer.name}
+            </DetourLink>
+          </p>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-quote" id={quoteId} facts={facts}>
+            {`Quote date: ${formatDate(quote.quoteDate)}`}
+            {quote.expiryDate && `Valid until: ${formatDate(quote.expiryDate)}`}
+          </DocumentFactLine>
+            {partlyInvoiced && <span className="money mt-1 block text-sm text-muted-foreground">Left to invoice <strong className="font-semibold text-foreground">{formatMoney(invoicing.amounts.remaining.total, currency)}</strong></span>}
+        </>}>
           <LinkedOrders businessId={businessId} side="sales" rows={record.linkedOrders.map((order) => ({ ...order, status: order.document_status }))} />
           <RelatedSalesInvoices businessId={businessId} rows={invoiceRows} showOrder />
           <DetailsSection title="Invoicing" hidden={hasOrders || !invoicing.invoiceCount}>

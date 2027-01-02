@@ -422,7 +422,7 @@ test("a void invoice says why, once; a cancelled one offers nothing more to make
     const alone = s.invoice(who, "100.00");
     run(alone, "cancel", "void", "Entered twice");
     const voided = text(await html(u, await open(p.invoice, { invoiceId: alone })));
-    assert.match(voided, /AED 100\.00 Entered twice/);
+    assert.match(voided, /Entered twice/);
     assert.ok(!/0\.00 balance|\(reversed\)/.test(voided), voided);
 
     const wrong = s.invoice(who, "100.00");

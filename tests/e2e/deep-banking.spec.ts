@@ -11,10 +11,10 @@ test.describe('Deep Banking Testing', () => {
     test.setTimeout(120000); // 2 minutes timeout for this long workflow
 
     // Navigate to Banking
-    await page.getByLabel('Business modules').getByRole('link', { name: 'Bank & cash', exact: true }).click();
+    await page.getByLabel('Business modules').getByRole('link', { name: 'Accounts', exact: true }).click();
 
     // 2. Perform a transfer (started from an account page)
-    await expect(page.getByRole('heading', { name: 'Bank & cash', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
     await page.locator('table tbody tr').nth(0).getByRole('link').first().click();
     await page.getByRole('button', { name: 'New transaction' }).click();
     await page.getByRole('menuitem', { name: /transfer/i }).click();
@@ -27,12 +27,12 @@ test.describe('Deep Banking Testing', () => {
     await expect(page.getByText('Posted').first()).toBeVisible();
 
     // 3. Perform a manual receipt (Money In)
-    await page.getByLabel('Business modules').getByRole('link', { name: 'Bank & cash', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Bank & cash', exact: true })).toBeVisible();
+    await page.getByLabel('Business modules').getByRole('link', { name: 'Accounts', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
     await page.locator('table tbody tr').nth(0).getByRole('link').first().click();
     await page.getByRole('button', { name: 'New transaction' }).click();
     await page.getByRole('menuitem', { name: 'Money in' }).click();
-    await page.locator('input#description').fill('Initial deposit');
+    await page.getByLabel('Line 1 description').fill('Initial deposit');
     await selectComboboxByIndex(page, page.getByLabel('Line 1 account', { exact: true }), 1);
     await page.locator('input[name="lines.0.amount"]').fill('1000.00');
     await page.getByRole('button', { name: /post receipt/i }).click();
@@ -42,12 +42,12 @@ test.describe('Deep Banking Testing', () => {
     await expect(page.getByText('Receipt posted').first()).toBeVisible();
 
     // 4. Perform a manual payment (Money Out)
-    await page.getByLabel('Business modules').getByRole('link', { name: 'Bank & cash', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Bank & cash', exact: true })).toBeVisible();
+    await page.getByLabel('Business modules').getByRole('link', { name: 'Accounts', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
     await page.locator('table tbody tr').nth(0).getByRole('link').first().click();
     await page.getByRole('button', { name: 'New transaction' }).click();
     await page.getByRole('menuitem', { name: 'Money out' }).click();
-    await page.locator('input#description').fill('Office supplies');
+    await page.getByLabel('Line 1 description').fill('Office supplies');
     await selectComboboxByIndex(page, page.getByLabel('Line 1 account', { exact: true }), 2);
     await page.locator('input[name="lines.0.amount"]').fill('100.00');
     await page.getByRole('button', { name: /post payment/i }).click();

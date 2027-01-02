@@ -1,4 +1,4 @@
-import { BANK_AND_CASH } from "@/modules/banking/words";
+import { ACCOUNTS } from "@/modules/banking/words";
 import type Database from "better-sqlite3";
 import { getBaseCurrency } from "@/modules/currency/currency";
 
@@ -91,5 +91,5 @@ export function assertTakesMoney(sqlite: Database.Database, ledgerId: string, ke
   if (ledgerId === kept) return;
   const accounts = sqlite.prepare("SELECT name, is_active AS isActive FROM bank_accounts WHERE ledger_account_id = ?").all(ledgerId) as { name: string; isActive: number }[];
   if (accounts.some((account) => account.isActive)) return;
-  throw new Error(accounts.length ? `${accounts[0].name} is inactive. Choose another account, or activate it under ${BANK_AND_CASH}.` : `Choose an account from ${BANK_AND_CASH}.`);
+  throw new Error(accounts.length ? `${accounts[0].name} is inactive. Choose another account, or activate it under ${ACCOUNTS}.` : `Choose an account from ${ACCOUNTS}.`);
 }

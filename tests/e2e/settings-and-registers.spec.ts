@@ -44,9 +44,11 @@ test.describe('Settings pages, reports and registers', () => {
     await expect(page.getByRole('heading', { name: 'Email', exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Templates' })).toHaveAttribute('data-state', 'active');
 
-    // Switch tabs
-    await page.getByRole('radio', { name: /Sales Quote/i }).click();
-    await expect(page.getByRole('heading', { name: 'Sales quote email' })).toBeVisible();
+    // Another document's text
+    await page.getByRole('combobox', { name: 'Email template' }).click();
+    await page.getByRole('option', { name: 'Sales quote', exact: true }).click();
+    const preview = page.getByRole('region', { name: 'Preview', exact: true });
+    await expect(preview).toContainText('SQ-0042.pdf');
 
     // A mistyped field is refused, and a field is chosen by its name.
     await page.getByLabel('Subject').fill('Quote {{document_nummer}}');
@@ -57,9 +59,15 @@ test.describe('Settings pages, reports and registers', () => {
     await page.getByRole('menuitem', { name: 'Number', exact: true }).click();
     await expect(page.getByLabel('Subject')).toHaveValue('Quote {{document_number}}');
 
-    // Verify live preview card shows sample interpolation
-    await expect(page.getByText('Preview', { exact: true })).toBeVisible();
-    await expect(page.getByText(/Acme Industrial Supplies LLC/i)).toBeVisible();
+    // The preview is the email as it will arrive: the example's data, the signature, and the look that is chosen.
+    await expect(preview.locator('[data-email-subject]')).toHaveText('Quote SQ-0042');
+    const mail = page.frameLocator('iframe[title="Email preview"]').locator('body');
+    await expect(mail).toContainText('Acme Industrial Supplies LLC');
+    await expect(mail).toContainText('Best regards');
+    await page.getByRole('radio', { name: 'Branded' }).click();
+    await expect(mail).toContainText('Reply to this email to contact us');
+    await page.getByRole('radio', { name: 'Plain' }).click();
+    await expect(mail).not.toContainText('Reply to this email to contact us');
 
     // Save template
     await page.getByRole('button', { name: /Save Template/i }).click();

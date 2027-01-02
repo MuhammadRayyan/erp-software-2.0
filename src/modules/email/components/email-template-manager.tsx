@@ -1,10 +1,10 @@
 "use client";
 
 import { useOtherCurrencies } from "@/components/other-currencies-provider";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { ChevronDown, Eye, RotateCcw, Save } from "lucide-react";
+import { ChevronDown, Paperclip, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatMajorMoney } from "@/core/format";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -13,7 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 import {
   type EmailTemplate,
@@ -25,23 +25,42 @@ import {
 } from "../email-template-types";
 import { saveEmailTemplateAction, resetEmailTemplateAction } from "../actions";
 import { saveAnswer } from "@/lib/action-result";
+import { documentEmailLabel } from "../email-document-labels";
+import { defaultSignatureHtml, renderEmail, stripTemplateClosing, textToEmailHtml, type EmailStyle } from "../email-layout";
+import { EmailStylePicker } from "./email-style-picker";
+import { SignatureEditorCard } from "./signature-editor-card";
 
 
 /** "Sales Invoice" → "Sales invoice" for labels (the name itself also seeds email text). */
 function sentenceCase(name: string) {
   return name.charAt(0) + name.slice(1).toLowerCase();
 }
+
+/** Settings → Email → Templates: the look, the text for each document and the signature, beside the email as it will arrive. */
 export function EmailTemplateManager({
   businessId,
   initialTemplates,
   currency = "AED",
   businessName = "Gulf Apex Trading Ltd",
+  initialStyle,
+  signatureHtml,
+  logoUrl,
+  signatureFooter,
+  readOnly = false,
 }: {
   businessId: string;
   initialTemplates: EmailTemplate[];
   currency?: string;
   businessName?: string;
+  initialStyle: EmailStyle;
+  /** Of the business; empty: its name under a greeting. */
+  signatureHtml: string | null;
+  logoUrl?: string | null;
+  signatureFooter?: ReactNode;
+  readOnly?: boolean;
 }) {
+  const [style, setStyle] = useState(initialStyle);
+  const [signature, setSignature] = useState(signatureHtml ?? "");
   const otherCurrencies = useOtherCurrencies();
   const router = useRouter();
   const canEdit = useActionPermission("edit");
@@ -182,127 +201,112 @@ export function EmailTemplateManager({
     });
   }
 
+  const attachment = selectedType.endsWith("statement") ? "Statement.pdf" : `${sampleData.documentNumber}.pdf`;
+  // The editor leaves an empty paragraph behind: that is no signature.
+  const signed = signature.replace(/<[^>]*>/g, "").trim() || /<img/i.test(signature) ? signature : defaultSignatureHtml(businessName);
+  const previewHtml = renderEmail(style, {
+    businessName,
+    documentLabel: documentEmailLabel(selectedType),
+    documentNumber: selectedType.endsWith("statement") ? undefined : sampleData.documentNumber,
+    messageHtml: `${textToEmailHtml(stripTemplateClosing(sampleInterpolation.body))}${signed}`,
+    attachmentName: attachment,
+  });
+
   return (
-    <div className="space-y-6">
-      {/* Template Type Selector */}
-      <SegmentedControl
-        ariaLabel="Email template"
-        size="md"
-        value={selectedType}
-        onValueChange={(type) => {
-          setSelectedType(type);
-          setActiveField(null);
-          setError("");
-        }}
-        options={SUPPORTED_TEMPLATE_TYPES.map((t) => ({ value: t.type, label: sentenceCase(t.name) }))}
-      />
+    <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="space-y-5">
+        <EmailStylePicker businessId={businessId} initialStyle={initialStyle} onChange={setStyle} readOnly={readOnly} />
 
-      {error && <FormError message={error} />}
-
-      <div className="grid items-start gap-8 lg:grid-cols-12">
-        {/* Left Column: Template Editor (7 cols) */}
-        <div className="space-y-5 lg:col-span-7">
-          <div className="rounded-xl border border-border bg-surface p-5 shadow-xs space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-base font-semibold text-foreground">{currentDef ? sentenceCase(currentDef.name) : ""} email</h3>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="secondary" size="sm" disabled={!canEdit}>
-                    Insert field <ChevronDown className="size-3.5" />
-                  </Button>
-                </DropdownMenuTrigger>
-                {/* The cursor stays where the field went. */}
-                <DropdownMenuContent align="end" className="w-52" onCloseAutoFocus={(event) => event.preventDefault()}>
-                  {templateFieldsFor(selectedType).filter((field) => otherCurrencies || field.key !== "{{currency}}").map((field) => (
-                    <DropdownMenuItem key={field.key} onSelect={() => insertVariable(field.key)}>{field.label}</DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="subject" required>Subject</Label>
-              <Input
-                id="subject"
-                ref={subjectRef}
-                value={currentTemplate.subject}
-                disabled={!canEdit}
-                onChange={(e) => handleSubjectChange(e.target.value)}
-                onFocus={() => setActiveField("subject")}
+        <section className="space-y-4 rounded-lg border border-border bg-surface-raised p-5 shadow-xs">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="min-w-52 flex-1 space-y-1.5">
+              <Label htmlFor="email-template">Text for</Label>
+              <Select
+                id="email-template"
+                ariaLabel="Email template"
+                value={selectedType}
+                onValueChange={(type) => {
+                  setSelectedType(type);
+                  setActiveField(null);
+                  setError("");
+                }}
+                options={SUPPORTED_TEMPLATE_TYPES.map((t) => ({ value: t.type, label: sentenceCase(t.name) }))}
               />
             </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="body" required>Message</Label>
-              <Textarea
-                id="body"
-                ref={bodyRef}
-                rows={10}
-                value={currentTemplate.body}
-                disabled={!canEdit}
-                onChange={(e) => handleBodyChange(e.target.value)}
-                onFocus={() => setActiveField("body")}
-                className="font-mono text-xs leading-relaxed"
-              />
-            </div>
-
-            <div className="flex items-center justify-between pt-2 border-t border-border">
-              <Button
-                permission="edit"
-                variant="ghost"
-                size="sm"
-                onClick={handleReset}
-                disabled={resetting || saving}
-                className="text-muted-foreground hover:text-danger gap-1 text-xs"
-              >
-                <RotateCcw className="size-3.5" /> Reset to default
-              </Button>
-
-              <Button permission="edit" onClick={handleSave} loading={saving} disabled={resetting}>
-                <Save className="size-4" />
-                Save template
-              </Button>
-            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="secondary" disabled={!canEdit}>
+                  Insert field <ChevronDown className="size-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              {/* The cursor stays where the field went. */}
+              <DropdownMenuContent align="end" className="w-52" onCloseAutoFocus={(event) => event.preventDefault()}>
+                {templateFieldsFor(selectedType).filter((field) => otherCurrencies || field.key !== "{{currency}}").map((field) => (
+                  <DropdownMenuItem key={field.key} onSelect={() => insertVariable(field.key)}>{field.label}</DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
-        </div>
 
-        {/* Right Column: Live Sample Preview (5 cols) */}
-        <div className="lg:col-span-5">
-          <div className="sticky top-6 rounded-xl border border-border bg-surface shadow-xs overflow-hidden">
-            <div className="flex items-center justify-between border-b border-border bg-surface-muted/30 px-4 py-2.5">
-              <div className="flex items-center gap-2">
-                <Eye className="size-3.5 text-primary" />
-                <span className="text-xs font-semibold text-foreground">Preview</span>
-              </div>
-              <span className="text-[11px] text-muted-foreground">Sample data</span>
-            </div>
-
-            <div className="p-4 space-y-4">
-              <div>
-                <span className="text-[10px] uppercase font-semibold text-muted-foreground block mb-0.5">
-                  Subject
-                </span>
-                <div className="rounded-md border border-border bg-surface-muted/30 p-2.5 text-xs font-semibold text-foreground">
-                  {sampleInterpolation.subject || "(Empty subject)"}
-                </div>
-              </div>
-
-              <div>
-                <span className="text-[10px] uppercase font-semibold text-muted-foreground block mb-0.5">
-                  Message
-                </span>
-                <div className="rounded-md border border-border bg-surface-muted/20 p-3.5 text-xs text-foreground whitespace-pre-wrap leading-relaxed min-h-[220px]">
-                  {sampleInterpolation.body || "(Empty body)"}
-                </div>
-              </div>
-
-              <div className="rounded-lg bg-surface-muted/50 p-2.5 text-[11px] text-muted-foreground border border-border/50">
-                The document PDF ({sampleData.documentNumber}.pdf) is attached to the email.
-              </div>
-            </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="subject" required>Subject</Label>
+            <Input
+              id="subject"
+              ref={subjectRef}
+              value={currentTemplate.subject}
+              disabled={!canEdit}
+              onChange={(e) => handleSubjectChange(e.target.value)}
+              onFocus={() => setActiveField("subject")}
+            />
           </div>
-        </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="body" required>Message</Label>
+            <Textarea
+              id="body"
+              ref={bodyRef}
+              rows={9}
+              value={currentTemplate.body}
+              disabled={!canEdit}
+              onChange={(e) => handleBodyChange(e.target.value)}
+              onFocus={() => setActiveField("body")}
+              className="leading-relaxed"
+            />
+          </div>
+
+          {error && <FormError message={error} />}
+          <div className="flex items-center justify-between gap-2">
+            <Button permission="edit" variant="ghost" size="sm" onClick={handleReset} disabled={resetting || saving} className="text-muted-foreground">
+              <RotateCcw className="size-3.5" /> Reset to default
+            </Button>
+            <Button permission="edit" onClick={handleSave} loading={saving} disabled={resetting}>Save template</Button>
+          </div>
+        </section>
+
+        <SignatureEditorCard
+          businessId={businessId}
+          kind="business"
+          title="Business signature"
+          description="Added under every new email. A team member’s own signature, if set, is used instead."
+          initialHtml={signatureHtml}
+          logoUrl={logoUrl}
+          readOnly={readOnly}
+          footer={signatureFooter}
+          onChange={setSignature}
+        />
       </div>
+
+      <section aria-label="Preview" className="overflow-hidden rounded-lg border border-border bg-surface-raised shadow-xs lg:sticky lg:top-20">
+        <div className="space-y-1 border-b border-border px-5 py-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="min-w-0 break-words font-semibold" data-email-subject="">{sampleInterpolation.subject || "(No subject)"}</p>
+            <span className="shrink-0 text-xs text-muted-foreground">Example</span>
+          </div>
+          <p className="text-sm text-muted-foreground">{businessName} to {sampleData.customerName}</p>
+        </div>
+        <iframe title="Email preview" sandbox="" srcDoc={previewHtml} className="h-[34rem] w-full bg-white" />
+        <p className="flex items-center gap-1.5 border-t border-border px-5 py-3 text-sm text-muted-foreground"><Paperclip className="size-4" aria-hidden="true" /> {attachment}</p>
+      </section>
       {confirmDialog}
     </div>
   );

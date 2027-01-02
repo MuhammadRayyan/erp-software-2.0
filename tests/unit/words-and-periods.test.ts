@@ -68,7 +68,7 @@ test("a menu saved before the rename keeps its group for bank and cash, and the 
   const saved = normalizeNavGroups([{ key: "accounts", items: ["/banking/pdcs", "/banking/accounts"] }, { key: "accounting", items: ["/accounting/journal", "/accounting/find-and-recode", "/accounting/fx-revaluation"] }]);
   const groups = resolveNavGroups(saved);
   const bank = groups.find((group) => group.key === "accounts")!;
-  assert.equal(bank.label, "Bank & cash");
+  assert.equal(bank.label, "Accounts");
   assert.equal(bank.items[0].label, "Cheques");
   const paths = primaryNav.flatMap((group) => group.items.map(({ path }) => path));
   for (const tool of ["/accounting/find-and-recode", "/accounting/fx-revaluation"]) {

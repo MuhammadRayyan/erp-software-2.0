@@ -50,20 +50,6 @@ export default async function PurchaseProformaViewPage({
         title={name}
         titleClassName="tabular"
         badges={<StatusBadge status={proforma.documentStatus} label={proforma.documentStatus === "sent" ? "Recorded" : undefined} />}
-        meta={<>
-          <p className="mt-2 text-base font-medium">
-            <DetourLink href={`${b}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">{supplier.name}</DetourLink>
-          </p>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-proforma" id={proformaId} facts={facts}>
-            {`Date: ${formatDate(proforma.proformaDate)}`}
-            {proforma.expiryDate && `Valid until: ${formatDate(proforma.expiryDate)}`}
-            Not a tax invoice
-          </DocumentFactLine>
-          <p className="money mt-3 text-xl font-semibold">{formatMoney(proforma.requestTotalMinor, currency)}</p>
-          {proforma.requestMode !== "full" && (
-            <p className="mt-1 text-sm text-muted-foreground">{askedLabel} of <span className="money">{formatMoney(proforma.totalMinor, currency)}</span></p>
-          )}
-        </>}
       >
         <PurchaseProformaViewActions
           businessId={businessId}
@@ -85,7 +71,19 @@ export default async function PurchaseProformaViewPage({
         leadTab={supplierPaperTab(businessId, user.id, "purchase_proforma", proformaId)}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_proforma", proformaId)}
       >
-        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy} />
+        <DocumentDetails flow={flowSteps} about={<>
+          <p className="font-medium">
+            <DetourLink href={`${b}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">{supplier.name}</DetourLink>
+          </p>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-proforma" id={proformaId} facts={facts}>
+            {`Date: ${formatDate(proforma.proformaDate)}`}
+            {proforma.expiryDate && `Valid until: ${formatDate(proforma.expiryDate)}`}
+            Not a tax invoice
+          </DocumentFactLine>
+          {proforma.requestMode !== "full" && (
+            <p className="mt-1 text-sm text-muted-foreground">{askedLabel} of <span className="money">{formatMoney(proforma.totalMinor, currency)}</span></p>
+          )}
+        </>} />
       </DocumentViewLayout>
     </div>
   );

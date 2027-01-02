@@ -110,25 +110,6 @@ export default async function SupplierPaymentViewPage({ params }: {
         stacked
         title={<>{paymentName("")}<DetourLink href={`/b/${businessId}/suppliers/${String(payment.supplier_id)}`} className="hover:text-primary hover:underline transition-colors">{String(payment.supplier_name)}</DetourLink></>}
         badges={<StatusBadge status={status} />}
-        meta={<>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="supplier-payment" id={paymentId} facts={facts} edits={record.edits}>
-            {formatDate(String(payment.date))}
-            {!isDraftNumber(number) && number}
-          </DocumentFactLine>
-          <p className="money mt-3 text-xl font-semibold">
-            {formatMoney(Number(payment.amount_minor), String(payment.currency_code))}
-          </p>
-          {payment.closed_minor > 0 && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {closedText(payment.closed_as)} <span className="money">{formatMoney(payment.closed_minor, String(payment.currency_code))}</span>
-            </p>
-          )}
-          {String(payment.currency_code) !== access.business.currency && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Bank {formatMoney(Number(payment.base_amount_minor), access.business.currency)} at 1 {String(payment.currency_code)} = {String(payment.exchange_rate_to_base)} {access.business.currency} · Exchange difference {formatMoney(Number(payment.realized_fx_amount_minor), access.business.currency)}
-            </p>
-          )}
-        </>}
       >
         <SettlementDocumentViewActions
           kind="supplier-payment"
@@ -156,7 +137,22 @@ export default async function SupplierPaymentViewPage({ params }: {
         documentNumber={number}
         extraTabs={attachmentsTab(businessId, user.id, access, "supplier_payment", paymentId)}
       >
-        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
+        <DocumentDetails flow={flowSteps} about={<>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="supplier-payment" id={paymentId} facts={facts} edits={record.edits}>
+            {formatDate(String(payment.date))}
+            {!isDraftNumber(number) && number}
+          </DocumentFactLine>
+          {payment.closed_minor > 0 && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {closedText(payment.closed_as)} <span className="money">{formatMoney(payment.closed_minor, String(payment.currency_code))}</span>
+            </p>
+          )}
+          {String(payment.currency_code) !== access.business.currency && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Bank {formatMoney(Number(payment.base_amount_minor), access.business.currency)} at 1 {String(payment.currency_code)} = {String(payment.exchange_rate_to_base)} {access.business.currency} · Exchange difference {formatMoney(Number(payment.realized_fx_amount_minor), access.business.currency)}
+            </p>
+          )}
+        </>}>
           {creditPanel ? <UsedFor businessId={businessId} side="supplier" {...creditPanel} /> : (
             <SettlementAllocations
               documentLabel="Purchase invoice"

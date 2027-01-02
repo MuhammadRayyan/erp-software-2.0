@@ -111,7 +111,7 @@ function useProfileForm({ businessId, initial, isAdmin }: ProfileFormProps) {
   return { values, set, section };
 }
 
-/** Business details: Details, Contact & address, Branding (one form), then the regional formats tab passed in. */
+/** Business details: Details with the logo, Contact & address (one form), then the regional formats tab passed in. */
 export function BusinessProfileTabs({ regional, ...props }: ProfileFormProps & { regional: ReactNode }) {
   const { values, set, section } = useProfileForm(props);
   const fields = { values, set, disabled: !props.isAdmin };
@@ -119,9 +119,8 @@ export function BusinessProfileTabs({ regional, ...props }: ProfileFormProps & {
     <SettingsTabs
       ariaLabel="Business details sections"
       tabs={[
-        { value: "details", label: "Details", content: section(<DetailsFields {...fields} />) },
+        { value: "details", label: "Details", content: section(<><LogoFields {...fields} /><DetailsFields {...fields} /></>) },
         { value: "contact", label: "Contact & address", content: section(<ContactFields {...fields} />) },
-        { value: "branding", label: "Branding", content: section(<BrandingFields {...fields} />) },
         { value: "regional", label: "Regional formats", content: regional },
       ]}
     />
@@ -321,9 +320,10 @@ function ContactFields({ values, set, disabled }: FieldsProps) {
   );
 }
 
-function BrandingFields({ values, set, disabled }: FieldsProps) {
+/** The one place for the logo: every PDF template and the email signature take it from here. */
+function LogoFields({ values, set, disabled }: FieldsProps) {
   return (
-    <SectionCard icon={ImageIcon} title="Branding & logo">
+    <SectionCard icon={ImageIcon} title="Logo">
       <LogoField value={values.logoUrl ?? ""} onChange={(logoUrl) => set({ logoUrl })} disabled={disabled} />
     </SectionCard>
   );

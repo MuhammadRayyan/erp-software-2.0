@@ -95,7 +95,7 @@ test.describe("Pro forma invoices", () => {
     await expect(page.getByRole("menuitem", { name: "Duplicate" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: /Record receipt/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(page.locator(".page-header")).toContainText("25,200.00");
+    await expect(documentPaper(page)).toContainText("25,200.00");
     await openDetails(page);
     await expect(page.locator('section[aria-label="Receipts"]')).toHaveCount(0);
 
@@ -115,9 +115,9 @@ test.describe("Pro forma invoices", () => {
     await page.goto(proformaUrl);
     // The invoice is named on the Details tab only, not as a button beside Edit.
     await expect(page.getByRole("link", { name: /^Invoice: / })).toHaveCount(0);
-    // Copied once, a further copy is under More.
-    await page.getByRole("button", { name: "More actions" }).click();
-    await expect(page.getByRole("menuitem", { name: "Convert to invoice" })).toBeVisible();
+    // Copied once, a further copy is still offered, but no longer as the next step.
+    await page.getByRole("button", { name: "Convert", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "Invoice", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await openDetails(page);
     await expect(page.locator('a[href*="/sales/invoices/"]').first()).toBeVisible();
@@ -166,8 +166,8 @@ test.describe("Pro forma invoices", () => {
     await expect(page.locator('section[aria-label="Supplier pro formas"]')).toBeVisible();
     await page.goto(proformaUrl);
     await expect(page.getByRole("link", { name: /^Invoice: / })).toHaveCount(0);
-    await page.getByRole("button", { name: "More actions" }).click();
-    await expect(page.getByRole("menuitem", { name: "Convert to purchase invoice" })).toBeVisible();
+    await page.getByRole("button", { name: "Convert", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "Purchase invoice", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await openDetails(page);
     await expect(page.locator('a[href*="/purchases/invoices/"]').first()).toBeVisible();

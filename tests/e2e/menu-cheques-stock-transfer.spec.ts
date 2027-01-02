@@ -149,7 +149,10 @@ test("Without a second location no stock screen names one; a new item takes open
   const heads = await page.locator("table.data-table", { hasText: "Unit value" }).getByRole("columnheader").allInnerTexts();
   await expect(page.locator("table.data-table tbody tr", { hasText: "Opening balance" }).getByRole("cell").nth(heads.indexOf("Unit value"))).toHaveText(/^AED\s3\.00$/);
   await expect(page.getByRole("heading", { name: "Stock by location" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Transfer stock", exact: true })).toHaveCount(0);
+  // With one location there is nowhere to transfer to.
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Adjust", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Transfer", exact: true })).toHaveCount(0);
 });
 
 test("Stock moves between locations from the item and the location page, and a transfer can be deleted", async ({ page }) => {
@@ -174,8 +177,7 @@ test("Stock moves between locations from the item and the location page, and a t
   await page.getByRole("link", { name: "Second store", exact: true }).click();
   const stockRow = page.locator("table.data-table tbody tr").first();
   await expect(stockRow).toContainText("5");
-  await stockRow.getByRole("button", { name: /^Actions for/ }).click();
-  await page.getByRole("menuitem", { name: "Transfer stock", exact: true }).click();
+  await stockRow.getByRole("button", { name: /^Transfer / }).click();
   const dialog = page.getByRole("dialog");
   await selectComboboxByIndex(page, dialog.getByRole("combobox", { name: "To", exact: true }), 0);
   await dialog.getByLabel(/^Quantity/).fill("9");
@@ -188,7 +190,9 @@ test("Stock moves between locations from the item and the location page, and a t
   await expect(stockRow).toContainText("3");
 
   await stockRow.getByRole("link").first().click();
-  await expect(page.getByRole("button", { name: "Transfer stock", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  for (const name of ["Receive", "Deliver", "Adjust", "Transfer"]) await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   const transfers = page.locator("table.data-table tbody tr", { hasText: "Transfer" });
   await expect(transfers).toHaveCount(2);
   await shot(page, "item-page");

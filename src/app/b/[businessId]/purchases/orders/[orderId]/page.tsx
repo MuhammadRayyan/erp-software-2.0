@@ -111,20 +111,6 @@ export default async function PurchaseOrderViewPage({ params }: {
           <DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/purchases/orders`} revisions={revisions} />
           <StatusBadge status={partlyInvoiced && order.status === "issued" ? "partly_invoiced" : order.status} />
         </>}
-        meta={<>
-          <p className="mt-2 text-base font-medium">
-            <DetourLink href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
-              {supplier.name}
-            </DetourLink>
-          </p>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-order" id={orderId} facts={facts}>
-            {`Order date: ${formatDate(order.date)}`}
-            {order.expectedDate && `Expected: ${formatDate(order.expectedDate)}`}
-          </DocumentFactLine>
-          <div className="mt-3 flex flex-wrap items-baseline gap-4">
-            <span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span>
-          </div>
-        </>}
       >
         <PurchaseOrderViewActions
           businessId={businessId}
@@ -148,7 +134,17 @@ export default async function PurchaseOrderViewPage({ params }: {
         documentNumber={order.orderNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_order", orderId)}
       >
-        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
+        <DocumentDetails flow={flowSteps} about={<>
+          <p className="font-medium">
+            <DetourLink href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
+              {supplier.name}
+            </DetourLink>
+          </p>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-order" id={orderId} facts={facts}>
+            {`Order date: ${formatDate(order.date)}`}
+            {order.expectedDate && `Expected: ${formatDate(order.expectedDate)}`}
+          </DocumentFactLine>
+        </>}>
           <DetailsSection title="Receiving" hidden={!goods.length}>
             <DetailsTable>
               <thead><tr><th>Item / description</th><th className="text-right!">Ordered</th><th className="text-right!">Received</th><th className="text-right!">To receive</th></tr></thead>

@@ -1,4 +1,4 @@
-import { BANK_AND_CASH } from "@/modules/banking/words";
+import { ACCOUNTS } from "@/modules/banking/words";
 import {
   ArrowRightLeft,
   Banknote,
@@ -93,9 +93,9 @@ export const primaryNav: { /** What saved menus know the group by, when that isn
   },
   {
     key: "accounts",
-    label: BANK_AND_CASH,
+    label: ACCOUNTS,
     items: [
-      { label: BANK_AND_CASH, path: "/banking/accounts", icon: Banknote, module: "banking", keywords: "accounts bank account balance reconcile import statement iban petty cash" },
+      { label: ACCOUNTS, path: "/banking/accounts", icon: Banknote, module: "banking", keywords: "bank and cash account balance reconcile import statement iban petty cash" },
       { label: "Transfers", path: "/banking/transactions", icon: ArrowRightLeft, module: "banking", keywords: "account transfers move money between accounts", also: ["/banking/transfers"] },
       { label: "Cheques", path: "/banking/pdcs", icon: ReceiptText, module: "banking" },
     ],

@@ -30,15 +30,13 @@ export function InvoiceCorrectionNotice({ cancelledBy, money, noteLabel, notesPa
   );
 }
 
-/** The total of a void sales or purchase invoice: struck out, with why it was voided and the entry that reversed it. */
-export function VoidInvoiceTotal({ total, reason, reversal }: { total: string; reason: string | null; reversal: { number: string; href: string } | null }) {
+/** Under the title of a cancelled invoice: why, and the entry that took it out on a later day. Nothing when there is nothing to say. */
+export function CancelledBecause({ reason, reversal }: { reason: string | null; reversal: { number: string; href: string } | null }) {
+  if (!reason && !reversal) return null;
   return (
-    <>
-      <span className="money text-xl font-semibold line-through text-muted-foreground">{total}</span>
-      <span className="text-sm text-muted-foreground">
-        {reason}{reason && reversal && " · "}
-        {reversal && <>Reversal <Link href={reversal.href} className="tabular text-primary hover:underline">{reversal.number}</Link></>}
-      </span>
-    </>
+    <p className="mt-1 text-sm text-muted-foreground">
+      {reason}{reason && reversal && " · "}
+      {reversal && <>Reversal <Link href={reversal.href} className="tabular text-primary hover:underline">{reversal.number}</Link></>}
+    </p>
   );
 }

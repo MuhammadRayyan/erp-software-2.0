@@ -105,12 +105,6 @@ export default async function OrderViewPage({ params }: { params: Promise<{ busi
         title={order.orderNumber}
         titleClassName="tabular"
         badges={<><DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/sales/orders`} revisions={revisions} /><StatusBadge status={partlyInvoiced && order.documentStatus === "active" ? "partly_invoiced" : order.documentStatus} /></>}
-        meta={<><p className="mt-2 text-base font-medium"><DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</DetourLink></p>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-order" id={orderId} facts={facts}>
-            {`Order date: ${formatDate(order.orderDate)}`}
-            {order.deliveryDate && `Delivery: ${formatDate(order.deliveryDate)}`}
-          </DocumentFactLine>
-          <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1"><span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span></div></>}
       >
         <SalesOrderViewActions
           businessId={businessId}
@@ -134,7 +128,12 @@ export default async function OrderViewPage({ params }: { params: Promise<{ busi
         documentNumber={order.orderNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "sales_order", orderId)}
       >
-        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
+        <DocumentDetails flow={flowSteps} about={<><p className="font-medium"><DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</DetourLink></p>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-order" id={orderId} facts={facts}>
+            {`Order date: ${formatDate(order.orderDate)}`}
+            {order.deliveryDate && `Delivery: ${formatDate(order.deliveryDate)}`}
+          </DocumentFactLine>
+        </>}>
           <DetailsSection title="Delivery" hidden={!goods.length}>
             <DetailsTable>
               <thead><tr><th>Item / description</th><th className="text-right!">Ordered</th><th className="text-right!">Delivered</th><th className="text-right!">To deliver</th></tr></thead>

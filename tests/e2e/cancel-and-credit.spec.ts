@@ -156,9 +156,8 @@ test.describe("Cancel, credit note and refund", () => {
     const s = await services();
     for (const n of [1, 2, 3, 4]) s.note(n);
     await page.goto(`${s.base}/sales/invoices/${s.invoice()}`);
-    await page.getByRole("button", { name: /^More/ }).first().click();
-    await shot(page, "invoice-more-menu");
-    await page.getByRole("menuitem", { name: "Add delivery notes" }).click();
+    await page.getByRole("tab", { name: "Details", exact: true }).click();
+    await page.getByRole("button", { name: "Add delivery notes" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("checkbox")).toHaveCount(4);
     for (const box of await dialog.getByRole("checkbox").all()) await box.click();

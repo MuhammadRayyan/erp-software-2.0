@@ -6,7 +6,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { sanitizeEmailHtml, isEmptyEmailHtml } from "./email-html";
 import { EMBEDDED_IMAGE_LIMITS } from "./email-image-limits";
-import { escapeEmailText, type EmailStyle } from "./email-layout";
+import { defaultSignatureHtml, type EmailStyle } from "./email-layout";
 
 export type SignatureSource = "personal" | "business" | "default";
 
@@ -20,10 +20,7 @@ export interface EmailSignatures {
 // Text plus up to three small embedded images.
 const MAX_SIGNATURE_LENGTH = 900_000;
 
-/** Used when neither a personal nor a business signature exists. */
-export function defaultSignatureHtml(businessName: string): string {
-  return `<p>Best regards,<br>${escapeEmailText(businessName)}</p>`;
-}
+export { defaultSignatureHtml };
 
 function readBusinessSignature(businessId: string, userId: string): string | null {
   const { sqlite } = getBusinessDb(businessId, userId);

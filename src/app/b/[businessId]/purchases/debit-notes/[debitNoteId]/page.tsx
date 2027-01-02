@@ -16,7 +16,7 @@ import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { PURCHASE_NOTES } from "@/modules/documents/engine/invoice-notes";
-import { formatDate, formatMoney, getCurrencyMinorUnit } from "@/core/format";
+import { formatDate } from "@/core/format";
 import { getDebitNote } from "@/modules/debit-notes/debit-note-service";
 import { StatusBadge } from "@/components/status-badge";
 import { DebitNoteViewActions } from "@/modules/debit-notes/debit-note-view-actions";
@@ -39,8 +39,6 @@ export default async function DebitNoteViewPage({ params }: {
   const record = getDebitNote(businessId, user.id, debitNoteId);
   if (!record) notFound();
   const { note } = record;
-  const currency = note.currencyCode;
-  const currencyMinorUnit = getCurrencyMinorUnit(currency);
   const inStock = access.modules.includes("inventory") ? goodsStillInStock(businessId, user.id, debitNoteId) : [];
   const canAdjust = hasActionPermission(businessId, user.id, "inventory", "create");
   const canChange = hasActionPermission(businessId, user.id, "purchases", "edit") && hasActionPermission(businessId, user.id, "purchases", "post");
@@ -108,19 +106,6 @@ export default async function DebitNoteViewPage({ params }: {
         badges={<>
           {(title === note.debitNoteNumber || note.documentStatus !== "draft") && <StatusBadge status={note.documentStatus} />}
         </>}
-        meta={<>
-          <p className="mt-2 text-base font-medium">
-            <DetourLink href={`/b/${businessId}/suppliers/${note.supplierId}`} className="hover:text-primary hover:underline transition-colors">
-              {note.supplierName}
-            </DetourLink>
-          </p>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="debit-note" id={debitNoteId} facts={facts} referenceLabel="Supplier's credit note no.">
-            {`Date: ${formatDate(note.debitNoteDate)}`}
-          </DocumentFactLine>
-          <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-            <span className="money text-xl font-semibold">{formatMoney(note.totalMinor, currency, currencyMinorUnit)}</span>
-          </div>
-        </>}
       >
         <DebitNoteViewActions
           businessId={businessId}
@@ -157,7 +142,16 @@ export default async function DebitNoteViewPage({ params }: {
         documentNumber={note.debitNoteNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "debit_note", debitNoteId)}
       >
-        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
+        <DocumentDetails flow={flowSteps} about={<>
+          <p className="font-medium">
+            <DetourLink href={`/b/${businessId}/suppliers/${note.supplierId}`} className="hover:text-primary hover:underline transition-colors">
+              {note.supplierName}
+            </DetourLink>
+          </p>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="debit-note" id={debitNoteId} facts={facts} referenceLabel="Supplier's credit note no.">
+            {`Date: ${formatDate(note.debitNoteDate)}`}
+          </DocumentFactLine>
+        </>}>
           {creditPanel && <UsedFor businessId={businessId} side="supplier" {...creditPanel} />}
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "debit_note", id: debitNoteId }]} />
           <DocumentHistory businessId={businessId} userId={user.id} type="debit_note" id={debitNoteId} />

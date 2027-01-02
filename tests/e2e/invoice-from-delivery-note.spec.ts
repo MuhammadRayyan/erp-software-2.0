@@ -79,8 +79,8 @@ test("6 of 10 delivered, invoiced at the order's price, once", async ({ page }) 
   await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^More/ }).first().click();
   await expect(page.getByRole("menuitem", { name: "Cancel", exact: true })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Convert to delivery note" })).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Convert", exact: true })).toHaveCount(0);
   await page.getByRole("tab", { name: "Details", exact: true }).click();
   await expect(page.getByRole("region", { name: "Delivery notes", exact: true })).toContainText(noteNumber);
   await shot(page, "invoice-details");

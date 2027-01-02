@@ -130,7 +130,8 @@ test.describe('Deep Inventory Testing', () => {
     await expect(page.getByRole('region', { name: 'Goods receipts', exact: true })).toContainText(receiptNumber);
     await page.getByRole('button', { name: 'More actions' }).click();
     await expect(page.getByRole('menuitem', { name: 'Cancel', exact: true })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Convert to goods receipt' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Convert', exact: true })).toHaveCount(0);
     await page.goto(receiptUrl);
     await expect(page.getByRole('link', { name: 'Edit', exact: true })).toBeVisible();
     await expect(page.getByRole('link', newBill)).toHaveCount(0);

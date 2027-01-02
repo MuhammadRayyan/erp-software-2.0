@@ -1,5 +1,4 @@
 import Link from "@/components/ui/link";
-import { Callout } from "@/components/ui/callout";
 import { SettingsShell } from "@/components/settings-shell";
 import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { redirect } from "next/navigation";
@@ -11,8 +10,6 @@ import { EmptyState } from "@/components/empty-state";
 import { requireAnyModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
-import { EmailStylePicker } from "@/modules/email/components/email-style-picker";
-import { SignatureEditorCard } from "@/modules/email/components/signature-editor-card";
 import { getEmailSignatures, getEmailStyle } from "@/modules/email/email-signature-service";
 import { getGlobalEmailConfigStatus } from "@/modules/email/email-driver";
 import { getEmailSettings, sanitizeEmailSettingsForClient } from "@/modules/email/email-settings-service";
@@ -22,14 +19,17 @@ import { listSentEmails } from "@/modules/email/email-service";
 import { SentEmailTable, type SentEmailRow } from "@/modules/email/sent-email-table";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
+import { redirectToSettingsTab } from "../_lib/redirect-to-tab";
 import { EmailSettingsClient, type EmailFallback } from "./email-settings-client";
 
 export const metadata = {
   title: "Email",
 };
 
-export default async function EmailSettingsPage({ params }: { params: Promise<{ businessId: string }> }) {
+export default async function EmailSettingsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { businessId } = await params;
+  // "Style & signature" stands with the texts, beside one preview.
+  if ((await searchParams).tab === "signature") return redirectToSettingsTab(params, "email", "templates", searchParams);
   // Settings users manage the connection, style and templates (while emailing is on for the
   // account); anyone in sales or purchases reads Sent emails, which stays even when it is off.
   const { user, access } = await requireAnyModule(businessId, ["settings", "sales", "purchases"]);
@@ -70,55 +70,26 @@ export default async function EmailSettingsPage({ params }: { params: Promise<{ 
 
   if (managesEmail) {
     const signatures = getEmailSignatures(businessId, user.id);
-    const canEditSettings = hasActionPermission(businessId, user.id, "settings", "edit");
-    tabs.push({
-      value: "signature",
-      label: "Style & signature",
-      content: (
-        <div className="space-y-5">
-          <EmailStylePicker
-            businessId={businessId}
-            initialStyle={getEmailStyle(businessId, user.id)}
-            readOnly={!canEditSettings}
-          />
-          <SignatureEditorCard
-            businessId={businessId}
-            kind="business"
-            title="Business signature"
-            description="Added under every new email. A team member’s own signature, if set, is used instead."
-            initialHtml={signatures.business}
-            logoUrl={getBusinessProfile(businessId, user.id).logoUrl}
-            readOnly={!canEditSettings}
-            footer={
-              <>
-                {signatures.personal ? "You use your own signature. " : null}
-                <Link href={`/b/${businessId}/settings/profile`} className="font-medium text-primary hover:underline">
-                  {signatures.personal ? "Edit your signature" : "Set your own signature"}
-                </Link>
-              </>
-            }
-          />
-        </div>
-      ),
-    });
-
     tabs.push({
       value: "templates",
       label: "Templates",
       content: (
-        <div className="space-y-4">
-          {!isAdmin ? (
-            <Callout tone="info">
-              Only administrators can change the email connection. You can edit the message templates.
-            </Callout>
-          ) : null}
-          <EmailTemplateManager
-            businessId={businessId}
-            initialTemplates={listEmailTemplates(businessId, user.id)}
-            currency={access.business.currency}
-            businessName={access.business.name}
-          />
-        </div>
+        <EmailTemplateManager
+          businessId={businessId}
+          initialTemplates={listEmailTemplates(businessId, user.id)}
+          currency={access.business.currency}
+          businessName={access.business.name}
+          initialStyle={getEmailStyle(businessId, user.id)}
+          signatureHtml={signatures.business}
+          logoUrl={getBusinessProfile(businessId, user.id).logoUrl}
+          readOnly={!hasActionPermission(businessId, user.id, "settings", "edit")}
+          signatureFooter={<>
+            {signatures.personal ? "You use your own signature. " : null}
+            <Link href={`/b/${businessId}/settings/profile`} className="font-medium text-primary hover:underline">
+              {signatures.personal ? "Edit your signature" : "Set your own signature"}
+            </Link>
+          </>}
+        />
       ),
     });
   }
@@ -149,6 +120,7 @@ export default async function EmailSettingsPage({ params }: { params: Promise<{ 
     <SettingsShell
       businessId={businessId}
       title="Email"
+      maxWidth="max-w-7xl"
       backHref={back?.href}
       backLabel={back ? await wayBackLabel(businessId, back.href) : undefined}
     >

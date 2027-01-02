@@ -18,8 +18,8 @@ export default async function BusinessProfileSettingsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
-  // The single "Company & branding" tab became Details / Contact & address / Branding.
-  if ((await searchParams).tab === "company") {
+  // The tabs "Company & branding" and "Branding" are part of Details now.
+  if (["company", "branding"].includes(String((await searchParams).tab))) {
     return redirectToSettingsTab(params, "business-profile", "details", searchParams);
   }
   const { user, access } = await requireModule(businessId, "settings");

@@ -4,9 +4,8 @@ type Next = "order" | "invoice" | "purchase invoice" | "pro forma" | "supplier p
 const anyCase = (text: string) => new RegExp(`^${text}$`, "i");
 
 /**
- * "Convert" on a document's page opens the next one's filled-in form: the blue
- * button (a list, or straight there when there is one thing to make), or, once
- * nothing is left, an entry under More.
+ * "Convert" on a document's page opens the next one's filled-in form: a list,
+ * or straight there when there is one thing to make and it is the next step.
  */
 export async function convertTo(page: Page, noun: Next) {
   const list = page.getByRole("button", { name: "Convert", exact: true });
@@ -15,12 +14,9 @@ export async function convertTo(page: Page, noun: Next) {
   // Right after issuing, the page still shows the draft's buttons for a moment.
   await direct.or(list).first().waitFor({ timeout: 6_000 }).catch(() => undefined);
   if (await direct.isVisible()) await direct.click();
-  else if (await list.isVisible()) {
+  else {
     await list.click();
     await page.getByRole("menuitem", { name: anyCase(noun) }).click();
-  } else {
-    await page.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: `Convert to ${noun}`, exact: true }).click();
   }
   await expect(page).toHaveURL(/\/new\?/);
 }

@@ -12,7 +12,7 @@ import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
-import { formatDate, formatMoney } from "@/core/format";
+import { formatDate } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { SALES_NOTES } from "@/modules/documents/engine/invoice-notes";
 import { getCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
@@ -37,7 +37,6 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
   const record = getCreditNote(businessId, user.id, creditNoteId);
   if (!record) notFound();
   const { note, customer, invoice } = record;
-  const currency = note.currencyCode;
   const facts = documentFacts(businessId, user.id, "sales-credit-note", creditNoteId);
   const creditPanel = getNoteCreditPanelData(businessId, user.id, "customer", creditNoteId);
 
@@ -100,16 +99,6 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
         titleClassName="tabular"
         badges={<>{(title === note.creditNoteNumber || note.documentStatus !== "draft") && <StatusBadge status={note.documentStatus} />}<EInvoiceHeaderBadge panel={eInvoice} /></>}
         meta={<>
-          <p className="mt-2 text-base font-medium">
-            <DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
-              {customer.name}
-            </DetourLink>
-          </p>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-credit-note" id={creditNoteId} facts={facts}>
-            {`Credit date: ${formatDate(note.date)}`}
-            <>For invoice <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/sales/invoices/${invoice.id}`}>{invoice.invoiceNumber}</Link></>
-          </DocumentFactLine>
-          <p className="money mt-3 text-xl font-semibold">{formatMoney(note.totalMinor, currency)}</p>
           {eInvoiceLock && note.documentStatus === "posted" && <p className="mt-2 text-sm text-muted-foreground">{eInvoiceLock}</p>}
         </>}
       >
@@ -129,7 +118,17 @@ export default async function CreditNoteViewPage({ params }: { params: Promise<{
         documentNumber={note.creditNoteNumber}
         extraTabs={[...(eInvoiceTab ? [eInvoiceTab] : []), ...attachmentsTab(businessId, user.id, access, "sales_credit_note", creditNoteId)]}
       >
-        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
+        <DocumentDetails flow={flowSteps} about={<>
+          <p className="font-medium">
+            <DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
+              {customer.name}
+            </DetourLink>
+          </p>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-credit-note" id={creditNoteId} facts={facts}>
+            {`Credit date: ${formatDate(note.date)}`}
+            <>For invoice <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/sales/invoices/${invoice.id}`}>{invoice.invoiceNumber}</Link></>
+          </DocumentFactLine>
+        </>}>
           {creditPanel && <UsedFor businessId={businessId} side="customer" {...creditPanel} />}
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "sales_credit_note", id: creditNoteId }]} />
           <DocumentHistory businessId={businessId} userId={user.id} type="sales_credit_note" id={creditNoteId} />

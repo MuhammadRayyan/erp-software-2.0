@@ -22,7 +22,6 @@ import { isRowOpenClick } from "@/components/ui/data-table";
 import { Label } from "@/components/ui/label";
 import { moveBesideShown } from "@/components/reorder-list-model";
 import { SmoothRows } from "@/components/smooth-order";
-import { LaterBalance } from "@/components/later-balance";
 import { formatMoney } from "@/core/format";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { addMinor } from "../calculations/money";
@@ -358,7 +357,6 @@ export function AccountManager({
               >
                 {formatMoney(balanceOf(account), currency)}
               </Link>
-              <LaterBalance balanceMinor={balanceOf(account)} laterMinor={account.laterMinor ?? 0} currency={currency} />
             </td>
             <td className="text-right">
               <ListRowActions

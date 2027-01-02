@@ -20,7 +20,7 @@ test.describe('Settings Module', () => {
     // Search reaches tabs inside pages, and knows the old names
     const searchInput = page.getByPlaceholder('Search settings', { exact: true });
     await searchInput.fill('logo');
-    await expect(page.locator('main').getByRole('link', { name: /Branding/ })).toHaveAttribute('href', /business-profile\?tab=branding/);
+    await expect(page.locator('main').getByRole('link', { name: /Business details › Details/ })).toHaveAttribute('href', /business-profile/);
     await searchInput.fill('books setup');
     await expect(page.locator('main').getByRole('link', { name: 'Close the books', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Business', exact: true })).not.toBeVisible();

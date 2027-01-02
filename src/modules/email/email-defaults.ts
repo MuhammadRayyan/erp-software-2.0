@@ -5,7 +5,7 @@ import { documentDates } from "@/modules/business-profile/document-dates";
 import { defaultDocumentSubject, type DocumentEmailContext } from "./email-template";
 import { DEFAULT_TEMPLATES, PAYMENT_TEXT, getEmailTemplate, interpolateEmailTemplate, templateForState, type PaymentState } from "./email-template-service";
 import { isEmailConnected } from "./email-settings-service";
-import { textToEmailHtml } from "./email-layout";
+import { stripTemplateClosing, textToEmailHtml } from "./email-layout";
 import { defaultSignatureHtml, getEmailStyle, resolveEmailSignature } from "./email-signature-service";
 import type { EmailStyle } from "./email-layout";
 
@@ -86,16 +86,7 @@ export interface DocumentEmailDefaults {
   canConnect: boolean;
 }
 
-const CLOSING = /\n\s*\n\s*(best regards|kind regards|warm regards|regards|best wishes|sincerely|yours sincerely|yours faithfully|many thanks|thanks|cheers),?[ \t]*(\n[^\n]*)?\s*$/i;
-
-/**
- * Templates saved before signatures existed end with their own sign-off
- * ("Best regards,\nAcme LLC"). The signature now follows the message, so that
- * closing is dropped to avoid signing twice.
- */
-export function stripTemplateClosing(body: string): string {
-  return body.replace(/\r\n/g, "\n").replace(CLOSING, "").trimEnd();
-}
+export { stripTemplateClosing };
 
 /**
  * Pre-filled subject, message and signature for the compose window. Uses the

@@ -1,4 +1,4 @@
-import { BANK_AND_CASH } from "@/modules/banking/words";
+import { ACCOUNTS } from "@/modules/banking/words";
 import { shownNumberSql } from "@/lib/document-name";
 import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import { assertUnchanged } from "@/modules/shared/record-version";
@@ -320,7 +320,7 @@ function resolveChequeInput(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], 
     | { id: string; name: string; ledger_account_id: string; currency_code: string; is_active: number }
     | undefined;
   if (!bankAccount) throw new Error("Choose a bank or cash account.");
-  if (!bankAccount.is_active && bankAccount.id !== accountNow) throw new Error(`${bankAccount.name} is inactive. Choose another account, or activate it under ${BANK_AND_CASH}.`);
+  if (!bankAccount.is_active && bankAccount.id !== accountNow) throw new Error(`${bankAccount.name} is inactive. Choose another account, or activate it under ${ACCOUNTS}.`);
 
   const currencyRow = sqlite
     .prepare("SELECT minor_unit FROM currencies WHERE code = ?")

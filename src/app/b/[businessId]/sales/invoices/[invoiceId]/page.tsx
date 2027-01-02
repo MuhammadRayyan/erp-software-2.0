@@ -16,7 +16,7 @@ import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, formatMoney } from "@/core/format";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { deliverableLines } from "@/modules/inventory/stock-document-form-data";
-import { deliveryLinkRights } from "@/modules/documents/engine/delivery-links";
+import { deliveryLinkRights, listLinkableDeliveries } from "@/modules/documents/engine/delivery-links";
 import { AddDeliveriesButton, RemoveDeliveryButton } from "@/modules/inventory/delivery-links-ui";
 import { getCorrectionLinks, moneyAfterCancelling } from "@/modules/documents/engine/cancel-or-correct";
 import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoices/invoice-status";
@@ -26,7 +26,7 @@ import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { LessNotes } from "@/components/documents/less-notes";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
-import { InvoiceCorrectionNotice, VoidInvoiceTotal } from "@/components/documents/invoice-correction-notice";
+import { InvoiceCorrectionNotice, CancelledBecause } from "@/components/documents/invoice-correction-notice";
 import { goodsFlowStep, madeFromStep, paymentFlowStep, proformaFlowStep, waitsForDelivery } from "@/components/documents/flow-steps";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -113,39 +113,15 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
         badges={<>
           {record.paymentStatus ? <PaymentStatusBadge status={record.paymentStatus} /> : title === invoice.invoiceNumber || invoice.documentStatus !== "draft" ? <DocumentStatusBadge status={invoice.documentStatus} /> : null}
           <EInvoiceHeaderBadge panel={eInvoice} />
+          {invoice.documentStatus === "posted" && record.balanceMinor > 0 && <span className="money ml-1 text-sm text-muted-foreground">{DOCUMENT_WORDS.balanceDue} <strong className="font-semibold text-foreground">{formatMoney(record.balanceMinor, currency)}</strong></span>}
         </>}
         meta={<>
-          <p className="mt-2 text-base font-medium">
-            <DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
-              {customer.name}
-            </DetourLink>
-          </p>
-          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-invoice" id={invoiceId} facts={facts} edits={record.edits}>
-            {`Invoice date: ${formatDate(invoice.invoiceDate)}`}
-            {invoice.dueDate && `Due: ${formatDate(invoice.dueDate)}`}
-          </DocumentFactLine>
-          <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-            {invoice.documentStatus === "void" ? (
-              <VoidInvoiceTotal
-                total={formatMoney(invoice.totalMinor, currency)}
-                reason={corrections.reason}
-                reversal={record.reversalJournal && canViewAccounting ? { number: record.reversalJournal.entryNumber, href: `/b/${businessId}/accounting/journal/${record.reversalJournal.id}` } : null}
-              />
-            ) : (
-              <>
-                <span className="money text-xl font-semibold">{formatMoney(invoice.totalMinor, currency)}</span>
-                <LessNotes kind="credit" notes={record.lessNotes} currency={currency} />
-                {invoice.documentStatus === "posted" ? (
-                  <span className="money text-sm text-muted-foreground">{DOCUMENT_WORDS.balanceDue} <strong className="font-semibold text-foreground">{formatMoney(record.balanceMinor, currency)}</strong></span>
-                ) : null}
-              </>
-            )}
-          </div>
+          {invoice.documentStatus === "void" && <CancelledBecause reason={corrections.reason} reversal={record.reversalJournal && canViewAccounting ? { number: record.reversalJournal.entryNumber, href: `/b/${businessId}/accounting/journal/${record.reversalJournal.id}` } : null} />}
           <HeldCheques cheques={listHeldCheques(businessId, user.id, "sales_invoice_id", invoiceId).get(invoiceId)} direction="receivable" className="money mt-2 text-sm text-muted-foreground" />
           {eInvoiceLock && invoice.documentStatus === "posted" && record.cancelledBy.length === 0 && <p className="mt-2 text-sm text-muted-foreground">{eInvoiceLock}</p>}
         </>}
       >
-        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} canAddDeliveries={deliveryRights.add} goodsToDeliver={invoice.documentStatus === "posted" && record.cancelledBy.length === 0 && deliverableLines(businessId, user.id, { invoiceId }).length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} emailDefaults={emailDefaults} cancelledState={record.cancelledBy.length === 0 ? "live" : corrections.replacedBy ? "corrected" : "cancelled"} eInvoiceLock={eInvoiceLock} />
+        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} goodsToDeliver={invoice.documentStatus === "posted" && record.cancelledBy.length === 0 && deliverableLines(businessId, user.id, { invoiceId }).length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} emailDefaults={emailDefaults} cancelledState={record.cancelledBy.length === 0 ? "live" : corrections.replacedBy ? "corrected" : "cancelled"} eInvoiceLock={eInvoiceLock} />
       </PageHeader>
       {invoice.documentStatus !== "void" && <VatChargedNotice businessId={businessId} userId={user.id} document="invoice" date={invoice.taxDate} lines={record.lines} />}
       <InvoiceCorrectionNotice cancelledBy={record.cancelledBy} money={moneyAfterCancelling(businessId, user.id, "sales", invoiceId, record.cancelledBy)} noteLabel="credit note" notesPath={`/b/${businessId}/sales/credit-notes`} invoicesPath={`/b/${businessId}/sales/invoices`} links={corrections} />
@@ -164,7 +140,18 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
         documentNumber={invoice.invoiceNumber}
         extraTabs={[...(eInvoiceTab ? [eInvoiceTab] : []), ...attachmentsTab(businessId, user.id, access, "sales_invoice", invoiceId)]}
       >
-        <DocumentDetails flow={flowSteps} madeBy={facts.madeBy}>
+        <DocumentDetails flow={flowSteps} about={<>
+          <p className="font-medium">
+            <DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
+              {customer.name}
+            </DetourLink>
+          </p>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-invoice" id={invoiceId} facts={facts} edits={record.edits}>
+            {`Invoice date: ${formatDate(invoice.invoiceDate)}`}
+            {invoice.dueDate && `Due: ${formatDate(invoice.dueDate)}`}
+          </DocumentFactLine>
+          <LessNotes kind="credit" notes={record.lessNotes} currency={currency} />
+        </>}>
           <PaidWith businessId={businessId} side="customer" documentNumber={invoice.invoiceNumber} currency={currency} payments={record.receipts.map((receipt) => ({ ...receipt, number: receipt.receiptNumber }))} notes={record.creditNotes} />
           <RelatedDocuments
             title="Credit notes"
@@ -181,7 +168,7 @@ export default async function InvoiceViewPage({ params }: { params: Promise<{ bu
             basePath={`/b/${businessId}/sales/delivery-notes`}
             rows={record.deliveryNotes.map(({ removable, ...delivery }) => ({ ...delivery, action: removable && deliveryRights.remove ? <RemoveDeliveryButton businessId={businessId} kind="delivery-note" invoiceId={invoiceId} delivery={delivery} /> : undefined }))}
             columns={["status"]}
-            actions={record.deliveryNotes.length > 0 && deliveryRights.add ? <AddDeliveriesButton businessId={businessId} kind="delivery-note" invoiceId={invoiceId} /> : undefined}
+            actions={deliveryRights.add && (record.deliveryNotes.length > 0 || listLinkableDeliveries(businessId, user.id, "delivery-note", invoiceId).rows.length > 0) ? <AddDeliveriesButton businessId={businessId} kind="delivery-note" invoiceId={invoiceId} /> : undefined}
           />
           <LinkedProformas businessId={businessId} side="sales" rows={proformas} />
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "sales_invoice", id: invoiceId }]} />

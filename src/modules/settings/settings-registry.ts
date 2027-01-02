@@ -92,14 +92,13 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         icon: Building2,
         keywords: "business profile company name trading legal registration trade licence license trn",
         tabs: [
-          { id: "business-details", title: "Details", tab: "details", keywords: "company name trading legal registration" },
+          { id: "business-details", title: "Details", tab: "details", keywords: "company name trading legal registration logo branding brand image letterhead" },
           {
             id: "business-contact",
             title: "Contact & address",
             tab: "contact",
             keywords: "contact address phone email website emirate city country registered address",
           },
-          { id: "business-branding", title: "Branding", tab: "branding", keywords: "logo branding letterhead brand image stamp" },
           {
             id: "localization",
             title: "Regional formats",
@@ -140,6 +139,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         isPersonal: true,
         tabs: [
           { id: "activity-log-entries", title: "Activity", tab: "log", keywords: "activity audit", isPersonal: true },
+          { id: "activity-log-deleted", title: "Deleted documents", tab: "deleted", keywords: "deleted documents history removed cancelled invoice recover copy", isPersonal: true },
           {
             id: "activity-log-retention",
             title: "Delete old activity",
@@ -180,12 +180,11 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
             requiresAdmin: true,
             feature: "email.send_documents",
           },
-          { id: "email-signature", title: "Email style & signature", tab: "signature", keywords: "signature style footer", feature: "email.send_documents" },
           {
             id: "email-templates",
             title: "Email templates",
             tab: "templates",
-            keywords: "templates tokens customer invoice quote message subject body",
+            keywords: "templates tokens customer invoice quote message subject body signature style look footer branded plain",
             feature: "email.send_documents",
           },
           { id: "sent-emails", title: "Sent emails", tab: "sent-emails", keywords: "sent emails log history delivery failed bounced" },

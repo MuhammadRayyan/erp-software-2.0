@@ -7,7 +7,8 @@ import { requirePermission } from "@/core/permissions/require-module";
 import { actionErrorMessage, isRedirectError, type ActionResult } from "@/lib/action-result";
 import { errorLinks, type DocumentLink } from "@/lib/document-links";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
-import { DELETABLE_TYPES, type DeletableType } from "./deletable";
+import { CANCELLED_TYPES, DELETABLE_TYPES, type CancelledType, type DeletableType } from "./deletable";
+import { deleteCancelledDocument } from "./delete-cancelled-service";
 import { deletePostedDocument } from "./delete-posted-service";
 import { HISTORY_DOCUMENTS } from "./history-service";
 import { getVoidDay } from "./void-day";
@@ -30,6 +31,20 @@ export async function deletePostedDocumentAction(businessId: string, type: Delet
   } catch (error) {
     if (isRedirectError(error)) throw error;
     return { error: actionErrorMessage(error, options.cameBack ? "It could not be saved." : "It could not be deleted."), links: errorLinks(error) };
+  }
+}
+
+/** A cancelled invoice, note, delivery note, goods receipt or stock adjustment goes for good. */
+export async function deleteCancelledDocumentAction(businessId: string, type: CancelledType, id: string): Promise<ActionResult & { links?: DocumentLink[] }> {
+  try {
+    if (!CANCELLED_TYPES.includes(type)) throw new Error("Unknown document.");
+    const { user } = await requirePermission(businessId, VOID_SCOPES[type] ?? HISTORY_DOCUMENTS[type].module, "delete");
+    deleteCancelledDocument(businessId, user.id, type, id);
+    revalidatePath(`/b/${businessId}`, "layout");
+    return {};
+  } catch (error) {
+    if (isRedirectError(error)) throw error;
+    return { error: actionErrorMessage(error, "It could not be deleted."), links: errorLinks(error) };
   }
 }
 

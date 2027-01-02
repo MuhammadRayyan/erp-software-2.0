@@ -1,17 +1,16 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { useState } from "react";
 import { andList } from "@/lib/and-list";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ConvertMenu } from "@/components/documents/convert-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DetourLink } from "@/components/detour-link";
 import { DocumentViewActions, type TakeBack } from "@/components/document-view-actions";
 import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import type { ActionKey } from "@/core/permissions/module-access";
 import type { CancelBlock } from "@/modules/documents/engine/order-cancel";
 import { CONVERSIONS, type DocumentKind, type StepName } from "@/modules/documents/document-steps";
-import { CONVERT, convertTo } from "@/modules/documents/document-words";
 import { DocumentEmailDialog } from "@/modules/email/email-compose-lazy";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 
@@ -43,7 +42,7 @@ export function TradeDocumentViewActions({
   cancelBlock?: CancelBlock | null;
   /** "approve" when reopening brings it back in force. */
   reopenPermission?: ActionKey;
-  /** Something is left to make from it, so that is the next step; else it stands under More. */
+  /** Something is left to make from it, so that is the next step and its button is blue. */
   convertNext?: boolean;
 }) {
   const { offered, stepOf, hintOf, run, page, listHref, may } = useDocumentSteps(businessId, steps);
@@ -72,9 +71,9 @@ export function TradeDocumentViewActions({
       </Button>
     );
   };
-  const entry = (name: StepName, label?: string) => {
+  const entry = (name: StepName) => {
     const step = stepOf(name);
-    const content = <><step.icon className="size-4" /> {label ?? step.label}</>;
+    const content = <><step.icon className="size-4" /> {step.label}</>;
     return step.form
       ? <DropdownMenuItem key={name} asChild><DetourLink back="cancel" href={`/b/${businessId}${step.form(documentId)}`}>{content}</DetourLink></DropdownMenuItem>
       : <DropdownMenuItem key={name} onSelect={() => void press(name)}>{content}</DropdownMenuItem>;
@@ -103,14 +102,15 @@ export function TradeDocumentViewActions({
   };
   // One blue button, the next step: issuing it, then what is made from it until all of it is invoiced.
   const conversions = CONVERSIONS.filter(has);
-  const converts = !has("issue") && convertNext && conversions.length > 0;
-  const made: StepName[] = [...(converts ? [] : conversions), ...(has("revise") ? ["revise" as const] : [])];
   // Accepting a quote asks nothing first: an entry like the others, without a window.
   const endings: ("accept" | "complete" | "decline" | "reopen")[] = [...(ends && !stepOf(ends).asks ? [ends] : []), "decline", "reopen"];
   const back = endings.filter((name) => has(name) && (name !== "reopen" || !reopenPermission || may(reopenPermission)));
   const buttons = [
     has("issue") && button("issue", { primary: true }),
-    converts && <Convert key="convert" conversions={conversions} entry={entry} hrefOf={(name) => `/b/${businessId}${stepOf(name).form!(documentId)}`} labelOf={(name) => stepOf(name).label} />,
+    conversions.length > 0 && <ConvertMenu key="convert" next={!has("issue") && convertNext} conversions={conversions.map((name) => {
+      const step = stepOf(name);
+      return { key: name, label: step.label, icon: <step.icon className="size-4" />, href: `/b/${businessId}${step.form!(documentId)}` };
+    })} />,
     has("current") && button("current", { warning: true }),
   ].filter(Boolean);
 
@@ -122,7 +122,7 @@ export function TradeDocumentViewActions({
         pdfHref={`/api/businesses/${businessId}/documents/${kind}/${documentId}/pdf`}
         onEmail={has("email") ? () => setEmailOpen(true) : undefined}
         onDuplicate={has("duplicate") ? async () => { await run("duplicate", documentId); } : undefined}
-        extraActions={made.length ? <>{made.map((name) => entry(name))}</> : undefined}
+        extraActions={has("revise") ? entry("revise") : undefined}
         onClose={ends && stepOf(ends).asks ? { ...asks(ends), icon: "check" } : undefined}
         moreEndings={back.length ? back.map((name) => entry(name)) : undefined}
         onVoid={has("cancel") ? cancelling() : undefined}
@@ -146,25 +146,3 @@ export function TradeDocumentViewActions({
 
 /** Said when an order is cancelled that took along what was made from its quote. */
 export const returnsToQuoteText = (numbers: readonly string[]) => (numbers.length ? `${andList(numbers)} ${numbers.length === 1 ? "goes" : "go"} back to the quote.` : undefined);
-
-type Conversion = (typeof CONVERSIONS)[number];
-
-/** The blue button: a list of what can be made from the document, or straight there when it is one thing. */
-function Convert({ conversions, entry, hrefOf, labelOf }: {
-  conversions: readonly Conversion[];
-  entry: (name: StepName, label?: string) => ReactNode;
-  hrefOf: (name: Conversion) => string;
-  labelOf: (name: Conversion) => string;
-}) {
-  if (conversions.length === 1) return <Button asChild><DetourLink back="cancel" href={hrefOf(conversions[0])}>{labelOf(conversions[0])}</DetourLink></Button>;
-  const nounOf = (name: Conversion) => {
-    const noun = labelOf(name).slice(convertTo("").length);
-    return noun.charAt(0).toUpperCase() + noun.slice(1);
-  };
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild><Button>{CONVERT} <ChevronDown className="size-4" /></Button></DropdownMenuTrigger>
-      <DropdownMenuContent align="end">{conversions.map((name) => entry(name, nounOf(name)))}</DropdownMenuContent>
-    </DropdownMenu>
-  );
-}

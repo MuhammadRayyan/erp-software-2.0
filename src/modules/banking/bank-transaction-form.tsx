@@ -27,9 +27,14 @@ import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { Callout } from "@/components/ui/callout";
-import { cn } from "@/lib/cn";
 import { CashShort } from "./cash-short";
 import { hasTaxedLine, OtherTaxDate } from "@/components/documents/other-tax-date";
+
+/** What it was for is said on the lines only. A text the whole transaction had for itself (older ones) stays as it is, unseen. */
+function describedByLine(initial: BankTransactionInput): BankTransactionInput {
+  const lines = initial.lines.map((line) => ({ ...line, description: line.description || initial.description }));
+  return { ...initial, lines, description: lines.some((line) => line.description === initial.description) ? "" : initial.description };
+}
 
 const SUPPLY_EMIRATE_OPTIONS = [
   { value: "", label: "Use business default" },
@@ -68,7 +73,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
 }) {
   const [serverError, setServerError] = useState("");
   const [intent, setIntent] = useState<"draft" | "post">("post");
-  const form = useSaveForm<BankTransactionInput>({ resolver: zodResolver(bankTransactionInputSchema), defaultValues: initial });
+  const form = useSaveForm<BankTransactionInput>({ resolver: zodResolver(bankTransactionInputSchema), defaultValues: describedByLine(initial) });
   const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove } = useFieldArray({ control, name: "lines" });
   const type = useWatch({ control, name: "type" });
@@ -88,8 +93,6 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   // A posted one keeps its rate; another account's currency, or VAT put on it, brings its own (`saveBankTransaction`).
   const openedCurrency = bankAccounts.find((account) => account.id === initial.bankAccountId)?.currencyCode ?? baseCurrency;
   const keepsRate = posted && currency === openedCurrency && taxed === hasTaxedLine(initial.lines, taxCodes);
-  // One line says what the text above says; more of them can each say their own.
-  const describeLines = watchedLines.length > 1 || watchedLines.some((line) => line?.description);
   const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
   async function save(entered: BankTransactionInput) {
     const values = taxed ? entered : { ...entered, taxDate: "", contactTrn: "" };
@@ -116,7 +119,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
     {choice && (
       <MoneyKindSwitch
         choice={choice}
-        typed={() => ({ ...form.getValues(), reference: form.getValues("reference") ?? "", amount: totalMinor > 0 ? minorToDecimalString(totalMinor, currency) : "", currency, rate: form.getValues("exchangeRateSource") === "Typed" ? form.getValues("exchangeRateToBase") : "" })}
+        typed={() => ({ ...form.getValues(), description: form.getValues("lines.0.description") || form.getValues("description"), reference: form.getValues("reference") ?? "", amount: totalMinor > 0 ? minorToDecimalString(totalMinor, currency) : "", currency, rate: form.getValues("exchangeRateSource") === "Typed" ? form.getValues("exchangeRateToBase") : "" })}
         onSwitch={form.unfinished.forget}
       />
     )}
@@ -174,11 +177,10 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       {asksEmirate && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
       <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}><Input id="reference" aria-label="Reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} /><FieldError name="reference" message={errors.reference?.message} /></FormRevealField>
       <OtherTaxDate control={control as never} register={register as never} setValue={setValue as never} taxCodes={taxCodes} error={errors.taxDate} />
-      <div className="space-y-1.5 md:col-span-2"><Label htmlFor="description" required>Description</Label><Input id="description" {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} /></div>
     </div></section>
     <section className="form-section"><div className="flex items-start justify-between gap-4"><h2 className="text-base font-semibold">{type === "money_in" ? "Income lines" : "Expense lines"}</h2><Button press type="button" variant="secondary" size="sm" onClick={() => append({ accountId: "", taxCodeId: defaultTax, projectId: "", description: "", amount: minorToDecimalString(0, currency) })}><Plus className="size-4" /> Add line</Button></div>
-      <div className="mt-4 space-y-3">{fields.map((field, index) => <div key={field.id} className={cn("grid gap-3 rounded-md border border-border bg-surface px-3 py-3", describeLines ? "md:grid-cols-[1.3fr_1.3fr_0.9fr_0.9fr_auto]" : "md:grid-cols-[1.3fr_0.9fr_0.9fr_auto]")}>
-        {describeLines && <div className="space-y-1"><Label className="text-xs">Description</Label><Input aria-label={`Line ${index + 1} description`} {...register(`lines.${index}.description`)} aria-invalid={!!errors.lines?.[index]?.description} />{errors.lines?.[index]?.description && <p className="field-error">{errors.lines[index].description?.message}</p>}</div>}
+      <div className="mt-4 space-y-3">{fields.map((field, index) => <div key={field.id} className="grid gap-3 rounded-md border border-border bg-surface px-3 py-3 md:grid-cols-[1.3fr_1.3fr_0.9fr_0.9fr_auto]">
+        <div className="space-y-1"><Label className="text-xs" required={index === 0}>Description</Label><Input aria-label={`Line ${index + 1} description`} {...register(`lines.${index}.description`)} aria-invalid={!!errors.lines?.[index]?.description} />{errors.lines?.[index]?.description && <p className="field-error">{errors.lines[index].description?.message}</p>}</div>
         <div className="space-y-1">
           <Label className="text-xs" required>Account</Label>
           <Controller

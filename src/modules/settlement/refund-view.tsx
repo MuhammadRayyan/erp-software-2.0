@@ -104,27 +104,6 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
         stacked
         title={<>{refundName(side, "")}<DetourLink href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</DetourLink></>}
         badges={<StatusBadge status={status} />}
-        meta={<>
-          <DocumentFactLine businessId={businessId} userId={userId} kind={text.document} id={refundId} facts={facts} edits={record.edits}>
-            {formatDate(refund.date)}
-            {number}
-            <>
-              Refund of{" "}
-              {credits.map((credit, index) => (
-                <Fragment key={credit.id}>
-                  {index > 0 && ", "}
-                  <Link href={credit.href} className="tabular text-primary hover:underline">{credit.number}</Link>
-                </Fragment>
-              ))}
-            </>
-          </DocumentFactLine>
-          <p className="money mt-3 text-xl font-semibold">{formatMoney(refund.amount_minor, currency)}</p>
-          {currency !== base && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Bank {formatMoney(refund.base_amount_minor, base)} at 1 {currency} = {refund.exchange_rate_to_base} {base} · Exchange difference {formatMoney(refund.realized_fx_amount_minor, base)}
-            </p>
-          )}
-        </>}
       >
         <SettlementDocumentViewActions
           kind={text.document}
@@ -149,7 +128,26 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
         documentNumber={number}
         extraTabs={attachmentsTab(businessId, userId, access, text.entity, refundId)}
       >
-        <DocumentDetails flow={flow} madeBy={facts.madeBy}>
+        <DocumentDetails flow={flow} about={<>
+          <DocumentFactLine businessId={businessId} userId={userId} kind={text.document} id={refundId} facts={facts} edits={record.edits}>
+            {formatDate(refund.date)}
+            {number}
+            <>
+              Refund of{" "}
+              {credits.map((credit, index) => (
+                <Fragment key={credit.id}>
+                  {index > 0 && ", "}
+                  <Link href={credit.href} className="tabular text-primary hover:underline">{credit.number}</Link>
+                </Fragment>
+              ))}
+            </>
+          </DocumentFactLine>
+          {currency !== base && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Bank {formatMoney(refund.base_amount_minor, base)} at 1 {currency} = {refund.exchange_rate_to_base} {base} · Exchange difference {formatMoney(refund.realized_fx_amount_minor, base)}
+            </p>
+          )}
+        </>}>
           <SettlementAllocations
             title="Pays back"
             documentLabel="Credit"

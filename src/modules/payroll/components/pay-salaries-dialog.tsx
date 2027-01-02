@@ -71,7 +71,7 @@ export function PaySalariesDialog({ businessId, period, rows, currency, minorUni
   async function save() {
     setError("");
     const missing = chosen.find((group) => !accounts[group.method]);
-    if (missing) return setError(choices(missing.method).length ? `Choose the account for ${PAY_METHOD_LABELS[missing.method]}.` : "WPS is paid from a bank account. Add yours under Bank & cash first.");
+    if (missing) return setError(choices(missing.method).length ? `Choose the account for ${PAY_METHOD_LABELS[missing.method]}.` : "WPS is paid from a bank account. Add yours under Accounts first.");
     setSaving(true);
     const result = await saveAnswer(paySalariesAction(businessId, { date, groups: chosen.map((group) => ({ bankAccountId: accounts[group.method], lines: group.rows.map((row) => ({ payslipId: row.payslip!.id, amountMinor: row.toPayMinor })) })) }));
     if (result.error || !result.ids) {

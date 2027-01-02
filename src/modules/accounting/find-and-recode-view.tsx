@@ -385,7 +385,7 @@ export function FindAndRecodeView({
 
       {/* Floating / Sticky Recode Action Bar when lines are selected */}
       {canPost && selectedLines.length > 0 && (
-        <div className="sticky top-4 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 p-3 shadow-md backdrop-blur-md">
+        <div className="sticky top-16 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-accent p-3 shadow-md backdrop-blur-md">
           <div className="flex items-center gap-3">
             <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
               {selectedLines.length}

@@ -16,7 +16,6 @@ import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
-import { LaterBalance } from "@/components/later-balance";
 import { BankAccountRowActions } from "./bank-account-row-actions";
 import { BANK_LINES_TO_CHECK, BANK_SAID, deactivateQuestion } from "./words";
 
@@ -108,10 +107,7 @@ export function BankAccountTable({
         header: "Balance",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
-          <>
-            <span className="money font-medium">{formatMoney(row.original.book_balance_minor, row.original.currency_code || baseCurrency)}</span>
-            <LaterBalance className="ml-auto w-28 whitespace-normal" balanceMinor={row.original.book_balance_minor} laterMinor={row.original.later_balance_minor} currency={row.original.currency_code || baseCurrency} />
-          </>
+          <span className="money font-medium">{formatMoney(row.original.book_balance_minor, row.original.currency_code || baseCurrency)}</span>
         ),
       },
       {

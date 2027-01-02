@@ -6,7 +6,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { getStartingBalanceForForm } from "@/modules/banking/starting-balance-service";
 import { BankAccountForm } from "@/modules/banking/bank-account-form";
 import { bankAccountToInput, getBankAccount, isBankAccountCurrencyLocked } from "@/modules/banking/bank-account-service";
-import { BANK_AND_CASH, deactivateQuestion } from "@/modules/banking/words";
+import { ACCOUNTS, deactivateQuestion } from "@/modules/banking/words";
 import { listCurrencies } from "@/modules/currency/currency";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 
@@ -20,7 +20,7 @@ export default async function EditBankAccountPage({ params }: { params: Promise<
   const title = account.is_cash_account ? "Edit cash account" : "Edit bank account";
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: BANK_AND_CASH, href: `/b/${businessId}/banking/accounts` }, { label: account.name, href: `/b/${businessId}/banking/accounts/${accountId}` }, { label: "Edit" }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: ACCOUNTS, href: `/b/${businessId}/banking/accounts` }, { label: account.name, href: `/b/${businessId}/banking/accounts/${accountId}` }, { label: "Edit" }]} />
       <PageHeader title={title} />
       <BankAccountForm
         businessId={businessId}

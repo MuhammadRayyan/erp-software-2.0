@@ -1,4 +1,4 @@
-import { BANK_AND_CASH } from "@/modules/banking/words";
+import { ACCOUNTS } from "@/modules/banking/words";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessDb } from "@/core/db/business";
@@ -17,7 +17,7 @@ export default async function NewBankAccountPage({ params, searchParams }: { par
   const title = isCash ? "New cash account" : "New bank account";
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: BANK_AND_CASH, href: `/b/${businessId}/banking/accounts` }, { label: title }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: ACCOUNTS, href: `/b/${businessId}/banking/accounts` }, { label: title }]} />
       <PageHeader title={title} />
       <BankAccountForm
         key={isCash ? "cash" : "bank"}

@@ -1,4 +1,4 @@
-import { BANK_AND_CASH } from "@/modules/banking/words";
+import { ACCOUNTS } from "@/modules/banking/words";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
@@ -24,7 +24,7 @@ export default async function NewBankTransferPage({ params, searchParams }: { pa
     : { fromBankAccountId: startingAccount(sqlite, "transfer", { from: query.fromAccountId, accounts })?.id ?? "", toBankAccountId: "", date: getBusinessTodayIso(), amount: "0.00", toAmount: "", reference: "", description: "" };
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: BANK_AND_CASH, href: `/b/${businessId}/banking/accounts` }, { label: "New transfer" }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: ACCOUNTS, href: `/b/${businessId}/banking/accounts` }, { label: "New transfer" }]} />
       <PageHeader title="New transfer" />
       {accounts.length >= 2 ? (
         <BankTransferForm businessId={businessId} currency={access.business.currency} accounts={accounts} cash={cashInHand(businessId, user.id)} initial={initial} />
