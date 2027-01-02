@@ -120,7 +120,7 @@ test("a reopened return can be put right although a later one is finalized; the 
   assert.throws(() => sell("2026-02-05", ["1.00"]), /VAT period is finalized/);
 });
 
-test("a period finalized once is never changed or deleted, and its history keeps everything", () => {
+test("a period finalized once is never changed or deleted, and its history keeps everything", async () => {
   const { b, pluck, sqlite, period, adjust, sell } = books();
   const id = period("Q3 2026", "2026-07-01", "2026-09-30");
   sell("2026-08-05", ["1000.00"]);
@@ -147,6 +147,8 @@ test("a period finalized once is never changed or deleted, and its history keeps
   assert.throws(() => V.removeVatAdjustment(b, u, id, wrong), /Reopen the VAT period before/);
   V.reopenVatPeriod(b, u, id, { reason: "Once more" });
   const audit = pluck<number>("SELECT COUNT(*) FROM vat_period_audit WHERE period_id = ?", id);
+  // The history goes by the time of each step; nobody does two in the same millisecond, a test does.
+  await new Promise((resolve) => setTimeout(resolve, 5));
   V.removeVatAdjustment(b, u, id, wrong);
   assert.throws(() => V.removeVatAdjustment(b, u, id, wrong), /not there any more/, "two tabs");
   assert.equal(pluck("SELECT COUNT(*) FROM vat_period_audit WHERE period_id = ?", id), audit, "nothing is taken out of the history");

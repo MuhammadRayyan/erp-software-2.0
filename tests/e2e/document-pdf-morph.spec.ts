@@ -154,8 +154,8 @@ test.describe("Document paper view: changes morph in place", () => {
 
       // Closed from the panel: closed on the next visit.
       await page.setViewportSize({ width: 1600, height: 1000 });
-      // Remembered in the background: a reload in the same moment would cut that off.
-      const remembered = page.waitForResponse((response) => response.request().method() === "POST" && Boolean(response.request().headers()["next-action"]));
+      // Remembered in the background: a reload in the same moment would cut that off. Its own save, not that of the reset before it.
+      const remembered = page.waitForResponse((response) => response.request().method() === "POST" && Boolean(response.request().postData()?.includes("pdfFieldsOpen")));
       await panel.getByRole("button", { name: "Close fields" }).click();
       await expect(fieldsButton).toHaveAttribute("aria-expanded", "false");
       await remembered;
