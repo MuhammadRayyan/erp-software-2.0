@@ -134,8 +134,8 @@ test.describe("Money in and out", () => {
     await shot(page, "payments-list");
 
     // The customer's page says what is left of the credit.
-    await page.goto(`${base}/customers/${customer.id}`);
-    await expect(page.getByRole("region", { name: "Unused" })).toContainText("50.00");
+    await page.goto(`${base}/customers/${customer.id}?tab=credits`);
+    await expect(page.getByRole("region", { name: "Credits" })).toContainText("50.00");
   });
 
   test("other money carries a name and shows in the list", async ({ page }) => {
