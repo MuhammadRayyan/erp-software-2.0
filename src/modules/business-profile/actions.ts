@@ -10,12 +10,14 @@ import {
   type BusinessProfileInput,
   type LocalizationInput,
 } from "./business-profile-input";
+import { getTaxSettings } from "@/modules/tax/tax-settings-service";
+import { emirateLabels, type Emirate } from "@/modules/tax/uae-vat-config";
 import { updateBusinessProfile, updateLocalization } from "./business-profile-service";
 
 export async function updateBusinessProfileAction(
   businessId: string,
   input: BusinessProfileInput,
-): Promise<ActionResult<{ profile: ReturnType<typeof updateBusinessProfile> }>> {
+): Promise<ActionResult<{ profile: ReturnType<typeof updateBusinessProfile>; /** The VAT emirate, when it changed along with the address. */ vatEmirate?: string }>> {
   const user = await requireUser();
   try {
     assertBusinessAdministrator(businessId, user.id);
@@ -32,15 +34,17 @@ export async function updateBusinessProfileAction(
   }
 
   try {
+    const vatEmirateBefore = getTaxSettings(businessId, user.id).defaultSupplyEmirate;
     const profile = updateBusinessProfile(businessId, user.id, parsed.data);
-    revalidatePath(`/b/${businessId}/settings`);
+    const vatEmirate = getTaxSettings(businessId, user.id).defaultSupplyEmirate;
+    revalidatePath(`/b/${businessId}/settings`, "layout");
     revalidatePath(`/b/${businessId}/settings/business-profile`);
     revalidatePath(`/b/${businessId}/settings/tax`);
     revalidatePath(`/b/${businessId}/tax/vat`);
     revalidatePath(`/b/${businessId}/overview`);
-    return { profile };
+    return { profile, ...(vatEmirate && vatEmirate !== vatEmirateBefore ? { vatEmirate: emirateLabels[vatEmirate as Emirate] } : {}) };
   } catch (error) {
-    return { error: actionErrorMessage(error, "Failed to update business profile.") };
+    return { error: actionErrorMessage(error, "The business details could not be saved.") };
   }
 }
 
@@ -65,7 +69,7 @@ export async function updateLocalizationAction(
 
   try {
     const profile = updateLocalization(businessId, user.id, parsed.data);
-    revalidatePath(`/b/${businessId}/settings`);
+    revalidatePath(`/b/${businessId}/settings`, "layout");
     revalidatePath(`/b/${businessId}/settings/business-profile`);
     revalidatePath(`/b/${businessId}/overview`);
     return { profile };

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import Database from "better-sqlite3";
 import { getBusinessPaths, SYSTEM_DB_PATH } from "../../src/core/db/paths";
+import { withEmailConnected } from "./helpers/email";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 
 // Statements of account (one view, a period, the PDF, the email window and the
@@ -68,16 +69,23 @@ test("a customer statement: one view, a period, PDF and email", async ({ page })
   expect(pdf.status()).toBe(200);
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
 
+  // Without a mail account the window says so and offers the PDF.
   await page.getByRole("button", { name: "Email", exact: true }).click();
-  await expect(page.getByRole("dialog")).toContainText("Statement");
-  await expect(page.getByRole("dialog").getByLabel("Subject")).toHaveValue(/^Account Statement from/);
+  await expect(page.getByRole("dialog")).toContainText("Email isn't connected yet.");
+  await expect(page.getByRole("dialog").getByRole("link", { name: "Download PDF" })).toHaveAttribute("href", pdfHref);
+  await page.keyboard.press("Escape");
+  await withEmailConnected(async () => {
+    await page.reload();
+    await page.getByRole("button", { name: "Email", exact: true }).click();
+    await expect(page.getByRole("dialog").getByLabel("Subject")).toHaveValue(/^Account Statement from/);
+  });
   await shot(page, "statement-email");
   expect(errors).toEqual([]);
 });
 
 test("a supplier statement, and the statement reports show the same statement", async ({ page }) => {
   const supplierId = await openStatement(page, "supplier");
-  await expect(page.getByRole("region", { name: "Statement" })).toContainText("Payable balance");
+  await expect(page.getByRole("region", { name: "Statement" })).toContainText("You owe");
   await page.goto(`/b/${demoBusinessId()}/reports/supplier-statement?supplierId=${supplierId}`);
   await expect(page.getByRole("region", { name: "Statement" })).toContainText("Period total");
   await expect(page.getByRole("link", { name: "PDF", exact: true })).toBeVisible();
@@ -122,6 +130,9 @@ test("Clear VAT on a finalized period opens a journal entry with the VAT account
   const period = page.url();
   await expect(page.getByRole("link", { name: "Clear VAT" })).toHaveCount(0);
   await page.getByRole("button", { name: "Finalize period" }).click();
+  // The year is not over, so it asks first.
+  await expect(page.getByRole("alertdialog")).toContainText("Until then nothing with VAT dated up to");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Finalize", exact: true }).click();
   await page.getByRole("link", { name: "Clear VAT" }).click();
   await page.waitForURL(/journal\/new\?vatPeriod=/);
   await expect(page.locator("#narration")).toHaveValue(/^VAT for /);
@@ -134,7 +145,7 @@ test("Clear VAT on a finalized period opens a journal entry with the VAT account
     await account(3).click();
     await page.getByRole("option", { name }).first().click();
   };
-  await choose(/^(Bank charges|Rent|Office|Salaries|Purchases)/i);
+  await choose(/^(Bank charges|General expenses)/i);
   await page.getByRole("button", { name: "Post", exact: true }).click();
   await expect(page.locator("main")).toContainText("can only be cleared to an asset or liability account");
   await shot(page, "vat-clearing-refused");

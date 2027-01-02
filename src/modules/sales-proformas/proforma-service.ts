@@ -1,4 +1,4 @@
-import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import type { TradeSaveOptions } from "@/modules/documents/engine/trade-document-engine";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
@@ -6,12 +6,14 @@ import { customers, salesProformaLines, salesProformas } from "@/core/db/busines
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { decoratePricedLine, loadLineLookups } from "@/modules/documents/engine/document-sql";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
-import { documentInvoiceLinesInput, liveOrderOfQuote, SALES_ORDER_SIDE, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
+import { documentInvoiceLinesInput, getProformaInvoicing, liveOrderOfQuote, SALES_ORDER_SIDE, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import {
   cancelTradeDocument,
   deleteTradeDocument,
   issueTradeDocument,
+  reopenTradeDocument,
   saveTradeDocument,
+  tradeDocumentState,
   type TradeDocumentConfig,
 } from "@/modules/documents/engine/trade-document-engine";
 import {
@@ -20,11 +22,10 @@ import {
   currentProformaLinks,
   isDeadStatus,
   isLiveOrderStatus,
-  linkProformaToInvoice,
   listProformasFor,
   proformaLinks,
-  proformaOwnAmounts,
   proformaRequestHeader,
+  proformaStartChoice,
   SALES_PROFORMA_SIDE,
   storeProformaRequest,
 } from "@/modules/proformas/proforma-engine";
@@ -67,7 +68,7 @@ export const salesProformaDocument: TradeDocumentConfig = {
   statuses: { open: "sent", closed: "invoiced" },
   messages: {
     lockedStatuses: ["cancelled"],
-    notEditable: "A cancelled pro forma invoice cannot be edited.",
+    notEditable: "This pro forma is cancelled. Reopen it to change it.",
     issueOnlyDraft: "Only a draft pro forma invoice can be issued.",
     closeOnlyOpen: "A pro forma invoice is not closed.",
     cancelClosed: "A pro forma invoice is not closed.",
@@ -101,14 +102,15 @@ export function getSalesProforma(businessId: string, userId: string, proformaId:
       orderId: proforma.salesOrderId, quoteId: proforma.salesQuoteId, invoiceId: proforma.salesInvoiceId,
     }),
     currencyMinorUnit: documentCurrencyMinorUnit(context.sqlite, proforma.currencyCode),
+    state: tradeDocumentState(salesProformaDocument, businessId, userId, proformaId),
   };
 }
 
-export function saveSalesProforma(businessId: string, userId: string, input: SalesProformaInput, intent: SalesProformaIntent, proformaId?: string) {
+export function saveSalesProforma(businessId: string, userId: string, input: SalesProformaInput, intent: SalesProformaIntent, proformaId?: string, options?: Pick<TradeSaveOptions, "copiedCurrency">) {
   const data = salesProformaInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   assertProformaLinks(sqlite, SALES_PROFORMA_SIDE, { partyId: data.customerId, orderId: data.salesOrderId, quoteId: data.salesQuoteId, currencyCode: data.currencyCode }, currentProformaLinks(sqlite, SALES_PROFORMA_SIDE, proformaId));
-  const savedId = saveTradeDocument(salesProformaDocument, businessId, userId, input, intent, proformaId);
+  const savedId = saveTradeDocument(salesProformaDocument, businessId, userId, input, intent, proformaId, options);
   forgetInvoiceOfAnotherParty(sqlite, SALES_PROFORMA_SIDE, savedId);
   return savedId;
 }
@@ -121,11 +123,16 @@ export function cancelSalesProforma(businessId: string, userId: string, proforma
   cancelTradeDocument(salesProformaDocument, businessId, userId, proformaId);
 }
 
+/** A cancelled pro forma is issued again (a draft when it never was). */
+export function reopenSalesProforma(businessId: string, userId: string, proformaId: string) {
+  reopenTradeDocument(salesProformaDocument, businessId, userId, proformaId);
+}
+
 export function deleteSalesProforma(businessId: string, userId: string, proformaId: string) {
   deleteTradeDocument(salesProformaDocument, businessId, userId, proformaId);
 }
 
-/** The pro forma's choice as the invoice dialog's starting point: what it asked for. */
+/** What the pro forma asked for: the part its invoice's form opens with. */
 export function proformaInvoiceChoice(proforma: { requestMode: string; requestValue: string; requestIncludesVat: boolean }): OrderInvoiceChoice {
   if (proforma.requestMode === "percentage") return { mode: "percentage", value: proforma.requestValue };
   if (proforma.requestMode === "amount") return { mode: "amount", value: proforma.requestValue, amountIncludesVat: proforma.requestIncludesVat };
@@ -144,39 +151,43 @@ function liveOrder(businessId: string, userId: string, proforma: SalesProformaRe
   return { order: orderId ? getSalesOrder(businessId, userId, orderId) : null, notice };
 }
 
-type SalesProformaRecord = NonNullable<ReturnType<typeof getSalesProforma>>;
+export type SalesProformaRecord = NonNullable<ReturnType<typeof getSalesProforma>>;
 
 /**
  * The lines of the invoice copied from a pro forma: through its order when it
  * has a live one (the invoice is the order's and counts towards it, after what
  * is already invoiced), else from the pro forma's own lines.
  */
-function invoiceLinesFromProforma(businessId: string, userId: string, record: SalesProformaRecord, choice: OrderInvoiceChoice) {
+export function invoiceLinesFromProforma(businessId: string, userId: string, record: SalesProformaRecord, choice: OrderInvoiceChoice) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const { order } = liveOrder(businessId, userId, record.proforma);
   if (order) return { order: order.order, part: orderInvoiceLinesInput(sqlite, order, choice) };
   return {
     order: null,
-    part: documentInvoiceLinesInput(sqlite, SALES_PROFORMA_SIDE, { order: { id: record.proforma.id, currencyCode: record.proforma.currencyCode }, lines: record.lines }, choice),
+    part: documentInvoiceLinesInput(sqlite, SALES_ORDER_SIDE, SALES_PROFORMA_SIDE, { order: { id: record.proforma.id, currencyCode: record.proforma.currencyCode }, lines: record.lines }, choice, getProformaInvoicing(sqlite, SALES_ORDER_SIDE, record.proforma.id)),
   };
 }
 
-/** Where the invoice dialog stands: the amounts of the order the invoice will count towards, or of the pro forma itself. */
+/**
+ * Where its invoice stands: the amounts of the order the invoice will
+ * count towards, or of the pro forma itself; what it starts on; and without an
+ * order, the invoices already made (`invoices`; `copied`: from this pro forma).
+ */
 export function salesProformaInvoicingBasis(businessId: string, userId: string, record: SalesProformaRecord) {
   const { order, notice } = liveOrder(businessId, userId, record.proforma);
-  if (order) return { noun: "order", amounts: order.invoicing.amounts, amountsIncludeTax: order.order.amountsIncludeTax, notice };
-  return { noun: "pro forma", amounts: proformaOwnAmounts(record.proforma), amountsIncludeTax: record.proforma.amountsIncludeTax, notice };
-}
-
-export function previewInvoiceFromSalesProforma(businessId: string, userId: string, proformaId: string, choice: OrderInvoiceChoice) {
-  const record = getSalesProforma(businessId, userId, proformaId);
-  if (!record) throw new Error("Pro forma invoice not found.");
-  return invoiceLinesFromProforma(businessId, userId, record, choice).part.preview;
+  const { proforma } = record;
+  const start = (copied: boolean, remainingMinor: number) => proformaStartChoice(proformaInvoiceChoice(proforma), proforma.requestSubtotalMinor, { copied, remainingMinor });
+  if (order) {
+    const copied = order.relatedInvoices.some((invoice) => invoice.id === proforma.salesInvoiceId && invoice.payment_status !== "credited");
+    return { noun: "order", order: order.order, amounts: order.invoicing.amounts, amountsIncludeTax: order.order.amountsIncludeTax, notice, invoices: [], copied, start: start(copied, order.invoicing.remainingMinor) };
+  }
+  const { invoicing, invoices, copied } = getProformaInvoicing(getBusinessDb(businessId, userId).sqlite, SALES_ORDER_SIDE, proforma.id);
+  return { noun: "pro forma", order: null, amounts: invoicing.amounts, amountsIncludeTax: proforma.amountsIncludeTax, notice, invoices, copied, start: start(copied, invoicing.remainingMinor) };
 }
 
 /**
  * Copies an issued pro forma's values to a draft tax invoice (the order's when
- * it names a live one). The pro forma only remembers the invoice ("copied
+ * it names a live one), without its form. The pro forma only remembers the invoice ("copied
  * to"); it stays issued and can be copied again. Returns the invoice's id.
  */
 export function createInvoiceFromSalesProforma(businessId: string, userId: string, proformaId: string, choice: OrderInvoiceChoice) {
@@ -184,16 +195,17 @@ export function createInvoiceFromSalesProforma(businessId: string, userId: strin
   const record = getSalesProforma(businessId, userId, proformaId);
   if (!record) throw new Error("Pro forma invoice not found.");
   if (record.proforma.documentStatus !== "sent") throw new Error("Only an issued pro forma invoice can be copied to an invoice.");
-  const { sqlite } = getBusinessDb(businessId, userId);
   const { proforma } = record;
   const { order, part } = invoiceLinesFromProforma(businessId, userId, record, choice);
-  // The order's lines come with the order's prices (with or without VAT), and its customer's PO number.
-  const source = order ? { ...proforma, amountsIncludeTax: order.amountsIncludeTax, reference: proforma.reference || order.reference } : proforma;
-  const invoiceId = createDraftInvoiceFromPart(businessId, userId, source, part, { salesOrderId: order?.id ?? "", quoteId: order ? "" : proforma.salesQuoteId ?? "" });
-  linkProformaToInvoice(sqlite, SALES_PROFORMA_SIDE, proformaId, invoiceId);
-  recordActivity(businessId, { userId, action: "updated", entityType: "sales_proforma", entityId: proformaId, entityNumber: proforma.proformaNumber, summary: `Copied pro forma invoice ${proforma.proformaNumber} to an invoice`, details: { invoiceId }, sqlite });
-  return invoiceId;
+  return createDraftInvoiceFromPart(businessId, userId, invoiceSource(proforma, order), part, invoiceLinks(proforma, order));
 }
+
+type ProformaOrder = ReturnType<typeof invoiceLinesFromProforma>["order"];
+/** The order's lines come with the order's prices (with or without VAT), and its customer's PO number. */
+export const invoiceSource = (proforma: SalesProformaRecord["proforma"], order: ProformaOrder) =>
+  (order ? { ...proforma, amountsIncludeTax: order.amountsIncludeTax, reference: proforma.reference || order.reference } : proforma);
+export const invoiceLinks = (proforma: SalesProformaRecord["proforma"], order: ProformaOrder) =>
+  ({ salesOrderId: order?.id ?? "", quoteId: order ? "" : proforma.salesQuoteId ?? "", salesProformaId: proforma.id });
 
 /** Pro formas made for a sales order or quote, or copied to an invoice (shown there). */
 export function listSalesProformasFor(businessId: string, userId: string, link: "order" | "quote" | "invoice", documentId: string) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useOtherCurrencies } from "@/components/other-currencies-provider";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Copy, Download, ExternalLink, FileText, LoaderCircle, RotateCcw, Save } from "lucide-react";
@@ -20,6 +21,7 @@ import { MarginFields } from "./layout/part-panels";
 import { fetchPreviewPdf } from "./layout/preview-pdf";
 import PageEditor from "./layout/page-editor";
 import type { DocumentTemplateData } from "./types";
+import { saveAnswer } from "@/lib/action-result";
 
 const HTML_VARIABLES = [
   "{{companyName}}",
@@ -117,15 +119,15 @@ const STARTER_HTML = `<!DOCTYPE html>
   {{#if subject}}<p><strong>{{subjectLabel}}:</strong> {{subject}}</p>{{/if}}
   {{sectionsAbove}}
   <table>
-    <thead><tr><th>Description</th><th class="right">Qty</th><th class="right">Price</th><th class="right">VAT</th><th class="right">Amount</th></tr></thead>
+    <thead><tr><th>Description</th><th class="right">Qty</th><th class="right">{{unitPriceLabel}}</th><th class="right">VAT</th><th class="right">{{amountLabel}}</th></tr></thead>
     <tbody>
       {{#each lines}}
-      <tr><td>{{this.formattedDescription}}{{#if this.note}}<br /><small>{{this.note}}</small>{{/if}}</td><td class="right">{{this.quantity}} {{this.unit}}</td><td class="right">{{this.unitPrice}}</td><td class="right">{{this.tax}}</td><td class="right">{{this.amount}}</td></tr>
+      <tr><td>{{this.formattedDescription}}{{#if this.note}}<br /><small>{{this.note}}</small>{{/if}}</td><td class="right">{{this.quantity}} {{this.unit}}</td><td class="right">{{this.unitPrice}}</td><td class="right">{{this.tax}}</td><td class="right">{{this.amount}}{{#if this.baseAmount}}<br /><small>{{this.baseAmount}}</small>{{/if}}</td></tr>
       {{/each}}
     </tbody>
   </table>
   {{sectionsBelow}}
-  <p class="right">Subtotal: {{subtotal}}<br />VAT: {{tax}}<br /><strong>Total: {{total}}</strong>{{#each extraTotals}}<br />{{this.label}}: {{this.value}}{{/each}}</p>
+  <p class="right">{{#if discount}}Total before discount: {{subtotal}}<br />{{discountLabel}}: -{{discount}}<br />Total before VAT: {{taxableAmount}}{{else}}Total before VAT: {{subtotal}}{{/if}}<br />VAT: {{tax}}<br /><strong>Total: {{total}}</strong>{{#each extraTotals}}<br />{{this.label}}: {{this.value}}{{/each}}</p>
   {{#if creditNoteValues}}<p class="right">{{#each creditNoteValues}}{{this.label}}: {{this.value}}<br />{{/each}}</p>{{/if}}
   {{#if foreignDetail}}<p class="right"><small>{{foreignDetail}}</small></p>{{/if}}
   {{#if reverseChargeNote}}<p><small>{{reverseChargeNote}}</small></p>{{/if}}
@@ -210,7 +212,7 @@ export function TemplateEditor({
     setSaving(true);
     // Saved in the current print-field version (reading already gave fields added since their value).
     const full = { ...compose(), fieldsVersion: PRINT_FIELDS_VERSION };
-    const result = await saveDocumentTemplateSettingsAction(businessId, templateId, full);
+    const result = await saveAnswer(saveDocumentTemplateSettingsAction(businessId, templateId, full));
     setSaving(false);
     if (result.error) {
       toast.error(result.error);
@@ -309,6 +311,7 @@ function CustomHtmlEditor({
   settings: TemplateSettings;
   onSettings: (patch: Partial<TemplateSettings>) => void;
 }) {
+  const otherCurrencies = useOtherCurrencies();
   const { ask, dialog: confirmDialog } = useConfirmDialog();
   const area = useRef<HTMLTextAreaElement>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -397,7 +400,7 @@ function CustomHtmlEditor({
           </Button>
         </div>
         <div className="flex flex-wrap gap-1.5 rounded-lg border border-border bg-surface-muted/40 p-2">
-          {HTML_VARIABLES.map((variable) => (
+          {HTML_VARIABLES.filter((variable) => otherCurrencies || variable !== "{{foreignDetail}}").map((variable) => (
             <button
               key={variable}
               type="button"

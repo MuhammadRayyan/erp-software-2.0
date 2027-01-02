@@ -1,5 +1,7 @@
 "use client";
 
+import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
+import { PartyLink } from "@/components/documents/party-link";
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
 import { useTable } from "@tanstack/react-table";
@@ -18,17 +20,17 @@ import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { customFieldColumns } from "@/modules/custom-fields/custom-field-display";
 import { exportDocumentListAction } from "@/modules/documents/lists/document-list-actions";
 import type { DocumentListPage } from "@/modules/documents/lists/document-list-query";
-import { formatQuantityMicros } from "./inventory-format";
-import { invoiceActionOf, StockDocumentRowActions } from "./stock-document-actions-ui";
 
 /** A delivery-note / goods-receipt list row. */
 export type StockDocumentRow = {
   id: string;
   number: string;
+  partyId: string;
   partyName: string;
   date: string;
   locationCode: string | null;
-  quantityMicros: number;
+  /** The customer's PO number, or the number of the supplier's own delivery note. */
+  reference: string | null;
   /** Numbers of the quote, order and invoice it is linked to. */
   linkedTo: string;
   status: string;
@@ -55,7 +57,9 @@ export type StockDocumentTableConfig = {
   plural: string;
   /** Date filter aria prefix, e.g. "Delivery". */
   dateLabel: string;
-  editLabel: string;
+  referenceLabel: string;
+  /** Shown only when switched on under Columns. */
+  referenceHidden?: boolean;
 };
 
 export type StockDocumentTableProps = {
@@ -87,7 +91,7 @@ export function StockDocumentTable({ config, businessId, list, usesLocations, se
           </Link>
         ),
       },
-      { id: config.columnIds.party, accessorKey: "partyName", header: config.partyLabel },
+      { id: config.columnIds.party, accessorKey: "partyName", header: config.partyLabel, meta: { name: true }, cell: ({ row }: { row: { original: StockDocumentRow } }) => <PartyLink businessId={businessId} party={config.partyParam === "customerId" ? "customer" : "supplier"} id={row.original.partyId} name={row.original.partyName} /> },
       {
         accessorKey: "date",
         header: "Date",
@@ -95,13 +99,7 @@ export function StockDocumentTable({ config, businessId, list, usesLocations, se
       },
       { id: "linked_to", accessorKey: "linkedTo", header: "Linked to", meta: { className: "tabular" } },
       ...(usesLocations ? [{ id: "location_code", accessorKey: "locationCode", header: "Location", meta: { className: "tabular" } }] : []),
-      {
-        id: "quantity_micros",
-        accessorKey: "quantityMicros",
-        header: "Quantity",
-        meta: { numeric: true },
-        cell: ({ row }: { row: { original: StockDocumentRow } }) => <span className="money">{formatQuantityMicros(row.original.quantityMicros)}</span>,
-      },
+      { accessorKey: "reference", header: config.referenceLabel, meta: { defaultHidden: config.referenceHidden }, cell: ({ row }: { row: { original: StockDocumentRow } }) => row.original.reference || "—" },
       {
         id: "document_status",
         accessorKey: "status",
@@ -115,16 +113,7 @@ export function StockDocumentTable({ config, businessId, list, usesLocations, se
         enableSorting: false,
         enableHiding: false,
         meta: { className: "w-16 text-right" },
-        cell: ({ row }: { row: { original: StockDocumentRow } }) => (
-          <StockDocumentRowActions
-            number={row.original.number}
-            documentStatus={row.original.status}
-            editHref={`${basePath}/${row.original.id}/edit`}
-            editLabel={config.editLabel}
-            pdfHref={`/api/businesses/${businessId}/documents/${config.kind}/${row.original.id}/pdf`}
-            invoiceAction={row.original.canBeInvoiced ? invoiceActionOf(config.kind, businessId, row.original.id) : undefined}
-          />
-        ),
+        cell: ({ row }: { row: { original: StockDocumentRow } }) => <DocumentRowMenu row={row.original} />,
       },
     ],
     [businessId, basePath, config, list.customFields, usesLocations],
@@ -146,7 +135,7 @@ export function StockDocumentTable({ config, businessId, list, usesLocations, se
   const partyLower = config.partyLabel.toLowerCase();
 
   return (
-    <>
+    <DocumentRowMenus<StockDocumentRow> businessId={businessId} kind={config.kind} without={(row) => (row.canBeInvoiced ? [] : ["invoice"])}>
       <ListToolbar>
         <SearchInput value={query} onChange={(val) => setFilter("q", val)} placeholder={`Search ${config.plural}…`} ariaLabel={`Search ${config.plural}`} />
         <ToolbarSelect
@@ -172,7 +161,7 @@ export function StockDocumentTable({ config, businessId, list, usesLocations, se
             { value: "", label: "All statuses" },
             { value: "draft", label: "Draft" },
             { value: "posted", label: "Posted" },
-            { value: "void", label: "Void" },
+            { value: "void", label: "Cancelled" },
           ]}
         />
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
@@ -188,7 +177,7 @@ export function StockDocumentTable({ config, businessId, list, usesLocations, se
               { header: "Date", accessorKey: "date" },
               { header: "Linked to", accessorKey: "linkedTo" },
               ...(usesLocations ? [{ header: "Location", accessorKey: "locationCode" }] : []),
-              { header: "Quantity", accessorFn: (r: StockDocumentRow) => formatQuantityMicros(r.quantityMicros) },
+              { header: config.referenceLabel, accessorKey: "reference" },
               { header: "Status", accessorKey: "status" },
             ]}
           />
@@ -216,14 +205,13 @@ export function StockDocumentTable({ config, businessId, list, usesLocations, se
         />
         {total > 0 && (
           <TableTotalsBar
-            filteredCount={total}
-            totalCount={list.unfilteredTotal}
+            count={total}
             itemLabel={config.plural}
             metrics={[]}
           />
         )}
         <ClientListPagination info={list} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </ListTableCard>
-    </>
+    </DocumentRowMenus>
   );
 }

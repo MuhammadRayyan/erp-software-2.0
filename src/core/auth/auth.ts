@@ -3,9 +3,19 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { getSystemSqlite } from "@/core/db/system";
 import { resolveBetterAuthSecret } from "./auth-config";
-import { checkRateLimit, recordFailedAttempt, clearAttempts } from "./rate-limiter";
+import { clearAttempts, giveBackAttempt, takeAttempt } from "./rate-limiter";
 import { getAppBaseUrl, getTrustedOrigins } from "@/core/config/app-url";
 import { clientIpFromHeaders } from "./client-ip";
+
+/**
+ * Wrong passwords are counted per account and address: five on one account
+ * stop that account there, not the colleagues in the same office, and nobody
+ * elsewhere can lock somebody out.
+ */
+const signInKey = (headers: Headers, email: unknown) => `${clientIpFromHeaders(headers)}|${String(email ?? "").trim().toLowerCase()}`;
+/** All wrong passwords from one address: a whole office stays below it, one password tried on a list of accounts doesn't. */
+const addressKey = (headers: Headers) => clientIpFromHeaders(headers);
+const WRONG_PASSWORDS = { account: 5, address: 30 };
 
 export const auth = betterAuth({
   appName: "UAE Manager",
@@ -73,14 +83,15 @@ export const auth = betterAuth({
     },
   },
   // Generic better-auth rate limiting for ALL auth endpoints.
-  // The window/max here are the fallback rule; the sign-in path gets a
-  // stricter window below plus the failed-attempt limiter in hooks.
+  // The window/max here are the fallback rule. Sign-ins are counted per
+  // address, right or wrong: a whole office shares one. What stops guessing a
+  // password is the failed-attempt limiter in hooks, per account and per address.
   rateLimit: {
     enabled: process.env.NODE_ENV === "production",
     window: 60,
     max: 100,
     customRules: {
-      "/sign-in/email": { window: 15 * 60, max: 10 },
+      "/sign-in/email": { window: 15 * 60, max: 100 },
     },
   },
   hooks: {
@@ -114,12 +125,14 @@ export const auth = betterAuth({
           }
         }
 
-        // 2. Failed attempt rate limiting (when HTTP request is present)
+        // 2. Failed attempt rate limiting (when HTTP request is present). Counted now, given back in `after` unless the password was wrong.
         if (ctx.request) {
-          const ip = clientIpFromHeaders(ctx.request.headers);
-          const status = checkRateLimit(ip);
-          if (!status.allowed) {
-            const minutes = Math.max(1, Math.ceil((status.resetAt - Date.now()) / 60_000));
+          const refused = takeAttempt([
+            { key: signInKey(ctx.request.headers, email), max: WRONG_PASSWORDS.account },
+            { key: addressKey(ctx.request.headers), max: WRONG_PASSWORDS.address },
+          ]);
+          if (refused) {
+            const minutes = Math.max(1, Math.ceil((refused.resetAt - Date.now()) / 60_000));
             throw new APIError("TOO_MANY_REQUESTS", {
               message: `Too many failed sign-in attempts. Try again in about ${minutes} minute${minutes === 1 ? "" : "s"}.`,
             });
@@ -133,16 +146,12 @@ export const auth = betterAuth({
       const body = (ctx as any).body || (ctx.context as any)?.body;
 
       if (ctx.request) {
-        const ip = clientIpFromHeaders(ctx.request.headers);
-        if (returned instanceof APIError) {
-          const status = (returned as any).status || (returned as any).statusCode;
-          const code = (returned as any).body?.code || (returned as any).code;
-          if (status === 401 || code === "INVALID_EMAIL_OR_PASSWORD" || code === "USER_NOT_FOUND") {
-            recordFailedAttempt(ip);
-          }
-        } else {
-          clearAttempts(ip);
-        }
+        const key = signInKey(ctx.request.headers, body?.email);
+        const failed = returned instanceof APIError;
+        const wrongPassword = failed && (returned.statusCode === 401 || ["INVALID_EMAIL_OR_PASSWORD", "USER_NOT_FOUND"].includes(String(returned.body?.code)));
+        if (!wrongPassword) giveBackAttempt(addressKey(ctx.request.headers));
+        if (!failed) clearAttempts(key);
+        else if (!wrongPassword) giveBackAttempt(key);
       }
 
       // If user selected "Remember me", clear any obsolete dont_remember token

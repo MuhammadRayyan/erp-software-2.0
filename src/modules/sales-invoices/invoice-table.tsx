@@ -1,5 +1,6 @@
 "use client";
 
+import { VOID } from "@/lib/undo-words";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ export type InvoiceRow = {
   currencyMinorUnit: number;
   documentStatus: DocumentStatus;
   paymentStatus: PaymentStatus | null;
+  cancelledWithNote?: boolean;
   orderId?: string | null;
   orderNumber?: string | null;
   projectIds: string[];
@@ -44,9 +46,8 @@ export type InvoiceRow = {
 
 const filterLabels: Record<string, string> = {
   "document:draft": "Draft",
-  "document:pending_approval": "Pending approval",
   "document:posted": "Posted",
-  "document:void": "Void",
+  "document:void": "Cancelled",
   "payment:open": "Open (all unsettled)",
   "payment:unpaid": "Unpaid",
   "payment:partially_paid": "Partially paid",
@@ -75,20 +76,20 @@ const CONFIG: InvoiceListTableConfig = {
     due: { id: "dueDate", header: "Due date", label: "Due date" },
     total: { id: "totalMinor", header: "Total" },
     balance: { id: "balanceMinor", header: "Balance", label: "Balance" },
-    payment: { id: "paymentStatus", header: "Payment status", label: "Payment status" },
+    payment: { id: "paymentStatus", header: "Status", label: "Status" },
     document: { id: "documentStatus", header: "Document status", label: "Document status" },
   },
   renderPaymentStatus: (status) => <PaymentStatusBadge status={status as PaymentStatus} />,
   renderDocumentStatus: (status) => <DocumentStatusBadge status={status as DocumentStatus} />,
   statusFilterLabel: (token) => filterLabels[token] ?? token,
-  payment: { kind: "receipt", label: "Record receipt" },
-  totals: { totalLabel: "Total invoiced", balanceLabel: "Balance due", overdueValue: (count) => `${count} overdue` },
+  payment: { kind: "receipt" },
+  totals: { totalLabel: "Total invoiced", balanceLabel: "Balance due", overdueValue: (count) => String(count) },
   postedToast: (count) => `Posted ${count} ${count === 1 ? "invoice" : "invoices"}.`,
   voidDialog: {
-    title: "Void selected invoices",
+    title: "Cancel selected invoices",
     description:
-      "Posted invoices are kept and their amounts are reversed. Drafts are not affected; delete them separately. For invoices that were paid or emailed, use Cancel or correct on the invoice.",
-    confirmLabel: "Void invoices",
+      `They stay in the list and no longer count. Drafts are not affected; delete them separately. Cancel those that were paid or emailed one by one.`,
+    confirmLabel: `${VOID} invoices`,
     itemLabel: "invoices",
   },
   deleteDialog: {
@@ -133,6 +134,7 @@ export function InvoiceTable({
         id: invoice.id,
         number: invoice.invoiceNumber,
         reference: invoice.reference ?? undefined,
+        partyId: invoice.customerId,
         partyName: invoice.customerName,
         partyEmail: invoice.customerEmail,
         date: invoice.invoiceDate,
@@ -143,6 +145,7 @@ export function InvoiceTable({
         currencyMinorUnit: invoice.currencyMinorUnit,
         documentStatus: invoice.documentStatus,
         paymentStatus: invoice.paymentStatus,
+        cancelledWithNote: invoice.cancelledWithNote,
         orderId: invoice.orderId,
         orderNumber: invoice.orderNumber,
         customValues: customValues[invoice.id],

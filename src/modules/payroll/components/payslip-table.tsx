@@ -1,7 +1,9 @@
 "use client";
 
+import { payslipName } from "@/modules/documents/record-names";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useDetour } from "@/hooks/use-way-back";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { Banknote } from "lucide-react";
 import { BatchDocumentActions } from "@/components/batch/batch-document-actions";
@@ -46,6 +48,7 @@ export function PayslipTable({ businessId, currency, list, serverSnapshot, emplo
   employeeId?: string;
 }) {
   const router = useRouter();
+  const detour = useDetour();
   const { density } = useTableDensity();
   const { state, query, status, type: period, departmentId, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = useUrlListState({ server: true });
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -56,12 +59,13 @@ export function PayslipTable({ businessId, currency, list, serverSnapshot, emplo
       accessorKey: key, header, meta: { numeric: true },
       cell: ({ row }: any) => (row.original[key] ? <span className="money">{sign}{formatMoney(row.original[key], currency)}</span> : <span className="text-muted-foreground">—</span>),
     });
+    const open = (row: PayslipListRow, text: string) => <Link href={`${base}/payslips/${row.id}`} className="font-medium text-primary hover:underline">{text}</Link>;
     return [
-      selectionColumn<PayslipListRow>((row) => row.number),
-      { accessorKey: "number", header: "Payslip", enableHiding: false, cell: ({ row }: any) => <Link href={`${base}/payslips/${row.original.id}`} className="tabular font-medium text-primary hover:underline">{row.original.number}</Link> },
-      { accessorKey: "period", header: "Month", cell: ({ row }: any) => periodLabel(row.original.period) },
+      selectionColumn<PayslipListRow>((row) => payslipName(row.employeeName, row.period)),
+      ...(employeeId ? [] : [{ accessorKey: "employeeName", header: "Employee", meta: { name: true }, enableHiding: false, cell: ({ row }: any) => open(row.original, row.original.employeeName) }]),
+      { accessorKey: "period", header: "Month", meta: { name: Boolean(employeeId) }, enableHiding: !employeeId, cell: ({ row }: any) => (employeeId ? open(row.original, periodLabel(row.original.period)) : periodLabel(row.original.period)) },
       { accessorKey: "date", header: "Date", cell: ({ row }: any) => formatDate(row.original.date) },
-      ...(employeeId ? [] : [{ accessorKey: "employeeName", header: "Employee", cell: ({ row }: any) => <Link href={`${base}/employees/${row.original.employeeId}`} className="hover:text-primary hover:underline">{row.original.employeeName}</Link> }]),
+      { accessorKey: "number", header: "Payslip", meta: { className: "tabular text-muted-foreground", defaultHidden: true } },
       money("grossMinor", "Gross"),
       money("deductionsMinor", "Deductions", "-"),
       money("netMinor", "Net pay"),
@@ -126,7 +130,7 @@ export function PayslipTable({ businessId, currency, list, serverSnapshot, emplo
       <ListTableCard>
         <DataTable table={table} density={density} framed={false} minWidth="min-w-table-lg" noResultsMessage="No payslips match" onClearFilters={resetFilters} getRowHref={(row: PayslipListRow) => `${base}/payslips/${row.id}`} />
         {list.total > 0 && (
-          <TableTotalsBar filteredCount={list.total} totalCount={list.unfilteredTotal} itemLabel="payslips" metrics={[
+          <TableTotalsBar count={list.total} itemLabel="payslips" metrics={[
             { label: "Net pay", value: formatMoney(totals?.net ?? 0, currency), tone: "primary" },
             { label: "To pay", value: formatMoney(totals?.balance ?? 0, currency), tone: totals?.balance ? "danger" : "default" },
           ]} />
@@ -142,11 +146,11 @@ export function PayslipTable({ businessId, currency, list, serverSnapshot, emplo
         onSelectAll={() => table.toggleAllRowsSelected(true)}
         exportConfig={{ filename: "payslips", columns: csv }}
         post={{ label: "Post", action: (ids) => batchPostPayslipsAction(businessId, ids) }}
-        voidAction={{ action: (ids) => batchVoidPayslipsAction(businessId, ids), description: "Their journal entries are reversed. A payslip on a salary payment stays." }}
+        voidAction={{ action: (ids) => batchVoidPayslipsAction(businessId, ids), description: "They leave your books and stay in the list. A payslip on a salary payment stays." }}
         deleteDrafts={(ids) => batchDeleteDraftPayslipsAction(businessId, ids)}
       >
         {unpaid.length > 0 && (
-          <Button press permission="create" type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => router.push(`${base}/payments/new?payslips=${unpaid.map((row) => row.id).join(",")}`)}>
+          <Button press permission="create" type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => router.push(detour(`${base}/payments/new?payslips=${unpaid.map((row) => row.id).join(",")}`, "cancel"))}>
             <Banknote className="size-3.5" /> Pay ({unpaid.length})
           </Button>
         )}

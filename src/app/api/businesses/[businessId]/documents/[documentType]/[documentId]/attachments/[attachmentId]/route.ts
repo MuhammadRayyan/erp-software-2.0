@@ -16,7 +16,7 @@ export async function GET(
   if (![businessId, documentId, attachmentId].every((id) => UUID_PATTERN.test(id))) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
   const documentType = attachmentDocumentTypeFromUrl(urlType);
   if (!documentType) return NextResponse.json({ error: "Unsupported document type" }, { status: 404 });
-  const { session, error: authError } = await requireApiAuth(request, { businessId, module: attachmentDocument(documentType).module });
+  const { session, error: authError } = await requireApiAuth(request, { businessId, module: documentType === "bank_transaction" ? "expenses" : attachmentDocument(documentType).module });
   if (authError || !session) return authError;
   const file = readDocumentAttachment(businessId, session.user.id, documentType, documentId, attachmentId);
   if (!file) return NextResponse.json({ error: "File not found" }, { status: 404 });

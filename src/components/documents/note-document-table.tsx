@@ -1,15 +1,15 @@
 "use client";
 
+import { useOnlyOwnCurrency } from "@/components/other-currencies-provider";
+import { shownNumber } from "@/lib/document-name";
+import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
+import { PartyLink } from "@/components/documents/party-link";
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
-import { Download, FileEdit, FileText, MoreHorizontal } from "lucide-react";
 import { useTable } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
-import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useColumns } from "@/components/columns-dropdown";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -29,6 +29,7 @@ import { EInvoiceListCell, eInvoiceLocksSource } from "@/modules/einvoicing/ui/s
 export type NoteDocumentRow = {
   id: string;
   number: string;
+  partyId: string;
   partyName: string;
   date: string;
   invoiceId?: string;
@@ -64,10 +65,10 @@ export type NoteDocumentTableConfig = {
   columnIds: { number: string; party: string; date: string; total: string; status: string };
   /** Credit notes show a project column. */
   projectColumn: boolean;
-  /** Credit notes link their invoice (column and row menu). */
-  invoice?: { columnId: string; label: string; basePath: string; menuLabel: string };
-  /** Debit notes show their reference. */
-  referenceColumnId?: string;
+  /** Credit notes link their invoice (a column). */
+  invoice?: { columnId: string; label: string; basePath: string };
+  /** Debit notes show the number of the supplier's own credit note. */
+  reference?: { columnId: string; label: string };
   minWidth: "min-w-table-lg" | "min-w-table-xl";
   totalLabel: string;
 };
@@ -82,8 +83,6 @@ export type NoteDocumentTableProps = {
 
 export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eInvoiceStatuses = null }: NoteDocumentTableProps & { config: NoteDocumentTableConfig }) {
   const { density } = useTableDensity();
-  const mayEdit = useMayEditDocument();
-  const canExportPerm = useActionPermission("export");
   const listState = useUrlListState({ server: true });
   const { state, query, status, projectId, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } = listState;
   const { rows, total } = list;
@@ -103,11 +102,11 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
         enableHiding: false,
         cell: ({ row }: any) => (
           <Link href={`${listHref}/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
-            {row.original.number}
+            {shownNumber(row.original.number)}
           </Link>
         ),
       },
-      { id: ids.party, accessorKey: "partyName", header: config.party.label, meta: { wrap: true } },
+      { id: ids.party, accessorKey: "partyName", header: config.party.label, meta: { name: true }, cell: ({ row }: any) => <PartyLink businessId={businessId} party={config.party.param === "customerId" ? "customer" : "supplier"} id={row.original.partyId} name={row.original.partyName} /> },
       ...(config.projectColumn ? [{
         id: "projectIds",
         header: "Project",
@@ -141,10 +140,10 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
         ),
       }] : []),
       { id: ids.date, accessorKey: "date", header: "Date", cell: ({ row }: any) => formatDate(row.original.date) },
-      ...(config.referenceColumnId ? [{
-        id: config.referenceColumnId,
+      ...(config.reference ? [{
+        id: config.reference.columnId,
         accessorKey: "reference",
-        header: "Reference",
+        header: config.reference.label,
         cell: ({ row }: any) => (row.original.reference ? row.original.reference : "—"),
       }] : []),
       {
@@ -171,67 +170,25 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
         header: () => <span className="sr-only">Actions</span>,
         meta: { className: "w-12 text-right" },
         enableSorting: false,
-        cell: ({ row }: any) => {
-          const note: NoteDocumentRow = row.original;
-          // An e-invoice that is queued (module on), sent or accepted locks the note (credit notes only have one).
-          const canEdit = note.status !== "void" && mayEdit(note.status) && !eInvoiceLocksSource(eInvoiceStatuses?.[note.id]);
-          const hasUpper = canEdit || canExportPerm;
-          const invoiceLink = config.invoice && note.invoiceId ? config.invoice : null;
-          const hasLower = Boolean(invoiceLink);
-          if (!hasUpper && !hasLower) return null;
-          return (
-            <div className="flex items-center justify-end gap-1">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${note.number}`}>
-                    <MoreHorizontal className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  {canEdit && (
-                    <DropdownMenuItem permission="edit" asChild>
-                      <Link href={`${listHref}/${note.id}/edit`}>
-                        <FileEdit className="size-4 text-muted-foreground" /> Edit {config.documentType.charAt(0).toLowerCase()}{config.documentType.slice(1)}
-                      </Link>
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem permission="export" asChild>
-                    <a href={`/api/businesses/${businessId}/documents/${config.kind}/${note.id}/pdf`} target="_blank" rel="noreferrer">
-                      <Download className="size-4 text-muted-foreground" /> Download PDF
-                    </a>
-                  </DropdownMenuItem>
-                  {invoiceLink && (
-                    <>
-                      {hasUpper && hasLower && <DropdownMenuSeparator />}
-                      <DropdownMenuItem asChild>
-                        <Link href={`/b/${businessId}${invoiceLink.basePath}/${note.invoiceId}`}>
-                          <FileText className="size-4 text-muted-foreground" /> {invoiceLink.menuLabel}
-                        </Link>
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          );
-        },
+        cell: ({ row }: any) => <DocumentRowMenu row={row.original} />,
       },
     ],
-    [businessId, canExportPerm, config, eInvoiceStatuses, ids, list.customFields, listHref, mayEdit],
+    [businessId, config, eInvoiceStatuses, ids, list.customFields, listHref],
   );
 
+  const onlyOwnCurrency = useOnlyOwnCurrency();
   const csvColumns = useMemo(
     () => [
-      { header: config.documentType, accessorKey: "number" },
+      { header: config.documentType, accessorFn: (row) => shownNumber(row.number) },
       { header: config.party.label, accessorKey: "partyName" },
       ...(config.invoice ? [{ header: config.invoice.label, accessorKey: "invoiceNumber" }] : []),
       { header: "Date", accessorKey: "date" },
-      ...(config.referenceColumnId ? [{ header: "Reference", accessorKey: "reference" }] : []),
-      { header: "Currency", accessorKey: "currencyCode" },
+      ...(config.reference ? [{ header: config.reference.label, accessorKey: "reference" }] : []),
+      { header: "Currency", accessorKey: "currencyCode", omit: onlyOwnCurrency },
       { header: "Total", accessorFn: (row: NoteDocumentRow) => minorToDecimalString(row.totalMinor, row.currencyCode, row.currencyMinorUnit) },
       { header: "Status", accessorKey: "status" },
     ],
-    [config],
+    [config, onlyOwnCurrency],
   );
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
@@ -254,7 +211,8 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
   const totalStr = renderMultiCurrencyString(list.currencies.map((entry) => ({ amount: entry.amounts.total, currency: entry.currencyCode, minorUnit: entry.currencyMinorUnit })));
 
   return (
-    <>
+    // An e-invoice that is queued (module on), sent or accepted locks the note (credit notes only have one).
+    <DocumentRowMenus<NoteDocumentRow> businessId={businessId} kind={config.kind} without={(note) => (eInvoiceLocksSource(eInvoiceStatuses?.[note.id]) ? ["edit", "void"] : [])}>
       <ListToolbar>
         <SearchInput value={query} onChange={(val) => setFilter("q", val)} placeholder={`Search ${config.listName}…`} ariaLabel={`Search ${config.listName}`} />
         <ToolbarSelect
@@ -287,7 +245,7 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
             { value: "", label: "All statuses" },
             { value: "draft", label: "Draft" },
             { value: "posted", label: "Posted" },
-            { value: "void", label: "Void" },
+            { value: "void", label: "Cancelled" },
           ]}
         />
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
@@ -333,8 +291,7 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
         />
         {total > 0 && (
           <TableTotalsBar
-            filteredCount={total}
-            totalCount={list.unfilteredTotal}
+            count={total}
             itemLabel={config.listName}
             metrics={[{ label: config.totalLabel, value: totalStr, tone: "primary" }]}
           />
@@ -345,6 +302,6 @@ export function NoteDocumentTable({ businessId, list, config, serverSnapshot, eI
           onPageSizeChange={setPageSize}
         />
       </ListTableCard>
-    </>
+    </DocumentRowMenus>
   );
 }

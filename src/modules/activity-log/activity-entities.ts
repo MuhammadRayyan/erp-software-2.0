@@ -48,7 +48,7 @@ const ACTIVITY_ENTITIES: Record<string, ActivityEntity> = {
   bank_account: { label: "Bank or cash account", filter: "Bank and cash accounts", group: OPERATIONS, path: (id) => `banking/accounts/${id}` },
   // Both are kept under the bank account they belong to.
   bank_statement: { label: "Bank statement", filter: "Bank statements", group: OPERATIONS, path: (id) => `banking/accounts/${id}` },
-  bank_reconciliation: { label: "Bank reconciliation", filter: "Bank reconciliations", group: OPERATIONS, path: (id) => `banking/accounts/${id}/reconcile` },
+  bank_reconciliation: { label: "Bank reconciliation", filter: "Bank reconciliations", group: OPERATIONS, path: (id) => `banking/accounts/${id}?section=reconciliation` },
   bank_rule: { label: "Bank rule", filter: "Bank rules", group: OPERATIONS, path: () => "settings/bank-rules" },
   post_dated_cheque: { label: "Post-dated cheque", filter: "Post-dated cheques", group: OPERATIONS, path: () => "banking/pdcs" },
   payslip: { label: "Payslip", filter: "Payslips", group: OPERATIONS, path: (id) => `payroll/payslips/${id}` },
@@ -57,9 +57,9 @@ const ACTIVITY_ENTITIES: Record<string, ActivityEntity> = {
   employee_advance: { label: "Employee advance", filter: "Employee advances", group: OPERATIONS, path: (id) => `payroll/advances/${id}` },
   employee: { label: "Employee", filter: "Employees", group: OPERATIONS, path: (id) => `payroll/employees/${id}` },
   department: { label: "Department", filter: "Departments", group: OPERATIONS, path: () => "payroll/departments" },
-  gratuity_accrual: { label: "Gratuity accrual", filter: "Gratuity accruals", group: OPERATIONS, path: () => "payroll/end-of-service?tab=set-aside" },
+  gratuity_accrual: { label: "Gratuity set aside", filter: "Gratuity set aside", group: OPERATIONS, path: () => "payroll/end-of-service?tab=set-aside" },
   manual_journal: { label: "Journal entry", filter: "Journal entries", group: OPERATIONS, path: (id) => `accounting/journal/${id}` },
-  recode: { label: "Find and recode", filter: "Find and recode", group: OPERATIONS, path: () => "accounting/find-and-recode" },
+  recode: { label: "Accounts changed in bulk", filter: "Accounts changed in bulk", group: OPERATIONS, path: () => "accounting/find-and-recode" },
   account: { label: "Chart of accounts", filter: "Chart of accounts", group: OPERATIONS, path: () => "accounting/chart-of-accounts" },
   account_group: { label: "Chart of accounts group", filter: "Chart of accounts groups", group: OPERATIONS, path: () => "accounting/chart-of-accounts" },
   vat_period: { label: "VAT period", filter: "VAT periods", group: OPERATIONS, path: (id) => `tax/vat/periods/${id}` },
@@ -69,22 +69,22 @@ const ACTIVITY_ENTITIES: Record<string, ActivityEntity> = {
   email_dispatch: { label: "Email dispatch", filter: "Email dispatches", group: OPERATIONS, path: () => "settings/email?tab=sent-emails" },
   email_settings: { label: "Email settings", filter: "Email settings", group: OPERATIONS, path: () => "settings/email" },
   email_template: { label: "Email template", filter: "Email templates", group: OPERATIONS, path: () => "settings/email?tab=templates" },
-  financial_lock: { label: "Financial lock", filter: "Financial lock", group: OPERATIONS, path: () => "settings/opening-balances?tab=lock-date" },
+  financial_lock: { label: "Financial lock", filter: "Financial lock", group: OPERATIONS, path: () => "settings/lock-date" },
   opening_balances: { label: "Opening balances", filter: "Opening balances", group: OPERATIONS, path: () => "settings/opening-balances" },
-  numbering: { label: "Document numbering", filter: "Document numbering", group: OPERATIONS, path: () => "settings/form-defaults?tab=numbering" },
-  payment_term: { label: "Payment term", filter: "Payment terms", group: OPERATIONS, path: () => "settings/form-defaults?tab=payment-terms" },
-  unit_of_measure: { label: "Unit of measure", filter: "Units of measure", group: OPERATIONS, path: () => "settings/form-defaults?tab=units" },
+  numbering: { label: "Document numbering", filter: "Document numbering", group: OPERATIONS, path: () => "settings/numbering" },
+  payment_term: { label: "Payment term", filter: "Payment terms", group: OPERATIONS, path: () => "settings/payment-terms" },
+  unit_of_measure: { label: "Unit of measure", filter: "Units of measure", group: OPERATIONS, path: () => "settings/units-of-measure" },
   currency: { label: "Currency", filter: "Currencies", group: OPERATIONS, path: () => "settings/currencies" },
   user_access: { label: "User access", filter: "User access", group: OPERATIONS, path: () => "settings/users" },
-  business_profile: { label: "Business profile", filter: "Business profile", group: OPERATIONS, path: () => "settings/business-profile" },
-  tax_settings: { label: "Tax settings", filter: "Tax settings", group: OPERATIONS, path: () => "settings/tax" },
+  business_profile: { label: "Business details", filter: "Business details", group: OPERATIONS, path: () => "settings/business-profile" },
+  tax_settings: { label: "VAT settings", filter: "VAT settings", group: OPERATIONS, path: () => "settings/tax" },
   tax_code: { label: "Tax code", filter: "Tax codes", group: OPERATIONS, path: () => "settings/tax?tab=codes" },
   einvoice_settings: { label: "E-invoicing settings", group: OPERATIONS, path: () => "settings/einvoicing" },
   einvoicing: { label: "E-invoicing", group: OPERATIONS, path: () => "settings/einvoicing" },
   settings: { label: "Settings", group: OPERATIONS, path: () => "settings" },
   business: { label: "Business", group: OPERATIONS },
   custom_field: { label: "Custom field", filter: "Custom fields", group: OPERATIONS, path: () => "settings/custom-fields" },
-  activity_log_retention: { label: "Retention policy", filter: "Retention policy", group: OPERATIONS, path: () => "settings/activity-log" },
+  activity_log_retention: { label: "Old activity", filter: "Old activity", group: OPERATIONS, path: () => "settings/activity-log" },
   platform_admin_access: { label: "Platform admin", filter: "Platform admin", group: OPERATIONS },
 };
 
@@ -103,7 +103,7 @@ const ACTIVITY_ACTIONS: Record<string, { label: string; tone: Tone }> = {
   emailed: { label: "Emailed", tone: "info" },
   imported: { label: "Imported", tone: "info" },
   restored: { label: "Restored", tone: "info" },
-  voided: { label: "Voided", tone: "danger" },
+  voided: { label: "Cancelled", tone: "danger" },
   cancelled: { label: "Cancelled", tone: "danger" },
   reissued: { label: "Corrected", tone: "info" },
   deleted: { label: "Deleted", tone: "danger" },
@@ -125,8 +125,9 @@ export function activityFilterOptions(found: { types: string[]; actions: string[
   };
 }
 
-/** The page an entry opens, or null: no page of its own, or the record was deleted. */
-export function activityEntityHref(businessId: string, entry: { entityType: string; entityId: string | null; action: string }): string | null {
+/** The page an entry opens: the history of a posted document that was deleted; null for one without a page. */
+export function activityEntityHref(businessId: string, entry: { entityType: string; entityId: string | null; action: string; hasHistory?: boolean }): string | null {
+  if (entry.entityId && entry.hasHistory) return `/b/${businessId}/history/${entry.entityType}/${entry.entityId}`;
   if (!entry.entityId || entry.action === "deleted") return null;
   const path = ACTIVITY_ENTITIES[entry.entityType]?.path?.(entry.entityId);
   return path ? `/b/${businessId}/${path}` : null;

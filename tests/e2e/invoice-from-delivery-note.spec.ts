@@ -13,7 +13,7 @@ async function shot(page: Page, name: string) {
 }
 
 const title = async (page: Page) => (await page.locator("h1.page-title").textContent())!.trim();
-const newInvoice = { name: "New sales invoice", exact: true };
+const newInvoice = { name: "Convert to invoice", exact: true };
 
 test("6 of 10 delivered, invoiced at the order's price, once", async ({ page }) => {
   test.setTimeout(120_000);
@@ -37,9 +37,9 @@ test("6 of 10 delivered, invoiced at the order's price, once", async ({ page }) 
   await expect(async () => {
     await page.getByLabel("Line 1 quantity").fill("6");
     await expect(page.getByLabel("Line 1 quantity")).toHaveValue("6", { timeout: 300 });
-    await expect(page.getByRole("button", { name: "Post delivery" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Post delivery note" })).toBeEnabled();
   }).toPass();
-  await page.getByRole("button", { name: "Post delivery" }).click();
+  await page.getByRole("button", { name: "Post delivery note" }).click();
   await page.waitForURL(/\/sales\/delivery-notes\/[0-9a-f-]{36}/);
   const noteUrl = page.url().split("?")[0];
   const noteNumber = await title(page);
@@ -51,25 +51,25 @@ test("6 of 10 delivered, invoiced at the order's price, once", async ({ page }) 
   await shot(page, "delivery-note-row-menu");
   await page.getByRole("menuitem", newInvoice).click();
   await expect(page).toHaveURL(/\/sales\/invoices\/new\?deliveryId=/);
-  await expect(page.locator("main").getByRole("link", { name: noteNumber, exact: true })).toBeVisible();
+  await expect(page.locator("main").getByRole("link", { name: "Delivery notes", exact: true })).toHaveAttribute("href", `${base}/sales/delivery-notes?q=${noteNumber}`);
   await expect(page.getByLabel("Line 1 quantity")).toHaveValue("6");
   await expect(page.getByLabel("Line 1 unit price")).toHaveValue("25.00");
   await shot(page, "invoice-form");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page).toHaveURL(/\/sales\/invoices\/[a-f0-9-]{36}/);
-  const draftNumber = await title(page);
+  await expect(page.locator("h1.page-title")).toHaveText("Draft invoice");
 
   // While that is a draft the note is taken, and its paper names no invoice.
   await page.goto(noteUrl);
   await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
   await expect(page.getByRole("link", newInvoice)).toHaveCount(0);
-  await expect(documentPaper(page)).not.toContainText(draftNumber);
+  await expect(documentPaper(page)).not.toContainText("Invoice no.");
   await page.goto(`${base}/sales/invoices/new?deliveryId=${noteUrl.split("/").at(-1)}`);
-  await expect(page.getByText(`Delivery note ${noteNumber} is already on sales invoice ${draftNumber}. Delete that draft to invoice it again.`)).toBeVisible();
+  await expect(page.getByText(`Delivery note ${noteNumber} is already on a draft sales invoice. Delete that draft to invoice it again.`)).toBeVisible();
 
   await page.goto(noteUrl);
   await page.getByRole("tab", { name: "Details", exact: true }).click();
-  await page.getByRole("link", { name: new RegExp(draftNumber) }).first().click();
+  await page.getByRole("link", { name: "Draft", exact: true }).first().click();
   await page.waitForURL(/\/sales\/invoices\/[a-f0-9-]{36}/);
   await page.getByRole("button", { name: "Post invoice", exact: true }).click();
   await expect(page.locator("h1.page-title")).toHaveText(/^INV-\d+$/);
@@ -78,9 +78,9 @@ test("6 of 10 delivered, invoiced at the order's price, once", async ({ page }) 
   // Everything on it is delivered: no new delivery note; it can still be edited and voided.
   await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^More/ }).first().click();
-  await expect(page.getByRole("menuitem", { name: "New credit note" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "New delivery note" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Cancel", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Convert", exact: true })).toHaveCount(0);
   await page.getByRole("tab", { name: "Details", exact: true }).click();
   await expect(page.getByRole("region", { name: "Delivery notes", exact: true })).toContainText(noteNumber);
   await shot(page, "invoice-details");
@@ -98,6 +98,6 @@ test("a storekeeper sees the note, not the invoice", async ({ page }) => {
   await expect(page.locator("h1.page-title")).toBeVisible();
   await expect(page.getByRole("link", newInvoice)).toHaveCount(0);
   await page.goto(`${base}/sales/invoices/new?deliveryId=${page.url().match(/[0-9a-f-]{36}(?=\?|$)/)![0]}`);
-  await expect(page.getByRole("heading", { name: "Module access required" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You can't open this page" })).toBeVisible();
   await expect(page.getByRole("button", { name: /save|post/i })).toHaveCount(0);
 });

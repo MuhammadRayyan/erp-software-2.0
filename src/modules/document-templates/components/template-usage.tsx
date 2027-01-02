@@ -11,6 +11,7 @@ import { useActionPermission } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { setTemplateDocumentTypesAction } from "../actions";
 import { TYPE_LABELS } from "../template-labels";
+import { saveAnswer } from "@/lib/action-result";
 
 /**
  * Which documents a template is offered for: all of them, or only the types
@@ -37,7 +38,7 @@ export function TemplateUsage({
 
   async function save(next: string[]) {
     setPending(true);
-    const result = await setTemplateDocumentTypesAction(businessId, templateId, next);
+    const result = await saveAnswer(setTemplateDocumentTypesAction(businessId, templateId, next));
     setPending(false);
     if (result.error) {
       toast.error(result.error);

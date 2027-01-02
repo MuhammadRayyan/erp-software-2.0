@@ -1,4 +1,6 @@
-import { formatMoney } from "@/core/format";
+import { formatAmount } from "@/core/format";
+import { hasRate } from "@/modules/currency/rates";
+import { totalIn, vatIn } from "@/modules/documents/document-words";
 
 /**
  * The exchange-rate line a foreign-currency document prints under its totals
@@ -6,33 +8,28 @@ import { formatMoney } from "@/core/format";
  * where it came from, and the totals in the base currency. A UAE tax invoice
  * in a foreign currency must show the VAT in AED and the rate (Executive
  * Regulation Art. 59(1)(k)). One sentence for every document type; each type
- * says which parts it has. Undefined for a base-currency document.
+ * says which parts it has. A receipt or payment has the rate alone: what we
+ * gained or lost on it is ours to know. Undefined for a base-currency document.
  */
 export function foreignCurrencyDetail(input: {
   currency: string;
   baseCurrency: string;
   /** Base currency per unit of the document currency, as stored. */
   rate: unknown;
-  /** Where the rate came from and its date, printed in brackets (documents that store them). */
-  rateSource?: { source: unknown; date: unknown };
-  baseTotalMinor: number;
+  /** Where the rate came from and its date (written as the document writes dates): the Central Bank's says so in brackets, no other one does. */
+  rateSource?: { source: unknown; date: string };
+  baseTotalMinor?: number;
   /** The VAT in the base currency (tax invoices and credit notes). */
   baseTaxMinor?: number;
-  /** A receipt or payment's realised exchange difference (left out when zero). */
-  realizedFxMinor?: number;
-  /** "Original Rate" on a credit note (the invoice's rate). */
+  /** "Rate of the invoice" on a credit note. */
   rateLabel?: string;
-  /** "Base Carrying Reduction" on a credit note. */
-  totalLabel?: string;
 }): string | undefined {
   const { currency, baseCurrency } = input;
-  if (currency === baseCurrency) return undefined;
-  const source = input.rateSource ? ` (${input.rateSource.source}, ${input.rateSource.date})` : "";
-  const parts = [
+  if (currency === baseCurrency || !hasRate(String(input.rate))) return undefined;
+  const source = input.rateSource?.source === "CBUAE" ? ` (CBUAE, ${input.rateSource.date})` : "";
+  return [
     `${input.rateLabel ?? "Rate"}: 1 ${currency} = ${input.rate} ${baseCurrency}${source}`,
-    `${input.totalLabel ?? "Base Total"}: ${formatMoney(input.baseTotalMinor, baseCurrency)}`,
-    ...(input.baseTaxMinor !== undefined ? [`Base VAT: ${formatMoney(input.baseTaxMinor, baseCurrency)}`] : []),
-    ...(input.realizedFxMinor !== undefined && Number(input.realizedFxMinor) !== 0 ? [`Realized FX: ${formatMoney(input.realizedFxMinor, baseCurrency)}`] : []),
-  ];
-  return parts.join(" • ");
+    ...(input.baseTotalMinor !== undefined ? [`${totalIn(baseCurrency)}: ${formatAmount(input.baseTotalMinor, baseCurrency)}`] : []),
+    ...(input.baseTaxMinor !== undefined ? [`${vatIn(baseCurrency)}: ${formatAmount(input.baseTaxMinor, baseCurrency)}`] : []),
+  ].join(" • ");
 }

@@ -9,12 +9,12 @@ export type NextVatReturn = {
   daysUntilDue: number;
 };
 
-/** The earliest-due VAT period that has not been finalized or filed. */
+/** The earliest-due VAT period that has not been finalized or filed. One reopened after it was filed is not due any more. */
 export function getNextVatReturn(businessId: string, userId: string, today: string): NextVatReturn | null {
   const { sqlite } = getBusinessDb(businessId, userId);
   const period = sqlite.prepare(`
     SELECT id, period_reference, filing_due_date FROM vat_periods
-    WHERE status IN ('open', 'reopened', 'prepared')
+    WHERE status IN ('open', 'reopened', 'prepared') AND filed_at IS NULL
     ORDER BY filing_due_date ASC LIMIT 1
   `).get() as { id: string; period_reference: string; filing_due_date: string } | undefined;
   if (!period) return null;
@@ -37,11 +37,10 @@ export function getUnreconciledStatementSummary(businessId: string, userId: stri
     INNER JOIN bank_accounts ba ON ba.id = bsl.bank_account_id AND ba.is_active = 1
     WHERE bsl.match_status = 'unmatched'
     GROUP BY bsl.bank_account_id
-    ORDER BY count DESC
   `).all() as { bankAccountId: string; count: number }[];
   return {
     count: rows.reduce((sum, row) => sum + row.count, 0),
-    /** The account with the most work, so the card can deep-link to it. */
-    busiestAccountId: rows[0]?.bankAccountId ?? null,
+    /** When they are all on one account: the card opens them there. */
+    onlyAccountId: rows.length === 1 ? rows[0].bankAccountId : null,
   };
 }

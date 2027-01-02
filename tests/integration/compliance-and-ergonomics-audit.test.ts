@@ -25,8 +25,7 @@ const { savePurchaseQuote, getPurchaseQuote, cancelPurchaseQuote } = await impor
 const { savePurchaseOrder, getPurchaseOrder, deletePurchaseOrder } = await import("../../src/modules/purchase-orders/purchase-order-service");
 const { createInvoice, getInvoice, deleteInvoice, voidInvoice, updateInvoice, duplicateInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { savePurchaseInvoice, getPurchaseInvoice, deletePurchaseInvoice, voidPurchaseInvoice, duplicatePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
-const { saveCreditNote, getCreditNote, duplicateCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
-const { saveDebitNote, getDebitNote, duplicateDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
+const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const { updateAccount, createAccount, deleteAccount } = await import("../../src/modules/accounting/services/account-service");
 const { insertAccountRow } = await import("../../src/modules/accounting/services/account-group-service");
 const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
@@ -437,11 +436,11 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     assert.equal(defaults.defaultTaxCodeId, vatCode);
   });
 
-  await suite.test("10. 0-Day Payment Terms: Due date equals document date (immediate / COD)", () => {
+  await suite.test("10. Due on Receipt: due date equals document date (COD)", () => {
     const codCustomer = createCustomer(businessId, adminId, {
       name: "Cash On Delivery LLC",
       email: "cod@client.ae",
-      paymentTermsDays: 0,
+      paymentTermsId: "pt_due_on_receipt",
       isActive: true,
     });
 
@@ -460,12 +459,12 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const copyInvoice = getInvoice(businessId, adminId, copyInvoiceId);
     assert.ok(copyInvoice);
     assert.equal(copyInvoice.invoice.invoiceDate, today);
-    assert.equal(copyInvoice.invoice.dueDate, today, "0-day customer payment terms must calculate due date as document date (not 30 days default)");
+    assert.equal(copyInvoice.invoice.dueDate, today, "the term Due on Receipt must calculate due date as document date (not 30 days default)");
 
     const codSupplier = createSupplier(businessId, adminId, {
       name: "COD Supplier LLC",
       email: "cod@supplier.ae",
-      paymentTermsDays: 0,
+      paymentTermsId: "pt_due_on_receipt",
     });
 
     const billId = savePurchaseInvoice(businessId, adminId, {
@@ -482,96 +481,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     assert.ok(copyBill);
     assert.equal(copyBill.invoice.invoiceDate, today);
     assert.equal(copyBill.invoice.dueDate, today, "0-day supplier payment terms must calculate due date as document date (not 30 days default)");
-  });
-
-  await suite.test("11. Credit & Debit Note Duplication Date Reset & Invariants", () => {
-    const custId = createCustomer(businessId, adminId, {
-      name: "Note Duplication Customer",
-      email: "notedup@client.ae",
-      isActive: true,
-    });
-
-    const origInvId = createInvoice(businessId, adminId, {
-      customerId: custId,
-      invoiceDate: "2026-01-01",
-      dueDate: "2026-01-30",
-      currencyCode: "AED",
-      exchangeRateToBase: "1",
-      amountsIncludeTax: true,
-      lines: [{ description: "Historical Widget", quantity: "2", unitPrice: "100.00", salesAccountId: incomeAccount, taxCodeId: vatCode }],
-    }, "post");
-
-    const origCnId = saveCreditNote(businessId, adminId, {
-      customerId: custId,
-      sourceInvoiceId: origInvId,
-      date: "2026-01-05",
-      taxDate: "2026-01-05",
-      currencyCode: "AED",
-      exchangeRateToBase: "1",
-      exchangeRateDate: "2026-01-05",
-      exchangeRateSource: "Base",
-      amountsIncludeTax: true,
-      lines: [{
-        description: "Damaged Widget",
-        quantity: "1",
-        unitPrice: "100.00",
-        discountType: "percentage",
-        discountValue: "15",
-        salesAccountId: incomeAccount,
-        taxCodeId: vatCode,
-      }],
-    }, "draft");
-
-    const copyCnId = duplicateCreditNote(businessId, adminId, origCnId);
-    const copyCn = getCreditNote(businessId, adminId, copyCnId);
-    assert.ok(copyCn);
-    const today = getBusinessTodayIso();
-    assert.equal(copyCn.note.date, today, "Duplicated credit note date must be reset to today");
-    assert.equal(copyCn.note.taxDate, today, "Duplicated credit note tax date must be reset to today");
-    assert.equal(Boolean(copyCn.note.amountsIncludeTax), true, "Tax-inclusive flag must be preserved");
-    assert.equal(copyCn.lines[0].discountType, "percentage");
-    assert.equal(copyCn.lines[0].discountValue, "15");
-
-    const suppId = createSupplier(businessId, adminId, {
-      name: "DN Supplier LLC",
-      email: "dn@supplier.ae",
-    });
-
-    const origBillId = savePurchaseInvoice(businessId, adminId, {
-      supplierId: suppId,
-      supplierInvoiceNumber: "SUPP-HIST-01",
-      invoiceDate: "2026-01-01",
-      dueDate: "2026-01-30",
-      amountsIncludeTax: false,
-      lines: [{ description: "Materials", quantity: "1", unitPrice: "500.00", expenseAccountId: expenseAccount, taxCodeId: vatCode }],
-    }, "post");
-
-    const origDnId = saveDebitNote(businessId, adminId, {
-      supplierId: suppId,
-      purchaseInvoiceId: origBillId,
-      date: "2026-01-10",
-      taxDate: "2026-01-10",
-      currencyCode: "AED",
-      exchangeRateToBase: "1",
-      exchangeRateDate: "2026-01-10",
-      exchangeRateSource: "Base",
-      amountsIncludeTax: false,
-      lines: [{
-        description: "Returned Materials",
-        quantity: "1",
-        unitPrice: "500.00",
-        discountType: "none",
-        discountValue: "0",
-        expenseAccountId: expenseAccount,
-        taxCodeId: vatCode,
-      }],
-    }, "draft");
-
-    const copyDnId = duplicateDebitNote(businessId, adminId, origDnId);
-    const copyDn = getDebitNote(businessId, adminId, copyDnId);
-    assert.ok(copyDn);
-    assert.equal(copyDn.note.debitNoteDate, today, "Duplicated debit note date must be reset to today");
-    assert.equal(copyDn.note.taxDate, today, "Duplicated debit note tax date must be reset to today");
   });
 
   await suite.test("12. Synchronized Form Conversions & Duplicate Prevention", () => {
@@ -776,7 +685,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     assert.equal(poRestored?.order.status, "issued", "Purchase order must revert to issued after posted bill is voided");
   });
 
-  await suite.test("15. Legal Entity Snapshot Immutability on Posted Document Edits", () => {
+  await suite.test("15. A posted invoice keeps the customer it was posted with until somebody saves it again", () => {
     const custId = createCustomer(businessId, adminId, {
       name: "Immutable Customer LLC",
       email: "immutable@client.ae",
@@ -805,6 +714,9 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       isActive: true,
     });
 
+    const snapshot = () => context.sqlite.prepare("SELECT customer_legal_name, customer_trn, customer_address FROM sales_invoices WHERE id = ?").get(invId) as any;
+    assert.deepEqual([snapshot().customer_legal_name, snapshot().customer_trn], ["Immutable Customer LLC", "100111222333003"], "the customer holds the paper: it never changes by itself");
+
     const record = getInvoice(businessId, adminId, invId)!;
     // Edit posted invoice (e.g. updating notes)
     updateInvoice(businessId, adminId, invId, {
@@ -827,15 +739,10 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       })),
     }, "post");
 
-    // Snapshot in DB must STILL have original customer details!
-    const row = context.sqlite.prepare(`
-      SELECT customer_legal_name, customer_trn, customer_address
-      FROM sales_invoices WHERE id = ?
-    `).get(invId) as any;
-
-    assert.equal(row.customer_legal_name, "Immutable Customer LLC", "Posted invoice customer legal name must remain immutable on edit");
-    assert.equal(row.customer_trn, "100111222333003", "Posted invoice customer TRN must remain immutable on edit");
-    assert.ok(row.customer_address.includes("Al Saada Tower"), "Posted invoice customer address must remain immutable on edit");
+    // Edit and Save takes the corrected details, while no e-invoice was sent and its period is open.
+    const row = snapshot();
+    assert.deepEqual([row.customer_legal_name, row.customer_trn], ["Radically Changed Customer Name", "100999999999003"]);
+    assert.ok(row.customer_address.includes("Changed Address"));
 
     // Switching the posted invoice to a different customer takes that customer's snapshot.
     const otherId = createCustomer(businessId, adminId, {
@@ -922,7 +829,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       () => {
         deleteAccount(businessId, adminId, dnExpAccId);
       },
-      /Cannot delete this account because it has transactions/
+      /can't be deleted: it has transactions/
     );
 
     // 3. Supplier paymentTermsDays populated on listSuppliers

@@ -1,8 +1,8 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import type { ReactNode } from "react";
 import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
-import Link from "@/components/ui/link";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -24,7 +24,7 @@ function IconTip({ label, children }: { label: string; children: ReactNode }) {
 /**
  * The actions at the end of a list row: a visible Edit (pencil) and Delete
  * (red bin) and a "⋯" menu for everything else (Make default, Move, Activate /
- * Deactivate, Clone…). Settings lists use it through `SettingsListManager`;
+ * Deactivate, Duplicate…). Settings lists use it through `SettingsListManager`;
  * tables and hand-built lists put it in their last cell.
  *
  * Each button shows only when its handler is given, the user has the
@@ -74,9 +74,9 @@ export function ListRowActions({
         <IconTip label="Edit">
           {editHref ? (
             <Button asChild variant="ghost" size="icon" disabled={disabled} className={ICON_BUTTON}>
-              <Link href={editHref} aria-label={`Edit ${name}`}>
+              <DetourLink href={editHref} aria-label={`Edit ${name}`}>
                 <Pencil className="size-4" />
-              </Link>
+              </DetourLink>
             </Button>
           ) : (
             <Button type="button" variant="ghost" size="icon" disabled={disabled} className={ICON_BUTTON} aria-label={`Edit ${name}`} onClick={onEdit}>

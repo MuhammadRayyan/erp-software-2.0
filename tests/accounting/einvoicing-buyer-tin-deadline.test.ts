@@ -20,7 +20,6 @@ Object.assign(process.env, {
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { migrateBusinessDatabase, migrateCustomerTinAndEInvoiceDelivery } = await import("../../src/core/db/business-migrations");
 const { claimDueJobs, completeJob, failJob } = await import("../../src/core/jobs/job-queue");
 const { createCustomer, updateCustomer, getCustomer } = await import("../../src/modules/customers/customer-service");
 const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
@@ -30,9 +29,7 @@ const { getEInvoiceDocumentBySource, parseValidation, hasLegacyBuyerIdentifier, 
 const { handleSubmitJob, handlePollJob, handleValidateJob } = await import("../../src/modules/einvoicing/outbox/processor");
 const { submitEInvoice, submitReadyEInvoices, recheckEInvoice, retryEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister, getEInvoicePanel } = await import("../../src/modules/einvoicing/einvoice-service");
 const { getSystemSqlite } = await import("../../src/core/db/system");
-const { readBuyerParty } = await import("../../src/modules/einvoicing/mapping/parties");
 const { validatePintAe, pintArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/validator");
-const Database = (await import("better-sqlite3")).default;
 
 function assertOfficiallyValid(xml: string, label: string) {
   if (!pintArtefactsAvailable("1.0.5")) return;
@@ -215,7 +212,6 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
 
     updateCustomer(businessId, adminId, buyer, { name: "Sent Buyer LLC", ...address, ...licence, trn: "", einvoiceDelivery: "not_on_einvoicing", tin: "1987654321" } as never);
     assert.throws(() => recheckEInvoice(businessId, adminId, "sales_invoice", id), /can't be checked again/);
-    migrateCustomerTinAndEInvoiceDelivery(sqlite);
     const after = doc(id);
     assert.equal(after.status, "Accepted");
     assert.equal(after.payload_hash, sent.payload_hash);
@@ -419,7 +415,7 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
       assert.throws(() => submitEInvoice(businessId, adminId, legacy.id), GUARD);
       recheckEInvoice(businessId, adminId, "sales_invoice", id);
       assert.equal(doc(id).status, "NotApplicable");
-      assert.match(doc(id).not_applicable_reason!, /Consumer/);
+      assert.match(doc(id).not_applicable_reason!, /Private person/);
       assert.deepEqual(sentHashes(legacy.id), []);
     });
 
@@ -438,113 +434,5 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
       }
       assert.deepEqual([doc(id).status, doc(id).canonical_json, doc(id).last_error], ["Ready", legacy.canonical_json, null]);
     });
-  });
-
-  await t.test("v79 data migration: predefined endpoints and TINs leave the electronic address; open report-by dates are recomputed", () => {
-    sqlite.prepare("DELETE FROM data_migration_log WHERE migration_version = 79").run();
-    const raw = (name: string, values: { trn?: string | null; country?: string | null; address: string; scheme?: string | null }) => {
-      const id = customer(name, { trn: values.trn ?? "", ...licence });
-      sqlite.prepare("UPDATE customers SET country_code = ?, electronic_address = ?, electronic_address_scheme = ?, tin = NULL, einvoice_delivery = 'network' WHERE id = ?")
-        .run(values.country === undefined ? "AE" : values.country, values.address, values.scheme === undefined ? "0235" : values.scheme, id);
-      return id;
-    };
-    const on98 = raw("Old 98", { address: "9900000098" });
-    const on97 = raw("Old 97", { address: " 9900000097 ", scheme: null, trn: "100234567800003" });
-    const on99 = raw("Old 99", { address: "9900000099", country: "GB" });
-    const sameAsTrn = raw("Old TIN equal", { address: "1002345678", trn: "100234567800003" });
-    const groupMember = raw("Old group member", { address: "1112223334", trn: "100234567800003" });
-    const noTrn = raw("Old TIN only", { address: "1987654321", country: null });
-    const gln = raw("Old GLN", { address: "5901234123457", scheme: "0088", trn: "100234567800003" });
-    const abroad = raw("Old abroad", { address: "1444555666", country: "GB" });
-    const notTin = raw("Old other number", { address: "0123456789", trn: "100234567800003" });
-
-    // Report-by dates as stored before v79 (14 business days), on documents in every state.
-    const buyer = customer("Migrated Deadline LLC", { trn: "100234567800003", ...licence });
-    const ready380 = invoice(buyer, [{ unitPrice: "10.00" }], "2026-12-24");
-    const ready480 = invoice(buyer, [{ unitPrice: "10.00", taxCodeId: exempt }], "2026-12-24");
-    const needsData381 = creditNote(buyer, ready380, [{ unitPrice: "1.00" }], "2026-12-24");
-    sqlite.prepare("UPDATE einvoice_documents SET status = 'NeedsData' WHERE id = ?").run(doc(needsData381, "sales_credit_note").id);
-    const submitted380 = invoice(buyer, [{ unitPrice: "11.00" }], "2026-12-24");
-    sqlite.prepare("UPDATE einvoice_documents SET status = 'Submitted', attempt_count = 1 WHERE id = ?").run(doc(submitted380).id);
-    const rejectedAfterSend = invoice(buyer, [{ unitPrice: "12.00" }], "2026-12-24");
-    sqlite.prepare("UPDATE einvoice_documents SET status = 'Rejected', rejection_stage = 'reporting' WHERE id = ?").run(doc(rejectedAfterSend).id);
-    const failed380 = invoice(buyer, [{ unitPrice: "13.00" }], "2026-12-24");
-    sqlite.prepare("UPDATE einvoice_documents SET status = 'Failed', attempt_count = 1 WHERE id = ?").run(doc(failed380).id);
-    const accepted380 = invoice(buyer, [{ unitPrice: "14.00" }], "2026-12-24");
-    sqlite.prepare("UPDATE einvoice_documents SET status = 'Accepted', attempt_count = 1 WHERE id = ?").run(doc(accepted380).id);
-    const notApplicable380 = invoice(buyer, [{ unitPrice: "15.00" }], "2026-12-24");
-    sqlite.prepare("UPDATE einvoice_documents SET status = 'NotApplicable' WHERE id = ?").run(doc(notApplicable380).id);
-    for (const row of [doc(ready380), doc(ready480), doc(needsData381, "sales_credit_note"), doc(submitted380), doc(rejectedAfterSend), doc(failed380), doc(accepted380), doc(notApplicable380)]) {
-      sqlite.prepare("UPDATE einvoice_documents SET report_due_date = '2027-01-13' WHERE id = ?").run(row.id);
-    }
-    const payloadsBefore = new Map([ready380, failed380, submitted380].map((id) => [id, doc(id).payload_hash]));
-
-    migrateCustomerTinAndEInvoiceDelivery(sqlite);
-
-    const state = (id: string) => {
-      const row = getCustomer(businessId, adminId, id)!;
-      return { tin: row.tin, delivery: row.einvoiceDelivery, address: row.electronicAddress, scheme: row.electronicAddressScheme };
-    };
-    assert.deepEqual(state(on98), { tin: null, delivery: "not_on_einvoicing", address: null, scheme: null });
-    assert.deepEqual(state(on97), { tin: null, delivery: "deemed_supply", address: null, scheme: null });
-    assert.deepEqual(state(on99), { tin: null, delivery: "export_not_on_peppol", address: null, scheme: null });
-    assert.deepEqual(state(sameAsTrn), { tin: null, delivery: "network", address: null, scheme: null });
-    assert.deepEqual(state(groupMember), { tin: "1112223334", delivery: "network", address: null, scheme: null });
-    assert.deepEqual(state(noTrn), { tin: "1987654321", delivery: "network", address: null, scheme: null });
-    assert.deepEqual(state(gln), { tin: null, delivery: "network", address: "5901234123457", scheme: "0088" });
-    assert.deepEqual(state(abroad), { tin: null, delivery: "network", address: "1444555666", scheme: "0235" });
-    assert.deepEqual(state(notTin), { tin: null, delivery: "network", address: "0123456789", scheme: "0235" });
-    // The electronic address each e-invoice carries is what it was before.
-    const endpoint = (id: string) => readBuyerParty(sqlite, id)!.endpoint;
-    assert.deepEqual(endpoint(on98), { scheme: "0235", id: "9900000098" });
-    // ... except the deemed-supply address, which is no longer issued: v88 makes such a customer "not on the network".
-    assert.deepEqual(endpoint(on97), { scheme: "0235", id: "9900000098" });
-    assert.deepEqual(endpoint(sameAsTrn), { scheme: "0235", id: "1002345678" });
-    assert.deepEqual(endpoint(groupMember), { scheme: "0235", id: "1112223334" });
-    assert.deepEqual(endpoint(noTrn), { scheme: "0235", id: "1987654321" });
-    assert.deepEqual(endpoint(gln), { scheme: "0088", id: "5901234123457" });
-    // ... and the buyer without a TRN is now identified by its TIN, not its licence.
-    assert.equal(readBuyerParty(sqlite, noTrn)!.identifier, "1987654321");
-    assert.equal(readBuyerParty(sqlite, on98)!.identifier, null, "a 98 customer with no TRN and no TIN needs its TIN (needs data)");
-
-    const logged = sqlite.prepare("SELECT entity_type, entity_id, field, kept_value, dropped_value FROM data_migration_log WHERE migration_version = 79").all() as { entity_type: string; entity_id: string; field: string; kept_value: string | null; dropped_value: string }[];
-    const customerLog = (id: string) => logged.filter((entry) => entry.entity_id === id).map(({ kept_value, dropped_value }) => [kept_value, dropped_value]);
-    assert.deepEqual(customerLog(on98), [["einvoice_delivery=not_on_einvoicing", "0235:9900000098"]]);
-    assert.deepEqual(customerLog(on97), [["einvoice_delivery=deemed_supply", "0235:9900000097"]]);
-    assert.deepEqual(customerLog(sameAsTrn), [[null, "0235:1002345678"]]);
-    assert.deepEqual(customerLog(groupMember), [["tin=1112223334", "0235:1112223334"]]);
-    for (const untouched of [gln, abroad, notTin]) assert.deepEqual(customerLog(untouched), []);
-
-    // Open tax invoices and tax credit notes (every status the register treats as open, sent ones included): 14 calendar days.
-    // 480 / 81, accepted and not applicable: unchanged.
-    assert.equal(doc(ready380).report_due_date, "2027-01-07");
-    assert.equal(doc(needsData381, "sales_credit_note").report_due_date, "2027-01-07");
-    assert.equal(doc(failed380).report_due_date, "2027-01-07");
-    assert.equal(doc(submitted380).report_due_date, "2027-01-07");
-    assert.equal(doc(rejectedAfterSend).report_due_date, "2027-01-07");
-    assert.equal(doc(ready480).report_due_date, "2027-01-13");
-    assert.equal(doc(accepted380).report_due_date, "2027-01-13");
-    assert.equal(doc(notApplicable380).report_due_date, "2027-01-13");
-    assert.deepEqual(customerLog(doc(ready380).id), [["2027-01-07", "2027-01-13"]]);
-    for (const [id, hash] of payloadsBefore) assert.equal(doc(id).payload_hash, hash, "no payload is rebuilt by the migration");
-
-    // Running it again changes nothing more.
-    const count = logged.length;
-    migrateCustomerTinAndEInvoiceDelivery(sqlite);
-    assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM data_migration_log WHERE migration_version = 79").get() as { n: number }).n, count);
-  });
-
-  await t.test("v79 on a database from before it: adds the columns (with the delivery check) and keeps every row", () => {
-    const db = new Database(":memory:");
-    migrateBusinessDatabase(db, "v79 test");
-    db.exec("ALTER TABLE customers DROP COLUMN einvoice_delivery; ALTER TABLE customers DROP COLUMN tin");
-    const now = new Date().toISOString();
-    db.prepare("INSERT INTO customers (id, name, electronic_address, electronic_address_scheme, country_code, created_at, updated_at) VALUES ('c1', 'Old', '9900000098', '0235', 'AE', ?, ?)").run(now, now);
-    migrateCustomerTinAndEInvoiceDelivery(db);
-    assert.deepEqual(db.prepare("SELECT tin, einvoice_delivery, electronic_address FROM customers WHERE id = 'c1'").get(), { tin: null, einvoice_delivery: "not_on_einvoicing", electronic_address: null });
-    db.prepare("INSERT INTO customers (id, name, created_at, updated_at) VALUES ('c2', 'New', ?, ?)").run(now, now);
-    assert.equal((db.prepare("SELECT einvoice_delivery AS d FROM customers WHERE id = 'c2'").get() as { d: string }).d, "network");
-    assert.throws(() => db.prepare("UPDATE customers SET einvoice_delivery = 'fax' WHERE id = 'c2'").run(), /CHECK constraint/);
-    db.close();
   });
 });

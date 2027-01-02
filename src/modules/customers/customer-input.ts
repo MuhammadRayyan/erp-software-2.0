@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import {
   normalisePartyIdentity,
@@ -56,7 +57,8 @@ function normaliseCustomerEInvoicing<T extends { trn?: string; countryCode?: str
 }
 
 export const customerInputSchema = z.object({
-  name: z.string().trim().min(2, "Enter a customer name").max(100),
+  version: versionInput,
+  name: z.string().trim().min(2, "Enter a customer name").max(160),
   email: z.union([z.email("Enter a valid email"), z.literal("")]).optional().default(""),
   phone: phoneSchema,
   ...partyIdentityShape,
@@ -68,9 +70,13 @@ export const customerInputSchema = z.object({
   /** In the seller's own Tax Group: its invoices need no e-invoice (Ministerial Decision 269 of 2026, Art. 4(1)(f)). */
   einvoiceSameTaxGroup: z.boolean().optional().default(false),
   deliveryAddress: z.string().trim().max(1000).optional().default(""),
+  /** A term of Settings; empty with 0 days: nothing agreed, the default applies. */
+  paymentTermsId: z.string().trim().max(100).optional().default(""),
   paymentTermsDays: z.coerce.number().int().min(0).max(365).optional().default(0),
   /** Amount in the base currency as typed (e.g. "50000" or "50000.50"); stored in minor units. */
   creditLimit: z.union([z.literal(""), z.string().trim().regex(/^\d{1,13}(\.\d{1,3})?$/, "Enter an amount, e.g. 50000")]).optional().default(""),
+  /** For a new one: the currency its first document starts in; empty: the business's own. After that it follows the documents. */
+  defaultCurrencyCode: z.union([z.literal(""), z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Choose a currency")]).optional().default(""),
   isActive: z.boolean().default(true),
 }).superRefine((data, ctx) => {
   refinePartyIdentity(data, ctx);
@@ -86,3 +92,12 @@ export const customerInputSchema = z.object({
 }).transform((data) => normaliseCustomerEInvoicing(normalisePartyIdentity(data)));
 
 export type CustomerInput = z.input<typeof customerInputSchema>;
+
+/** What an e-invoice most often lacks of a customer: asked for on the E-invoice tab itself. */
+export const customerDetailsSchema = z.object({
+  trn: z.string().trim().max(20),
+  addressLine1: z.string().trim().max(255),
+  city: z.string().trim().max(120),
+  countrySubdivision: z.string().trim().max(120),
+}).partial();
+export type CustomerDetails = z.infer<typeof customerDetailsSchema>;

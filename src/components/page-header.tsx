@@ -15,7 +15,7 @@ interface PageHeaderProps {
   children?: React.ReactNode;
   /** Extra classes for the h1, e.g. "tabular" for document numbers. */
   titleClassName?: string;
-  /** Stack the actions under the title until the lg breakpoint (for wide action bars). */
+  /** Stack the actions under the title until the lg breakpoint (for wide action bars); on a wide screen they keep to one row and the title gives way. */
   stacked?: boolean;
   className?: string;
 }
@@ -37,7 +37,7 @@ export function PageHeader({ title, eyebrow, badges, description, meta, children
         {description && <p className="page-description">{description}</p>}
         {meta}
       </div>
-      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+      {children && <div className={cn("page-header-actions flex min-w-0 flex-wrap gap-2", stacked && "xl:shrink-0")}>{children}</div>}
     </div>
   );
 }

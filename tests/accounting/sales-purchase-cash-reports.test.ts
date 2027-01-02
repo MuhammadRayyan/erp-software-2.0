@@ -29,7 +29,8 @@ const { createCustomerRefund } = await import("../../src/modules/settlement/part
 const journals = await import("../../src/modules/accounting/services/manual-journal-service");
 const { saveOpeningBalances } = await import("../../src/modules/accounting/services/opening-balances-service");
 const { postFxRevaluation, voidFxRevaluation, getFxRevaluationRateDefaults } = await import("../../src/modules/accounting/services/fx-revaluation-service");
-const { supersedePosting } = await import("../../src/modules/accounting/services/posting-amendment-service");
+const { keepVersion } = await import("../../src/modules/history/history-service");
+const { takeBackPosting } = await import("../../src/modules/accounting/services/posting-amendment-service");
 const { postTransaction } = await import("../../src/modules/accounting/services/posting-service");
 const { getProfitAndLoss } = await import("../../src/modules/reports/report-service");
 const { getSalesByItem, getTradeByParty } = await import("../../src/modules/reports/trade-report-service");
@@ -56,6 +57,7 @@ const [alpha, beta, gamma] = [customer("Alpha"), customer("Beta"), customer("Gam
 const [steel, paint] = [supplier("Steel Co"), supplier("Paint Co")];
 const project = createProject(b, u, { code: "", name: "Tower", customerId: alpha, status: "active" } as never);
 const pump = idOf(saveInventoryItem(b, u, {
+  trackStock: true,
   sku: "PUMP", name: "Pump", unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: SALES, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));
@@ -72,7 +74,7 @@ const billLines = (lines: Line[]) => lines.map(({ accountId, ...line }) => ({ de
 const sale = (customerId: string, date: string, lines: Line[], extra: object = {}, intent: "draft" | "post" = "post") =>
   invoices.createInvoice(b, u, { customerId, invoiceDate: date, dueDate: date, currencyCode: "AED", lines: saleLines(lines), ...extra } as never, intent);
 const credit = (customerId: string, sourceInvoiceId: string, date: string, lines: Line[], extra: object = {}) =>
-  creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId, date, reason: "Returned", lines: saleLines(lines), ...extra } as never, "post");
+  creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId, date, reason: "Returned", lines: saleLines(lines), ...extra } as never, "post");
 let billNumber = 0;
 const bill = (supplierId: string, date: string, lines: Line[], extra: object = {}, intent: "draft" | "post" = "post") =>
   idOf(bills.savePurchaseInvoice(b, u, { supplierId, supplierInvoiceNumber: `SUP-${++billNumber}`, invoiceDate: date, dueDate: date, currencyCode: "AED", lines: billLines(lines), ...extra } as never, intent));
@@ -175,23 +177,21 @@ test("foreign currency, with none and three decimals, is what was posted", () =>
   tradeTies();
 });
 
-test("an edited invoice counts once, for its new customer, date and lines; a void counts where the ledger has it", () => {
+test("an edited invoice counts once, for its new customer, date and lines; a void one not at all", () => {
   const edited = sale(beta, "2025-03-05", [{ unitPrice: "500" }]);
   invoices.updateInvoice(b, u, edited, { customerId: gamma, invoiceDate: "2025-04-02", dueDate: "2025-04-02", currencyCode: "AED", lines: saleLines([{ description: "Changed", unitPrice: "700" }]) } as never, "post");
-  assert.ok(pluck<number>("SELECT COUNT(*) FROM journal_entries WHERE source_type = 'sales_invoice_superseded'") > 0);
+  assert.equal(pluck<number>("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?", edited), 1);
   assert.equal(party("sales", "Beta", month(3)), undefined);
   assert.equal(party("sales", "Gamma", month(4))!.netMinor, 70_000);
 
   const voided = sale(beta, "2025-04-03", [{ unitPrice: "80" }]);
   const sameDay = sale(beta, today, [{ unitPrice: "90" }]);
   for (const id of [voided, sameDay]) invoices.voidInvoice(b, u, id);
-  assert.deepEqual([party("sales", "Beta", month(4))!.invoices, party("sales", "Beta", month(4))!.netMinor], [1, 8_000]);
-  const later = party("sales", "Beta", { dateFrom: today })!;
-  assert.deepEqual([later.invoices, later.netMinor, later.vatMinor], [0, -8_000, -400], "taken off on the day of the void; the same-day pair is nothing");
+  assert.equal(party("sales", "Beta", month(4)), undefined, "it leaves the month it was in");
+  assert.equal(party("sales", "Beta", { dateFrom: today }), undefined);
   const all = getReportDrilldown(b, u, { kind: "sales", partyId: beta });
-  assert.equal(all.totalNetMinor, party("sales", "Beta", {})!.totalMinor);
-  assert.deepEqual(all.rows.filter((row) => row.sourceType === "sales_invoice_void").length, 2);
-  assert.ok(all.rows.every((row) => row.sourceHref?.includes("/sales/invoices/")));
+  assert.equal(all.totalNetMinor, party("sales", "Beta", {})?.totalMinor ?? 0);
+  assert.ok(all.rows.every((row) => row.href?.includes("/sales/invoices/")));
   tradeTies();
 });
 
@@ -235,8 +235,7 @@ test("purchases by supplier: reverse charge, VAT that can't be claimed, stock, d
   assert.deepEqual([row("Stock and other balance sheet accounts"), row("VAT that can't be claimed")], [-2_000, 1_500]);
   bills.voidPurchaseInvoice(b, u, bill(paint, "2025-03-06", [{ unitPrice: "40" }]));
   bill(paint, "2025-03-07", [{ unitPrice: "9999" }], {}, "draft");
-  assert.equal(party("purchases", "Paint Co", month(3))!.netMinor, 4_000);
-  assert.equal(party("purchases", "Paint Co", { dateFrom: today })!.netMinor, -4_000);
+  assert.equal(party("purchases", "Paint Co", month(3)), undefined, "a void bill is on no day");
   tradeTies();
 });
 
@@ -269,7 +268,8 @@ test("the cash flow ties to the bank ledger after every kind of entry", () => {
   });
   step("a receipt edited to less", { "operating: Received from customers": -70_000 }, () => sqlite.transaction(() => {
     const lines = sqlite.prepare("SELECT account_id, customer_id FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE je.source_type = 'receipt' AND je.source_id = ? AND account_id IN (?, 'acct-ar-1100') ORDER BY debit_minor DESC").all(receipt, ledgerOf(usd)) as { account_id: string; customer_id: string | null }[];
-    supersedePosting(sqlite, { sourceType: "receipt" as never, documentId: receipt, documentLabel: "Receipt", documentNumber: "R", taxDate: day });
+    keepVersion(sqlite, { type: "receipt", id: receipt, action: "edited" });
+    takeBackPosting(sqlite, { sourceType: "receipt", documentId: receipt, documentLabel: "Receipt", documentNumber: "R" });
     postTransaction(sqlite, { sourceType: "receipt", sourceId: receipt, date: day, description: "Receipt, edited", lines: [
       { accountId: lines[0].account_id, description: "Bank", debitMinor: 300_000, currencyAmountMinor: 81_081 }, { accountId: lines[1].account_id, description: "Receivable", creditMinor: 300_000, customerId: lines[1].customer_id },
     ] });
@@ -280,7 +280,7 @@ test("the cash flow ties to the bank ledger after every kind of entry", () => {
   const fromCustomersToday = () => flow({ dateFrom: today })["operating: Received from customers"] ?? 0;
   const beforeVoid = fromCustomersToday();
   step("a receipt voided", {}, () => voidReceipt(b, u, idOf(createReceipt(b, u, { currencyCode: "AED", customerId: beta, date: "2025-05-20", bankAccountId: main, amount: "55" } as never))));
-  assert.equal(fromCustomersToday() - beforeVoid, -5_500, "taken off on the day of the void");
+  assert.equal(fromCustomersToday(), beforeVoid, "it leaves its own day; today is not touched");
 
   const owed = bill(steel, "2025-06-03", [{ unitPrice: "100" }]);
   step("a payment", { "operating: Paid to suppliers": -10_500 }, () => createSupplierPayment(b, u, { currencyCode: "AED", supplierId: steel, date: day, bankAccountId: main, amount: "105", allocations: [{ invoiceId: owed, amount: "105" }] } as never));
@@ -295,14 +295,14 @@ test("the cash flow ties to the bank ledger after every kind of entry", () => {
 
   const bankLine = (accountId: string, amount: string, taxCodeId = "tax-out-of-scope") => ({ accountId, taxCodeId, description: "Line", amount });
   let spent = "";
-  step("a bank payment with several lines and VAT", { "operating: Operating Expenses": -20_000, "operating: General Purchases / Expenses": -5_000, "operating: VAT": -1_000, "investing: Fixed Assets": -300_000 }, () => {
+  step("a bank payment with several lines and VAT", { "operating: General expenses": -20_000, "operating: Purchases": -5_000, "operating: VAT": -1_000, "investing: Fixed Assets": -300_000 }, () => {
     spent = idOf(bankTransactions.saveBankTransaction(b, u, { bankAccountId: aed, date: day, type: "money_out", description: "Costs", lines: [bankLine("acct-operating-expenses-6000", "210", VAT), bankLine(EXPENSE, "50"), bankLine("acct-fixed-assets-1500", "3000")] } as never, "post"));
   });
   step("a bank payment that is a draft", {}, () => bankTransactions.saveBankTransaction(b, u, { bankAccountId: aed, date: day, type: "money_out", description: "Draft", lines: [bankLine(EXPENSE, "1")] } as never, "draft"));
-  step("a bank payment voided today", {}, () => bankTransactions.voidBankTransaction(b, u, spent));
+  step("a bank payment voided: it is out of its own month", { "operating: General expenses": 20_000, "operating: Purchases": 5_000, "operating: VAT": 1_000, "investing: Fixed Assets": 300_000 }, () => bankTransactions.voidBankTransaction(b, u, spent));
 
   const loan = idOf(createAccount(b, u, { name: "Bank loan", groupId: "grp-current-liabilities", isActive: true } as never) as never ?? pluck("SELECT id FROM accounts WHERE name = 'Bank loan'"));
-  step("a loan and the owner's money", { "financing: Bank loan": 1_000_000, "financing: Owner's Equity / Retained Earnings": 250_000, "operating: Sales": 1_000, "operating: VAT": 50 }, () =>
+  step("a loan and the owner's money", { "financing: Bank loan": 1_000_000, "financing: Owner's money": 250_000, "operating: Sales": 1_000, "operating: VAT": 50 }, () =>
     bankTransactions.saveBankTransaction(b, u, { bankAccountId: aed, date: day, type: "money_in", description: "Funding", lines: [bankLine(loan, "10000"), bankLine("acct-equity-3000", "2500"), bankLine(SALES, "10.50", VAT)] } as never, "post"));
 
   step("a transfer between own accounts", {}, () => transfers.createBankTransfer(b, u, { fromBankAccountId: aed, toBankAccountId: pluck<string>("SELECT id FROM bank_accounts WHERE currency_code = 'AED' AND id <> ? LIMIT 1", aed), date: day, amount: "40" } as never));
@@ -319,7 +319,7 @@ test("the cash flow ties to the bank ledger after every kind of entry", () => {
   });
 
   // Journal entries made here can't use bank or cash accounts; imported ones can.
-  step("an imported journal entry over bank, cash and an account", { "operating: Operating Expenses": -1_500 }, () => {
+  step("an imported journal entry over bank, cash and an account", { "operating: General expenses": -1_500 }, () => {
     const cash = pluck<string>("SELECT id FROM accounts WHERE subtype = 'cash' LIMIT 1");
     postTransaction(sqlite, { sourceType: "general", sourceId: "imported-1", date: day, description: "Imported", lines: [
       { accountId: "acct-operating-expenses-6000", description: "Fuel", debitMinor: 1_500 }, { accountId: cash, description: "Cash", debitMinor: 500 }, { accountId: main, description: "Bank", creditMinor: 2_000 },

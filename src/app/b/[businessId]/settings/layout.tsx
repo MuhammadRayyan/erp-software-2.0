@@ -1,6 +1,6 @@
-import { redirect } from "next/navigation";
 import { requireUser } from "@/core/auth/session";
 import { getBusinessAccess } from "@/core/permissions/permissions";
+import { withoutAccess } from "@/core/permissions/require-module";
 
 export default async function SettingsLayout({
   children,
@@ -12,9 +12,7 @@ export default async function SettingsLayout({
   const { businessId } = await params;
   const user = await requireUser();
   const access = getBusinessAccess(businessId, user.id);
-  if (!access) {
-    redirect("/businesses");
-  }
+  if (!access) withoutAccess(businessId, user.id);
 
   return <>{children}</>;
 }

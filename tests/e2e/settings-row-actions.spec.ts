@@ -14,12 +14,12 @@ test.describe("Settings row actions", () => {
   test("payment terms: Edit and Delete on the row, Make default in the menu", async ({ page }) => {
     const businessId = demoBusinessId();
     const name = `Row actions term ${stamp()}`;
-    await page.goto(`/b/${businessId}/settings/form-defaults?tab=payment-terms`);
+    await page.goto(`/b/${businessId}/settings/payment-terms`);
     await page.getByRole("button", { name: "Add payment term", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.locator("#termName").fill(name);
     await dialog.locator("#daysCount").fill("0");
-    await dialog.getByRole("button", { name: "Add payment term", exact: true }).click();
+    await dialog.getByRole("button", { name: /^(Save|Add payment term)$/ }).click();
 
     const row = page.locator(`[data-settings-row="${name}"]`);
     await expect(row).toContainText("0 days from invoice date");
@@ -62,9 +62,9 @@ test.describe("Settings row actions", () => {
     await expect(standard.getByRole("link", { name: "Edit Standard", exact: true })).toHaveCount(0);
     await expect(standard.getByRole("button", { name: "Delete Standard", exact: true })).toHaveCount(0);
     await standard.getByRole("button", { name: "Actions for Standard", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: "Clone", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Duplicate", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Rename", exact: true })).toHaveCount(0);
-    await page.getByRole("menuitem", { name: "Clone", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Duplicate", exact: true }).click();
     await page.locator("#template-name").fill(name);
     await page.getByRole("button", { name: "Create and edit" }).click();
 

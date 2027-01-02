@@ -48,7 +48,10 @@ test("working: gratuity to today beside what the accounts hold; a payslip draws 
   const last = addDaysIso(`${today.slice(0, 7)}-01`, -1);
   assert.deepEqual([row(ann).status, row(ann).gratuityMinor, row(ann).setAsideMinor, row(ann).code], ["working", gratuity("2020-01-01", today), gratuity("2020-01-01", last), "E-1"]);
   assert.deepEqual([row(leaving).status, row(leaving).servedUntil], ["working", today], "not gone before the day");
-  assert.deepEqual([row(starter).status, row(starter).gratuityMinor, row(starter).servedUntil], ["working", null, null]);
+  assert.equal(row(starter), undefined, "not in the list before the first day");
+  assert.equal(getSettlement(b, u, starter)!.status, "starting");
+  assert.equal(getSettlement(b, u, starter)!.pay, null);
+  assert.ok(row(employee("First day today", { joiningDate: today })), "from the first day on");
   assert.equal(getSettlement(b, u, leaving)!.lastDay, addDaysIso(today, 40));
   assert.equal(getSettlement(b, u, ann)!.lastDay, today);
   assert.equal(getSettlement(b, u, "nobody"), null);
@@ -79,6 +82,8 @@ test("a final payslip dated ahead settles at once; gratuity paid while employed 
   const day = addDaysIso(today, 5);
   const ahead = employee("Ahead", { leavingDate: day });
   payslip(ahead, day, GRATUITY, 3_000_000);
+  assert.deepEqual([row(ahead).status, row(ahead).gratuityMinor], ["working", 0], "the last month is not paid yet");
+  payslip(ahead, day, BASIC, 100_000);
   assert.deepEqual([row(ahead).status, row(ahead).gratuityMinor], ["settled", 0]);
   const early = employee("Early", { leavingDate: "2026-03-15" });
   payslip(early, "2024-01-31", GRATUITY, 700_000);
@@ -86,7 +91,7 @@ test("a final payslip dated ahead settles at once; gratuity paid while employed 
   assert.deepEqual(getSettlement(b, u, early)!.gratuityPaid, { amount: 700_000, settled: false });
 });
 
-test("nothing owed: settled by the last month's payslip, or by making them inactive", () => {
+test("nothing owed: settled by the last month's payslip, switched off or not", () => {
   const { employee, payslip, row } = books("Nothing owed LLC");
   const national = employee("National", { gratuityEligible: false });
   assert.deepEqual([row(national).status, row(national).gratuityMinor], ["working", null]);
@@ -97,7 +102,13 @@ test("nothing owed: settled by the last month's payslip, or by making them inact
   assert.equal(row(short).status, "left", "the month before is not the last one");
   for (const id of [goneNational, short]) payslip(id, "2026-03-31", BASIC, 483_871);
   assert.deepEqual([row(goneNational).status, row(short).status], ["settled", "settled"]);
-  assert.equal(row(employee("Old", { joiningDate: "2025-10-01", leavingDate: "2026-03-15", isActive: false })).status, "settled");
+  // The leaving date decides: switched off, the last month is still to be paid.
+  const off = employee("Off", { joiningDate: "2025-10-01", leavingDate: "2026-03-15", isActive: false });
+  assert.equal(row(off).status, "left");
+  payslip(off, "2026-03-31", BASIC, 483_871);
+  assert.equal(row(off).status, "settled");
+  // Without a salary nothing is due.
+  assert.equal(row(employee("Unpaid", { gratuityEligible: false, leavingDate: "2026-03-15" }, 0)).status, "settled");
 });
 
 test("what is missing leaves a dash, never a wrong amount", () => {

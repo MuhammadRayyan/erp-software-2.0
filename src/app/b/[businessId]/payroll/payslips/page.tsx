@@ -1,4 +1,4 @@
-import { Plus, ReceiptText } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { LiveRefresh } from "@/components/live-refresh";
 import { Button } from "@/components/ui/button";
@@ -16,8 +16,7 @@ import { isPeriod } from "@/modules/payroll/payroll-periods";
 import { hasGratuitySetAside } from "@/modules/payroll/services/gratuity-accrual-service";
 import { listPayrollBankAccounts } from "@/modules/payroll/services/payroll-accounts";
 import { getPayrollMonth, workingPeriod } from "@/modules/payroll/services/payroll-month-service";
-import { approvalLimit } from "@/modules/approvals/approval-policy";
-import { lastPaidFrom } from "@/modules/payroll/services/salary-payment-service";
+import { usualAccounts } from "@/modules/payroll/services/salary-payment-service";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
@@ -43,7 +42,7 @@ export default async function PayslipsPage({ params, searchParams }: {
         <PayslipsHeader businessId={businessId}>{add}</PayslipsHeader>
         {list.unfilteredTotal
           ? <PayslipTable businessId={businessId} currency={access.business.currency} list={list} serverSnapshot={snapshots["payroll-payslips"]} />
-          : <EmptyState icon={<ReceiptText className="mx-auto mb-3 size-7 text-muted-foreground" />} title="No payslips yet" action={add} />}
+          : <EmptyState page="/payroll/payslips" title="No payslips yet" action={add} />}
       </div>
     );
   }
@@ -53,14 +52,14 @@ export default async function PayslipsPage({ params, searchParams }: {
   const period = typeof month === "string" && isPeriod(month) ? month : workingPeriod(businessId, user.id, today);
   const data = getPayrollMonth(businessId, user.id, period);
   const currency = getBaseCurrency(sqlite);
+  const accounts = listPayrollBankAccounts(sqlite);
   return (
     <div className="page-container">
       <LiveRefresh />
       {/* What is ticked and open belongs to one month. */}
       <PayslipMonth
         key={period} businessId={businessId} month={data} currency={currency.code} minorUnit={currency.minor_unit} today={today}
-        bankAccounts={listPayrollBankAccounts(sqlite).map((account) => ({ value: account.id, label: account.name }))} lastPaidFrom={lastPaidFrom(sqlite)}
-        approvalLimit={approvalLimit(businessId, user.id, "supplier_payment")}
+        bankAccounts={accounts.map((account) => ({ value: account.id, label: account.name, isCash: account.isCash }))} usualAccounts={usualAccounts(sqlite, accounts)}
         setsGratuityAside={hasGratuitySetAside(sqlite)} serverSnapshot={snapshots["payroll-month"]}
       />
     </div>

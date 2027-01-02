@@ -1,13 +1,19 @@
 import "server-only";
 
+import { shownNumberSql } from "@/lib/document-name";
+import { supplierPaperNameSql } from "@/modules/documents/record-names";
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
 import type { NoteDocumentRow } from "@/components/documents/note-document-table";
 import type { TradeDocumentRow } from "@/components/documents/trade-document-table";
 import { sanitizePageSize, type DocumentListQuery } from "@/lib/list-query-params";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
+import { manualJournalWordsSql } from "@/modules/accounting/services/journal-words-sql";
+import { isPayrollSource, PAYROLL_DAY, payrollSourceSql } from "@/modules/accounting/services/payroll-privacy";
 import type { JournalEntryRow } from "@/modules/accounting/components/journal-table";
 import type { PermissionScope } from "@/core/permissions/module-access";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
-import { listOrderInvoicing, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide } from "@/modules/documents/engine/order-invoicing";
+import { quoteStatusSql } from "@/modules/documents/quote-status";
+import { convertibleQuotes, listOrderInvoicing, PURCHASE_ORDER_SIDE, SALES_ORDER_SIDE, type OrderSide } from "@/modules/documents/engine/order-invoicing";
 import { INVOICING_STATUSES } from "@/modules/documents/engine/order-invoicing-math";
 import { canBeInvoiced } from "@/modules/documents/engine/invoice-deliveries";
 import { PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
@@ -53,15 +59,22 @@ type TradeList = {
   /** Counted beside the total ("Accepted", "Active orders"). */
   counted?: readonly string[];
   orders?: OrderSide;
-  proforma?: { order: "sales_order" | "purchase_order"; invoice: "sales_invoice" | "purchase_invoice"; invoiceNumber: string };
+  /** Quotes: "expired" is worked out from the date, and what can still be ordered or invoiced. */
+  quotes?: OrderSide;
+  proforma?: { order: "sales_order" | "purchase_order"; invoice: "sales_invoice" | "purchase_invoice"; /** Its name in SQL, with the table as `i`. */ invoiceName: string };
+  /** The supplier numbers it (`reference`): called by his number, ours stands where the reference is. */
+  theirs?: boolean;
   entity: CustomFieldEntityType;
 };
 
 const inList = (column: string, values: readonly string[]) => `${column} IN (${values.map((value) => `'${value}'`).join(", ")})`;
 
 /** Quotes, orders and pro formas. */
-function tradeList({ scope, table, lines, parent, noun, party, date, expected, status, statusColumn, notTotalled, counted, orders, proforma, entity }: TradeList): DocumentListSource<TradeDocumentRow> {
+function tradeList({ scope, table, lines, parent, noun, party, date, expected, status, statusColumn, notTotalled, counted, orders, quotes, proforma, theirs, entity }: TradeList): DocumentListSource<TradeDocumentRow> {
+  const ours = `${noun}_number`;
   const statusSql = `d.${status}`;
+  /** The word on the badge, which the filter and the sorting go by. */
+  const shownStatus = quotes ? quoteStatusSql(statusSql, `d.${expected}`) : statusSql;
   const invoicing = orders && {
     shown: inList(statusSql, [orders.open, orders.done]),
     status: "COALESCE(inv.status, 'not_invoiced')",
@@ -69,18 +82,20 @@ function tradeList({ scope, table, lines, parent, noun, party, date, expected, s
   };
   const columns: Record<string, string> = {
     id: "d.id",
-    number: `d.${noun}_number`,
-    ...(proforma ? {} : { revisionNumber: "d.revision_number" }),
+    number: theirs ? supplierPaperNameSql("d", ours) : `d.${ours}`,
+    partyId: "p.id",
     partyName: "p.name",
     date: `d.${date}`,
     expectedDate: `d.${expected}`,
+    reference: theirs ? `d.${ours}` : "d.reference",
     totalMinor: "d.total_minor",
     currencyCode: "d.currency_code",
     currencyMinorUnit: "cur.minor_unit",
     status: statusSql,
+    ...(quotes ? { shownStatus } : {}),
     ...(invoicing ? { invoicingStatus: invoicing.status, invoicedMinor: invoicing.minor } : {}),
     ...(proforma
-      ? { asked: "d.request_total_minor", orderId: `d.${proforma.order}_id`, orderNumber: "o.order_number", invoiceId: `d.${proforma.invoice}_id`, invoiceNumber: `i.${proforma.invoiceNumber}` }
+      ? { asked: "d.request_total_minor", orderId: `d.${proforma.order}_id`, orderNumber: "o.order_number", invoiceId: `d.${proforma.invoice}_id`, invoiceNumber: proforma.invoiceName }
       : {}),
   };
   return {
@@ -102,9 +117,16 @@ function tradeList({ scope, table, lines, parent, noun, party, date, expected, s
     toRow: proforma
       ? ({ asked, orderId, orderNumber, invoiceId, invoiceNumber, ...row }) => ({ ...row, extra: { asked, orderId, orderNumber, invoiceId, invoiceNumber } }) as unknown as TradeDocumentRow
       : undefined,
-    search: [columns.number, "p.name"],
+    complete: quotes && ((sqlite, rows) => {
+      const { convertible, ordered } = convertibleQuotes(sqlite, quotes, rows as { id: string; status: string }[]);
+      return rows.map((row) => ({ ...row, convertible: convertible.has(row.id as string), ordered: ordered.has(row.id as string) }));
+    }),
+    // What the customer or supplier reads out: their number, the subject, the draft it once was.
+    search: [`d.${ours}`, "p.name", "d.reference", "d.subject", "d.draft_number"],
+    searchAmounts: ["d.total_minor", ...(proforma ? ["d.request_total_minor"] : [])],
+    versions: proforma ? undefined : `d.${ours}`,
     filters: {
-      status: `${statusSql} = ?`,
+      status: `${shownStatus} = ?`,
       [party.filter]: `d.${party.column} = ?`,
       projectId: projectFilter(lines, parent),
       from: `d.${date} >= ?`,
@@ -118,8 +140,9 @@ function tradeList({ scope, table, lines, parent, noun, party, date, expected, s
       [`${party.filter === "customerId" ? "customer" : "supplier"}_name`]: name("p.name"),
       date: columns.date,
       expected_date: columns.expectedDate,
+      reference: text(columns.reference),
       total_minor: columns.totalMinor,
-      [statusColumn]: statusSql,
+      [statusColumn]: shownStatus,
       ...(invoicing ? { invoiced_minor: invoicing.minor, invoicing_status: invoicing.status } : {}),
       ...(proforma ? { asked: columns.asked, order: text(columns.orderNumber), invoice: text(columns.invoiceNumber) } : {}),
     },
@@ -159,6 +182,7 @@ function noteList({ scope, table, lines, parent, noun, party, date, ids, invoice
     columns: {
       id: "d.id",
       number: `d.${noun}_number`,
+      partyId: "p.id",
       partyName: "p.name",
       date: `d.${date}`,
       reference: "d.reference",
@@ -169,7 +193,8 @@ function noteList({ scope, table, lines, parent, noun, party, date, ids, invoice
       ...(invoice ? { invoiceId: "i.id", invoiceNumber: "i.invoice_number", projects: `(SELECT json_group_array(json_object('id', id, 'name', name)) FROM ${projects})` } : {}),
     },
     toRow: invoice ? (row) => ({ ...row, projects: JSON.parse(String(row.projects)) }) as unknown as NoteDocumentRow : undefined,
-    search: [`d.${noun}_number`, "p.name", ...(invoice ? ["i.invoice_number", `(SELECT GROUP_CONCAT(name, ' ') FROM ${projects})`] : [])],
+    searchAmounts: ["d.total_minor"],
+    search: [`d.${noun}_number`, "p.name", "d.reference", "d.draft_number", ...(invoice ? [] : ["(SELECT CONCAT_WS(' ', pi.supplier_invoice_number, pi.internal_number) FROM purchase_invoices pi WHERE pi.id = d.purchase_invoice_id)"]), ...(invoice ? ["i.invoice_number", `(SELECT GROUP_CONCAT(name, ' ') FROM ${projects})`] : [])],
     filters: {
       status: "d.document_status = ?",
       [party.filter]: invoice ? "p.name = ?" : `d.${party.column} = ?`,
@@ -197,19 +222,20 @@ function noteList({ scope, table, lines, parent, noun, party, date, ids, invoice
 type StockList = {
   scope: "delivery-notes" | "goods-receipts";
   table: string;
-  lines: string;
-  parent: string;
   numberColumn: string;
   party: Party;
   side: "sales" | "purchase";
-  invoiceNumber: string;
+  /** The name of its invoice in SQL, with the table as `i`. */
+  invoiceName: string;
+  /** The supplier numbers it, as on `TradeList`. */
+  theirs?: boolean;
   entity: CustomFieldEntityType;
 };
 
 /** Delivery notes and goods receipts. */
-function stockList({ scope, table, lines, parent, numberColumn, party, side, invoiceNumber, entity }: StockList): DocumentListSource<StockDocumentRow> {
-  const linked = `CONCAT_WS(', ', q.quote_number, o.order_number, i.${invoiceNumber})`;
-  const quantity = `COALESCE((SELECT SUM(l.quantity_micros) FROM ${lines} l WHERE l.${parent} = d.id), 0)`;
+function stockList({ scope, table, numberColumn, party, side, invoiceName, theirs, entity }: StockList): DocumentListSource<StockDocumentRow> {
+  const linked = `CONCAT_WS(', ', ${theirs ? supplierPaperNameSql("q", "quote_number") : "q.quote_number"}, o.order_number, ${invoiceName})`;
+  const number = theirs ? supplierPaperNameSql("d", numberColumn) : `d.${numberColumn}`;
   return {
     scope,
     table,
@@ -218,16 +244,16 @@ function stockList({ scope, table, lines, parent, numberColumn, party, side, inv
       LEFT JOIN ${side}_orders o ON o.id = d.${side}_order_id
       LEFT JOIN ${side}_invoices i ON i.id = d.${side}_invoice_id
       LEFT JOIN inventory_locations l ON l.id = d.location_id AND ${USES_LOCATIONS_SQL}`,
-    columns: { id: "d.id", number: `d.${numberColumn}`, partyName: "p.name", date: "d.date", linkedTo: linked, locationCode: "l.code", quantityMicros: quantity, status: "d.document_status", canBeInvoiced: canBeInvoiced(side === "sales" ? SALES_FULFILMENT : PURCHASE_FULFILMENT, "d") },
-    search: [`d.${numberColumn}`, "p.name", linked, "l.code"],
+    columns: { id: "d.id", number, partyId: "p.id", partyName: "p.name", date: "d.date", linkedTo: linked, locationCode: "l.code", reference: theirs ? `d.${numberColumn}` : "d.reference", status: "d.document_status", canBeInvoiced: canBeInvoiced(side === "sales" ? SALES_FULFILMENT : PURCHASE_FULFILMENT, "d") },
+    search: [`d.${numberColumn}`, "p.name", linked, "l.code", "d.reference", "d.subject"],
     filters: { status: "d.document_status = ?", [party.filter]: "p.name = ?", from: "d.date >= ?", to: "d.date <= ?" },
     sort: {
-      [numberColumn]: `d.${numberColumn}`,
+      [numberColumn]: number,
       [`${party.filter === "customerId" ? "customer" : "supplier"}_name`]: name("p.name"),
       date: "d.date",
       linked_to: linked,
       location_code: text("l.code"),
-      quantity_micros: quantity,
+      reference: text(theirs ? `d.${numberColumn}` : "d.reference"),
       document_status: "d.document_status",
     },
     orderBy: "d.date DESC, d.created_at DESC, d.rowid DESC",
@@ -236,25 +262,33 @@ function stockList({ scope, table, lines, parent, numberColumn, party, side, inv
   };
 }
 
-/** Every posted entry, and the drafts of entries made by hand. */
-const JOURNAL_ENTRIES = `(
-  SELECT je.id, je.entry_number, je.date, je.source_type, je.description, COALESCE(mj.document_status, 'posted') AS status, mj.id AS manual_journal_id
+/**
+ * Every posted entry, and the drafts of entries made by hand. Whoever may not
+ * see what each person earns gets the payroll of a day as one entry.
+ */
+const journalEntries = (pay: boolean) => `(
+  SELECT je.id, je.entry_number, je.date, je.source_type, CASE WHEN mj.id IS NULL THEN je.description ELSE ${manualJournalWordsSql("mj")} END AS description, COALESCE(mj.document_status, 'posted') AS status, mj.id AS manual_journal_id
   FROM journal_entries je LEFT JOIN manual_journals mj ON je.source_type = 'manual_journal' AND mj.id = je.source_id
-  WHERE je.status = 'posted'
+  WHERE je.status = 'posted'${pay ? "" : ` AND NOT ${payrollSourceSql("je.source_type")}
+  UNION ALL
+  SELECT '${PAYROLL_DAY}-' || date, '', date, '${PAYROLL_DAY}', '', 'posted', NULL FROM journal_entries WHERE status = 'posted' AND ${payrollSourceSql("source_type")} GROUP BY date`}
   UNION ALL
   SELECT id, journal_number, date, 'manual_journal', COALESCE(narration, ''), 'draft', id FROM manual_journals WHERE document_status = 'draft'
 )`;
 const journalAmount = (side: "debit" | "credit") => `COALESCE(CASE WHEN d.status = 'draft'
   THEN (SELECT SUM(l.${side}_minor) FROM manual_journal_lines l WHERE l.manual_journal_id = d.id)
+  WHEN d.source_type = '${PAYROLL_DAY}' THEN (SELECT SUM(l.${side}_minor) FROM journal_entries e INNER JOIN journal_lines l ON l.journal_entry_id = e.id
+    WHERE e.date = d.date AND e.status = 'posted' AND ${payrollSourceSql("e.source_type")})
   ELSE (SELECT SUM(l.${side}_minor) FROM journal_lines l WHERE l.journal_entry_id = d.id) END, 0)`;
 
 const journalList: DocumentListSource<JournalEntryRow> = {
   scope: "accounting",
-  table: JOURNAL_ENTRIES,
+  table: (may) => journalEntries(may("payroll")),
   joins: "INNER JOIN source ON source.type = d.source_type",
   // The source's name is worked out in code, and searched and listed by it.
-  lookup: (sqlite) => {
-    const types = (sqlite.prepare("SELECT DISTINCT source_type AS type FROM journal_entries UNION SELECT 'manual_journal' FROM manual_journals").all() as { type: string }[]).map(({ type }) => [type, journalSourceLabel(type)]);
+  lookup: (sqlite, may) => {
+    const used = sqlite.prepare("SELECT DISTINCT source_type FROM journal_entries UNION SELECT 'manual_journal' FROM manual_journals").pluck().all() as string[];
+    const types = [...new Set(used.map((type) => (isPayrollSource(type) && !may("payroll") ? PAYROLL_DAY : type)))].map((type) => [type, journalSourceLabel(type)]);
     return { sql: "WITH source AS MATERIALIZED (SELECT CAST(value ->> 0 AS TEXT) AS type, value ->> 1 AS label FROM json_each(?))", params: [JSON.stringify(types)] };
   },
   columns: {
@@ -292,17 +326,17 @@ export type MoneyDocumentRow = {
   baseMinor: number;
   currencyCode: string;
   currencyMinorUnit: number;
-  status: "draft" | "pending_approval" | "posted" | "void";
+  status: "draft" | "posted" | "void";
 };
 
 const settlementArm = (kind: "customer" | "supplier", table: string, numberColumn: string) => `
   SELECT m.id, '${kind}' AS kind, m.${numberColumn} AS number, m.${kind}_id AS party_id, p.name AS party_name, m.description, m.date, m.bank_account_id AS ledger_id,
     m.reference, m.amount_minor, m.base_amount_minor, m.currency_code, m.document_status, m.created_at, m.rowid AS position
   FROM ${table} m INNER JOIN ${kind}s p ON p.id = m.${kind}_id`;
-const otherArm = (type: "money_in" | "money_out") => `
+const otherArm = (type: "money_in" | "money_out", onlyMadeBy?: string) => `
   SELECT m.id, 'other' AS kind, m.transaction_number AS number, NULL AS party_id, m.contact_name AS party_name, m.description, m.date, b.ledger_account_id AS ledger_id,
     m.reference, m.total_minor AS amount_minor, m.base_total_minor AS base_amount_minor, b.currency_code, m.document_status, m.created_at, m.rowid AS position
-  FROM bank_transactions m INNER JOIN bank_accounts b ON b.id = m.bank_account_id WHERE m.type = '${type}'`;
+  FROM bank_transactions m INNER JOIN bank_accounts b ON b.id = m.bank_account_id WHERE m.type = '${type}'${onlyMadeBy ? ` AND m.created_by = '${onlyMadeBy.replaceAll("'", "''")}'` : ""}`;
 
 /**
  * The Receipts and Payments lists: one line for every document that brought
@@ -318,19 +352,20 @@ function moneyList({ customer, supplier, other, entity, ids }: {
   /** Column ids from when each list held one kind, kept for saved columns and links. */
   ids: { number: string; party: string };
 }): DocumentListSource<MoneyDocumentRow> {
-  const party = "COALESCE(d.party_name, d.description, '')";
+  // Other money is called by what it was for (`otherMoneyName`).
+  const party = "COALESCE(CASE WHEN d.kind = 'other' THEN NULLIF(TRIM(d.description), '') END, d.party_name, '')";
   const account = "COALESCE(ba.name, a.name)";
   return {
     scope: "payments",
-    table: (may) => `(${[
+    table: (may, userId) => `(${[
       may("sales") && settlementArm("customer", ...customer),
       may("purchases") && settlementArm("supplier", ...supplier),
-      may("banking") && otherArm(other),
+      may("banking") ? otherArm(other) : other === "money_out" && may("purchases") && otherArm(other, userId),
     ].filter(Boolean).join(" UNION ALL ")})`,
     joins: `INNER JOIN accounts a ON a.id = d.ledger_id LEFT JOIN bank_accounts ba ON ba.ledger_account_id = d.ledger_id ${CURRENCY_JOIN}`,
     columns: {
       id: "d.id", kind: "d.kind", number: "d.number", partyId: "d.party_id", partyName: "d.party_name", description: "d.description", date: "d.date",
-      bankAccountId: "ba.id", bankAccountName: account, reference: "d.reference", amountMinor: "d.amount_minor", baseMinor: "d.base_amount_minor",
+      bankAccountId: "CASE WHEN ba.is_owner = 0 THEN ba.id END", bankAccountName: account, reference: "d.reference", amountMinor: "d.amount_minor", baseMinor: "d.base_amount_minor",
       currencyCode: "d.currency_code", currencyMinorUnit: "cur.minor_unit", status: "d.document_status",
     },
     search: ["d.number", "d.party_name", "d.description", account, "d.reference"],
@@ -351,13 +386,13 @@ function moneyList({ customer, supplier, other, entity, ids }: {
   };
 }
 
-const quote = { noun: "quote", date: "quote_date", expected: "expiry_date", status: "document_status", statusColumn: "documentStatus", notTotalled: ["cancelled", "superseded", "rejected"], counted: ["accepted"], parent: "quote_id" } as const;
-const order = { noun: "order", notTotalled: ["cancelled", "superseded"] } as const;
+const quote = { noun: "quote", date: "quote_date", expected: "expiry_date", status: "document_status", statusColumn: "documentStatus", notTotalled: ["draft", "cancelled", "superseded", "rejected"], counted: ["accepted"], parent: "quote_id" } as const;
+const order = { noun: "order", notTotalled: ["draft", "cancelled", "superseded"] } as const;
 const proforma = { noun: "proforma", date: "proforma_date", expected: "expiry_date", status: "document_status", statusColumn: "documentStatus", notTotalled: ["cancelled"], parent: "proforma_id" } as const;
 
 export const DOCUMENT_LISTS = {
-  "sales-quote": tradeList({ ...quote, scope: "sales", table: "sales_quotes", lines: "sales_quote_lines", party: CUSTOMER, entity: "sales_quote" }),
-  "purchase-quote": tradeList({ ...quote, scope: "purchases", table: "purchase_quotes", lines: "purchase_quote_lines", party: SUPPLIER, entity: "purchase_quote" }),
+  "sales-quote": tradeList({ ...quote, scope: "sales", table: "sales_quotes", lines: "sales_quote_lines", quotes: SALES_ORDER_SIDE, party: CUSTOMER, entity: "sales_quote" }),
+  "purchase-quote": tradeList({ ...quote, scope: "purchases", table: "purchase_quotes", lines: "purchase_quote_lines", theirs: true, quotes: PURCHASE_ORDER_SIDE, party: SUPPLIER, entity: "purchase_quote" }),
   "sales-order": tradeList({
     ...order, scope: "sales", table: "sales_orders", lines: "sales_order_lines", parent: "order_id", party: CUSTOMER, entity: "sales_order",
     date: "order_date", expected: "delivery_date", status: "document_status", statusColumn: "documentStatus", counted: ["active", "draft"], orders: SALES_ORDER_SIDE,
@@ -368,11 +403,12 @@ export const DOCUMENT_LISTS = {
   }),
   "sales-proforma": tradeList({
     ...proforma, scope: "sales", table: "sales_proformas", lines: "sales_proforma_lines", party: CUSTOMER, entity: "sales_proforma",
-    proforma: { order: "sales_order", invoice: "sales_invoice", invoiceNumber: "invoice_number" },
+    proforma: { order: "sales_order", invoice: "sales_invoice", invoiceName: shownNumberSql("i.invoice_number") },
   }),
   "purchase-proforma": tradeList({
     ...proforma, scope: "purchases", table: "purchase_proformas", lines: "purchase_proforma_lines", party: SUPPLIER, entity: "purchase_proforma",
-    proforma: { order: "purchase_order", invoice: "purchase_invoice", invoiceNumber: "internal_number" },
+    proforma: { order: "purchase_order", invoice: "purchase_invoice", invoiceName: purchaseDocumentNameSql("i") },
+    theirs: true,
   }),
   "sales-credit-note": noteList({
     scope: "sales", table: "sales_credit_notes", lines: "sales_credit_note_lines", parent: "credit_note_id", noun: "credit_note", party: CUSTOMER, date: "date",
@@ -383,12 +419,12 @@ export const DOCUMENT_LISTS = {
     ids: { total: "total", status: "status" }, entity: "debit_note",
   }),
   "delivery-note": stockList({
-    scope: "delivery-notes", table: "delivery_notes", lines: "delivery_note_lines", parent: "delivery_note_id", numberColumn: "delivery_number", party: CUSTOMER,
-    side: "sales", invoiceNumber: "invoice_number", entity: "delivery_note",
+    scope: "delivery-notes", table: "delivery_notes", numberColumn: "delivery_number", party: CUSTOMER,
+    side: "sales", invoiceName: shownNumberSql("i.invoice_number"), entity: "delivery_note",
   }),
   "goods-receipt": stockList({
-    scope: "goods-receipts", table: "goods_receipts", lines: "goods_receipt_lines", parent: "goods_receipt_id", numberColumn: "receipt_number", party: SUPPLIER,
-    side: "purchase", invoiceNumber: "internal_number", entity: "goods_receipt",
+    scope: "goods-receipts", table: "goods_receipts", numberColumn: "receipt_number", party: SUPPLIER,
+    side: "purchase", theirs: true, invoiceName: purchaseDocumentNameSql("i"), entity: "goods_receipt",
   }),
   receipts: moneyList({
     customer: ["receipts", "receipt_number"], supplier: ["supplier_refunds", "refund_number"], other: "money_in", entity: "receipt",

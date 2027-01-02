@@ -26,7 +26,7 @@ import { saveBankTransaction } from "@/modules/banking/bank-transaction-service"
 import { createBankTransfer } from "@/modules/banking/bank-transfer-service";
 import { importBankStatement } from "@/modules/banking/statement-service";
 import { updateTaxSettings } from "@/modules/tax/tax-settings-service";
-import { saveExchangeRate } from "@/modules/currency/exchange-rate";
+import { saveExchangeRate, setOtherCurrencies, showsOtherCurrencies } from "@/modules/currency/exchange-rate";
 import { memberships, users } from "./system-schema";
 import { getSystemDb } from "./system";
 
@@ -284,23 +284,27 @@ export async function seedDemoData() {
 
   // Phase 9 demo rates are deliberately labelled as static demo data. They are not live CBUAE rates.
   const fxDate = isoOffset(0);
-  saveExchangeRate(business.id, admin.id, {
-    currencyCode: "USD", rateDate: fxDate, rateToBase: "3.672500", source: "CBUAE",
-    sourceReference: "DEMO ONLY — manually labelled CBUAE rate; not live data",
-  });
-  saveExchangeRate(business.id, admin.id, {
-    currencyCode: "USD", rateDate: fxDate, rateToBase: "3.680000", source: "Manual",
-    sourceReference: "DEMO ONLY — settlement rate; not live data",
-  });
-  saveExchangeRate(business.id, admin.id, {
-    currencyCode: "EUR", rateDate: fxDate, rateToBase: "4.010000", source: "Manual",
-    sourceReference: "DEMO ONLY — illustrative manual rate",
-  });
+  // The demo has dollars from the start; whoever switches them off later keeps that.
+  if (!listCustomers(business.id, admin.id).some((customer) => customer.name === "Orion Export Services")) setOtherCurrencies(business.id, admin.id, true);
+  if (showsOtherCurrencies(business.id, admin.id)) {
+    saveExchangeRate(business.id, admin.id, {
+      currencyCode: "USD", rateDate: fxDate, rateToBase: "3.672500", source: "CBUAE",
+      sourceReference: "DEMO ONLY — manually labelled CBUAE rate; not live data",
+    });
+    saveExchangeRate(business.id, admin.id, {
+      currencyCode: "USD", rateDate: fxDate, rateToBase: "3.680000", source: "Manual",
+      sourceReference: "DEMO ONLY — settlement rate; not live data",
+    });
+    saveExchangeRate(business.id, admin.id, {
+      currencyCode: "EUR", rateDate: fxDate, rateToBase: "4.010000", source: "Manual",
+      sourceReference: "DEMO ONLY — illustrative manual rate",
+    });
+  }
 
   const foreignCustomerId = listCustomers(business.id, admin.id).find((customer) => customer.name === "Orion Export Services")?.id
-    ?? createCustomer(business.id, admin.id, { name: "Orion Export Services", email: "finance@orion.example", phone: "+15550100", countryCode: "US" });
+    ?? createCustomer(business.id, admin.id, { name: "Orion Export Services", email: "finance@orion.example", phone: "+15550100", countryCode: "US", defaultCurrencyCode: "USD" });
   const foreignSupplierId = listSuppliers(business.id, admin.id).find((supplier) => supplier.name === "Meridian Components Inc.")?.id
-    ?? createSupplier(business.id, admin.id, { name: "Meridian Components Inc.", email: "billing@meridian.example", phone: "+15550110", countryCode: "US", notes: "Phase 9 foreign-currency demo Supplier", isActive: true });
+    ?? createSupplier(business.id, admin.id, { name: "Meridian Components Inc.", email: "billing@meridian.example", phone: "+15550110", countryCode: "US", defaultCurrencyCode: "USD", notes: "Phase 9 foreign-currency demo Supplier", isActive: true });
   const foreignSalesReference = "DEMO-FX-USD-SALES";
   const foreignSalesInvoice = findInvoiceByReference(business.id, admin.id, foreignSalesReference);
   const foreignSalesInvoiceId = foreignSalesInvoice?.id ?? createInvoice(business.id, admin.id, {
@@ -354,10 +358,10 @@ export async function seedDemoData() {
   if (!paymentExists("DEMO-SUPPLIER-PAID")) createSupplierPayment(business.id, admin.id, { supplierId: gulfId, purchaseInvoiceId: paidPurchaseId, date: isoOffset(0), bankAccountId: settings.defaultBankAccountId, amount: "2000.00", reference: "DEMO-SUPPLIER-PAID", description: "Payment in full" });
 
   if (!listCreditNotes(business.id, admin.id).some((note) => note.reference === "DEMO-CREDIT")) {
-    saveCreditNote(business.id, admin.id, { customerId: emberlineId, sourceInvoiceId: partialInvoiceId, date: isoOffset(0), reference: "DEMO-CREDIT", reason: "Service allowance", lines: [{ description: "Service allowance", quantity: "1", unitPrice: "100.00", salesAccountId: settings.defaultSalesAccountId, taxCodeId: vatSales.id }] }, "post");
+    saveCreditNote(business.id, admin.id, { customerId: emberlineId, sourceInvoiceId: partialInvoiceId, date: isoOffset(0), reference: "DEMO-CREDIT", einvoiceReasonCode: "DL8.61.1.C", reason: "Service allowance", lines: [{ description: "Service allowance", quantity: "1", unitPrice: "100.00", salesAccountId: settings.defaultSalesAccountId, taxCodeId: vatSales.id }] }, "post");
   }
   if (!listCreditNotes(business.id, admin.id).some((note) => note.reference === "DEMO-PROJECT-CREDIT")) {
-    saveCreditNote(business.id, admin.id, { customerId: abcId, projectId: dubaiProjectId, sourceInvoiceId: projectInvoiceId, date: isoOffset(0), reference: "DEMO-PROJECT-CREDIT", reason: "Project milestone allowance", lines: [{ description: "Project milestone allowance", quantity: "1", unitPrice: "500.00", salesAccountId: settings.defaultSalesAccountId, taxCodeId: vatSales.id }] }, "post");
+    saveCreditNote(business.id, admin.id, { customerId: abcId, projectId: dubaiProjectId, sourceInvoiceId: projectInvoiceId, date: isoOffset(0), reference: "DEMO-PROJECT-CREDIT", einvoiceReasonCode: "DL8.61.1.C", reason: "Project milestone allowance", lines: [{ description: "Project milestone allowance", quantity: "1", unitPrice: "500.00", salesAccountId: settings.defaultSalesAccountId, taxCodeId: vatSales.id }] }, "post");
   }
   if (!listCreditNotes(business.id, admin.id).some((note) => note.reference === "DEMO-EINVOICE-CREDIT")) {
     saveCreditNote(business.id, admin.id, {
@@ -365,6 +369,7 @@ export async function seedDemoData() {
       sourceInvoiceId: eInvoiceDemoInvoiceId,
       date: isoOffset(0),
       reference: "DEMO-EINVOICE-CREDIT",
+      einvoiceReasonCode: "DL8.61.1.D",
       reason: "Returned service component",
       lines: [{ description: "Returned service component", quantity: "1", unitPrice: "100.00", salesAccountId: settings.defaultSalesAccountId, taxCodeId: vatSales.id }],
     }, "post");
@@ -377,7 +382,7 @@ export async function seedDemoData() {
       sku, name, description: "Compact Phase 4 demo inventory item", unitId: unitName,
       salesPrice, purchasePrice, salesAccountId: settings.defaultSalesAccountId,
       inventoryAssetAccountId: settings.defaultInventoryAssetAccountId,
-      costOfSalesAccountId: settings.defaultCostOfSalesAccountId, isActive: true,
+      costOfSalesAccountId: settings.defaultCostOfSalesAccountId, isActive: true, trackStock: true,
     });
   }
   const copperId = ensureInventoryItem("COPPER-CABLE", "Copper Cable", "m", "5.00", "3.00");

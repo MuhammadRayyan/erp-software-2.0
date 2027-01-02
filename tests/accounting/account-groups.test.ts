@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-account-groups-")),
@@ -38,6 +39,7 @@ const businessId = createBusiness(
   owner,
 ).id;
 const { sqlite } = getBusinessDb(businessId, owner);
+setOtherCurrencies(sqlite);
 
 const superAdmin = `root-${randomUUID().slice(0, 8)}`;
 {
@@ -86,7 +88,7 @@ test("groups: create, rename and delete only when empty; names unique within a s
   const vehicles = G.createAccountGroup(businessId, owner, { name: " Vehicles ", section: "asset" });
   assert.equal(G.getChartLayout(businessId, owner).groups.find((group) => group.id === vehicles)?.name, "Vehicles");
   assert.equal(groupIds("asset").at(-1), vehicles, "new groups go last in their section");
-  assert.throws(() => G.createAccountGroup(businessId, owner, { name: "vehicles", section: "asset" }), /Assets already has a group called "vehicles"/);
+  assert.throws(() => G.createAccountGroup(businessId, owner, { name: "vehicles", section: "asset" }), /Assets already has a group called "Vehicles"/);
   const expenseVehicles = G.createAccountGroup(businessId, owner, { name: "Vehicles", section: "expense" });
   assert.ok(expenseVehicles, "the same name is fine in another section");
   assert.throws(() => G.createAccountGroup(businessId, owner, { name: "  ", section: "asset" }), /Enter a group name/);
@@ -235,8 +237,8 @@ test("system accounts stay in their section and keep their subtype; bank ledgers
 test("deleting an account says what uses it", () => {
   const used = createAccount(businessId, owner, { name: "Used expense", groupId: "grp-operating-expenses" });
   postBill(used, "10.00");
-  assert.throws(() => deleteAccount(businessId, owner, used), /Cannot delete this account because it has transactions\./);
-  assert.throws(() => deleteAccount(businessId, owner, bankLedger), /a bank or cash account uses it as its ledger/);
+  assert.throws(() => deleteAccount(businessId, owner, used), /Used expense can't be deleted: it has transactions\. Make it inactive instead\./);
+  assert.throws(() => deleteAccount(businessId, owner, bankLedger), /under Accounts\. Delete it there\./);
   assert.throws(() => deleteAccount(businessId, owner, "acct-sales-4000"), /is built into the app, so it cannot be deleted/);
   const spare = createAccount(businessId, owner, { name: "Spare", groupId: "grp-sales" });
   deleteAccount(businessId, owner, spare);

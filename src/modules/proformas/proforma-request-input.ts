@@ -4,7 +4,7 @@ import {
   discountValueSchema,
   itemIdField,
   lineCustomFieldsSchema,
-  moneySchema,
+  unitPriceSchema,
   projectIdField,
   quantitySchema,
 } from "@/core/validation/document-schemas";
@@ -18,7 +18,7 @@ export const proformaLineSchema = z.object({
   quantity: quantitySchema,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
-  unitPrice: moneySchema,
+  unitPrice: unitPriceSchema,
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,
   customFields: lineCustomFieldsSchema,

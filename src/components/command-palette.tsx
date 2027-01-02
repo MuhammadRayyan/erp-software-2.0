@@ -10,6 +10,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import type { LucideIcon } from "lucide-react";
+import { hasWords } from "@/lib/has-words";
 
 export type CommandItem = {
   id?: string;
@@ -22,7 +23,7 @@ export type CommandItem = {
   onSelect: () => void;
 };
 
-const GROUP_ORDER = ["Create", "Navigation", "Settings"];
+const GROUP_ORDER = ["Create", "Navigation", "Reports", "Settings"];
 
 function getGroupName(item: CommandItem): string {
   return item.group ?? (item.hint === "Create" ? "Create" : "Navigation");
@@ -53,10 +54,7 @@ export function scoreCommandItem(item: CommandItem, rawQuery: string): number {
   const groupName = getGroupName(item).toLowerCase();
   const hint = (item.hint ?? "").toLowerCase();
   const extra = (item.keywords ?? "").toLowerCase();
-  const haystack = `${label} ${hint} ${groupName} ${extra}`;
-  if (!tokens.every((tok) => haystack.includes(tok))) {
-    return 0;
-  }
+  if (!hasWords(`${label} ${hint} ${groupName} ${extra}`, query)) return 0;
 
   const metaWords = `${hint} ${groupName} ${extra}`.split(/[\s/&_-]+/).filter(Boolean);
   if (metaWords.some((word) => word.startsWith(tokens[0]))) {
@@ -153,7 +151,7 @@ export function CommandPalette({
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Command palette"
+      title="Search"
       shouldFilter={false}
     >
       <CommandInput
@@ -186,7 +184,7 @@ export function CommandPalette({
                     </div>
                     {item.shortcut ? (
                       <CommandShortcut>{item.shortcut}</CommandShortcut>
-                    ) : item.hint ? (
+                    ) : item.hint && item.hint !== groupName ? (
                       <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
                         {item.hint}
                       </span>

@@ -4,6 +4,9 @@ import { getBusinessDb } from "@/core/db/business";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { sanitizeRichDoc, type RichDoc } from "./rich-text";
 import { richDocSchema } from "./sections";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { whatChanged } from "@/modules/activity-log/what-changed";
+import { richDocToPlainText } from "./rich-text";
 
 /** A terms & conditions section kept in Settings and offered on documents. */
 export type TermsSectionSetting = {
@@ -17,11 +20,14 @@ export type TermsSectionSetting = {
 
 type Row = { id: string; name: string; default_body: string | null; default_on: number; position: number; is_active: number };
 
+const yesNo = (value: boolean) => (value ? "yes" : "no");
+
 const toSetting = (row: Row): TermsSectionSetting => ({
   id: row.id,
   name: row.name,
   defaultBody: sanitizeRichDoc(row.default_body),
-  defaultOn: row.default_on === 1,
+  // Above 1: ticked for quotes, orders or invoices alone, while there was a tick for each.
+  defaultOn: row.default_on !== 0,
   position: row.position,
   isActive: row.is_active === 1,
 });
@@ -46,6 +52,15 @@ function assertUniqueName(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], na
   if (clash) throw new Error(`A section called "${name}" already exists.`);
 }
 
+function readSection(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], id: string) {
+  const row = sqlite.prepare("SELECT id, name, default_body, default_on, position, is_active FROM document_terms_sections WHERE id = ?").get(id) as Row | undefined;
+  return row ? toSetting(row) : null;
+}
+
+function logTerms(businessId: string, userId: string, sqlite: ReturnType<typeof getBusinessDb>["sqlite"], action: "created" | "updated" | "deleted", id: string, summary: string) {
+  recordActivity(businessId, { userId, action, entityType: "settings", entityId: id, summary, details: { area: "terms-and-conditions" }, sqlite });
+}
+
 export function createTermsSectionSetting(businessId: string, userId: string, input: TermsSectionSettingInput): string {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const data = termsSectionSettingInputSchema.parse(input);
@@ -57,6 +72,7 @@ export function createTermsSectionSetting(businessId: string, userId: string, in
   sqlite
     .prepare("INSERT INTO document_terms_sections (id, name, default_body, default_on, position, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)")
     .run(id, data.name, data.defaultBody ? JSON.stringify(data.defaultBody) : null, data.defaultOn ? 1 : 0, position, now, now);
+  logTerms(businessId, userId, sqlite, "created", id, `Added terms & conditions "${data.name}"`);
   return id;
 }
 
@@ -64,17 +80,25 @@ export function updateTermsSectionSetting(businessId: string, userId: string, id
   assertMutationPermission(businessId, userId, "settings", "edit");
   const data = termsSectionSettingInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
+  const before = readSection(sqlite, id);
+  if (!before) throw new Error("Section not found.");
   assertUniqueName(sqlite, data.name, id);
-  const result = sqlite
+  sqlite
     .prepare("UPDATE document_terms_sections SET name = ?, default_body = ?, default_on = ?, updated_at = ? WHERE id = ?")
     .run(data.name, data.defaultBody ? JSON.stringify(data.defaultBody) : null, data.defaultOn ? 1 : 0, new Date().toISOString(), id);
-  if (result.changes === 0) throw new Error("Section not found.");
+  logTerms(businessId, userId, sqlite, "updated", id, `Updated terms & conditions "${data.name}": ${whatChanged([
+    { label: "Name", from: before.name, to: data.name },
+    { label: "On new sales documents", from: yesNo(before.defaultOn), to: yesNo(data.defaultOn) },
+    { label: "Text", from: richDocToPlainText(before.defaultBody), to: richDocToPlainText(sanitizeRichDoc(data.defaultBody)) },
+  ]) || "nothing changed"}`);
 }
 
 export function setTermsSectionSettingActive(businessId: string, userId: string, id: string, isActive: boolean) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
   sqlite.prepare("UPDATE document_terms_sections SET is_active = ?, updated_at = ? WHERE id = ?").run(isActive ? 1 : 0, new Date().toISOString(), id);
+  const section = readSection(sqlite, id);
+  if (section) logTerms(businessId, userId, sqlite, "updated", id, `${isActive ? "Activated" : "Deactivated"} terms & conditions "${section.name}"`);
 }
 
 /** Moves a section one place up or down in the order quotes list them. */
@@ -88,13 +112,17 @@ export function moveTermsSectionSetting(businessId: string, userId: string, id: 
   [ids[index], ids[target]] = [ids[target], ids[index]];
   const update = sqlite.prepare("UPDATE document_terms_sections SET position = ? WHERE id = ?");
   sqlite.transaction(() => ids.forEach((rowId, position) => update.run(position + 1, rowId)))();
+  logTerms(businessId, userId, sqlite, "updated", id, `Moved terms & conditions "${readSection(sqlite, id)?.name}": place ${index + 1} → ${target + 1}`);
 }
 
 /** Sections are only deleted when unused names matter; documents keep their own copy of the text. */
 export function deleteTermsSectionSetting(businessId: string, userId: string, id: string) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
+  const section = readSection(sqlite, id);
+  if (!section) return;
   sqlite.prepare("DELETE FROM document_terms_sections WHERE id = ?").run(id);
+  logTerms(businessId, userId, sqlite, "deleted", id, `Deleted terms & conditions "${section.name}"`);
 }
 
 /** The active sections a document form offers as tick-chips, in Settings order. */

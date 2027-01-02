@@ -33,3 +33,11 @@ test("until today: the current periods end today, the earlier ones stay whole", 
     "Last year": "2025-01-01..2025-12-31",
   });
 });
+
+test("a financial year from April: 31 March is its last day, 1 April the first of the next", () => {
+  const years = (today: string) => Object.fromEntries(periodPresets(today, { startMonth: 4 }).filter(({ label }) => label.endsWith("year")).map(({ label, from, to }) => [label, `${from}..${to}`]));
+  assert.deepEqual(years("2026-03-31"), { "This year": "2025-04-01..2026-03-31", "Last year": "2024-04-01..2025-03-31" });
+  assert.deepEqual(years("2026-04-01"), { "This year": "2026-04-01..2027-03-31", "Last year": "2025-04-01..2026-03-31" });
+  // From March: the year before may end on 29 February.
+  assert.equal(periodPresets("2028-03-01", { startMonth: 3 }).at(-1)!.to, "2028-02-29");
+});

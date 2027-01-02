@@ -1,8 +1,9 @@
+import { payslipName } from "@/modules/documents/record-names";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DetailsSection, DetailsTable, DocumentDetails } from "@/components/documents/document-details";
-import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
-import { NoticeToast } from "@/components/notice-toast";
+import { AmendedBadge } from "@/components/documents/posting-history";
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import Link from "@/components/ui/link";
@@ -14,21 +15,16 @@ import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { PayrollViewActions } from "@/modules/payroll/components/payroll-view-actions";
-import { periodLabel } from "@/modules/payroll/payroll-periods";
 import { getPayslipWithLines } from "@/modules/payroll/services/payslip-service";
 
-export const metadata = { title: "Payslip" };
-
-export default async function PayslipPage({ params, searchParams }: {
+export default async function PayslipPage({ params }: {
   params: Promise<{ businessId: string; payslipId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, payslipId } = await params;
-  const query = await searchParams;
   const { user, access } = await requireModule(businessId, "payroll");
   const record = getPayslipWithLines(businessId, user.id, payslipId);
   if (!record) notFound();
-  const { payslip, employee, advances, payments, amendmentJournals } = record;
+  const { payslip, employee, advances, payments, edits, voidHold } = record;
   const bundle = getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "payslip", payslipId);
   const base = `/b/${businessId}/payroll`;
   const money = (minor: number) => formatMoney(minor, access.business.currency);
@@ -36,25 +32,23 @@ export default async function PayslipPage({ params, searchParams }: {
 
   return (
     <div className="page-container">
-      <NoticeToast message={query.notice} />
-      <Breadcrumbs businessId={businessId} items={[{ label: "Payslips", href: `${base}/payslips` }, { label: payslip.payslipNumber }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: "Payslips", href: `${base}/payslips` }, { label: payslipName(employee.name, payslip.period) }]} />
       <PageHeader
         stacked
         className="print:hidden!"
-        title={payslip.payslipNumber}
-        titleClassName="tabular"
-        badges={<><StatusBadge status={payslip.payStatus} /><AmendedBadge journals={amendmentJournals} /></>}
+        title={<><Link href={`${base}/employees/${employee.id}`} className="hover:text-primary hover:underline">{employee.name}</Link>{payslipName("", payslip.period)}</>}
+        badges={<><StatusBadge status={payslip.payStatus} /><AmendedBadge times={edits} /></>}
         meta={
           <>
-            <p className="mt-2 font-medium"><Link href={`${base}/employees/${employee.id}`} className="hover:text-primary hover:underline">{employee.name}</Link></p>
-            <p className="mt-1 text-sm text-muted-foreground">{periodLabel(payslip.period)}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{payslip.lastDay && "Final payslip · "}<span className="tabular">{payslip.payslipNumber}</span></p>
             <p className="money mt-3 text-xl font-semibold">{money(payslip.netAmountMinor)}</p>
             {payslip.payStatus === "partially_paid" && <p className="mt-1 text-sm text-muted-foreground">{money(payslip.balanceMinor)} to pay</p>}
+            {payments.filter((payment) => payment.isDraft).map((payment) => <p key={payment.id} className="mt-1 text-sm"><Link href={`${base}/payments/${payment.id}`} className="text-primary hover:underline">Draft payment {payment.paymentNumber}</Link></p>)}
           </>
         }
       >
         <PayrollViewActions
-          businessId={businessId} kind="payslip" id={payslipId} number={payslip.payslipNumber} status={payslip.documentStatus} isFinal={payslip.lastDay !== null}
+          businessId={businessId} kind="payslip" id={payslipId} number={payslip.payslipNumber} status={payslip.documentStatus} isFinal={payslip.lastDay !== null} voidHold={voidHold}
           pdfHref={`/api/businesses/${businessId}/documents/payslip/${payslipId}/pdf`}
           payHref={payslip.balanceMinor > 0 ? `${base}/payments/new?payslips=${payslipId}` : undefined}
         />
@@ -72,7 +66,7 @@ export default async function PayslipPage({ params, searchParams }: {
                   {payslip.settledMinor > 0 && <tr><td colSpan={3}>Paid before salary payments were kept here</td><td className="money text-right">{money(payslip.settledMinor)}</td></tr>}
                   {payments.map((payment) => (
                     <tr key={payment.id}>
-                      <td><Link href={`${base}/payments/${payment.id}`} className="tabular font-medium text-primary hover:underline">{payment.paymentNumber}</Link></td>
+                      <td><Link href={`${base}/payments/${payment.id}`} className="tabular font-medium text-primary hover:underline">{payment.paymentNumber}</Link>{payment.isDraft && <span className="ml-2"><StatusBadge status="draft" /></span>}</td>
                       <td>{formatDate(payment.date)}</td>
                       <td>{payment.accountName}</td>
                       <td className="money text-right">{money(payment.amountMinor)}</td>
@@ -101,7 +95,7 @@ export default async function PayslipPage({ params, searchParams }: {
             </DetailsSection>
           )}
           {payslip.documentStatus !== "draft" && canViewAccounting && <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "payslip", id: payslipId }]} />}
-          <PostingHistory businessId={businessId} journals={amendmentJournals} linkJournals={canViewAccounting} />
+          <DocumentHistory businessId={businessId} userId={user.id} type="payslip" id={payslipId} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

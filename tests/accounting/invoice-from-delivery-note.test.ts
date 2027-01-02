@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { afterEach } from "node:test";
-import { approvalTest } from "../support/approvals";
 
 // A sales invoice made from a delivery note: delivered quantities at the
 // order's prices, one note on one invoice. The note alone moves stock and cost,
@@ -19,7 +18,6 @@ const { createCustomer } = await import("../../src/modules/customers/customer-se
 const { saveInventoryItem, getInventoryItem } = await import("../../src/modules/inventory/inventory-item-service");
 const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
-const approvals = await import("../../src/modules/approvals/approval-service");
 const quotes = await import("../../src/modules/sales-quotes/quote-service");
 const orders = await import("../../src/modules/sales-orders/sales-order-service");
 const { orderInvoiceLinesInput } = await import("../../src/modules/sales-orders/order-invoicing");
@@ -32,6 +30,7 @@ const receipts = await import("../../src/modules/inventory/goods-receipt-service
 const deliveries = await import("../../src/modules/inventory/delivery-note-service");
 const formData = await import("../../src/modules/inventory/stock-document-form-data");
 const { priceBeforeDiscount } = await import("../../src/modules/documents/engine/order-invoicing-math");
+const { getSalesByItem } = await import("../../src/modules/reports/trade-report-service");
 const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 
@@ -60,6 +59,7 @@ const projectId = newProject("Tower");
 /** An item with `stock` pieces at 8.00. */
 const newItem = (name: string, stock = "100") => {
   const itemId = idOf(saveInventoryItem(businessId, userId, {
+    trackStock: true,
     sku: `IFD-${randomUUID().slice(0, 6)}`, name, unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "8",
     salesAccountId: INCOME, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: COGS, isActive: true,
   } as never));
@@ -94,7 +94,7 @@ const formOf = (deliveryId: string, extra: object = {}) => {
   const { initial, lines } = prefillOf(deliveryId);
   return { ...initial, invoiceDate: today, dueDate: today, lines: lines.map((line) => ({ ...line, salesAccountId: INCOME, taxCodeId: line.taxCodeId || VAT })), ...extra };
 };
-type Intent = "draft" | "post" | "submit_approval";
+type Intent = "draft" | "post";
 const invoiceNote = (deliveryId: string, intent: Intent = "post", extra: object = {}) => invoices.createInvoice(businessId, userId, formOf(deliveryId, extra) as never, intent);
 const invoiceOrder = (orderId: string, percentage: string) => {
   const part = orderInvoiceLinesInput(sqlite, orders.getSalesOrder(businessId, userId, orderId)!, { mode: "percentage", value: percentage });
@@ -160,12 +160,12 @@ test("6 of 10 delivered and invoiced, then the other 4: partly invoiced, then co
   assert.deepEqual([revenue - balance(INCOME), balance(COGS) - cost, stockValue(item)], [12_500, 8_000, 72_000]);
 });
 
-test("an advance invoice first: only the rest of the price, also when that advance was re-issued", () => {
+test("an advance invoice first: the agreed price less what is invoiced, also when that advance was re-issued", () => {
   const item = newItem("Pump");
   const orderId = newOrder([{ itemId: item, description: "Pump", quantity: "10", unitPrice: "100" }]);
   const advance = invoiceOrder(orderId, "50");
   const all = deliver({ orderId }, []);
-  assert.deepEqual([linesOf(all), noticeOf(all)], [[["10", "50.00"]], `${order(orderId).order.orderNumber}: AED 500.00 of these goods is already invoiced on ${invoiceNumber(advance)}.`]);
+  assert.deepEqual([linesOf(all), noticeOf(all)], [[["10", "100.00"]], `${order(orderId).order.orderNumber}: AED 500.00 of these goods is already invoiced on ${invoiceNumber(advance)}.`]);
   invoiceNote(all);
   assert.deepEqual(status(orderId), ["completed", "invoiced", 100_000, 100_000]);
 
@@ -179,6 +179,9 @@ test("an advance invoice first: only the rest of the price, also when that advan
   assert.equal(noticeOf(last), `${order(parts).order.orderNumber}: AED 500.00 of these goods is already invoiced on ${invoiceNumber(partsAdvance)}.`, "the advance, not the first note's own invoice");
   assert.equal(amounts(invoiceNote(last))[0], 10_000);
   assert.deepEqual(status(parts), ["completed", "invoiced", 100_000, 100_000]);
+  // Two orders of 10, each invoiced as an advance and the goods: 20 pumps, not 30.
+  const sold = getSalesByItem(businessId, userId, { itemId: item }).items[0];
+  assert.deepEqual([sold.quantityMicros, sold.netMinor, sold.averageMinor], [200_000, 200_000, 10_000]);
 
   // Credited in full and re-issued, it counts once.
   const again = newOrder([{ itemId: item, description: "Pump", quantity: "10", unitPrice: "100" }]);
@@ -192,7 +195,7 @@ test("an advance invoice first: only the rest of the price, also when that advan
   } finally {
     setFinancialLockDate(businessId, userId, null);
   }
-  assert.deepEqual(linesOf(deliver({ orderId: again }, [])), [["10", "50.00"]]);
+  assert.deepEqual(linesOf(deliver({ orderId: again }, [])), [["10", "100.00"]]);
 });
 
 test("above the order: 12 of 10 are invoiced as 12", () => {
@@ -409,26 +412,6 @@ test("a draft: edited, the note saved again, deleted, posted, and its number sta
   assert.deepEqual([linkedLines(deliveryId), status(orderId)[0]], [[0], "completed"]);
 });
 
-approvalTest("approval: the link waits with the invoice; approved it posts, returned to draft and deleted it frees the note", () => {
-  const item = newItem("Approved");
-  const submit = () => {
-    const deliveryId = deliver({ orderId: newOrder([{ itemId: item, description: "Approved", quantity: "1" }]) }, []);
-    const invoiceId = invoiceNote(deliveryId, "submit_approval");
-    return { deliveryId, invoiceId, request: approvals.getLatestApprovalForEntity(businessId, userId, "sales_invoice", invoiceId)! };
-  };
-  const first = submit();
-  assert.throws(() => prefillOf(first.deliveryId), { message: `Delivery note ${numberOf(first.deliveryId)} is already on sales invoice ${invoiceNumber(first.invoiceId)}.` });
-  resave(first.deliveryId);
-  sqlite.prepare("UPDATE approval_requests SET requested_by = 'someone-else' WHERE id = ?").run(first.request.id);
-  approvals.approveDocumentRequest(businessId, userId, first.request.id);
-  assert.deepEqual([invoiceOf(first.invoiceId).invoice.documentStatus, invoiceOn(first.deliveryId), linkedLines(first.deliveryId)], ["posted", first.invoiceId, [0]]);
-
-  const second = submit();
-  invoices.revertSalesInvoiceToDraft(businessId, userId, second.invoiceId);
-  invoices.deleteInvoice(businessId, userId, second.invoiceId);
-  assert.equal(invoiceOn(second.deliveryId), null);
-});
-
 test("posted: its price can be corrected, cost and stock stay, and a split line is delivered as a whole", () => {
   const item = newItem("Repriced");
   const deliveryId = deliver({ orderId: newOrder([{ itemId: item, description: "Repriced", quantity: "6" }]) }, []);
@@ -452,7 +435,7 @@ test("voided: the goods stay delivered, on the order too, and can be invoiced ag
   const invoiceId = invoiceNote(deliveryId);
   assert.equal(reissue.canVoidInvoice(businessId, userId, invoiceId), true);
   invoices.voidInvoice(businessId, userId, invoiceId);
-  assert.equal(lastActivity(deliveryId), `Took delivery note ${numberOf(deliveryId)} off voided sales invoice ${invoiceNumber(invoiceId)}`);
+  assert.equal(lastActivity(deliveryId), `Took delivery note ${numberOf(deliveryId)} off cancelled sales invoice ${invoiceNumber(invoiceId)}`);
   assert.deepEqual([balance(COGS), stockValue(item), status(orderId)[0], deliveredOn(orderId), offered(deliveryId)], [cost, stock, "active", [3], true]);
   invoiceNote(deliveryId);
   assert.equal(status(orderId)[0], "completed");
@@ -474,8 +457,8 @@ test("a note made from the invoice still locks its edit and blocks its void", ()
   const invoiceId = invoiceOrder(newOrder([{ itemId: item, description: "Lamp", quantity: "1" }]), "100");
   const input = formData.newDeliveryNoteInput(businessId, userId, { invoiceId });
   const deliveryId = deliveries.saveDeliveryNote(businessId, userId, { ...input, locationId: location }, "post");
-  assert.match(invoiceOf(invoiceId).editLock!, /void the delivery note first/);
-  assert.throws(() => invoices.voidInvoice(businessId, userId, invoiceId), { message: `Delivery note ${numberOf(deliveryId)} moved stock for this sales invoice. Void the delivery note first.` });
+  assert.match(invoiceOf(invoiceId).editLock!.text, /cancel the delivery note first/);
+  assert.throws(() => invoices.voidInvoice(businessId, userId, invoiceId), { message: `Delivery note ${numberOf(deliveryId)} moved stock for this sales invoice. Cancel the delivery note first.` });
   assert.equal(reissue.canVoidInvoice(businessId, userId, invoiceId), false);
 
   // Re-issued with a credit note, the copy takes it, line for line.
@@ -548,7 +531,7 @@ test("a credit-note re-issue undone: the original has its notes again, so the go
     const lastNumber = invoiceNumber(last);
     if (undo === "delete") invoices.deleteInvoice(businessId, userId, last);
     else invoices.voidInvoice(businessId, userId, last);
-    assert.equal(lastActivity(deliveryId), `Moved delivery note ${numberOf(deliveryId)} back to sales invoice ${invoiceNumber(original)} from its ${undo === "delete" ? "deleted" : "voided"} corrected copy ${lastNumber}`);
+    assert.equal(lastActivity(deliveryId), `Moved delivery note ${numberOf(deliveryId)} back to sales invoice ${invoiceNumber(original)} from its ${undo === "delete" ? "deleted" : "cancelled"} corrected copy ${lastNumber}`);
     assert.deepEqual([invoiceOn(deliveryId), linkedLines(deliveryId), offered(deliveryId)], [original, [0, 1], false]);
     creditNotes.voidCreditNote(businessId, userId, creditNoteId);
     assert.deepEqual([offered(deliveryId), toDeliver(a), toDeliver(b)], [false, 0, 0]);
@@ -568,7 +551,7 @@ test("a credit-note re-issue undone: the original has its notes again, so the go
   invoices.deleteInvoice(businessId, userId, newInvoiceId);
   creditNotes.voidCreditNote(businessId, userId, creditNoteId!);
   assert.deepEqual([invoiceOn(deliveryId), deliveredOn(orderId), toDeliver(a), reissue.canVoidInvoice(businessId, userId, original)], [original, [2], 0, false]);
-  assert.match(invoiceOf(original).editLock!, /void the delivery note first/);
+  assert.match(invoiceOf(original).editLock!.text, /cancel the delivery note first/);
 });
 
 test("a re-issue for another customer or order: its notes go back to the credited original", () => {
@@ -602,7 +585,7 @@ test("credited in full or in part, or re-issued before notes went along: not off
   creditNotes.cancelInvoiceWithCreditNote(businessId, userId, invoiceId);
   assert.equal(offered(deliveryId), false);
   const refusal = `Delivery note ${numberOf(deliveryId)} is already on sales invoice ${invoiceNumber(invoiceId)}`;
-  assert.throws(() => prefillOf(deliveryId), { message: `${refusal}. That invoice is cancelled: make a corrected copy of it with Cancel or correct.` });
+  assert.throws(() => prefillOf(deliveryId), { message: `${refusal}. That invoice is cancelled: make a corrected copy of it.` });
 
   // As re-issues left it until now: the note on the credited original, the copy without it.
   const copy = invoices.duplicateInvoice(businessId, userId, invoiceId, { replacesInvoiceId: invoiceId });
@@ -618,7 +601,7 @@ test("refusals: draft, void, other customer, other order, two tabs, inactive rec
   assert.throws(open(draft), { message: `Post delivery note ${numberOf(draft)} first.` });
   const voided = deliver({ orderId }, ["1"]);
   deliveries.voidDeliveryNote(businessId, userId, voided);
-  assert.throws(open(voided), { message: `Delivery note ${numberOf(voided)} is void.` });
+  assert.throws(open(voided), { message: `Delivery note ${numberOf(voided)} is cancelled.` });
   assert.throws(open(randomUUID()), { message: "Delivery note not found." });
 
   const deliveryId = deliver({ orderId }, ["1"]);
@@ -642,11 +625,11 @@ test("refusals: draft, void, other customer, other order, two tabs, inactive rec
   const gone = newCustomer("Gone");
   const last = deliverFree([{ description: "Paper", quantity: "1" }], { customerId: gone });
   sqlite.prepare("UPDATE customers SET is_active = 0 WHERE id = ?").run(gone);
-  assert.throws(open(last), { message: "This customer is inactive. Activate it first." });
+  invoiceNote(last, "draft");
 
   const stopped = deliver({ orderId }, ["1"], { projectId: newProject("Stopped") });
   sqlite.prepare("UPDATE projects SET is_active = 0, status = 'cancelled' WHERE name = 'Stopped'").run();
-  assert.throws(open(stopped), { message: "Project Stopped is cancelled. Change its status first." });
+  invoiceNote(stopped);
   // A tax code that is no longer active: the form's default takes its place.
   const code = "vat5-retired";
   const columns = (sqlite.pragma("table_info(tax_codes)") as { name: string }[]).map((column) => column.name);

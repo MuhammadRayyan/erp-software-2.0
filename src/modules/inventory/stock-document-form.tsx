@@ -1,14 +1,22 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
+import { Held, holds } from "@/components/documents/held-fields";
+import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
+import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
 import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch, type Control } from "react-hook-form";
+import type { DocumentLink } from "@/lib/document-links";
 import { useSaveForm } from "@/hooks/use-save-form";
+import { useMadeMeanwhile } from "@/components/documents/use-made-meanwhile";
+import { useFillFrom, type FillSource } from "@/hooks/use-fill-from";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { DocumentLineTable, DocumentWorkspaceLayout, LineColumnsMenu, useDocumentColumnVisibility } from "@/components/documents";
+import { useActionPermission } from "@/components/permissions-provider";
 import { plainAmountMinor } from "@/components/documents/document-line-table";
-import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Combobox } from "@/components/ui/combobox";
@@ -19,9 +27,9 @@ import { Label } from "@/components/ui/label";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/core/format";
-import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
+import { itemLineText } from "./item-line-text";
+import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
@@ -30,12 +38,16 @@ import { useDocumentFormExtras } from "@/modules/documents/use-document-form-ext
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { saveDeliveryNoteAction } from "./delivery-note-actions";
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
+import { stockDocumentLinksAction } from "./stock-document-link-actions";
+import { NotRead } from "@/components/documents/not-read";
+import { usePartyDocuments } from "@/hooks/use-party-documents";
 import { saveGoodsReceiptAction } from "./goods-receipt-actions";
 import { goodsReceiptInputSchema, type GoodsReceiptInput } from "./goods-receipt-input";
 import type { InventoryDocumentStatus } from "./inventory-document";
 
 export type StockDocumentKind = "delivery-note" | "goods-receipt";
 export type StockDocumentLinkOption = { id: string; number: string; date: string; partyId: string };
+export type StockDocumentLinks = Record<"quotes" | "orders" | "invoices", StockDocumentLinkOption[]>;
 
 /** What differs between a delivery note and a goods receipt; the lines, sections, stock and saving are shared. */
 const CONFIG = {
@@ -50,51 +62,56 @@ const CONFIG = {
     referenceLabel: "Customer PO no.",
     links: { quote: ["salesQuoteId", "Sales quote"], order: ["salesOrderId", "Sales order"], invoice: ["salesInvoiceId", "Sales invoice"] },
     price: { field: "unitPrice", label: "Unit price", itemPrice: "salesPriceMinor", optional: true },
-    postLabel: "Post delivery",
+    postLabel: "Post delivery note",
     blankLine: { itemId: "", description: "", quantity: "1", unitPrice: "", projectId: "", salesInvoiceLineId: "" },
   },
   "goods-receipt": {
     basePath: "/purchases/goods-receipts",
-    title: "Receipt details",
+    title: "Details",
     schema: goodsReceiptInputSchema,
     save: saveGoodsReceiptAction,
     direction: "purchases",
     party: { field: "supplierId", label: "Supplier", noun: "supplier" },
-    dateLabel: "Receipt date",
+    dateLabel: "Date received",
     referenceLabel: "Supplier delivery note no.",
     links: { quote: ["purchaseQuoteId", "Purchase quote"], order: ["purchaseOrderId", "Purchase order"], invoice: ["purchaseInvoiceId", "Purchase invoice"] },
     // The cost stock is valued at, so it always shows.
     price: { field: "unitCost", label: "Unit cost", itemPrice: "purchasePriceMinor", optional: false },
-    postLabel: "Post receipt",
+    postLabel: "Post goods receipt",
     blankLine: { itemId: "", description: "", quantity: "1", unitCost: "0.00", projectId: "", purchaseOrderLineId: "", purchaseInvoiceLineId: "" },
   },
 } as const;
 
-type Item = { id: string; sku: string | null; name: string; salesPriceMinor: number | null; purchasePriceMinor: number | null };
-type Project = { id: string; code: string; name: string; customer_id?: string | null; customerIds?: string[] };
+type Item = { id: string; sku: string | null; name: string; description: string | null; salesPriceMinor: number | null; purchasePriceMinor: number | null; trackStock: boolean };
+type Project = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[]; customerName?: string | null };
 
 export type StockDocumentFormProps = {
   kind: StockDocumentKind;
   businessId: string;
   documentId?: string;
-  isPrefilled?: boolean;
   status?: InventoryDocumentStatus;
-  parties: { id: string; name: string }[];
+  parties: { id: string; name: string; isActive?: boolean }[];
   items: Item[];
   /** Active ones, the default first. */
   locations: { id: string; code: string; name: string }[];
   /** False while the business has only one location: the field is not shown and the server fills it in. */
   usesLocations: boolean;
   projects: Project[];
-  quotes: StockDocumentLinkOption[];
-  orders: StockDocumentLinkOption[];
-  invoices: StockDocumentLinkOption[];
+  /** Those of the party it starts with, or the newest of everyone. */
+  links: StockDocumentLinks;
   termsOptions: TermsSectionOption[];
+  /** The business keeps stock, or this document moved some. Off: proof only, and no word about stock. */
+  stockKept: boolean;
+  /** This document moved stock: its form always says so. Else only once an item on it is tracked. */
+  movedStock: boolean;
+  /** This person may post stock. */
   stockAvailable: boolean;
   currencies: { code: string; minorUnit: number }[];
   baseCurrency: string;
   formExtras?: DocumentFormExtras;
   lineCustomFields?: CustomFieldInputDefinition[];
+  /** What its stock holds (`stockDocumentEditLock`): those fields are grey. */
+  held?: EditLock["held"];
   initial: DeliveryNoteInput | GoodsReceiptInput;
 };
 
@@ -110,76 +127,87 @@ function PlainTotal({ control, field, currencyCode, minorUnit }: { control: Cont
   );
 }
 
+const initialPartyOf = (initial: DeliveryNoteInput | GoodsReceiptInput) => ("customerId" in initial ? initial.customerId : "supplierId" in initial ? initial.supplierId : "") || "";
+
 export function StockDocumentForm({
   kind,
   businessId,
   documentId,
-  isPrefilled = false,
   status = "draft",
   parties,
   items,
   locations,
   usesLocations,
   projects,
-  quotes,
-  orders,
-  invoices,
+  links: startLinks,
   termsOptions,
+  stockKept,
+  movedStock,
   stockAvailable,
   currencies,
   baseCurrency,
   formExtras,
   lineCustomFields = [],
+  held,
   initial,
 }: StockDocumentFormProps) {
   const config = CONFIG[kind];
-  const { party, links, price } = config;
+  const { party, links } = config;
+  // Without stock the cost of goods received says nothing, so it is left to the Columns menu.
+  const price = { ...config.price, optional: config.price.optional || !stockKept };
+  // A storekeeper receives quantities; what they cost is found when the receipt is saved.
+  const mayPrice = useActionPermission("view", "costs") || kind === "delivery-note";
   const [serverError, setServerError] = useState("");
-  const form = useSaveForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "" } });
-  const { register, control, handleSubmit, reset, watch, setError, setValue, getValues, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  const keepsDraft = !documentId && !isPrefilled;
   const extras = useDocumentFormExtras(formExtras);
-  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
-  const draftRecovery = useFormDraftRecovery({ storageKey: `erp-draft:${businessId}:${kind}:new`, enabled: keepsDraft, watch, reset, isDirty, isSubmitSuccessful });
-  const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
+  const form = useSaveForm<any>({ resolver: zodResolver(config.schema as never), mode: "onSubmit", reValidateMode: "onChange", defaultValues: { ...initial, locationId: initial.locationId || locations[0]?.id || "", updatesStock: stockKept && initial.updatesStock !== false } }, { beside: extras.beside });
+  const { register, control, handleSubmit, setError, setValue, getValues, formState: { errors, isSubmitting } } = form;
+  const { fields, append, remove, insert, move, replace } = useFieldArray({ control, name: "lines" });
+  const fillFrom = useFillFrom(form, initial, !documentId);
+  const [errorLinks, setErrorLinks] = useState<readonly DocumentLink[]>();
+  const meanwhile = useMadeMeanwhile({ setValue, orderField: links.order[0], setLines: replace, onFilled: () => setServerError("") });
+  const { order: orderSince } = meanwhile;
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions, behindMore: kind === "goods-receipt" });
   const columns = useDocumentColumnVisibility({ lines: initial.lines, discounts: false, lineTaxCodes: false });
-  const [pricesShown, setPricesShown] = useState(!price.optional);
-  const plainPrice = useMemo(() => ({ field: price.field, label: price.label, shown: pricesShown }), [price, pricesShown]);
+  const [pricesShown, setPricesShown] = useState(!price.optional && mayPrice);
+  const plainPrice = useMemo(() => ({ field: price.field, label: price.label, shown: pricesShown }), [price.field, price.label, pricesShown]);
 
   const partyId: string = useWatch({ control, name: party.field }) || "";
-  const updatesStock = Boolean(useWatch({ control, name: "updatesStock" }));
+  const theirs = usePartyDocuments(partyId, { partyId: initialPartyOf(initial), rows: startLinks }, async (id) => {
+    const { links, error } = await stockDocumentLinksAction(businessId, kind, id);
+    return { rows: links, error };
+  });
+  const { quotes, orders, invoices } = theirs.rows;
+  const orderList = orderSince && !orders.some((order) => order.id === orderSince.id) ? [...orders, { ...orderSince, date: "" }] : orders;
+  const tracked = useMemo(() => new Set(items.filter((item) => item.trackStock).map((item) => item.id)), [items]);
+  const hasStockItem = useWatch({ control, name: "lines", compute: (lines: { itemId?: string }[] | undefined) => Boolean(lines?.some((line) => tracked.has(line.itemId ?? ""))) });
+  const asksStock = stockKept && (movedStock || hasStockItem);
+  const updatesStock = Boolean(useWatch({ control, name: "updatesStock" })) && asksStock;
   // A goods receipt has no currency of its own: its costs are in the base currency.
   const currencyCode = (useWatch({ control, name: "currencyCode" }) as string | undefined) || baseCurrency;
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
 
-  const availableProjects = useMemo(
-    () =>
-      kind === "goods-receipt" || !partyId
-        ? projects
-        : projects.filter((project) => (project.customerIds?.length ? project.customerIds.includes(partyId) : !project.customer_id || project.customer_id === partyId)),
-    [kind, projects, partyId],
-  );
+  const availableProjects = useMemo(() => projectsForCustomer(projects, kind === "goods-receipt" ? null : partyId), [kind, projects, partyId]);
 
   function selectItem(index: number, itemId: string) {
     const item = items.find((entry) => entry.id === itemId);
     if (!item) return;
-    setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
+    setValue(`lines.${index}.description`, itemLineText(item), { shouldDirty: true, shouldTouch: true });
     const minor = item[price.itemPrice];
-    if (minor != null && (pricesShown || !price.optional)) setValue(`lines.${index}.${price.field}`, itemPriceInput(minor, minorUnit), { shouldDirty: true, shouldTouch: true });
+    if (minor != null && (pricesShown || (!price.optional && mayPrice))) setValue(`lines.${index}.${price.field}`, itemPriceInput(minor, minorUnit, currencyCode === baseCurrency ? "1" : ""), { shouldDirty: true, shouldTouch: true });
   }
 
   async function save(values: any, intent: "draft" | "post") {
     setServerError("");
+    meanwhile.take(undefined);
     if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
     const missing = extras.missingRequired();
     if (missing) return refuseSave(setError, setServerError, `"${missing}" is required.`);
-    draftRecovery.clearDraft();
-    const result = await saveAnswer(config.save(businessId, documentId ?? null, { ...values, ...extras.payload(), ...(usesLocations && values.updatesStock ? {} : { locationId: "" }) }, intent));
+    const result = await saveAnswer(config.save(businessId, documentId ?? null, { ...values, ...extras.payload(), ...(usesLocations && updatesStock ? {} : { locationId: "" }) }, intent));
     if (!result) return;
-    draftRecovery.preserveDraft(values);
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     const message = sectionServerError(result.fieldErrors) ?? result.error;
+    setErrorLinks(result.links);
+    meanwhile.take(result.meanwhile);
     if (message) refuseSave(setError, setServerError, message);
   }
   function onInvalid(formErrors: Parameters<typeof focusFirstInvalidField>[0]) {
@@ -190,7 +218,7 @@ export function StockDocumentForm({
 
   const listHref = `/b/${businessId}${config.basePath}`;
   const partyError = errors[party.field]?.message as string | undefined;
-  const linkField = ([field, label]: readonly [string, string], options: StockDocumentLinkOption[]) => (
+  const linkField = (source: FillSource, [field, label]: readonly [string, string], options: StockDocumentLinkOption[]) => (
     <FormRevealField className="md:col-span-3" control={control} setValue={setValue} names={[field]} label={label} contentClassName={FIELD_WIDTH.md}>
       <Controller
         control={control}
@@ -206,11 +234,13 @@ export function StockDocumentForm({
               input.onChange(next);
               const chosen = options.find((option) => option.id === next);
               if (chosen && !getValues(party.field)) setValue(party.field, chosen.partyId, { shouldDirty: true });
+              fillFrom(source, next);
             }}
             allowClear
             clearLabel={`No ${label.toLowerCase()}`}
             placeholder={`Choose a ${label.toLowerCase()}…`}
             searchPlaceholder={`Search ${label.toLowerCase()}s…`}
+            emptyText={theirs.isReading ? "Loading…" : partyId ? undefined : `Not found. Choose the ${party.noun} to see older ones.`}
           />
         )}
       />
@@ -219,8 +249,10 @@ export function StockDocumentForm({
 
   return (
     <DocumentWorkspaceLayout
-      banner={<DraftRecoveryBanner hasDraft={draftRecovery.hasDraft} savedAt={draftRecovery.savedAt} onRestore={draftRecovery.restoreDraft} onDiscard={draftRecovery.discardDraft} />}
+      banner={<UnfinishedBanner unfinished={form.unfinished} />}
       serverError={serverError}
+      serverErrorLinks={errorLinks}
+      serverErrorAction={meanwhile.button}
       headerTitle={config.title}
       header={
         <div className="grid gap-4 md:grid-cols-3">
@@ -236,7 +268,8 @@ export function StockDocumentForm({
                   ariaLabel={party.label}
                   ariaInvalid={!!partyError}
                   ariaDescribedBy={partyError ? fieldErrorId(party.field) : undefined}
-                  options={parties.map((entry) => ({ value: entry.id, label: entry.name }))}
+                  options={partyOptions(parties)}
+                  noneYet={<NoneYet kind={party.field === "customerId" ? "customer" : "supplier"} />}
                   value={field.value ?? ""}
                   onValueChange={field.onChange}
                   placeholder={`Choose a ${party.noun}…`}
@@ -245,12 +278,16 @@ export function StockDocumentForm({
               )}
             />
             <FieldError name={party.field} message={partyError} />
+            <NotRead error={theirs.error} retry={theirs.retry} />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="date" required>{config.dateLabel}</Label>
-            <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date as { message?: string } | undefined)} />
-            <FieldError name="date" message={errors.date?.message as string | undefined} />
-          </div>
+          <Held when={holds(held, "dates")}>
+            <div className="space-y-1.5">
+              <Label htmlFor="date" required>{config.dateLabel}</Label>
+              <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date as { message?: string } | undefined)} />
+              <FieldError name="date" message={errors.date?.message as string | undefined} />
+            </div>
+          </Held>
+          <Held when={holds(held, "goods")}>
           {usesLocations && updatesStock && (
             <div className="space-y-1.5">
               <Label htmlFor="locationId">Location</Label>
@@ -272,17 +309,18 @@ export function StockDocumentForm({
               />
             </div>
           )}
-          {(stockAvailable || updatesStock) && (
+          {asksStock && (stockAvailable || updatesStock) && (
             <Controller
               control={control}
               name="updatesStock"
               render={({ field }) => <CheckboxField className="md:col-span-3" checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} label="Update stock" />}
             />
           )}
-          {linkField(links.quote, quotes)}
-          {linkField(links.order, orders)}
-          {linkField(links.invoice, invoices)}
-          <FormRevealField className="md:col-span-3" control={control} setValue={setValue} names={["projectId"]} label="Project" contentClassName={FIELD_WIDTH.md}>
+          </Held>
+          {linkField("quoteId", links.quote, quotes)}
+          {linkField("orderId", links.order, orderList)}
+          {linkField("invoiceId", links.invoice, invoices)}
+          <Held when={holds(held, "projects")}><FormRevealField className="md:col-span-3" control={control} setValue={setValue} names={["projectId"]} label="Project" contentClassName={FIELD_WIDTH.md}>
             <Controller
               control={control}
               name="projectId"
@@ -291,7 +329,7 @@ export function StockDocumentForm({
                   ref={field.ref}
                   id="projectId"
                   ariaLabel="Project"
-                  options={availableProjects.map((project) => ({ value: project.id, label: `${project.code} — ${project.name}`, keywords: [project.code, project.name] }))}
+                  options={projectOptions(availableProjects)}
                   value={field.value ?? ""}
                   onValueChange={field.onChange}
                   allowClear
@@ -301,7 +339,7 @@ export function StockDocumentForm({
                 />
               )}
             />
-          </FormRevealField>
+          </FormRevealField></Held>
           <FormRevealField className="md:col-span-3" control={control} setValue={setValue} names={["reference"]} label={config.referenceLabel} contentClassName={FIELD_WIDTH.md}>
             <Input id="reference" aria-label={config.referenceLabel} {...register("reference")} />
           </FormRevealField>
@@ -325,7 +363,7 @@ export function StockDocumentForm({
           onShowDescriptionChange={columns.setShowDescription}
           showLineProjects={columns.showLineProjects}
           onShowLineProjectsChange={columns.setShowLineProjects}
-          {...(price.optional ? { showPrices: pricesShown, onShowPricesChange: setPricesShown } : {})}
+          {...(price.optional && mayPrice ? { showPrices: pricesShown, onShowPricesChange: setPricesShown } : {})}
         />
       }
       lines={
@@ -346,6 +384,7 @@ export function StockDocumentForm({
           currencyCode={currencyCode}
           minorUnit={minorUnit}
           plainPrice={plainPrice}
+          held={held}
           lineCustomFields={lineCustomFields}
           showLineNumber={columns.showLineNumber}
           showDescription={columns.showDescription}

@@ -246,7 +246,8 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.equal(doc(id).status, "Ready");
     const bareGoods = item("Unclassified goods", "G");
     const goods = post([{ itemId: bareGoods, description: "Goods", unitPrice: "10.00" }]);
-    assert.ok(parseValidation(doc(goods).validation_json).readiness.some((i) => i.ruleId === "LINE_HS_CODE" && i.severity === "error"));
+    assert.equal(doc(goods).status, "Ready", "an HS code is optional");
+    assert.doesNotMatch(doc(goods).xml_payload!, /CommodityClassification/);
     // The PDF falls back to the main bank account; so does the e-invoice. Without any IBAN the credit transfer has no account.
     sqlite.prepare("UPDATE business_einvoice_settings SET default_payment_bank_account_id = NULL").run();
     sqlite.prepare("UPDATE bank_accounts SET iban = NULL WHERE is_cash_account = 0").run();
@@ -261,15 +262,19 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     sqlite.prepare("UPDATE tax_codes SET exemption_reason_code = 'DL8.46.1' WHERE id = ?").run(exempt);
 
     const noReason = saveCreditNote(businessId, adminId, {
-      customerId, sourceInvoiceId: post([{ unitPrice: "50.00" }]), date: "2026-11-25", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
+      customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: post([{ unitPrice: "50.00" }]), date: "2026-11-25", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
       lines: [{ description: "Refund", quantity: "1", unitPrice: "10.00", salesAccountId: salesAccount, taxCodeId: vat5 }],
     } as never, "post");
+    // One posted before a reason was asked for.
+    sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = NULL WHERE id = ?").run(noReason);
+    recheckEInvoice(businessId, adminId, "sales_credit_note", noReason);
     assert.ok(parseValidation(doc(noReason, "sales_credit_note").validation_json).readiness.some((i) => i.ruleId === "CREDIT_REASON"));
 
     const noCodeUnit = (sqlite.prepare("SELECT id FROM units_of_measure WHERE is_default = 1").get() as { id: string }).id;
     sqlite.prepare("UPDATE units_of_measure SET unece_code = NULL WHERE id = ?").run(noCodeUnit);
     const unitless = post([{ unitPrice: "10.00" }]);
-    assert.ok(parseValidation(doc(unitless).validation_json).readiness.some((i) => i.ruleId === "LINE_UNIT_CODE"));
+    assert.equal(doc(unitless).status, "Ready");
+    assert.match(doc(unitless).xml_payload!, /<cbc:InvoicedQuantity unitCode="C62">/, "a unit without a code is sent as one");
     sqlite.prepare("UPDATE units_of_measure SET unece_code = 'C62' WHERE id = ?").run(noCodeUnit);
   });
 
@@ -277,7 +282,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     const consumer = createCustomer(businessId, adminId, { name: "Walk-in", countryCode: "AE", einvoicePartyKind: "consumer" } as never);
     const b2c = createInvoice(businessId, adminId, invoiceInput([{ unitPrice: "10.00" }], { customerId: consumer }), "post");
     assert.equal(doc(b2c).status, "NotApplicable");
-    assert.match(doc(b2c).not_applicable_reason!, /Consumer/);
+    assert.match(doc(b2c).not_applicable_reason!, /Private person/);
 
     const usd = (sqlite.prepare("SELECT id FROM customers WHERE name = 'Orion Export Services'").get() as { id: string }).id;
     const rate = sqlite.prepare("SELECT rate_date FROM exchange_rates WHERE currency_code = 'USD' AND source = 'CBUAE' LIMIT 1").get() as { rate_date: string };
@@ -326,8 +331,8 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.deepEqual(attempts.map((a) => a.status), ["Accepted"]);
     assert.equal(attempts[0].idempotency_key, `${row.uuid}:${row.payload_hash}`);
 
-    assert.throws(() => updateInvoice(businessId, adminId, id, invoiceInput([{ unitPrice: "350.00" }]), "post"), /delivered as an e-invoice/);
-    assert.throws(() => voidInvoice(businessId, adminId, id), /delivered as an e-invoice/);
+    assert.throws(() => updateInvoice(businessId, adminId, id, invoiceInput([{ unitPrice: "350.00" }]), "post"), /Delivered as an e-invoice/);
+    assert.throws(() => voidInvoice(businessId, adminId, id), /Delivered as an e-invoice/);
     // Database backstop: direct writes are refused too.
     assert.throws(() => sqlite.prepare("UPDATE sales_invoices SET total_minor = 1 WHERE id = ?").run(id), /submitted as an e-invoice/);
     assert.throws(() => sqlite.prepare("UPDATE sales_invoice_lines SET unit_price_minor = 1 WHERE invoice_id = ?").run(id), /submitted as an e-invoice/);
@@ -366,7 +371,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     const id = post([{ unitPrice: "60.00" }]);
     voidInvoice(businessId, adminId, id);
     assert.equal(doc(id).status, "NotApplicable");
-    assert.match(doc(id).not_applicable_reason!, /voided/i);
+    assert.match(doc(id).not_applicable_reason!, /cancelled/i);
   });
 
   await t.test("delayed acceptance is resolved by polling", async () => {
@@ -406,7 +411,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.equal(doc(id).rejection_stage, "reporting");
     assert.throws(() => updateInvoice(businessId, adminId, id, invoiceInput([{ unitPrice: "96.00" }]), "post"), /rejected after it was sent/);
     // The same file cannot simply be sent again: the correction is a credit note.
-    assert.throws(() => submitEInvoice(businessId, adminId, doc(id).id), /credit note/);
+    assert.throws(() => submitEInvoice(businessId, adminId, doc(id).id), /can't be sent again/);
     assert.equal(getEInvoicePanel(businessId, adminId, "sales_invoice", id).document?.rebuildable, false);
     enable({ mockScenario: "accepted" });
   });
@@ -428,7 +433,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     for (let minutes = 0; minutes <= 600; minutes += 61) await drain(later(minutes));
     assert.equal(doc(down).status, "Failed");
     assert.equal(doc(down).next_attempt_at, null);
-    assert.match(doc(down).last_error!, /retries exhausted/);
+    assert.doesNotMatch(doc(down).last_error!, /retr/i, "the reason alone: the tab says that it isn't tried again");
     assert.equal(doc(down).attempt_count, 8);
     enable({ mockScenario: "accepted" });
     retryEInvoice(businessId, adminId, doc(down).id);
@@ -566,8 +571,8 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
 
     // Send-all only takes Ready documents.
     const ready = post([{ unitPrice: "62.00" }]);
-    const needsData = post([{ unitPrice: "63.00", itemId: laptop }], { paymentMeansCode: "", paymentBankAccountId: "" });
-    sqlite.prepare("UPDATE inventory_items SET hs_code = NULL WHERE id = ?").run(laptop);
+    const needsData = post([{ unitPrice: "63.00", taxCodeId: exempt }], { paymentMeansCode: "", paymentBankAccountId: "" });
+    sqlite.prepare("UPDATE tax_codes SET exemption_reason_code = NULL WHERE id = ?").run(exempt);
     recheckEInvoice(businessId, adminId, "sales_invoice", needsData);
     assert.equal(doc(needsData).status, "NeedsData");
     assert.deepEqual(submitReadyEInvoices(businessId, adminId, []), { queued: 0, skipped: 0 }, "nothing shown, nothing sent");
@@ -575,7 +580,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.deepEqual(submitReadyEInvoices(businessId, adminId, listEInvoiceRegister(businessId, adminId, { status: "Ready", pageSize: 200 }).rows.map((row) => row.id)), { queued: readyCount, skipped: 0 });
     assert.equal(doc(ready).status, "Queued");
     assert.equal(doc(needsData).status, "NeedsData");
-    sqlite.prepare("UPDATE inventory_items SET hs_code = '847130' WHERE id = ?").run(laptop);
+    sqlite.prepare("UPDATE tax_codes SET exemption_reason_code = 'DL8.46.1' WHERE id = ?").run(exempt);
     await drain();
 
     // Switching the customer to a consumer makes a re-checked e-invoice not applicable; switching back restores it.
@@ -583,7 +588,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     sqlite.prepare("UPDATE customers SET einvoice_party_kind = 'consumer' WHERE id = ?").run(customerId);
     recheckEInvoice(businessId, adminId, "sales_invoice", switched);
     assert.equal(doc(switched).status, "NotApplicable");
-    assert.match(doc(switched).not_applicable_reason ?? "", /Consumer/);
+    assert.match(doc(switched).not_applicable_reason ?? "", /Private person/);
     sqlite.prepare("UPDATE customers SET einvoice_party_kind = 'business' WHERE id = ?").run(customerId);
     recheckEInvoice(businessId, adminId, "sales_invoice", switched);
     assert.equal(doc(switched).status, "Ready");
@@ -599,8 +604,10 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.throws(() => recheckEInvoice(businessId, adminId, "sales_invoice", switched));
     const offline = post([{ unitPrice: "66.00" }]);
     assert.equal(getEInvoiceDocumentBySource(sqlite, "sales_invoice", offline), undefined);
-    // The list column stays while e-invoices exist, so their status is not hidden.
-    assert.ok(eInvoiceStatusesForList(businessId, adminId, "sales_invoice", [id]));
+    // Practice leaves nothing behind: no column, no tab, nothing in the register.
+    assert.deepEqual(eInvoiceStatusesForList(businessId, adminId, "sales_invoice", [id]), {}, "the column stays only for the one that was really sent");
+    assert.equal(getEInvoicePanel(businessId, adminId, "sales_invoice", id).document, null);
+    assert.equal(listEInvoiceRegister(businessId, adminId, { status: "all" }).counts.all, 1);
     enable();
   });
 

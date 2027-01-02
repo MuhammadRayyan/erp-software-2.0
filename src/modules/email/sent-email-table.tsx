@@ -71,7 +71,7 @@ export function SentEmailTable({
         accessorKey: "subject",
         header: "Subject",
         enableHiding: false,
-        meta: { wrap: true },
+        meta: { name: true },
         cell: ({ row }: { row: { original: SentEmailRow } }) => (
           <Link href={`/b/${businessId}/emails/${row.original.id}`} className="font-medium text-primary hover:underline">
             {row.original.subject}
@@ -144,7 +144,7 @@ export function SentEmailTable({
       {
         accessorKey: "status",
         header: "Status",
-        cell: ({ row }: { row: { original: SentEmailRow } }) => <StatusBadge status={row.original.status} />,
+        cell: ({ row }: { row: { original: SentEmailRow } }) => <StatusBadge status={row.original.status} label={row.original.status === "sent" ? "Sent" : undefined} />,
       },
     ],
     [businessId],
@@ -199,7 +199,7 @@ export function SentEmailTable({
       </ListToolbar>
       {hasActiveFilter && (
         <ActiveFiltersRow onClearAll={clearFilters}>
-          {status && <FilterChip onRemove={() => setFilter("status", "")}>Status: {statusLabel(status)}</FilterChip>}
+          {status && <FilterChip onRemove={() => setFilter("status", "")}>Status: {status === "sent" ? "Sent" : statusLabel(status)}</FilterChip>}
           {query && <FilterChip onRemove={() => setFilter("q", "")}>Search: {query}</FilterChip>}
         </ActiveFiltersRow>
       )}
@@ -214,7 +214,7 @@ export function SentEmailTable({
           getRowHref={(row: SentEmailRow) => `/b/${businessId}/emails/${row.id}`}
         />
         {rows.length > 0 && (
-          <TableTotalsBar filteredCount={rows.length} totalCount={emails.length} itemLabel="emails" />
+          <TableTotalsBar count={rows.length} itemLabel="emails" />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </ListTableCard>

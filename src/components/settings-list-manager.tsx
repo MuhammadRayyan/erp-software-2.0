@@ -1,5 +1,7 @@
 "use client";
 
+import { saveAnswer } from "@/lib/action-result";
+import { recordNotice } from "@/lib/saved-notice";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, Plus, Star } from "lucide-react";
@@ -31,6 +33,8 @@ export interface SettingsListRow {
 export interface SettingsListEditor<T, D> {
   /** The draft for a new item. */
   empty: () => D;
+  /** Whether an existing item has anything to edit (default: yes). */
+  canEdit?: boolean;
   /** The draft for editing an existing item. */
   fromItem: (item: T) => D;
   /** The dialog's fields. */
@@ -73,7 +77,7 @@ export function SettingsListManager<T, D>({
   isActive?: (item: T) => boolean;
   setActive?: (ids: string[], active: boolean) => Promise<BatchActionResult>;
   move?: (item: T, direction: "up" | "down") => Promise<Result>;
-  remove?: { run: (item: T) => Promise<Result>; description: (item: T) => string };
+  remove?: { run: (item: T) => Promise<Result>; description: (item: T) => string; /** Without it every item has Delete. */ can?: (item: T) => boolean };
 }) {
   const router = useRouter();
   const canEdit = useActionPermission("edit");
@@ -85,7 +89,7 @@ export function SettingsListManager<T, D>({
 
   async function run(action: () => Promise<Result>, success?: string) {
     setPending(true);
-    const result = await action();
+    const result = await saveAnswer(action());
     setPending(false);
     if (result.error) {
       toast.error(result.error);
@@ -115,7 +119,7 @@ export function SettingsListManager<T, D>({
       setError(result.error);
       return;
     }
-    toast.success(editing.id ? `${capitalized} updated` : `${capitalized} added`);
+    toast.success(recordNotice(capitalized, !editing.id));
     setEditing(null);
     router.refresh();
   }
@@ -143,7 +147,7 @@ export function SettingsListManager<T, D>({
                 canEdit && (canMakeDefault || move || setActive) ? (
                   <>
                     {makeDefault && canMakeDefault ? (
-                      <DropdownMenuItem onSelect={() => void run(() => makeDefault(item), "Default changed.")}>
+                      <DropdownMenuItem onSelect={() => void run(() => makeDefault(item), "Default changed")}>
                         <Star className="size-4 text-muted-foreground" /> Make default
                       </DropdownMenuItem>
                     ) : null}
@@ -160,12 +164,13 @@ export function SettingsListManager<T, D>({
                     {setActive ? <RowActiveMenuItem id={getId(item)} active={active} noun={noun} setActive={setActive} /> : null}
                   </>
                 ) : null;
+              const opens = canEdit && editor.canEdit !== false;
               return (
                 <li
                   key={getId(item)}
                   data-settings-row={name}
-                  className={cn("flex items-center gap-3 px-4 py-3 transition-colors duration-100", canEdit && "cursor-pointer hover:bg-surface-muted/60")}
-                  onClick={canEdit ? (event) => { if (isRowOpenClick(event)) open(item); } : undefined}
+                  className={cn("flex items-center gap-3 px-4 py-3 transition-colors duration-100", opens && "cursor-pointer hover:bg-surface-muted/60")}
+                  onClick={opens ? (event) => { if (isRowOpenClick(event)) open(item); } : undefined}
                 >
                   <div className={cn("min-w-0 flex-1", !active && "opacity-60")}>
                     <div className="flex flex-wrap items-center gap-2">
@@ -179,9 +184,9 @@ export function SettingsListManager<T, D>({
                   <ListRowActions
                     name={name}
                     disabled={pending}
-                    onEdit={() => open(item)}
+                    onEdit={opens ? () => open(item) : undefined}
                     onDelete={
-                      remove
+                      remove && (remove.can?.(item) ?? true)
                         ? () =>
                             ask({
                               title: `Delete ${name}?`,
@@ -189,7 +194,7 @@ export function SettingsListManager<T, D>({
                               confirmLabel: `Delete ${noun.one}`,
                               tone: "danger",
                               onConfirm: async () => {
-                                await run(() => remove.run(item), `${capitalized} deleted.`);
+                                await run(() => remove.run(item), `${capitalized} deleted`);
                               },
                             })
                         : undefined
@@ -219,7 +224,7 @@ export function SettingsListManager<T, D>({
           {error ? <FormError message={error} /> : null}
           <div className="mt-5 flex justify-end gap-2">
             <Button press variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-            <Button permission="edit" onClick={save} disabled={pending}>{editing?.id ? "Save changes" : `Add ${noun.one}`}</Button>
+            <Button permission="edit" onClick={save} disabled={pending}>{editing?.id ? "Save changes" : "Save"}</Button>
           </div>
         </DialogContent>
       </DialogRoot>

@@ -1,14 +1,15 @@
 "use server";
 
+import { openSaved } from "@/lib/open-saved";
+import { CHANGES_SAVED, recordNotice } from "@/lib/saved-notice";
 import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
 import { deleteProjectAttachment, uploadProjectAttachment } from "./project-attachment-service";
 import { projectCustomerInputSchema, projectInputSchema, projectNoteInputSchema } from "./project-input";
 import { createProjectNote, deleteProjectNote } from "./project-note-service";
-import { addProjectCustomer, createProject, deleteProject, removeProjectCustomer, updateProject } from "./project-service";
+import { addProjectCustomer, createProject, deleteProject, removeProjectCustomer, setProjectCompleted, updateProject } from "./project-service";
 
 export type ProjectActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
 
@@ -22,7 +23,7 @@ export async function createProjectAction(businessId: string, input: unknown): P
   } catch (error) { return { error: actionErrorMessage(error, "The project could not be created. Your entries are still here.") }; }
   revalidatePath(`/b/${businessId}/projects`);
   revalidatePath(`/b/${businessId}/projects/${projectId}`);
-  redirect(`/b/${businessId}/projects/${projectId}?notice=${encodeURIComponent("Project created")}`);
+  return openSaved(businessId, { path: `/b/${businessId}/projects/${projectId}`, notice: recordNotice("Project", true), created: true });
 }
 
 export async function updateProjectAction(businessId: string, projectId: string, input: unknown): Promise<ProjectActionResult> {
@@ -34,7 +35,17 @@ export async function updateProjectAction(businessId: string, projectId: string,
   } catch (error) { return { error: actionErrorMessage(error, "The project could not be updated. Your entries are still here.") }; }
   revalidatePath(`/b/${businessId}/projects`);
   revalidatePath(`/b/${businessId}/projects/${projectId}`);
-  redirect(`/b/${businessId}/projects/${projectId}?notice=${encodeURIComponent("Project updated")}`);
+  return openSaved(businessId, { path: `/b/${businessId}/projects/${projectId}`, notice: CHANGES_SAVED });
+}
+
+export async function setProjectCompletedAction(businessId: string, projectId: string, completed: boolean): Promise<ProjectActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "projects", "edit");
+    setProjectCompleted(businessId, user.id, projectId, completed);
+  } catch (error) { return { error: actionErrorMessage(error, "The project could not be changed.") }; }
+  revalidatePath(`/b/${businessId}/projects`);
+  revalidatePath(`/b/${businessId}/projects/${projectId}`);
+  return {};
 }
 
 export async function deleteProjectAction(businessId: string, projectId: string) {

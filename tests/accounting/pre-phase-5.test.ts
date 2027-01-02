@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import Database from "better-sqlite3";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-pre-phase-5-")),
@@ -131,7 +132,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
       {
         customerId: customer.id,
         projectId: "",
-        sourceInvoiceId: invoiceId,
+        einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId,
         date: "2026-01-10",
         reference: "REG-CREDIT",
         reason: "Regression allowance",
@@ -161,7 +162,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
         reference: "REG-OVERPAY",
         description: "Must fail",
       }),
-      /cannot exceed the invoice balance/i,
+      /is still due on/,
     );
   });
 
@@ -183,7 +184,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
     voidReceipt(businessId, adminId, created.id);
     const view = getReceipt(businessId, adminId, created.id);
     assert.equal(view?.receipt.document_status, "void");
-    assert.equal(view?.journals.length, 2);
+    assert.equal(view?.journals.length, 0);
     assert.equal(getInvoice(businessId, adminId, invoiceId)?.balanceMinor, before);
   });
 
@@ -223,7 +224,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
         reference: "REG-OVERPAY",
         description: "Must fail",
       }),
-      /exceeds the selected payable/i,
+      /is still due on/,
     );
     const before = getPurchaseInvoice(businessId, adminId, purchaseInvoiceId)?.balanceMinor;
     assert.equal(typeof before, "number");
@@ -245,7 +246,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
     voidSupplierPayment(businessId, adminId, payment.id);
     const view = getSupplierPayment(businessId, adminId, payment.id);
     assert.equal(view?.payment.document_status, "void");
-    assert.equal(view?.journals.length, 2);
+    assert.equal(view?.journals.length, 0);
     assert.equal(getPurchaseInvoice(businessId, adminId, purchaseInvoiceId)?.balanceMinor, before);
   });
 
@@ -314,19 +315,19 @@ test("pre-Phase-5 service invariants", async (suite) => {
     assert.ok(oldRecord);
     const oldInput = goodsReceiptToInput(oldRecord);
     assert.throws(
-      () => saveGoodsReceipt(businessId, adminId, oldInput, "post", oldReceipt.id),
-      /cannot be edited because later stock movements/i,
+      () => saveGoodsReceipt(businessId, adminId, { ...oldInput, lines: oldInput.lines.map((line) => ({ ...line, quantity: "1" })) }, "post", oldReceipt.id),
+      /moved again on .+ Date, items, quantities and location stay/i,
     );
     assert.throws(
       () => voidGoodsReceipt(businessId, adminId, oldReceipt.id),
-      /cannot be voided because later stock movements/i,
+      /moved again on .+ Cancel .+ first/i,
     );
     assert.throws(
       () => saveGoodsReceipt(businessId, adminId, {
         supplierId: supplier.id,
         purchaseOrderId: "",
         purchaseInvoiceId: "",
-        date: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10),
+        date: businessDay(-5),
         locationId: location.id,
         reference: "REG-BACKDATED",
         projectId: "",
@@ -341,7 +342,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
           purchaseInvoiceLineId: "",
         }],
       }, "post"),
-      /cannot be backdated because later stock movements/i,
+      /already moved on .+ or a later date/i,
     );
   });
 
@@ -355,7 +356,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
       INNER JOIN purchase_order_lines pol ON pol.purchase_order_id = po.id
       WHERE po.reference = 'DEMO-INVENTORY-PO'
     `).get() as { id: string; supplier_id: string; line_id: string; item_id: string };
-    const today = new Date().toISOString().slice(0, 10);
+    const today = businessDay();
     saveGoodsReceipt(businessId, adminId, {
       supplierId: po.supplier_id,
       purchaseOrderId: po.id,
@@ -536,7 +537,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
     assert.equal(readMigrationState(fresh, businessMigrations, "fresh regression DB").current, true);
     fresh.close();
 
-    // Databases from before the v65 baseline (no history, or a partial schema) are refused.
+    // Databases from before the v85 baseline (no history, or a partial schema) are refused.
     const incomplete = new Database(":memory:");
     incomplete.exec(`
       CREATE TABLE sales_invoices (
@@ -546,7 +547,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
     `);
     assert.throws(
       () => migrateBusinessDatabase(incomplete, "incomplete legacy regression DB"),
-      /older than the v65 baseline/i,
+      /older than the v85 baseline/i,
     );
     incomplete.close();
 

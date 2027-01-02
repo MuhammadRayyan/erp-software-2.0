@@ -1,17 +1,21 @@
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
+import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
+import { termLabel } from "@/modules/payment-terms/terms";
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { Pencil } from "lucide-react";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { TabNav } from "@/components/ui/tab-indicator";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { formatDate, formatMoney, getBusinessTodayIso, getBusinessDateIso } from "@/core/format";
+import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getPartyCreditOverview } from "@/modules/settlement/party-credit-service";
-import { PartyCreditOverview } from "@/modules/settlement/party-credit-overview";
+import { PartyCredits } from "@/modules/settlement/unused-money";
 import { PartyRefunds } from "@/modules/settlement/party-refunds";
 import { listRefundsForParty } from "@/modules/settlement/refund-service";
 import { formatCustomFieldValue } from "@/modules/custom-fields/custom-field-display";
@@ -19,25 +23,26 @@ import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/m
 import { listDebitNotes } from "@/modules/debit-notes/debit-note-service";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service";
+import { quoteStatus } from "@/modules/documents/quote-status";
 import { listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-service";
 import { getSupplierAccountingSummary } from "@/modules/reports/supplier-statement-service";
 import { PartyStatementPanel } from "@/modules/reports/party-statement-panel";
 import { listSupplierPayments } from "@/modules/supplier-payments/supplier-payment-service";
 import { getSupplier } from "@/modules/suppliers/supplier-service";
-import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
+import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, owedFigure, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
 import { partyAddressLines } from "@/modules/shared/party-identity";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 
-const TABS = ["overview", "transactions", "statement", "credit"] as const;
+const TABS = ["overview", "transactions", "statement", "credits"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABELS: Record<Tab, string> = { overview: "Overview", transactions: "Transactions", statement: "Statement", credit: "Credit" };
+const TAB_LABELS: Record<Tab, string> = { overview: "Overview", transactions: "Transactions", statement: "Statement", credits: "Credits" };
 
 const DOCUMENT_VIEWS = ["invoices", "payments", "debit-notes", "refunds", "orders", "quotes"] as const;
 type DocumentView = (typeof DOCUMENT_VIEWS)[number];
 
 export default async function SupplierPage({ params, searchParams }: {
   params: Promise<{ businessId: string; supplierId: string }>;
-  searchParams: Promise<{ notice?: string; tab?: string; view?: string; from?: string; to?: string; currency?: string }>;
+  searchParams: Promise<{ tab?: string; view?: string; from?: string; to?: string; currency?: string }>;
 }) {
   const { businessId, supplierId } = await params;
   const query = await searchParams;
@@ -49,40 +54,35 @@ export default async function SupplierPage({ params, searchParams }: {
   const summary = getSupplierAccountingSummary(businessId, user.id, supplierId);
   const credit = getPartyCreditOverview(businessId, user.id, "supplier", supplierId);
 
-  const visibleTabs = TABS.filter((tab) => tab !== "credit" || credit.sources.length > 0);
-  const tab: Tab = (visibleTabs as readonly string[]).includes(query.tab ?? "") ? (query.tab as Tab) : "overview";
+  const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? "") ? (query.tab as Tab) : "overview";
   const tabHref = (key: Tab) => (key === "overview" ? pageHref : `${pageHref}?tab=${key}`);
 
   return <div className="page-container">
-    <NoticeToast message={query.notice} />
     <Breadcrumbs businessId={businessId} items={[{ label: "Suppliers", href: `/b/${businessId}/suppliers` }, { label: supplier.name }]} />
     <PageHeader
       title={supplier.name}
       badges={!supplier.isActive && <Badge tone="neutral">Inactive</Badge>}
       description={`Added ${formatDate(getBusinessDateIso(supplier.createdAt))}`}
     >
-      <Button press permission="edit" asChild variant="secondary"><Link href={`${pageHref}/edit`}><Pencil className="size-4" /> Edit</Link></Button>
+      <Button press permission="edit" asChild variant="secondary"><DetourLink back="pass" href={`${pageHref}/edit`}><Pencil className="size-4" /> Edit</DetourLink></Button>
     </PageHeader>
     <PartyFigures
       label="Supplier accounting summary"
       figures={[
-        { label: "Outstanding", value: formatMoney(summary.outstandingMinor, currency), href: summary.outstandingMinor ? tabHref("statement") : undefined },
+        owedFigure(DOCUMENT_WORDS.youOwe, { balanceMinor: summary.outstandingMinor, unusedMinor: credit.totalBaseMinor, currency, owedHref: tabHref("statement") }),
         { label: "Total purchased", value: formatMoney(summary.totalPurchasedMinor, currency), href: tabHref("transactions") },
         { label: "Total paid", value: formatMoney(summary.totalPaidMinor - summary.totalRefundedMinor, currency), href: `${pageHref}?tab=transactions&view=payments` },
         { label: "Debit notes", value: formatMoney(summary.totalDebitedMinor, currency), href: `${pageHref}?tab=transactions&view=debit-notes` },
-        { label: "Unused credit", value: formatMoney(credit.totalBaseMinor, currency), href: credit.sources.length ? tabHref("credit") : undefined },
       ]}
     />
-    <TabNav className="mb-5" ariaLabel="Supplier sections" active={tab} items={visibleTabs.map((key) => ({ key, label: TAB_LABELS[key], href: tabHref(key) }))} />
+    <TabNav className="mb-5" ariaLabel="Supplier sections" active={tab} items={TABS.map((key) => ({ key, label: TAB_LABELS[key], href: tabHref(key) }))} />
 
     {tab === "overview" && <SupplierOverview businessId={businessId} userId={user.id} supplier={supplier} />}
     {tab === "transactions" && <SupplierTransactions businessId={businessId} userId={user.id} supplierId={supplierId} supplierName={supplier.name} pageHref={pageHref} view={query.view} />}
     {tab === "statement" && (
       <PartyStatementPanel business={access.business} userId={user.id} side="supplier" partyId={supplierId} filters={query} />
     )}
-    {tab === "credit" && (
-      <PartyCreditOverview businessId={businessId} side="supplier" baseCurrencyCode={currency} today={getBusinessTodayIso()} totalBaseMinor={credit.totalBaseMinor} sources={credit.sources.map((source) => ({ kind: source.kind, sourceId: source.sourceId, number: source.number, date: source.date, currencyCode: source.currencyCode, minorUnit: source.minorUnit, totalMinor: source.totalMinor, allocatedMinor: source.allocatedMinor, refundedMinor: source.refundedMinor, refunds: source.refunds, unallocatedMinor: source.unallocatedMinor, openDocuments: source.openDocuments, bankAccounts: source.bankAccounts }))} />
-    )}
+    {tab === "credits" && <PartyCredits businessId={businessId} side="supplier" partyId={supplierId} baseCurrency={currency} totalBaseMinor={credit.totalBaseMinor} credits={credit.credits} />}
   </div>;
 }
 
@@ -100,7 +100,7 @@ function SupplierOverview({ businessId, userId, supplier }: { businessId: string
         { label: "Phone", value: supplier.phone },
         { label: supplier.trn ? taxIdLabel(supplier.trn) : "TRN", value: supplier.trn && <span className="tabular">{supplier.trn}</span> },
         ...(supplier.electronicAddress ? [{ label: "TIN No.", value: <span className="tabular">{supplier.electronicAddress}</span> }] : []),
-        { label: "Payment terms", value: supplier.paymentTermsDays ? `${supplier.paymentTermsDays} days` : "Immediate" },
+        { label: "Payment terms", value: termLabel(supplier, getPaymentTermRules(businessId, userId, "purchases")) },
         { label: "Address", value: partyAddressLines(supplier).join("\n"), wide: true },
       ]}
     />
@@ -138,8 +138,7 @@ function SupplierTransactions({ businessId, userId, supplierId, supplierName, pa
       label="Purchase invoices" rows={invoices} emptyText="No purchase invoices" minWidth="min-w-table-lg"
       viewAllHref={`${base}/invoices?supplierId=${supplierId}`}
       columns={[
-        { header: "Invoice", cell: (row) => <DocumentNumberLink href={`${base}/invoices/${row.id}`}>{row.internal_number}</DocumentNumberLink> },
-        { header: "Supplier invoice", cell: (row) => <span className="tabular text-muted-foreground">{row.supplier_invoice_number || "—"}</span> },
+        { header: "Invoice", cell: (row) => <DocumentNumberLink href={`${base}/invoices/${row.id}`}>{purchaseDocumentName({ supplierInvoiceNumber: row.supplier_invoice_number, internalNumber: row.internal_number })}</DocumentNumberLink> },
         { header: "Date", cell: (row) => formatDate(row.invoice_date) },
         { header: "Total", align: "right", cell: (row) => formatMoney(row.total_minor, row.currency_code, row.currency_minor_unit) },
         { header: "Balance", align: "right", cell: (row) => (row.document_status === "posted" ? formatMoney(row.balanceMinor, row.currency_code, row.currency_minor_unit) : "—") },
@@ -188,7 +187,7 @@ function SupplierTransactions({ businessId, userId, supplierId, supplierName, pa
         { header: "Date", cell: (row) => formatDate(row.date) },
         { header: "Valid until", cell: (row) => (row.expected_date ? formatDate(row.expected_date) : "—") },
         { header: "Total", align: "right", cell: (row) => formatMoney(row.total_minor, row.currency_code, row.currency_minor_unit) },
-        { header: "Status", cell: (row) => <StatusBadge status={row.documentStatus} /> },
+        { header: "Status", cell: (row) => <StatusBadge status={quoteStatus(row.documentStatus, row.expected_date)} /> },
       ]}
     />}
   </>;

@@ -11,7 +11,6 @@ import {
   Lock,
   Percent,
   Search,
-  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -26,20 +25,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatMoney, formatDate } from "@/core/format";
+import { journalSourceLabel } from "./journal-source";
 import { recodeLinesAction } from "./actions";
 import type {
   FindLinesFilters,
   RecodableLine,
-  RecodableSourceType,
+  RecodeAccount,
 } from "./services/find-and-recode-service";
 import { InfoTip } from "@/components/ui/info-tip";
-import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { saveAnswer } from "@/lib/action-result";
 
 type OptionItem = { id: string; name: string };
-type AccountOption = OptionItem & { type: string; subtype: string };
 type ProjectOption = OptionItem & { code: string };
 type TaxCodeOption = OptionItem & { rate_basis_points: number };
 
@@ -47,7 +46,7 @@ type Props = {
   businessId: string;
   initialLines: RecodableLine[];
   initialFilters: FindLinesFilters;
-  accounts: AccountOption[];
+  accounts: RecodeAccount[];
   taxCodes: TaxCodeOption[];
   projects: ProjectOption[];
   currency: string;
@@ -104,12 +103,15 @@ export function FindAndRecodeView({
 
   const getLineKey = (line: RecodableLine) => `${line.sourceType}:${line.sourceId}:${line.lineId}`;
 
+  const showProject = initialLines.some((l) => l.projectId);
   const unlockedLines = initialLines.filter((l) => !l.isLocked);
   // Changing the tax code of a bank transaction would change the amount that
   // left the bank, so it is not offered; edit the bank transaction instead.
   const selectionHasBankLines = initialLines.some(
     (l) => l.sourceType === "bank_transaction" && selectedKeys.has(getLineKey(l)),
   );
+  // A stock item's cost goes into stock, whatever account is chosen.
+  const selectionHasStock = initialLines.some((l) => l.isStock && selectedKeys.has(getLineKey(l)));
   const allSelected =
     unlockedLines.length > 0 &&
     unlockedLines.every((l) => selectedKeys.has(getLineKey(l)));
@@ -167,6 +169,9 @@ export function FindAndRecodeView({
 
   // Compute selected lines summary
   const selectedLines = initialLines.filter((l) => selectedKeys.has(getLineKey(l)));
+  // Only what the form of every selected document offers.
+  const selectedKinds = [...new Set(selectedLines.map((l) => l.sourceType))];
+  const targetAccounts = accounts.filter((account) => selectedKinds.every((kind) => account.fits.includes(kind)));
   const selectedNetSummary = formatCurrencyTotals(selectedLines, (l) => l.netAmountMinor, currency);
 
   const handleExecuteRecode = () => {
@@ -203,11 +208,11 @@ export function FindAndRecodeView({
         action,
       };
 
-      const res = await recodeLinesAction(businessId, payload);
+      const res = await saveAnswer(recodeLinesAction(businessId, payload));
       if (res.error) {
         setModalError(res.error);
       } else {
-        setActionSuccess(res.message ?? "Lines updated.");
+        setActionSuccess(res.message ?? "Lines updated");
         setSelectedKeys(new Set());
         setModalType(null);
         router.refresh();
@@ -215,18 +220,7 @@ export function FindAndRecodeView({
     });
   };
 
-  const getSourceBadge = (type: RecodableSourceType) => {
-    switch (type) {
-      case "sales_invoice":
-        return <Badge tone="success">Sales invoice</Badge>;
-      case "purchase_invoice":
-        return <Badge tone="danger">Purchase invoice</Badge>;
-      case "bank_transaction":
-        return <Badge tone="info">Bank transaction</Badge>;
-      case "manual_journal":
-        return <Badge>Manual journal</Badge>;
-    }
-  };
+  const accountOption = ({ id, name, group, isActive }: RecodeAccount) => ({ value: id, label: isActive ? name : `${name} (inactive)`, group });
 
   const getSourceLink = (line: RecodableLine) => {
     switch (line.sourceType) {
@@ -265,16 +259,6 @@ export function FindAndRecodeView({
         onSubmit={handleSearch}
         className="rounded-xl border border-border bg-surface p-4 shadow-2xs space-y-4"
       >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal className="size-4 text-muted-foreground" />
-            <h2 className="text-sm font-semibold text-foreground">Find transactions to recode</h2>
-          </div>
-          <span className="text-xs text-muted-foreground">
-            Search lines across invoices, bank transactions, and journals
-          </span>
-        </div>
-
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {/* Source Type Filter */}
           <div className="space-y-1">
@@ -291,7 +275,7 @@ export function FindAndRecodeView({
                 { value: "sales_invoice", label: "Sales invoices" },
                 { value: "purchase_invoice", label: "Purchase invoices" },
                 { value: "bank_transaction", label: "Bank transactions" },
-                { value: "manual_journal", label: "Manual journals" },
+                { value: "manual_journal", label: "Journal entries" },
               ]}
             />
           </div>
@@ -303,10 +287,7 @@ export function FindAndRecodeView({
               size="sm"
               id="recode-current-account"
               ariaLabel="Current account"
-              options={accounts.map((acc) => ({
-                value: acc.id,
-                label: `${acc.name} (${acc.type})`,
-              }))}
+              options={accounts.map(accountOption)}
               value={accountId}
               onValueChange={setAccountId}
               allowClear
@@ -382,7 +363,7 @@ export function FindAndRecodeView({
               <Input
                 id="recode-search"
                 type="search"
-                placeholder="Description, document number or contact"
+                placeholder="Description, number or name"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 className="pl-8 text-xs"
@@ -404,7 +385,7 @@ export function FindAndRecodeView({
 
       {/* Floating / Sticky Recode Action Bar when lines are selected */}
       {canPost && selectedLines.length > 0 && (
-        <div className="sticky top-4 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 p-3 shadow-md backdrop-blur-md">
+        <div className="sticky top-16 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-accent p-3 shadow-md backdrop-blur-md">
           <div className="flex items-center gap-3">
             <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
               {selectedLines.length}
@@ -422,8 +403,11 @@ export function FindAndRecodeView({
               permission="post"
               size="sm"
               variant="secondary"
+              disabled={selectionHasStock}
+              title={selectionHasStock ? "The account of an item comes from the item. Leave those lines out." : undefined}
               onClick={() => {
                 setModalError(null);
+                setTargetAccount("");
                 setModalType("account");
               }}
             >
@@ -480,7 +464,7 @@ export function FindAndRecodeView({
             </p>
           </div>
         ) : (
-          <table className="data-table min-w-table-2xl">
+          <table className="data-table min-w-table-xl">
             <thead>
               <tr>
                 {canPost && (
@@ -500,15 +484,14 @@ export function FindAndRecodeView({
                   </th>
                 )}
                 <th>Date</th>
-                <th>Source</th>
-                <th>Doc #</th>
-                <th>Contact / payee</th>
+                <th>Document</th>
+                <th>Number</th>
+                <th>Name</th>
                 <th>Description</th>
                 <th>Account</th>
                 <th>Tax code</th>
-                <th>Project</th>
+                {showProject && <th>Project</th>}
                 <th className="text-right!">Net amount</th>
-                <th className="text-right!">Gross</th>
               </tr>
             </thead>
             <tbody>
@@ -540,31 +523,27 @@ export function FindAndRecodeView({
                       </td>
                     )}
                     <td className="text-xs text-muted-foreground whitespace-nowrap">{formatDate(line.date)}</td>
-                    <td>{getSourceBadge(line.sourceType)}</td>
+                    <td className="whitespace-nowrap text-xs">{journalSourceLabel(line.sourceType)}</td>
                     <td>
                       <Link
                         href={getSourceLink(line)}
                         onClick={(e) => e.stopPropagation()}
-                        className="tabular font-medium text-primary hover:underline"
+                        className="tabular whitespace-nowrap font-medium text-primary hover:underline"
                       >
                         {line.sourceNumber}
                       </Link>
                     </td>
-                    <td className="text-xs font-medium text-foreground">{line.partyName}</td>
-                    <td className="max-w-[200px] truncate text-xs text-muted-foreground" title={line.description}>
+                    <td className="min-w-28 text-xs font-medium text-foreground">{line.partyName}</td>
+                    <td className="max-w-40 truncate text-xs text-muted-foreground" title={line.description}>
                       {line.description}
                     </td>
-                    <td className="text-xs font-medium">
-                      <span>{line.accountName}</span>
-                      <span className="ml-1 text-[10px] text-muted-foreground capitalize">({line.accountType})</span>
+                    <td className="min-w-28 text-xs font-medium">
+                      {line.accountName}
                     </td>
-                    <td className="text-xs text-muted-foreground">{line.taxCodeName || "—"}</td>
-                    <td className="text-xs text-muted-foreground">{line.projectName || "—"}</td>
+                    <td className="whitespace-nowrap text-xs text-muted-foreground">{line.taxCodeName || "—"}</td>
+                    {showProject && <td className="text-xs text-muted-foreground">{line.projectName || "—"}</td>}
                     <td className="money text-right text-xs">
                       {formatMoney(line.netAmountMinor, line.currencyCode)}
-                    </td>
-                    <td className="money text-right text-xs font-semibold">
-                      {formatMoney(line.grossAmountMinor, line.currencyCode)}
                     </td>
                   </tr>
                 );
@@ -572,14 +551,11 @@ export function FindAndRecodeView({
             </tbody>
             <tfoot>
               <tr className="border-t border-border-strong bg-surface font-semibold text-xs">
-                <td colSpan={canPost ? 9 : 8} className="h-10 px-3">
+                <td colSpan={7 + Number(canPost) + Number(showProject)} className="h-10 px-3">
                   Showing {initialLines.length} line{initialLines.length === 1 ? "" : "s"}
                 </td>
-                <td className="text-right pr-2">
-                  Total gross:
-                </td>
                 <td className="money text-right font-bold pr-3">
-                  {formatCurrencyTotals(initialLines, (l) => l.grossAmountMinor, currency)}
+                  {formatCurrencyTotals(initialLines, (l) => l.netAmountMinor, currency)}
                 </td>
               </tr>
             </tfoot>
@@ -611,15 +587,12 @@ export function FindAndRecodeView({
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
                   <Label htmlFor="recode-target-account" className="text-xs font-semibold">New account</Label>
-                  <InfoTip label="About the new account">Replaces the income or expense account on every selected line.</InfoTip>
+                  <InfoTip label="About the new account">Replaces the account on every selected line. Only accounts that fit all of them are listed.</InfoTip>
                 </div>
                 <Combobox
                   id="recode-target-account"
                   ariaLabel="New account"
-                  options={accounts.map((acc) => ({
-                    value: acc.id,
-                    label: `${acc.name} (${acc.type})`,
-                  }))}
+                  options={targetAccounts.map(accountOption)}
                   value={targetAccount}
                   onValueChange={setTargetAccount}
                   placeholder="Select account…"

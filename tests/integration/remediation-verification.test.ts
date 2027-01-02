@@ -43,6 +43,7 @@ const { listCustomers } = await import("../../src/modules/customers/customer-ser
 const JSZip = (await import("jszip")).default;
 
 const { createHash } = await import("node:crypto");
+const { getBusinessTodayIso } = await import("../../src/core/format");
 
 
 test("Remediation 1: SQLite busy timeout and synchronous pragmas configured on both connections", async () => {
@@ -196,7 +197,7 @@ test("Remediation 4: Supplier payment voiding blocked when reconciled with bank 
   // Attempt to void the supplier payment; it MUST be rejected because it is reconciled!
   assert.throws(
     () => voidSupplierPayment(businessId, adminId, payment.id),
-    /Cannot reverse a payment included in a completed bank reconciliation/
+    /It is in the reconciliation of 31 Mar 2026\. Undo that first/
   );
 });
 
@@ -298,7 +299,7 @@ test("Remediation 7: Settlement service prevents non-positive and over-allocatio
         amount: "150.00",
         reference: "OVER-PAY",
       }),
-    /Payment amount exceeds the selected payable/
+    /is still due on/
   );
 
   // 3. Valid allocation succeeds and reduces balance
@@ -402,7 +403,7 @@ test("Remediation 9: Financial lock date enforcement on stock adjustment, bank t
         amount: "100.00",
         reference: "LOCKED-TRANSFER",
       }),
-    /The financial period on or before 30 Jun 2026 is closed/
+    /Books are closed up to 30 Jun 2026\. Choose a later date, or open the period in Settings\./
   );
 
   // Bank transfer after locked period succeeds
@@ -443,7 +444,7 @@ test("Remediation 9: Financial lock date enforcement on stock adjustment, bank t
         },
         "post"
       ),
-    /The financial period on or before 30 Jun 2026 is closed/
+    /Books are closed up to 30 Jun 2026\. Choose a later date, or open the period in Settings\./
   );
 
   // Bank transaction after locked period succeeds
@@ -490,7 +491,7 @@ test("Remediation 9: Financial lock date enforcement on stock adjustment, bank t
         },
         "post"
       ),
-    /The financial period on or before 30 Jun 2026 is closed/
+    /Books are closed up to 30 Jun 2026\. Choose a later date, or open the period in Settings\./
   );
 
   // Stock adjustment after locked period succeeds
@@ -503,7 +504,8 @@ test("Remediation 9: Financial lock date enforcement on stock adjustment, bank t
       quantityChange: "1",
       unitCost: "10.00",
       reason: "Opening Balance",
-      date: "2026-12-31",
+      // The demo data is dated around today, so a fixed day is too early sooner or later.
+      date: getBusinessTodayIso(),
       notes: "Unlocked adjustment",
     },
     "post"

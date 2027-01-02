@@ -1,3 +1,4 @@
+import { isDraftNumber } from "@/lib/document-name";
 import type Database from "better-sqlite3";
 import { effectiveProjectId } from "@/modules/projects/project-validation";
 
@@ -91,7 +92,7 @@ export function withProjectNames<Row extends { project_ids: string | null }>(sql
 type NamedRef = { id: string; name: string };
 type TaxRef = { id: string; name: string; rate_basis_points: number };
 type ProjectRef = { id: string; code: string; name: string };
-type ItemRef = { id: string; sku: string | null; name: string; unit_name: string };
+type ItemRef = { id: string; sku: string | null; name: string; unit_name: string; itemType: string };
 
 /** Reference data used to decorate priced document lines for display. */
 export function loadLineLookups(sqlite: Sqlite) {
@@ -101,7 +102,7 @@ export function loadLineLookups(sqlite: Sqlite) {
     accountById: new Map(accounts.map((row) => [row.id, row])),
     taxById: new Map(taxes.map((row) => [row.id, row])),
     projectById: new Map((sqlite.prepare("SELECT id, code, name FROM projects").all() as ProjectRef[]).map((project) => [project.id, project])),
-    itemById: new Map((sqlite.prepare("SELECT id, sku, name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name FROM inventory_items").all() as ItemRef[]).map((item) => [item.id, item])),
+    itemById: new Map((sqlite.prepare("SELECT id, sku, name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name, item_type AS itemType FROM inventory_items").all() as ItemRef[]).map((item) => [item.id, item])),
   };
 }
 export type LineLookups = ReturnType<typeof loadLineLookups>;
@@ -154,12 +155,19 @@ export function assertQuoteLinkable(
     .get(quote.id) as { quote_number: string; document_status: string; party_id: string; is_latest_revision: number | null } | undefined;
   if (!row) throw new Error("Quote not found.");
   if (row.party_id !== quote.partyId) throw new Error(`Quote ${row.quote_number} is for another ${quote.partyColumn === "customer_id" ? "customer" : "supplier"}.`);
+  if (row.document_status === "draft" && row.is_latest_revision !== null && !Number(row.is_latest_revision)) throw new Error(`Quote ${row.quote_number} is a draft. Issue it first.`);
   if (row.document_status === "superseded" || (row.is_latest_revision !== null && Number(row.is_latest_revision) !== 1)) {
     throw new Error(`Quote ${row.quote_number} has been replaced by a newer revision.`);
   }
-  if (row.document_status === "cancelled" || row.document_status === "rejected") throw new Error(`Quote ${row.quote_number} is ${row.document_status}.`);
+  if (row.document_status === "cancelled" || row.document_status === "rejected") throw new Error(`Quote ${row.quote_number} is ${row.document_status === "rejected" ? "declined" : "cancelled"}.`);
   return row.document_status;
 }
+
+/**
+ * A quote or order that counts (SQL): not cancelled, not replaced, and not a
+ * draft revision that waits beside the one in force. `row`: its table or alias.
+ */
+export const inForceSql = (row: string, statusColumn: string) => `(COALESCE(${row}.is_latest_revision, 1) = 1 AND ${row}.${statusColumn} NOT IN ('cancelled', 'superseded'))`;
 
 /** Every revision of the quote bound to `parameter`. */
 export const quoteFamilySql = (table: string, parameter = "?") => `SELECT id FROM ${table} WHERE COALESCE(root_quote_id, id) = (SELECT COALESCE(root_quote_id, id) FROM ${table} WHERE id = ${parameter})`;
@@ -180,7 +188,7 @@ export function firstReference(sqlite: Database.Database, documentId: string, re
 function isDraftReference(sqlite: Sqlite, reference: string): boolean {
   const settings = sqlite.prepare("SELECT * FROM business_accounting_settings LIMIT 1").get() as Record<string, unknown> | undefined;
   const text = reference.trim().toUpperCase();
-  return Object.entries(settings ?? {}).some(
+  return isDraftNumber(text) || Object.entries(settings ?? {}).some(
     ([column, prefix]) => column.endsWith("_draft_prefix") && typeof prefix === "string" && prefix.trim() !== "" && text.startsWith(prefix.trim().toUpperCase()),
   );
 }
@@ -239,5 +247,5 @@ export function findDocumentByReference(
 }
 
 /** Statuses a typed reference never links to: unfinished, replaced or dead documents. */
-export const UNLINKABLE_ORDER_STATUSES = ["draft", "pending_approval", "cancelled", "superseded"];
-export const UNLINKABLE_QUOTE_STATUSES = ["draft", "pending_approval", "cancelled", "superseded", "rejected"];
+export const UNLINKABLE_ORDER_STATUSES = ["draft", "cancelled", "superseded"];
+export const UNLINKABLE_QUOTE_STATUSES = ["draft", "cancelled", "superseded", "rejected"];

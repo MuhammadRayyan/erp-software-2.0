@@ -1,47 +1,50 @@
+import { isDraftNumber } from "@/lib/document-name";
+import { receiptName } from "@/modules/documents/record-names";
+import { DocumentFactLine } from "@/modules/documents/document-fact-line";
+import { documentFacts } from "@/modules/documents/document-facts";
+import { DetourLink } from "@/components/detour-link";
+import { closedText } from "@/modules/settlement/closed-words";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
-import Link from "@/components/ui/link";
 import { findChequeForSettlement } from "@/modules/banking/pdc-service";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
-import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getReceipt } from "@/modules/receipts/receipt-service";
-import { ReceiptViewActions } from "@/modules/receipts/receipt-view-actions";
+import { SettlementDocumentViewActions } from "@/components/documents/settlement-document-actions";
+import { getBusinessDb } from "@/core/db/business";
+import { moneyDeleteLock } from "@/modules/settlement/settlement-edit-lock";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
+import { getBankMatch } from "@/modules/banking/matching-service";
+import { voidMatchText } from "@/modules/banking/words";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
-import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
-import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
-import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
-import { NoticeToast } from "@/components/notice-toast";
 import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
-import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
+import { UnusedMoney } from "@/modules/settlement/unused-money";
+import { AdvanceLine } from "@/modules/settlement/advance-line";
+import { vatRegisteredToday } from "@/modules/tax/tax-settings-service";
+import { UsedFor } from "@/modules/settlement/used-for";
 import { getSettlementEmailDefaults } from "@/modules/settlement/settlement-email";
 
-export default async function ReceiptViewPage({
-  params,
-  searchParams,
-}: {
+export default async function ReceiptViewPage({ params }: {
   params: Promise<{ businessId: string; receiptId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, receiptId } = await params;
-  const query = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
   const record = getReceipt(businessId, user.id, receiptId);
   if (!record) notFound();
   const banking = getSourceBankingStatus(businessId, user.id, "receipt", receiptId);
   const receipt = record.receipt;
-  const status = String(receipt.document_status) as "draft" | "pending_approval" | "posted" | "void";
+  const status = String(receipt.document_status) as "draft" | "posted" | "void";
   const number = String(receipt.receipt_number);
-  const latestApproval = getLatestApprovalForEntity(businessId, user.id, "receipt", receiptId);
   const creditPanel = status === "posted" ? getCreditPanelData(businessId, user.id, "customer", "payment", receiptId) : null;
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
   const canViewBanking = hasActionPermission(businessId, user.id, "banking", "view");
@@ -70,7 +73,6 @@ export default async function ReceiptViewPage({
       key: "receipt",
       label: "Receipt",
       documentNumber: number,
-      statusLabel: status,
       state: "current",
     },
   ];
@@ -95,57 +97,41 @@ export default async function ReceiptViewPage({
     partyEmail: receipt.customer_email,
   });
 
+  const facts = documentFacts(businessId, user.id, "sales-receipt", receiptId);
+
   return (
     <div className="page-container">
-      <NoticeToast message={query.notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[
           { label: "Receipts", href: `/b/${businessId}/sales/receipts` },
-          { label: number },
+          { label: receiptName(String(receipt.customer_name)) },
         ]}
       />
       <PageHeader
         stacked
-        title={number}
-        titleClassName="tabular"
-        badges={<>
-          <StatusBadge status={status} />
-          <AmendedBadge journals={record.amendmentJournals} />
-        </>}
-        meta={<>
-          <p className="mt-2 font-medium">
-            <Link href={`/b/${businessId}/customers/${String(receipt.customer_id)}`} className="hover:text-primary hover:underline transition-colors">
-              {String(receipt.customer_name)}
-            </Link>
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">{formatDate(String(receipt.date))}</p>
-          <p className="money mt-3 text-xl font-semibold">
-            {formatMoney(Number(receipt.amount_minor), String(receipt.currency_code))}
-          </p>
-          {String(receipt.currency_code) !== access.business.currency && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Bank {formatMoney(Number(receipt.base_amount_minor), access.business.currency)} at 1 {String(receipt.currency_code)} = {String(receipt.exchange_rate_to_base)} {access.business.currency} · Exchange difference {formatMoney(Number(receipt.realized_fx_amount_minor), access.business.currency)}
-            </p>
-          )}
-        </>}
+        title={<>{receiptName("")}<DetourLink href={`/b/${businessId}/customers/${String(receipt.customer_id)}`} className="hover:text-primary hover:underline transition-colors">{String(receipt.customer_name)}</DetourLink></>}
+        badges={<><StatusBadge status={status} />{!isDraftNumber(number) && <span className="tabular text-sm text-muted-foreground">{number}</span>}</>}
       >
-        <ReceiptViewActions businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.invoice_number)} emailDefaults={emailDefaults} />
-      </PageHeader>
-      <div className="mb-5">
-        <DocumentApprovalBanner
+        <SettlementDocumentViewActions
+          kind="sales-receipt"
           businessId={businessId}
-          currentUserId={user.id}
-          isAdmin={access.membership.role === "administrator"}
-          approval={latestApproval}
+          documentId={receiptId}
+          documentNumber={number}
+          status={status}
+          journalEntryId={primaryJournal?.id}
+          listHref={`/b/${businessId}/sales/receipts`}
+          reopensDocuments={record.allocations.map((allocation) => allocation.invoice_number)}
+          bankNote={voidMatchText(getBankMatch(businessId, user.id, "receipt", receiptId))}
+          deleteLock={moneyDeleteLock(getBusinessDb(businessId, user.id).sqlite, "receipt", { id: receiptId, number, date: receipt.date, documentStatus: status, currencyCode: receipt.currency_code })}
+          cameBackLock={status === "posted" ? moneyDeleteLock(getBusinessDb(businessId, user.id).sqlite, "receipt", { id: receiptId, number, date: receipt.date, documentStatus: status, currencyCode: receipt.currency_code }, true) : null}
+          emailDefaults={emailDefaults}
         />
-      </div>
+      </PageHeader>
 
-      {creditPanel && (
-        <div className="no-print">
-          <PartyCreditPanel businessId={businessId} side="customer" today={getBusinessTodayIso()} {...creditPanel} />
-        </div>
-      )}
+      {creditPanel && <UnusedMoney businessId={businessId} side="customer" of={{ partyId: creditPanel.partyId, currencyCode: creditPanel.currencyCode, source: { kind: creditPanel.kind, sourceId: creditPanel.sourceId } }} minorUnit={creditPanel.minorUnit} unusedMinor={creditPanel.unallocatedMinor} canUse={creditPanel.canUse}>
+        {!creditPanel.applications.length && !creditPanel.refunds.length && vatRegisteredToday(businessId, user.id) && <AdvanceLine href={`/b/${businessId}/sales/invoices/new?receiptId=${receiptId}`} />}
+      </UnusedMoney>}
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}
@@ -155,8 +141,22 @@ export default async function ReceiptViewPage({
         documentNumber={number}
         extraTabs={attachmentsTab(businessId, user.id, access, "receipt", receiptId)}
       >
-        <DocumentDetails flow={flowSteps}>
-          {!creditPanel && (
+        <DocumentDetails flow={flowSteps} about={<>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-receipt" id={receiptId} facts={facts} edits={record.edits}>
+            {formatDate(String(receipt.date))}
+          </DocumentFactLine>
+          {receipt.closed_minor > 0 && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {closedText(receipt.closed_as)} <span className="money">{formatMoney(receipt.closed_minor, String(receipt.currency_code))}</span>
+            </p>
+          )}
+          {String(receipt.currency_code) !== access.business.currency && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Bank {formatMoney(Number(receipt.base_amount_minor), access.business.currency)} at 1 {String(receipt.currency_code)} = {String(receipt.exchange_rate_to_base)} {access.business.currency} · Exchange difference {formatMoney(Number(receipt.realized_fx_amount_minor), access.business.currency)}
+            </p>
+          )}
+        </>}>
+          {creditPanel ? <UsedFor businessId={businessId} side="customer" {...creditPanel} /> : (
             <SettlementAllocations
               documentLabel="Sales invoice"
               currencyCode={String(receipt.currency_code)}
@@ -166,7 +166,7 @@ export default async function ReceiptViewPage({
           )}
           <SettlementBanking businessId={businessId} status={status} banking={banking} canOpenBankAccount={canViewBanking} />
           <DocumentJournalEntries businessId={businessId} userId={user.id} sources={[{ type: "receipt", id: receiptId }]} />
-          <PostingHistory businessId={businessId} journals={record.amendmentJournals} linkJournals={canViewAccounting} />
+          <DocumentHistory businessId={businessId} userId={user.id} type="receipt" id={receiptId} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

@@ -1,12 +1,13 @@
 import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
+import { settingsWayBack } from "@/modules/shared/page-title";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { BusinessProfileTabs } from "@/modules/business-profile/business-profile-form";
 import { LocalizationForm } from "@/modules/business-profile/localization-form";
 import { redirectToSettingsTab } from "../_lib/redirect-to-tab";
 
 export const metadata = {
-  title: "Business profile",
+  title: "Business details",
 };
 
 export default async function BusinessProfileSettingsPage({
@@ -17,8 +18,8 @@ export default async function BusinessProfileSettingsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId } = await params;
-  // The single "Company & branding" tab became Details / Contact & address / Branding.
-  if ((await searchParams).tab === "company") {
+  // The tabs "Company & branding" and "Branding" are part of Details now.
+  if (["company", "branding"].includes(String((await searchParams).tab))) {
     return redirectToSettingsTab(params, "business-profile", "details", searchParams);
   }
   const { user, access } = await requireModule(businessId, "settings");
@@ -28,7 +29,8 @@ export default async function BusinessProfileSettingsPage({
   return (
     <SettingsShell
       businessId={businessId}
-      title="Business profile"
+      {...await settingsWayBack(businessId)}
+      title="Business details"
     >
       <BusinessProfileTabs
         businessId={businessId}

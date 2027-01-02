@@ -5,7 +5,7 @@ import { getSystemSqlite } from "../src/core/db/system";
 import { createBusiness } from "../src/core/businesses/business-service";
 import { createCustomer } from "../src/modules/customers/customer-service";
 import { createSupplier } from "../src/modules/suppliers/supplier-service";
-import { getBankAccountOptions } from "../src/modules/accounting/services/account-service";
+import { settlementAccounts } from "../src/modules/banking/money-accounts";
 import { saveEmployee } from "../src/modules/payroll/services/employee-service";
 import { savePayslip } from "../src/modules/payroll/services/payslip-service";
 
@@ -31,7 +31,7 @@ for (let i = 0; i < 45; i++) createCustomer(meta.businessId, admin.id, { name: `
 writeFileSync(process.env.ERP_BROWSER_META, JSON.stringify({
   ...meta, foreignBusinessId: foreign.id, databasePath: paths.database, payrollDatabasePath: payroll.paths.database, payslipId,
   customerId, supplierId,
-  bankAccountId: getBankAccountOptions(meta.businessId, admin.id)[0].id,
+  bankAccountId: settlementAccounts(getBusinessDb(meta.businessId, admin.id).sqlite)[0].id,
   taxCodeId: first("SELECT id FROM tax_codes WHERE vat_category='out_of_scope' AND direction='both' LIMIT 1"),
   incomeAccountId: first("SELECT id FROM accounts WHERE type='income' AND is_active=1 LIMIT 1"),
   expenseAccountId: expense,

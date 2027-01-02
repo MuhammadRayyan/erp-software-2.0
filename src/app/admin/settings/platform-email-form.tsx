@@ -156,7 +156,7 @@ export function PlatformEmailForm({
           </FormField>
         </div>
 
-        {provider.guidance && <p className="text-xs leading-5 text-muted-foreground">{provider.guidance}</p>}
+        {provider.guidance && <p className="text-xs leading-5 text-muted-foreground">{provider.guidance}{provider.guidanceLink && <> <a href={provider.guidanceLink.href} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2">{provider.guidanceLink.label}</a></>}</p>}
 
         <div className="rounded-[8px] border border-border">
           <button
@@ -181,7 +181,7 @@ export function PlatformEmailForm({
                 <Input id="pe-host" value={smtpHost} onChange={(e) => setSmtpHost(e.target.value)} />
               </FormField>
               <FormField label="Port" htmlFor="pe-port" required error={errors.smtpPort}>
-                <Input id="pe-port" type="number" value={smtpPort} onChange={(e) => setSmtpPort(e.target.value)} />
+                <Input id="pe-port" type="number" inputMode="numeric" value={smtpPort} onChange={(e) => setSmtpPort(e.target.value)} />
               </FormField>
               <FormField label="Security" htmlFor="pe-secure">
                 <Select

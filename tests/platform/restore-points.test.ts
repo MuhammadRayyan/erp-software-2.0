@@ -15,7 +15,6 @@ import { getBusinessPaths, RESTORE_POINTS_DIRECTORY } from "../../src/core/db/pa
 import { createBusiness } from "../../src/core/businesses/business-service";
 import { savePurchaseOrder } from "../../src/modules/purchase-orders/purchase-order-service";
 import { createSupplier } from "../../src/modules/suppliers/supplier-service";
-import { withApprovals } from "../support/approvals";
 import {
   createRestorePoint,
   dailyPointsToKeep,
@@ -51,10 +50,13 @@ test("a restore puts the business back, keeps an open connection working, and ca
   const { attachments } = getBusinessPaths(rowOf(id).directoryKey);
   mkdirSync(attachments, { recursive: true });
   writeFileSync(path.join(attachments, "kept.txt"), "kept");
-  // An order that waited for approval when the point was made: with approvals switched off it comes back as a draft.
-  const orderId = withApprovals(() => savePurchaseOrder(id, ownerId, {
+  // The restored copy is brought up to date: an order that waited for an approval in an older one comes back as a draft.
+  const orderId = savePurchaseOrder(id, ownerId, {
     supplierId: createSupplier(id, ownerId, { name: "Supplier" } as never), date: "2026-03-10", lines: [{ description: "Work", quantity: "1", unitPrice: "100", taxCodeId: "tax-out-of-scope" }],
-  } as never, "submit_approval"));
+  } as never, "draft");
+  const older = getBusinessDb(id, ownerId).sqlite;
+  older.prepare("UPDATE purchase_orders SET status = 'pending_approval' WHERE id = ?").run(orderId);
+  older.exec("DELETE FROM schema_migrations WHERE version >= 104");
   const point = await createRestorePoint(id, ownerId);
   addCustomer(id, "Wrong entry");
   rmSync(path.join(attachments, "kept.txt"));
@@ -107,7 +109,7 @@ test("a read-only account can look and download, but not restore", async () => {
   try {
     assert.equal(listRestorePoints(id, ownerId).length, 1);
     const { stream, filename } = await downloadRestorePoint(id, ownerId, point);
-    assert.match(filename, /\.erpbackup$/);
+    assert.match(filename, /-\d{4}-\d{2}-\d{2}\.erpbackup$/);
     const reader = stream.getReader();
     let bytes = 0;
     for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) bytes += chunk.value.byteLength;
@@ -151,7 +153,7 @@ test("a restore is refused once an e-invoice went to a real provider, and change
   sqlite.pragma("ignore_check_constraints = OFF");
   await assert.rejects(restoreBusinessToPoint(id, ownerId, point), /1 e-invoice was sent/);
   sqlite.prepare("UPDATE einvoice_documents SET status = 'Submitted'").run();
-  await assert.rejects(restoreBusinessToPoint(id, ownerId, point), /1 e-invoice was sent after this restore point/);
+  await assert.rejects(restoreBusinessToPoint(id, ownerId, point), /1 e-invoice was sent after this backup/);
   assert.deepEqual(customers(id), ["Later"]);
   assert.equal(rowOf(id).maintenanceReason, null);
   sqlite.prepare("UPDATE einvoice_documents SET environment = 'mock'").run();
@@ -210,6 +212,8 @@ test("a missing data file closes the business too, and a restore brings it back"
 test("daily points are made once a day, only after a change, and old ones go", async () => {
   const id = newBusiness("Daily LLC");
   const daily = () => getSystemDb().select().from(businessRestorePoints).where(eq(businessRestorePoints.businessId, id)).all().filter((row) => row.kind === "daily");
+  // A file written in the same millisecond counts as changed after the point: rather one too many.
+  await new Promise((resolve) => setTimeout(resolve, 5));
   await makeDailyRestorePoints();
   assert.equal(daily().length, 1);
   await makeDailyRestorePoints();

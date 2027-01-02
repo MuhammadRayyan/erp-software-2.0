@@ -1,7 +1,8 @@
-import { formatDate } from "@/core/format";
+import { countLabel, formatDate } from "@/core/format";
 import { addMinor, roundMinorRatio } from "@/modules/accounting/calculations/money";
+import { hoursText, overtimeMinor } from "../overtime";
 import type { PayslipItemKind } from "../payroll-input";
-import { MAX_DEDUCTION_SHARE, unpaidLeaveMinor, wageOf, type LeavePay } from "../payroll-rules";
+import { MAX_DEDUCTION_SHARE, takeBackLimit, unpaidLeaveMinor, wageOf, type LeavePay } from "../payroll-rules";
 import { daysEmployed, daysInPeriod, periodLabel } from "../payroll-periods";
 import type { OpenAdvance } from "./advance-service";
 import type { PayslipItemRecord } from "./payslip-item-service";
@@ -20,7 +21,7 @@ export type PayslipDraftLine = {
   description: string;
   accountId: string;
   amountMinor: number;
-  /** Days, on an unpaid leave line. */
+  /** Days of unpaid leave or of unused leave paid out; hours of overtime. */
   quantityMicros: number | null;
   advanceId: string | null;
   /** The posted month this line corrects (corrections.ts); null for the payslip's own month. */
@@ -37,8 +38,8 @@ export const basicOf = (items: readonly SalaryItem[]) => addMinor(items.filter((
 
 /** What was typed for one employee and month. */
 export type MonthEntries = {
-  /** Payslip item → amount in place of what the salary says. */
-  items: ReadonlyMap<string, { amountMinor: number; note: string | null }>;
+  /** Payslip item → amount in place of what the salary says. Hours of overtime without an amount are worked out. */
+  items: ReadonlyMap<string, { amountMinor: number; hoursMicros?: number | null; note: string | null }>;
   unpaidDaysMicros: number | null;
   /** Advance → deduction in place of the agreed one. */
   advances: ReadonlyMap<string, number>;
@@ -65,7 +66,8 @@ export const leavePayOf = (employee: PaidEmployee, period: string): LeavePay => 
   days: daysEmployed(period, employee.joiningDate, employee.leavingDate) ?? daysInPeriod(period),
 });
 
-export const daysText = (micros: number) => `${micros / 1_000_000} ${micros === 1_000_000 ? "day" : "days"}`;
+/** Days in words, to the hundredth: a correction taken off in parts has odd ones. */
+export const daysText = (micros: number) => countLabel(Math.round(micros / 10_000) / 100, "day");
 
 /**
  * Whether a payslip holds the employee's salary for the month, and is not only
@@ -98,13 +100,13 @@ const advanceLine = (advance: OpenAdvance, itemId: string | null, amountMinor: n
  * payslip (`all`) takes back what the pay can cover. An amount typed for the
  * month is taken as it is, up to what is left of the advance.
  */
-export function advanceLines(advances: readonly OpenAdvance[], pay: readonly { type: string; itemKind: string | null; amountMinor: number }[], itemId: string | null, options: { all?: boolean; typed?: ReadonlyMap<string, number> } = {}): PayslipDraftLine[] {
+export function advanceLines(advances: readonly OpenAdvance[], pay: readonly { type: string; itemKind: string | null; amountMinor: number; correctsPeriod?: string | null }[], itemId: string | null, options: { all?: boolean; typed?: ReadonlyMap<string, number>; period?: string } = {}): PayslipDraftLine[] {
   const typedOf = (advance: OpenAdvance) => {
     const typed = options.typed?.get(advance.id);
     return typed === undefined ? null : Math.min(typed, advance.balanceMinor);
   };
   const typedMinor = addMinor(advances.map((advance) => typedOf(advance) ?? 0));
-  const { wageMinor, deductionsMinor } = wageOf(pay);
+  const { wageMinor, deductionsMinor } = wageOf(pay, options.period);
   let left = Math.max(0, (options.all ? netOf(pay) : Math.floor((wageMinor * MAX_DEDUCTION_SHARE) / 100) - deductionsMinor) - typedMinor);
   return advances.flatMap((advance) => {
     const typed = typedOf(advance);
@@ -128,16 +130,20 @@ export type MonthPay = {
   earlier?: readonly MonthCorrection[];
   /** A final payslip: there is no later one that could take back the rest. */
   final?: boolean;
+  /** What a draft of the month took back already: only the rest up to the limits is still to come. */
+  tookBackMinor?: number;
 };
 
 /** What a posted month is still owed (or, below zero, was paid too much) after its leave or its first or last day changed. */
 export type MonthCorrection = {
   period: string;
   amountMinor: number;
-  reason: "leave" | "days" | "after_last_day" | "other";
+  reason: "leave" | "days" | "after_last_day" | "salary" | "other";
   /** Days of leave, or of employment, it stands for. */
   micros: number | null;
   lastDay: string | null;
+  /** The month being made again: a later payslip settled it while this one was void. */
+  isOwn?: boolean;
 };
 
 export const itemOfKind = (items: readonly PayslipItemRecord[], kind: PayslipItemKind) => items.find((item) => item.kind === kind && item.isActive) ?? items.find((item) => item.kind === kind);
@@ -153,29 +159,39 @@ export const recordedDays = (leaveMicros: number | undefined, employee: Pick<Pai
   Math.min(leaveMicros ?? 0, (daysEmployed(period, employee.joiningDate, employee.leavingDate) ?? daysInPeriod(period)) * 1_000_000);
 
 /** A correction in the words of the payslip. */
-export function correctionText({ period, amountMinor, reason, micros, lastDay }: MonthCorrection) {
+export function correctionText({ period, amountMinor, reason, micros, lastDay, isOwn }: MonthCorrection) {
   const month = periodLabel(period);
   const back = amountMinor > 0;
+  // Beside the line it balances out.
+  if (isOwn) return reason === "leave" ? `Unpaid leave already ${back ? "taken off" : "given back"} on a later payslip (${daysText(micros!)})` : back ? "Already taken back on a later payslip" : "Already paid on a later payslip";
   if (reason === "leave") return back ? `Unpaid leave given back, ${month} (${daysText(micros!)})` : `Unpaid leave, ${month} (${daysText(micros!)})`;
   if (reason === "days") return back ? `Salary for ${daysText(micros!)} more, ${month}` : `Salary paid for ${daysText(micros!)} too many, ${month}`;
+  if (reason === "salary") return `Salary paid too much, ${month}`;
   if (reason === "after_last_day") return `Salary already paid for the days after ${formatDate(lastDay!)}`;
   return `Correction for ${month}`;
 }
 
+const NO_LIMIT = { payMinor: Number.MAX_SAFE_INTEGER, takeBackMinor: Number.MAX_SAFE_INTEGER };
+
 /**
  * Corrections as lines, each with its month. What was paid too much comes off
- * as unpaid leave, only as far as this pay reaches (`upToMinor`): the rest
- * waits for the next payslip.
+ * as unpaid leave: only as far as this pay reaches (`payMinor`), and for
+ * another month at most a fifth of it (`takeBackMinor`). The rest waits for the
+ * next payslip. What a later payslip paid for this very month is not owed
+ * twice, so only the pay limits that.
  */
-export function correctionLines(items: readonly PayslipItemRecord[], corrections: readonly MonthCorrection[], basicAccountId: string | undefined, upToMinor = Number.MAX_SAFE_INTEGER): PayslipDraftLine[] {
-  let left = upToMinor + addMinor(corrections.filter((entry) => entry.amountMinor > 0).map((entry) => entry.amountMinor));
+export function correctionLines(items: readonly PayslipItemRecord[], corrections: readonly MonthCorrection[], basicAccountId: string | undefined, limits: typeof NO_LIMIT = NO_LIMIT): PayslipDraftLine[] {
+  /** What is given back makes room for what is taken. */
+  const given = (some: readonly MonthCorrection[]) => addMinor(some.filter((entry) => entry.amountMinor > 0).map((entry) => entry.amountMinor));
+  let left = limits.payMinor + given(corrections), share = limits.takeBackMinor + given(corrections.filter((entry) => !entry.isOwn));
   return corrections.flatMap((entry): PayslipDraftLine[] => {
     const back = entry.amountMinor > 0;
     const item = itemOfKind(items, back ? "salary_difference" : "unpaid_leave");
     const accountId = item?.accountId ?? basicAccountId;
     const owed = Math.abs(entry.amountMinor);
-    const amountMinor = back ? owed : Math.min(owed, Math.max(0, left));
+    const amountMinor = back ? owed : Math.min(owed, Math.max(0, entry.isOwn ? left : Math.min(left, share)));
     if (!back) left -= amountMinor;
+    if (!back && !entry.isOwn) share -= amountMinor;
     if (!amountMinor || !accountId) return [];
     const micros = entry.reason === "leave" ? Math.round((entry.micros! * amountMinor) / owed) : null;
     return [{
@@ -185,18 +201,26 @@ export function correctionLines(items: readonly PayslipItemRecord[], corrections
   });
 }
 
+/** Hours of overtime typed for a month whose salary has no basic any more: worth nothing until somebody enters an amount. */
+export const overtimeWithoutAmount = ({ employee, items, entries, paidApart }: Pick<MonthPay, "employee" | "items" | "entries" | "paidApart">) => (basicOf(employee.payItems) ? [] : items.flatMap((item) => {
+  const typed = entries?.items.get(item.id);
+  return typed?.hoursMicros && !typed.amountMinor && !paidApart?.has(item.id) ? [{ itemId: item.id, text: `${item.name}, ${hoursText(typed.hoursMicros)}: enter the amount.` }] : [];
+}));
+
 /** The month's pay without advances: salary, what was typed, days of unpaid leave, and what earlier months are still owed or owe. */
-export function payLines({ employee, period, items, entries, leaveMicros, paidApart, difference, earlier = [], final }: MonthPay): PayslipDraftLine[] {
+export function payLines({ employee, period, items, entries, leaveMicros, paidApart, difference, earlier = [], final, tookBackMinor = 0 }: MonthPay): PayslipDraftLine[] {
   const itemOf = new Map(items.map((item) => [item.id, item]));
   const leaveItem = itemOfKind(items, "unpaid_leave");
   const typed = [...entries?.items ?? []].filter(([itemId]) => itemId !== leaveItem?.id && itemOf.has(itemId) && !paidApart?.has(itemId));
   const replaced = new Set(typed.map(([itemId]) => itemId));
   const lines = [
     ...salaryLines(employee, period).filter((line) => !replaced.has(line.itemId!) && !paidApart?.has(line.itemId!)),
-    ...typed.filter(([, entry]) => entry.amountMinor > 0).map(([itemId, { amountMinor, note }]): PayslipDraftLine => {
+    ...typed.map(([itemId, { amountMinor, hoursMicros, note }]): PayslipDraftLine => {
       const item = itemOf.get(itemId)!;
-      return { itemId, itemKind: item.kind, type: item.type, description: note ? `${item.name}: ${note}` : item.name, accountId: item.accountId, amountMinor, quantityMicros: null, advanceId: null };
-    }),
+      const name = hoursMicros ? `${item.name}, ${hoursText(hoursMicros)}` : item.name;
+      const worth = amountMinor || (hoursMicros && item.rateBasisPoints ? overtimeMinor(basicOf(employee.payItems), hoursMicros, item.rateBasisPoints) : 0);
+      return { itemId, itemKind: item.kind, type: item.type, description: note ? `${name}: ${note}` : name, accountId: item.accountId, amountMinor: worth, quantityMicros: hoursMicros || null, advanceId: null };
+    }).filter((line) => line.amountMinor > 0),
   ];
   lines.push(...differenceLine(items, difference).filter((line) => !replaced.has(line.itemId!) && !paidApart?.has(line.itemId!)));
   const daysMicros = entries?.unpaidDaysMicros ?? recordedDays(leaveMicros, employee, period);
@@ -206,7 +230,8 @@ export function payLines({ employee, period, items, entries, leaveMicros, paidAp
     const amountMinor = Math.min(salaryMinor, unpaidLeaveMinor(leavePayOf(employee, period), daysMicros / 1_000_000));
     if (amountMinor > 0) lines.push({ itemId: leaveItem.id, itemKind: leaveItem.kind, type: leaveItem.type, description: `${leaveItem.name} (${daysText(daysMicros)})`, accountId: leaveItem.accountId, amountMinor, quantityMicros: daysMicros, advanceId: null });
   }
-  lines.push(...correctionLines(items, earlier, basicAccountOf(employee), final ? undefined : netOf(lines)));
+  const limits = final ? undefined : { payMinor: netOf(lines) - tookBackMinor, takeBackMinor: takeBackLimit(wageOf(lines).wageMinor) - tookBackMinor };
+  lines.push(...correctionLines(items, earlier.map((entry) => (entry.period === period ? { ...entry, isOwn: true } : entry)), basicAccountOf(employee), limits));
   return earningsFirst(lines);
 }
 export const basicAccountOf = (employee: Pick<PaidEmployee, "payItems">) => employee.payItems.find((item) => item.kind === "basic")?.accountId;
@@ -214,5 +239,5 @@ export const basicAccountOf = (employee: Pick<PaidEmployee, "payItems">) => empl
 /** The whole payslip of a month, advances included. */
 export function monthLines(pay: MonthPay, advances: readonly OpenAdvance[]): PayslipDraftLine[] {
   const lines = payLines(pay);
-  return [...lines, ...advanceLines(advances, lines, itemOfKind(pay.items, "advance")?.id ?? null, { typed: pay.entries?.advances })];
+  return [...lines, ...advanceLines(advances, lines, itemOfKind(pay.items, "advance")?.id ?? null, { typed: pay.entries?.advances, period: pay.period })];
 }

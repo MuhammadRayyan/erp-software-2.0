@@ -1,3 +1,7 @@
+import { carryHeaderFields, carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
+import { orderCancelBlock } from "@/modules/documents/engine/order-cancel";
+import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
+import { dueDateFor, type AgreedTerms } from "@/modules/payment-terms/terms";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
@@ -8,12 +12,13 @@ import { createInvoice } from "@/modules/sales-invoices/invoice-service";
 import { listRelatedSalesInvoices } from "@/modules/sales-invoices/related-invoices";
 import { NOT_INVOICED, getOrderInvoicing, listSalesOrderInvoicing, orderInvoiceLinesInput, resyncSalesOrderAfterEdit, type OrderInvoiceChoice } from "./order-invoicing";
 import { firstLiveInvoice, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
-import { getOrderFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
+import { quoteDocumentsBeside } from "@/modules/documents/engine/order-takes-quote";
+import { getOrderFulfilment, lineFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { getBaseCurrency } from "@/modules/currency/currency";
+import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, rateInputFrom, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getBusinessTodayIso } from "@/core/format";
-import { addDaysIso } from "@/core/dates";
 import { buildDocumentListWhere, decoratePricedLine, firstReference, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import {
   cancelTradeDocument,
@@ -25,7 +30,9 @@ import {
   issueTradeDocument,
   listTradeDocumentRevisions,
   saveTradeDocument,
+  tradeDocumentState,
   type TradeDocumentConfig,
+  type TradeSaveOptions,
 } from "@/modules/documents/engine/trade-document-engine";
 
 export type SalesOrderStatus = "draft" | "active" | "completed" | "cancelled" | "superseded";
@@ -54,10 +61,10 @@ export const salesOrderDocument: TradeDocumentConfig = {
   statuses: { open: "active", closed: "completed" },
   messages: {
     lockedStatuses: ["cancelled"],
-    notEditable: "Cancelled sales orders cannot be edited.",
+    notEditable: "This order is cancelled. Reopen it to change it.",
     issueOnlyDraft: "Only a draft sales order can be issued.",
-    closeOnlyOpen: "Only an active sales order can be completed.",
-    cancelClosed: "A completed sales order cannot be cancelled.",
+    closeOnlyOpen: "Only an issued sales order can be completed.",
+    cancelClosed: "This order is completed already.",
   },
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Completed", revisionSource: "sales order", revisionSourceIdKey: "sourceOrderId" },
   revision: { headerTable: "sales_orders", lineTable: "sales_order_lines", headerIdColumn: "id", lineHeaderIdColumn: "order_id", documentNumberColumn: "order_number" },
@@ -69,17 +76,17 @@ export const salesOrderDocument: TradeDocumentConfig = {
     linkFromReference: false,
     // A customer can order a quote in parts (separate LPOs per phase or site).
     allowSeveral: true,
-    keptBy: (sqlite, quoteId) => firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId, true),
+    keptBy: (sqlite, quoteId) => firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId, { onlyDirect: true }),
   },
   // A completed order can still be edited (extra work); its status follows its invoices again after the save.
   editClosed: true,
   afterSave: (sqlite, orderId) => resyncSalesOrderAfterEdit(sqlite, orderId),
-  reopenable: true,
   followers: [{ table: "sales_proformas", column: "sales_order_id", numberColumn: "proforma_number", label: "pro forma" }],
   referencedBy: (sqlite, orderId) => firstReference(sqlite, orderId, [
     { table: "sales_invoices", column: "sales_order_id", numberColumn: "invoice_number", label: "invoice" },
     { table: "delivery_notes", column: "sales_order_id", numberColumn: "delivery_number", label: "delivery note" },
   ]),
+  cancelBlock: (sqlite, orderId) => orderCancelBlock(sqlite, SALES_FULFILMENT, orderId),
   liveDownstream(sqlite, orderId) {
     // An invoice credited in full no longer counts (the order is open again), so it doesn't hold the order either.
     const invoice = firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "sales_order_id", orderId);
@@ -139,11 +146,10 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
     project: header.order.projectId ? lookups.projectById.get(header.order.projectId) ?? null : null,
     // "received" is the delivered quantity: the fields keep the order-line shape shared with purchase orders.
     lines: lines.map((line) => {
-      const receivedMicros = fulfilment.doneByLine.get(line.id) ?? 0;
       return decoratePricedLine(line, lookups, {
         headerProjectId: header.order.projectId,
         customFields,
-        extra: { receivedMicros, remainingMicros: Math.max(0, line.quantityMicros - receivedMicros) },
+        extra: lineFulfilment(fulfilment, line),
       });
     }),
     relatedInvoices,
@@ -152,11 +158,14 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
     /** Delivered beyond the order's quantities, and the delivery notes that count on it. */
     fulfilment: { surplusMicros: fulfilment.surplusMicros, documents: fulfilment.documents },
     linkedQuote,
+    /** What was made straight from its quote and doesn't count on it, or not yet. */
+    quoteDocuments: quoteDocumentsBeside(context.sqlite, "sales", orderId),
+    state: tradeDocumentState(salesOrderDocument, businessId, userId, orderId),
   };
 }
 
-export function saveSalesOrder(businessId: string, userId: string, input: SalesOrderInput, intent: SalesOrderIntent, orderId?: string) {
-  return saveTradeDocument(salesOrderDocument, businessId, userId, input, intent, orderId);
+export function saveSalesOrder(businessId: string, userId: string, input: SalesOrderInput, intent: SalesOrderIntent, orderId?: string, options?: Pick<TradeSaveOptions, "ordersKnown" | "copiedCurrency">) {
+  return saveTradeDocument(salesOrderDocument, businessId, userId, input, intent, orderId, options);
 }
 
 export function issueSalesOrder(businessId: string, userId: string, orderId: string) {
@@ -167,7 +176,7 @@ export function closeSalesOrder(businessId: string, userId: string, orderId: str
   closeTradeDocument(salesOrderDocument, businessId, userId, orderId);
 }
 
-/** An order completed by hand is active again. */
+/** An order completed by hand, or cancelled, is active again (a draft when it was never issued). */
 export function reopenSalesOrder(businessId: string, userId: string, orderId: string) {
   reopenTradeDocument(salesOrderDocument, businessId, userId, orderId);
 }
@@ -177,12 +186,7 @@ export function cancelSalesOrder(businessId: string, userId: string, orderId: st
 }
 
 export function deleteSalesOrder(businessId: string, userId: string, orderId: string) {
-  deleteTradeDocument(salesOrderDocument, businessId, userId, orderId);
-}
-
-/** Nothing is made from the order yet, so a revision can take its place. */
-export function isSalesOrderRevisable(businessId: string, userId: string, orderId: string) {
-  return !salesOrderDocument.liveDownstream?.(getBusinessDb(businessId, userId).sqlite, orderId);
+  return deleteTradeDocument(salesOrderDocument, businessId, userId, orderId);
 }
 
 export function createSalesOrderRevision(businessId: string, userId: string, sourceOrderId: string): string {
@@ -218,61 +222,71 @@ export function createInvoiceFromSalesOrder(businessId: string, userId: string, 
   assertMutationPermission(businessId, userId, "sales", "create");
   const orderData = getSalesOrder(businessId, userId, orderId);
   if (!orderData) throw new Error("Order not found.");
-  if (orderData.order.documentStatus !== "active" && orderData.order.documentStatus !== "completed") throw new Error("Only an active or completed order can be invoiced.");
+  if (orderData.order.documentStatus !== "active" && orderData.order.documentStatus !== "completed") throw new Error("Only an issued or completed order can be invoiced.");
   const part = orderInvoiceLinesInput(getBusinessDb(businessId, userId).sqlite, orderData, choice);
   return createDraftInvoiceFromPart(businessId, userId, orderData.order, part, { salesOrderId: orderId, quoteId: orderData.order.salesQuoteId ?? "" });
 }
 
+type InvoiceSource = {
+  customerId: string; projectId: string | null; amountsIncludeTax: boolean; reference: string | null; notes: string | null; terms: string | null;
+  currencyCode: string; exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: string; subject?: string | null; contentSections?: unknown; termsSections?: unknown;
+};
+
 /**
- * A draft tax invoice for part of a document (an order, or a pro forma): its
- * customer, project, wording and the part's lines, dated today and due on the
- * customer's terms (30 days by default).
+ * A new tax invoice for part of a document (an order, a quote or a pro forma)
+ * as invoice form input: its customer, project, wording and the part's lines,
+ * dated today and due on the customer's terms. The form opens with it.
  */
-export function createDraftInvoiceFromPart(
+export function invoiceInputFromPart(
   businessId: string,
   userId: string,
-  source: {
-    customerId: string; projectId: string | null; amountsIncludeTax: boolean; reference: string | null; notes: string | null; terms: string | null;
-    currencyCode: string; subject?: string | null; contentSections?: unknown; termsSections?: unknown;
-  },
+  source: InvoiceSource,
   part: Pick<ReturnType<typeof orderInvoiceLinesInput>, "lines" | "documentDiscountType" | "documentDiscountValue">,
   links: { salesOrderId: string; quoteId: string },
 ) {
-  // Orders and pro formas may have lines without a description; an invoice may
-  // not (UAE e-invoicing needs one on every line, PINT AE ibr-125-ae).
-  if (part.lines.some((line) => !line.description?.trim())) throw new Error("A line has no description. Add one before making the invoice.");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const terms = (sqlite.prepare("SELECT payment_terms_days FROM customers WHERE id = ?").get(source.customerId) as { payment_terms_days: number | null } | undefined)?.payment_terms_days;
+  const agreed = sqlite.prepare("SELECT payment_terms_id AS paymentTermsId, payment_terms_days AS paymentTermsDays FROM customers WHERE id = ?").get(source.customerId) as AgreedTerms;
   const today = getBusinessTodayIso();
   const accountId = defaultInvoiceLineAccountId(sqlite, "sales", getFormDefaults(businessId, userId, "sales-invoice").defaultSalesAccountId);
-  return createInvoice(businessId, userId, {
+  return {
     customerId: source.customerId,
     projectId: source.projectId || "",
-    amountsIncludeTax: source.amountsIncludeTax,
+    amountsIncludeTax: Boolean(source.amountsIncludeTax),
     documentDiscountType: part.documentDiscountType,
     documentDiscountValue: part.documentDiscountValue,
     ...documentSectionsInputOf(source),
     invoiceDate: today,
-    dueDate: addDaysIso(today, terms !== null && terms !== undefined ? Number(terms) : 30),
+    dueDate: dueDateFor(today, agreed, getPaymentTermRules(businessId, userId, "sales")),
     // The customer's PO number; the order itself is the link.
     reference: source.reference || "",
     ...links,
     notes: source.notes || "",
     terms: source.terms || "",
-    // The tax invoice takes the rate for its own date (CBUAE when VAT applies), not the source's.
-    currencyCode: source.currencyCode,
-    lines: withLineAccount(part.lines, "salesAccountId", accountId),
-  }, "draft");
+    ...rateInputFrom(sqlite, source, source.currencyCode, getBaseCurrency(sqlite).code),
+    lines: carryLineFields(businessId, userId, "sales_invoice_line", withLineAccount(part.lines, "salesAccountId", accountId)),
+  };
+}
+
+/** The same, saved as a draft at once. */
+export function createDraftInvoiceFromPart(
+  businessId: string,
+  userId: string,
+  source: InvoiceSource,
+  part: Pick<ReturnType<typeof orderInvoiceLinesInput>, "lines" | "documentDiscountType" | "documentDiscountValue">,
+  links: { salesOrderId: string; quoteId: string; salesProformaId?: string },
+) {
+  // Orders and pro formas may have lines without a description; an invoice may
+  // not (UAE e-invoicing needs one on every line, PINT AE ibr-125-ae).
+  if (part.lines.some((line) => !line.description?.trim())) throw new Error("A line has no description. Add one before making the invoice.");
+  const { salesProformaId = "", ...documents } = links;
+  const invoiceId = createInvoice(businessId, userId, { ...invoiceInputFromPart(businessId, userId, source, part, documents), salesProformaId }, "draft");
+  carryHeaderFields(businessId, userId, { documentType: "sales-invoice", documentId: invoiceId }, [
+    salesProformaId ? { documentType: "sales-proforma", documentId: salesProformaId } : links.salesOrderId ? { documentType: "sales-order", documentId: links.salesOrderId } : { documentType: "sales-quote", documentId: links.quoteId },
+  ]);
+  return invoiceId;
 }
 
 /** Just the order's status (saves need nothing more). */
 export function salesOrderStatus(businessId: string, userId: string, orderId: string) {
   return (getBusinessDb(businessId, userId).sqlite.prepare("SELECT document_status FROM sales_orders WHERE id = ?").get(orderId) as { document_status: SalesOrderStatus } | undefined)?.document_status;
-}
-
-/** What the next invoice for an order would come to (net, VAT, total), for the convert dialog. */
-export function previewInvoiceFromSalesOrder(businessId: string, userId: string, orderId: string, choice: OrderInvoiceChoice) {
-  const orderData = getSalesOrder(businessId, userId, orderId);
-  if (!orderData) throw new Error("Order not found.");
-  return orderInvoiceLinesInput(getBusinessDb(businessId, userId).sqlite, orderData, choice).preview;
 }

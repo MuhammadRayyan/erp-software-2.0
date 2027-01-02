@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 import { selectComboboxByIndex } from "./helpers/combobox";
 import { documentPaper, paperField } from "./helpers/paper";
+import { choosePart, convertTo } from "./helpers/convert";
 
 // Set PARTIAL_ORDER_SHOTS to a folder to save screenshots of each step.
 const shotsDir = process.env.PARTIAL_ORDER_SHOTS;
@@ -12,7 +13,7 @@ async function shot(page: Page, name: string) {
 /** Posts the draft invoice open on the page. */
 async function postInvoice(page: Page) {
   await page.getByRole("button", { name: "Post invoice", exact: true }).click();
-  await expect(page.getByText("Posted").first()).toBeVisible();
+  await expect(page.getByText("Unpaid", { exact: true }).first()).toBeVisible();
 }
 
 /** The order's figures and invoices are on its Details tab. */
@@ -27,16 +28,12 @@ const overviewRow = (scope: Page | Locator, label: string) => {
   return scope.locator('table[aria-label="Invoicing of the order"] tr').filter({ has: page.locator("th", { hasText: new RegExp(`^${label}$`) }) }).first();
 };
 
-async function convert(page: Page, mode: "Full" | "Remaining" | "Percentage" | "Amount", value?: string, expectPreview?: string) {
-  await page.getByRole("button", { name: "Convert to invoice" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: "Convert to invoice" })).toBeVisible();
-  await dialog.getByRole("tab", { name: mode }).or(dialog.getByRole("radio", { name: mode })).or(dialog.getByRole("button", { name: mode, exact: true })).first().click();
-  if (mode === "Percentage") await dialog.getByLabel("Percentage of the order").fill(value!);
-  if (mode === "Amount") await dialog.locator("#convert-amount").fill(value!);
-  if (expectPreview) await expect(overviewRow(dialog, "This invoice")).toContainText(expectPreview);
-  return dialog;
+/** The invoice's form from the order's page, with this part filled in. */
+async function convert(page: Page, mode: "Everything left" | "Percentage" | "Amount", value?: string, price?: string) {
+  await convertTo(page, "invoice");
+  return choosePart(page, mode, value, price);
 }
+const saveDraft = (page: Page) => page.getByRole("button", { name: "Save draft", exact: true }).click();
 
 test.describe("Partial invoicing of a sales order", () => {
   test.beforeEach(async ({ page }) => {
@@ -53,10 +50,10 @@ test.describe("Partial invoicing of a sales order", () => {
     await page.getByLabel("Customer PO no.").fill(po);
     await page.getByLabel("Line 1 description").fill("Fit-out works");
     await page.getByLabel("Line 1 unit price").fill("50000");
-    const inclusive = page.getByRole("checkbox", { name: "Amounts are tax inclusive" });
+    const inclusive = page.getByRole("checkbox", { name: "Prices include VAT" });
     if (await inclusive.isChecked()) await inclusive.click();
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SO-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
     await page.getByRole("button", { name: "Issue order" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
     const orderUrl = page.url().split("?")[0];
@@ -70,15 +67,18 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(page.getByRole("region", { name: "Delivery", exact: true })).toHaveCount(0);
 
     // 1. 50% advance, posted.
-    let dialog = await convert(page, "Percentage", "50", "25,000.00");
-    await shot(page, "01-convert-dialog-percentage");
-    await dialog.getByRole("button", { name: "Create draft invoice" }).click();
+    await convert(page, "Percentage", "50", "25000.00");
+    await expect(page.getByText("50% of AED 50,000.00")).toBeVisible();
+    await shot(page, "01-invoice-form-percentage");
+    await saveDraft(page);
     await expect(page).toHaveURL(new RegExp(`/b/${businessId}/sales/invoices/[a-f0-9-]{36}`));
     const sheet = documentPaper(page);
     await expect(sheet).toContainText("25,000.00");
     await expect(sheet).toContainText("1,250.00");
     await expect(paperField(page, "PO no.")).toContainText(po);
-    await expect(paperField(page, "Order no.")).toContainText(orderNumber);
+    await expect(sheet).toContainText("50% of AED 50,000.00");
+    // Our own order number is printed only when it is ticked.
+    await expect(sheet).not.toContainText(orderNumber);
     await shot(page, "02-first-invoice");
     await postInvoice(page);
 
@@ -89,14 +89,14 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(overviewRow(page, "Remaining")).toContainText("25,000.00");
 
     // 2. An amount above what is left is warned about; then 21,000 including VAT (20,000 + 1,000), left as a draft.
-    dialog = await convert(page, "Amount", "30000", "30,000.00");
-    await expect(dialog.getByText("This is more than what is left on the order.")).toBeVisible();
-    await dialog.getByRole("checkbox", { name: "Amount includes VAT" }).click();
-    await dialog.locator("#convert-amount").fill("21000");
-    await expect(overviewRow(page.getByRole("dialog"), "This invoice")).toContainText("20,000.00");
-    await expect(dialog.getByText(/more than the/)).toHaveCount(0);
-    await shot(page, "03-convert-dialog-amount-with-vat");
-    await dialog.getByRole("button", { name: "Create draft invoice" }).click();
+    const bar = await convert(page, "Amount", "30000", "30000.00");
+    await expect(bar.getByText("This is more than what is left on the order.")).toBeVisible();
+    await bar.getByRole("checkbox", { name: "Including VAT" }).click();
+    await bar.locator("#invoice-part").fill("21000");
+    await expect(page.getByLabel("Line 1 unit price")).toHaveValue("20000.00");
+    await expect(bar.getByText(/more than what is left/)).toHaveCount(0);
+    await shot(page, "03-invoice-form-amount-with-vat");
+    await saveDraft(page);
     await expect(page).toHaveURL(/\/sales\/invoices\//);
     await expect(documentPaper(page)).toContainText("21,000.00");
     const secondUrl = page.url().split("?")[0];
@@ -106,13 +106,13 @@ test.describe("Partial invoicing of a sales order", () => {
     await openDetails(page);
     await expect(overviewRow(page, "In draft")).toContainText("20,000.00");
     await expect(overviewRow(page, "Remaining")).toContainText("5,000.00");
-    dialog = await convert(page, "Remaining", undefined, "5,000.00");
-    await dialog.getByRole("button", { name: "Create draft invoice" }).click();
+    await convert(page, "Everything left", undefined, "5000.00");
+    await saveDraft(page);
     await expect(page).toHaveURL(/\/sales\/invoices\//);
     await expect(documentPaper(page)).toContainText("5,000.00");
     const thirdUrl = page.url().split("?")[0];
     await page.goto(orderUrl);
-    await expect(page.getByText("Active").first()).toBeVisible();
+    await expect(page.getByText("Partly invoiced").first()).toBeVisible();
     await openDetails(page);
     await expect(overviewRow(page, "In draft")).toContainText("25,000.00");
     await expect(overviewRow(page, "Remaining")).toContainText("0.00");
@@ -131,9 +131,8 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(overviewRow(page, "Invoiced")).toContainText("52,500.00");
     await expect(overviewRow(page, "Remaining")).toContainText("0.00");
     await expect(overviewRow(page, "Balance due")).toContainText("52,500.00");
-    // "3 Invoices" in the flow strip lists them, with their total beside it.
-    await expect(page.getByRole("navigation", { name: "Document lifecycle flow" })).toContainText("52,500.00");
-    await page.getByRole("button", { name: /3 Invoices/ }).click();
+    // "3 invoices" in the flow strip lists them.
+    await page.getByRole("button", { name: /3 invoices/ }).click();
     await expect(page.getByRole("menuitem")).toHaveCount(3);
     await shot(page, "05b-flow-invoices-menu");
     await page.keyboard.press("Escape");
@@ -141,10 +140,12 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(invoices).toHaveCount(3);
     await shot(page, "05-order-completed");
 
-    // A completed order can still be invoiced above its amount (as in Manager): the dialog starts on Amount.
-    dialog = await convert(page, "Amount", "3000", "3,000.00");
-    await expect(dialog.getByText("The order is fully invoiced: this invoice is above the order.")).toBeVisible();
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    // A completed order can still be invoiced above its amount (as in Manager); nothing is stored before Save.
+    await convert(page, "Amount", "3000", "3000.00");
+    await expect(page.getByText("fully invoiced, so this invoice is above the order.")).toBeVisible();
+    await page.goto(orderUrl);
+    await openDetails(page);
+    await expect(invoices).toHaveCount(3);
 
     // A completed order can still be edited: a variation reopens it, and the rest is the variation's own line.
     await page.getByRole("link", { name: "Edit", exact: true }).click();
@@ -157,8 +158,8 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(page.getByText("Partly invoiced").first()).toBeVisible();
     await openDetails(page);
     await expect(overviewRow(page, "Remaining")).toContainText("4,200.00");
-    dialog = await convert(page, "Remaining", undefined, "4,000.00");
-    await dialog.getByRole("button", { name: "Create draft invoice" }).click();
+    await convert(page, "Everything left", undefined, "4000.00");
+    await saveDraft(page);
     await expect(page).toHaveURL(/\/sales\/invoices\//);
     const variationSheet = documentPaper(page);
     await expect(variationSheet).toContainText("Variation: extra partitions");
@@ -173,15 +174,18 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(row).toContainText("Invoiced");
     await shot(page, "06-order-list");
 
-    // The invoice list shows each invoice's order, linked to it.
+    // The invoice list can show each invoice's order, linked to it.
     await page.goto(`/b/${businessId}/sales/invoices`);
+    await page.getByRole("button", { name: "Columns", exact: true }).click();
+    await page.locator("[data-column-chooser]").getByRole("checkbox", { name: "Order" }).click();
+    await page.keyboard.press("Escape");
     const orderLink = page.getByRole("link", { name: orderNumber, exact: true }).first();
     await expect(orderLink).toBeVisible();
     await orderLink.click();
     await expect(page).toHaveURL(new RegExp(orderUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   });
 
-  test("bad input in the dialog is refused before anything is created", async ({ page }) => {
+  test("a percentage that makes no sense is refused, and nothing is created", async ({ page }) => {
     const businessId = demoBusinessId();
     await page.goto(`/b/${businessId}/sales/orders/new`);
     await selectComboboxByIndex(page, page.getByRole("combobox", { name: "Customer" }), 0);
@@ -191,13 +195,72 @@ test.describe("Partial invoicing of a sales order", () => {
     await page.getByRole("button", { name: "Issue order" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
 
-    const dialog = await convert(page, "Percentage", "150");
-    await dialog.getByRole("button", { name: "Create draft invoice" }).click();
-    await expect(dialog.getByText("Enter a percentage between 0 and 100.")).toBeVisible();
-    await dialog.getByLabel("Percentage of the order").fill("abc");
-    await expect(overviewRow(page.getByRole("dialog"), "This invoice")).toContainText("—");
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    const orderUrl = page.url().split("?")[0];
+    const bar = await convert(page, "Percentage", "150");
+    await expect(bar.getByText("Enter a percentage between 0 and 100.")).toBeVisible();
+    await saveDraft(page);
+    await expect(page).toHaveURL(/\/sales\/invoices\/new\?/);
+    await page.goto(orderUrl);
     await openDetails(page);
     await expect(page.getByRole("region", { name: "Related invoices", exact: true })).toHaveCount(0);
+  });
+
+  test("two tabs on one order: the second is told, keeps what was typed and fills in what is left", async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const businessId = demoBusinessId();
+    await page.goto(`/b/${businessId}/sales/orders/new`);
+    await selectComboboxByIndex(page, page.getByRole("combobox", { name: "Customer" }), 0);
+    await page.getByLabel("Line 1 description").fill("Two tabs works");
+    await page.getByLabel("Line 1 unit price").fill("50000");
+    const inclusive = page.getByRole("checkbox", { name: "Prices include VAT" });
+    if (await inclusive.isChecked()) await inclusive.click();
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.getByRole("button", { name: "Issue order" }).click();
+    await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
+    const orderUrl = page.url().split("?")[0];
+
+    const second = await context.newPage();
+    await second.goto(orderUrl);
+    await convertTo(second, "invoice");
+    await second.getByLabel("Invoice date").fill("2026-01-15");
+    await convert(page, "Percentage", "30", "15000.00");
+    await saveDraft(page);
+    await expect(page.locator("h1.page-title")).toHaveText("Draft invoice");
+
+    await saveDraft(second);
+    const told = second.getByText(`A draft was made from this order after you opened this form.`);
+    await expect(second.getByRole("link", { name: "draft", exact: true })).toBeVisible();
+    await second.getByRole("button", { name: "Fill in what is left" }).click();
+    await expect(second.getByLabel("Line 1 unit price")).toHaveValue("35000.00");
+    await expect(second.getByLabel("Invoice date")).toHaveValue("15 Jan 2026");
+    await expect(told).toHaveCount(0);
+    await saveDraft(second);
+    await expect(second.locator("h1.page-title")).toHaveText("Draft invoice");
+    await second.close();
+  });
+
+  test("choosing an order in a new invoice keeps the section, the subject and the date that were typed", async ({ page }) => {
+    const businessId = demoBusinessId();
+    await page.goto(`/b/${businessId}/sales/orders/new`);
+    await selectComboboxByIndex(page, page.getByRole("combobox", { name: "Customer" }), 0);
+    await page.getByLabel("Line 1 description").fill("Order to choose");
+    await page.getByLabel("Line 1 unit price").fill("1000");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.getByRole("button", { name: "Issue order" }).click();
+    await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
+
+    await page.goto(`/b/${businessId}/sales/invoices/new`);
+    await page.getByRole("button", { name: "Add section", exact: true }).first().click();
+    await page.getByRole("textbox", { name: "Section title" }).fill("Site access");
+    await page.getByLabel("Invoice date").fill("2026-01-15");
+    await page.getByRole("checkbox", { name: "Subject" }).click();
+    await page.getByRole("textbox", { name: "Subject" }).fill("Second phase");
+    await page.getByRole("combobox", { name: "Sales order" }).click();
+    await page.getByRole("option", { name: /^SO-/ }).first().click();
+    await expect(page).toHaveURL(/orderId=/);
+    await expect(page.getByLabel("Line 1 description")).not.toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "Section title" }).first()).toHaveValue("Site access");
+    await expect(page.getByLabel("Invoice date")).toHaveValue("15 Jan 2026");
+    await expect(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Second phase");
   });
 });

@@ -4,11 +4,11 @@ import { login } from "./helpers/session";
 
 function businessId() { return (JSON.parse(readFileSync(process.env.ERP_BROWSER_META!, "utf8")) as { businessId: string }).businessId; }
 
-test("warehouse users see a useful permission state and no financial data", async ({ page }) => {
+test("warehouse users start on their own first page and see no financial data", async ({ page }) => {
   await login(page, "warehouse");
   await page.goto(`/b/${businessId()}/overview`);
-  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Module access required" })).toBeVisible();
+  // Overview is not theirs: the first page they may open comes instead.
+  await expect(page.getByRole("heading", { name: "Delivery notes", exact: true })).toBeVisible();
   await expect(page.getByText("Posted sales", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Bank & cash", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Recent Invoices" })).toHaveCount(0);
@@ -17,7 +17,7 @@ test("warehouse users see a useful permission state and no financial data", asyn
 test("view-only sales users cannot open create forms or export invoices", async ({ page }) => {
   await login(page, "salesviewer");
   await page.goto(`/b/${businessId()}/sales/invoices/new`);
-  await expect(page.getByRole("heading", { name: "Action permission required" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You can't open this page" })).toBeVisible();
   await expect(page.getByRole("button", { name: /save|post/i })).toHaveCount(0);
   const response = await page.request.get(`/api/businesses/${businessId()}/documents/sales-invoice/not-a-document/pdf`);
   expect(response.status()).toBe(403);
@@ -43,10 +43,10 @@ test("administrator payroll uses the shared footer and preserves input after val
   await expect(page.getByRole("link", { name: "Cancel", exact: true })).toBeVisible();
 });
 
-test("mobile restricted overview stays within the viewport", async ({ page }) => {
+test("mobile restricted start page stays within the viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, "warehouse");
   await page.goto(`/b/${businessId()}/overview`);
-  await expect(page.getByRole("heading", { name: "Module access required" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Delivery notes", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });

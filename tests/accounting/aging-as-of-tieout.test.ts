@@ -17,7 +17,7 @@ const { createInvoice } = await import("../../src/modules/sales-invoices/invoice
 const { createReceipt, applyReceiptCredit, voidReceipt } = await import("../../src/modules/receipts/receipt-service");
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
-const { createSupplierPayment, voidSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
+const { createSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
 const { getAccountsReceivable, getAccountsPayable } = await import("../../src/modules/reports/report-service");
@@ -26,6 +26,7 @@ const { REPORT_PRINTS } = await import("../../src/modules/reports/report-prints"
 const { reportCsv } = await import("../../src/modules/reports/report-export");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 
+const { reverseTransaction } = await import("../../src/modules/accounting/services/posting-service");
 const seeded = await seedDemoData();
 const businessId = seeded.business.id;
 const adminId = seeded.admin.id;
@@ -80,7 +81,7 @@ test("receivables: invoices, partial receipts, credit notes and FX tie out at ev
     customerId: usdCustomer.id, invoiceId: invoiceB, date: "2035-02-20", bankAccountId: accounting.bank, amount: "60.00", reference: "AGING-RCPT-B",
   });
   saveCreditNote(businessId, adminId, {
-    customerId: aedCustomer.id, sourceInvoiceId: invoiceA, date: "2035-03-10", taxDate: "2035-03-10", reference: "AGING-CN-A",
+    customerId: aedCustomer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceA, date: "2035-03-10", taxDate: "2035-03-10", reference: "AGING-CN-A",
     lines: [{ description: "Aging credit", quantity: "1", unitPrice: "100.00", salesAccountId: accounting.sales, taxCodeId: noVat }],
   }, "post");
   const prepayment = createReceipt(businessId, adminId, {
@@ -161,7 +162,27 @@ test("payables: bills, partial payments, debit notes and FX tie out at every as-
   assert.equal(getPayablesAging(businessId, adminId, "2035-03-04").rows.some((row) => row.document_id === advance.id), false);
 });
 
-test("a void counts from its reversal date: earlier as-of dates still see the document", () => {
+/** As voids were booked before the history: the entry stays, its reversal is dated today. Old books have them. */
+function voidTheOldWay(kind: "receipt" | "supplier_payment", id: string) {
+  sqlite.transaction(() => {
+    reverseTransaction(sqlite, { originalSourceType: kind, originalSourceId: id, reversalSourceType: `${kind}_void`, reversalSourceId: id, date: getBusinessTodayIso(), description: "Void" });
+    sqlite.prepare(`UPDATE ${kind === "receipt" ? "receipts" : "supplier_payments"} SET document_status = 'void', voided_at = ? WHERE id = ?`).run(new Date().toISOString(), id);
+  })();
+}
+
+test("a void receipt never counted, on any date", () => {
+  const today = getBusinessTodayIso();
+  const shift = (days: number) => new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+  const invoiceId = createInvoice(businessId, adminId, {
+    customerId: aedCustomer.id, invoiceDate: shift(-40), taxDate: shift(-40), dueDate: shift(-10), reference: "AGING-VOID-NOW",
+    lines: [{ description: "Void fixture", quantity: "1", unitPrice: "300.00", salesAccountId: accounting.sales, taxCodeId: noVat }],
+  }, "post");
+  const receipt = createReceipt(businessId, adminId, { customerId: aedCustomer.id, invoiceId, date: shift(-20), bankAccountId: accounting.bank, amount: "300.00", reference: "AGING-VOID-NOW" });
+  voidReceipt(businessId, adminId, receipt.id);
+  for (const day of [-30, -20, -5, 0]) assert.equal(assertTiesOut(shift(day)).ar.rows.find((row) => row.document_id === invoiceId)!.base_carrying_minor, 30_000);
+});
+
+test("a void from before the history counts from its reversal date: earlier as-of dates still see the document", () => {
   const today = getBusinessTodayIso();
   const shift = (days: number) => new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
   const invoiceId = createInvoice(businessId, adminId, {
@@ -171,7 +192,7 @@ test("a void counts from its reversal date: earlier as-of dates still see the do
   const receipt = createReceipt(businessId, adminId, {
     customerId: aedCustomer.id, invoiceId, date: shift(-20), bankAccountId: accounting.bank, amount: "300.00", reference: "AGING-VOID-RCPT",
   });
-  voidReceipt(businessId, adminId, receipt.id);
+  voidTheOldWay("receipt", receipt.id);
   const before = assertTiesOut(shift(-5)).ar;
   assert.equal(before.rows.some((row) => row.document_id === invoiceId), false, "receipt was still effective before its void date");
   const now = assertTiesOut(today).ar;
@@ -199,9 +220,9 @@ function assertPrintsOverpaid(report: "accounts-receivable" | "accounts-payable"
   const print = REPORT_PRINTS[report].build({ businessId, userId: adminId, currency: "AED", query: { asOf: daysAgo(days) }, day: (iso) => iso });
   const row = print.tables[1].rows.find((entry) => entry.cells[0].startsWith(number))!;
   assert.equal(row.cells[0], `${number} · Overpaid`);
-  assert.equal(row.cells[3], "Credit");
+  assert.equal(row.cells[3], "–", "its age says nothing");
   assert.match(print.tables[2].rows.at(-1)!.cells[0], /\(matches\)/);
-  assert.match(reportCsv(print), new RegExp(`${number} · Overpaid,.*,Credit,.*-`));
+  assert.match(reportCsv(print), new RegExp(`${number} · Overpaid,.*,,.*-`));
 }
 
 for (const currency of ["AED", "USD"] as const) {
@@ -210,7 +231,7 @@ for (const currency of ["AED", "USD"] as const) {
   const rate = (value: string, date: string) => foreign ? spot(value, date) : {};
   const base = (minor: number) => foreign ? Math.round(minor * 3.6) : minor;
 
-  test(`receivables: an invoice settled again after a voided receipt ties out at every date (${currency})`, () => {
+  test(`receivables: an invoice settled again after a cancelled receipt ties out at every date (${currency})`, () => {
     const customerId = foreign ? usdCustomer.id : aedCustomer.id;
     const invoiceId = createInvoice(businessId, adminId, {
       ...rate("3.600000", daysAgo(50)),
@@ -223,7 +244,7 @@ for (const currency of ["AED", "USD"] as const) {
     const at = (days: number) => getReceivablesAging(businessId, adminId, daysAgo(days)).rows.find((row) => row.document_id === invoiceId);
 
     const first = receive(30, "333.33", "3.700000");
-    voidReceipt(businessId, adminId, first.id);
+    voidTheOldWay("receipt", first.id);
     receive(20, "100.00", "3.650000");
     assertTiesOutEveryDay(55);
     receive(25, "233.33", "3.650000");
@@ -245,7 +266,7 @@ for (const currency of ["AED", "USD"] as const) {
     assert.equal(getCashFlowForecast(businessId, adminId, { asOfDate: daysAgo(1) }).inflows.some((row) => row.documentId === invoiceId), false, "no money to come");
   });
 
-  test(`payables: a bill settled again after a voided payment ties out at every date (${currency})`, () => {
+  test(`payables: a bill settled again after a cancelled payment ties out at every date (${currency})`, () => {
     const supplierId = foreign ? usdSupplier.id : aedSupplier.id;
     const billId = savePurchaseInvoice(businessId, adminId, {
       ...rate("3.600000", daysAgo(50)),
@@ -258,7 +279,7 @@ for (const currency of ["AED", "USD"] as const) {
     const at = (days: number) => getPayablesAging(businessId, adminId, daysAgo(days)).rows.find((row) => row.document_id === billId);
 
     const first = pay(30, "333.33", "3.700000");
-    voidSupplierPayment(businessId, adminId, first.id);
+    voidTheOldWay("supplier_payment", first.id);
     pay(20, "100.00", "3.650000");
     assertTiesOutEveryDay(55);
     pay(25, "233.33", "3.650000");
@@ -270,7 +291,7 @@ for (const currency of ["AED", "USD"] as const) {
     assert.equal(twice.foreign_open_minor, -33_333);
     assert.equal(twice.base_carrying_minor, -base(33_333));
     assert.equal(twice.age_bucket, "Credit");
-    assertPrintsOverpaid("accounts-payable", 1, twice.document_number);
+    assertPrintsOverpaid("accounts-payable", 1, `${twice.supplier_number} · ${twice.document_number}`);
     assert.equal(at(0), undefined, "from the void date the bill is settled once");
     assert.equal(getAccountsPayable(businessId, adminId, daysAgo(1)).some((row) => row.document_id === billId), false, "not an open bill");
     assert.equal(getCashFlowForecast(businessId, adminId, { asOfDate: daysAgo(1) }).outflows.some((row) => row.documentId === billId), false, "no money to go");

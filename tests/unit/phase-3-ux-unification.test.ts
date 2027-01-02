@@ -48,7 +48,7 @@ test("settings registry entries define metadata and enforce RBAC/module visibili
   assert.ok(allEntries.length > 0);
   assert.equal(new Set(allEntries.map((e) => e.id)).size, allEntries.length, "Setting ids must be unique");
   for (const page of pages) {
-    assert.ok(page.path.startsWith(page.module ? `/${page.module}/` : "/settings"), `Expected /settings path for ${page.id}`);
+    assert.ok(page.outside || page.path.startsWith("/settings") || (page.module && page.path.startsWith(`/${page.module}/`)), `Expected /settings path for ${page.id}`);
   }
   for (const entry of allEntries) {
     assert.ok(entry.title.trim().length > 0, `Missing title for ${entry.id}`);
@@ -123,15 +123,6 @@ test("settings registry entries define metadata and enforce RBAC/module visibili
       `Expected only personal settings when settings module hidden, got ${item.id}`,
     );
   }
-
-  const vatGroups = getVisibleSettingsGroups({ businessId: "biz-1", vatRegistered: true });
-  const nonVatGroups = getVisibleSettingsGroups({ businessId: "biz-1", vatRegistered: false });
-  const vatTaxItem = vatGroups.flatMap((g) => g.items).find((i) => i.id === "tax");
-  const nonVatTaxItem = nonVatGroups.flatMap((g) => g.items).find((i) => i.id === "tax");
-  assert.equal(vatTaxItem?.badge, "VAT registered");
-  assert.equal(vatTaxItem?.tone, "success");
-  assert.equal(nonVatTaxItem?.badge, "Non-VAT");
-  assert.equal(nonVatTaxItem?.tone, "neutral");
 });
 
 test("zero native browser confirm/alert/prompt calls exist under src/", () => {
@@ -158,7 +149,7 @@ test("navigation includes inventory adjustments and UAE VAT return; command pale
   assert.equal(stockAdj?.label, "Stock adjustments");
   assert.equal(stockAdj?.module, "inventory");
   assert.equal(vatReturn?.label, "UAE VAT return");
-  assert.equal(vatReturn?.module, "reports");
+  assert.deepEqual(vatReturn?.modules, ["accounting", "reports"]);
 
   const paletteSrc = readFileSync(
     path.join(process.cwd(), "src/components/command-palette.tsx"),
@@ -235,7 +226,7 @@ test("appearance form buttons avoid permission lock", () => {
   assert.doesNotMatch(appearanceSrc, /<Button[^>]*permission=/);
 });
 
-test("Phase 3 UX declutter: admin-only settings, personal appearance route exemption, and bidirectional TRN/Emirate sync", () => {
+test("Phase 3 UX declutter: admin-only settings, personal appearance route exemption, and one owner per tax fact", () => {
   const allEntries = SETTINGS_GROUPS.flatMap((group) => group.items.flatMap((page) => [page, ...(page.tabs ?? [])]));
   // PDF templates are open to everyone who can open Settings (each person changes their own templates).
   for (const adminSettingId of ["lock-date", "email-connection"]) {
@@ -269,7 +260,8 @@ test("Phase 3 UX declutter: admin-only settings, personal appearance route exemp
     path.join(process.cwd(), "src/modules/tax/tax-settings-service.ts"),
     "utf8",
   );
-  assert.match(taxServiceSrc, /UPDATE business_profile/);
+  // The VAT emirate and the address each have their own field: the Tax page leaves the address alone.
+  assert.doesNotMatch(taxServiceSrc, /business_profile/);
 });
 
 test("currency minor units support 0-decimal (KRW) and 3-decimal (JOD/IQD/LYD/TND) formatting and parsing", () => {
@@ -367,10 +359,11 @@ test("settings hub lists one entry per page; search also reaches each page's oth
   assert.equal(new Set(cards.map((item) => item.href)).size, cards.length, "One card per page");
 
   const flat = getFlatSettingsItems({ businessId: "biz-1", isAdmin: true, hasSettingsModule: true });
-  const branding = flat.find((item) => item.id === "business-branding");
-  assert.equal(branding?.href, "/b/biz-1/settings/business-profile?tab=branding");
-  assert.equal(branding?.pageTitle, "Business profile");
-  assert.ok(matchesSettingQuery(branding!, "logo"));
+  const contact = flat.find((item) => item.id === "business-contact");
+  assert.equal(contact?.href, "/b/biz-1/settings/business-profile?tab=contact");
+  assert.equal(contact?.pageTitle, "Business details");
+  // The first tab is the page itself: the logo is in it.
+  assert.equal(flat.find((item) => matchesSettingQuery(item, "logo"))?.href, "/b/biz-1/settings/business-profile");
   assert.ok(matchesSettingQuery(flat.find((item) => item.id === "numbering")!, "invoice prefix"));
   assert.equal(flat.find((item) => item.id === "email-templates")?.href, "/b/biz-1/settings/email?tab=templates");
   assert.deepEqual(flat.filter((item) => matchesSettingQuery(item, "email templates")).map((item) => item.id), ["email-templates"]);
@@ -392,9 +385,28 @@ test("payslip items and departments are in Settings for whoever has payroll, and
   assert.deepEqual(listed({ hasSettingsModule: false, modules: ["payroll"] }), payroll);
 
   const group = getVisibleSettingsGroups({ businessId: "biz-1", modules: ["payroll"] }).find((entry) => entry.id === "payroll")!;
-  assert.deepEqual(group.items.map((item) => item.href), ["/b/biz-1/payroll/items", "/b/biz-1/payroll/departments"]);
+  assert.deepEqual(group.items.map((item) => item.href), ["/b/biz-1/payroll/items", "/b/biz-1/payroll/departments", "/b/biz-1/settings/wps"]);
   assert.ok(matchesSettingQuery(group.items[0], "payslip overtime"));
   assert.ok(matchesSettingQuery(group.items[1], "department"));
   assert.ok(!getVisibleSettingsGroups({ businessId: "biz-1", modules: ["settings"] }).some((entry) => entry.id === "payroll"), "no empty group");
   assert.deepEqual(moduleForBusinessPath("/b/biz-1/payroll/items"), { businessId: "biz-1", module: "payroll" });
+});
+
+test("the Settings page: four groups of plain names; the search knows the old names and what people call things", () => {
+  const all = ["settings", "sales", "purchases", "banking", "payroll", "einvoicing", "accounting"] as const;
+  const groups = getVisibleSettingsGroups({ businessId: "biz-1", isAdmin: true, modules: all });
+  assert.deepEqual(groups.filter((group) => !group.elsewhere).map((group) => [group.category, group.items.map((item) => item.title)]), [
+    ["Business", ["Business details", "Users", "Menu", "Backups", "Activity log"]],
+    ["Documents", ["PDF templates", "Email", "Numbering", "Payment terms", "Terms & conditions", "Defaults", "Custom fields", "Units"]],
+    ["Money and tax", ["VAT", "E-invoicing", "Bank rules", "Currencies", "Opening balances", "Close the books"]],
+    ["Payroll", ["Payslip items", "Departments", "Salary file (WPS)"]],
+  ]);
+  const found = (query: string) => groups.flatMap((group) => group.searchItems).filter((item) => matchesSettingQuery(item, query)).map((item) => item.title);
+  for (const [query, title] of [
+    ["business profile", "Business details"], ["customize menu", "Menu"], ["users & permissions", "Users"], ["document defaults", "Defaults"], ["document numbering", "Numbering"],
+    ["units of measure", "Units"], ["books setup", "Opening balances"], ["lock date", "Close the books"], ["close the month", "Close the books"], ["iban", "IBAN and bank details"],
+    ["gmail", "Email"], ["trade licence", "Business details"], ["delete a business", "Rename or delete a business"], ["my account", "My account"], ["prices include vat", "Defaults"],
+  ]) assert.ok(found(query).includes(title), `${query} finds ${title}`);
+  assert.ok(!found("error log").includes("Error log"), "for the platform admin only");
+  assert.equal(groups.flatMap((group) => group.items).find((item) => item.id === "businesses")?.href, "/businesses");
 });

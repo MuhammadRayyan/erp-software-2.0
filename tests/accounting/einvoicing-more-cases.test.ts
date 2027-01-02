@@ -329,7 +329,7 @@ test("v88: reason codes are filled from the text, and a document refused before 
   const notNeeded = service.listEInvoiceRegister(b, u, { status: "NotApplicable", pageSize: 200 });
   assert.ok(notNeeded.rows.some((row) => row.sourceId === consumer) && !notNeeded.rows.some((row) => row.sourceId === refused));
   assert.equal(notNeeded.counts.NotApplicable, notNeeded.total, "the Not needed count leaves the unsupported ones out");
-  assert.deepEqual(service.eInvoiceStatusesForList(b, u, "sales_invoice", [refused, consumer]), { [refused]: "Unsupported", [consumer]: "NotApplicable" });
+  assert.deepEqual(service.eInvoiceStatusesForList(b, u, "sales_invoice", [refused, consumer]), { [refused]: "Unsupported" }, "one that needs none shows nothing");
   const panel = service.getEInvoicePanel(b, u, "sales_invoice", refused).document!;
   assert.deepEqual([panel.status, panel.notApplicableCode, panel.rebuildable], ["NotApplicable", "unsupported", true]);
   const toDo = service.countEInvoicesToDo(b, u);
@@ -368,11 +368,26 @@ test("the same tax group: no e-invoice while the customer is ticked", () => {
   assert.equal(getCustomer(b, u, sister)!.einvoiceSameTaxGroup, true);
   const id = post(sister, [{ unitPrice: "500.00" }]);
   assert.deepEqual([doc(id).status, doc(id).not_applicable_code, doc(id).report_due_date], ["NotApplicable", "excluded", null]);
-  assert.equal(service.eInvoiceStatusesForList(b, u, "sales_invoice", [id])?.[id], "NotApplicable", "not needed, not \"can't be made\"");
+  assert.equal(service.eInvoiceStatusesForList(b, u, "sales_invoice", [id])?.[id], undefined, "it needs none, so the list says nothing");
   assert.deepEqual(service.draftEInvoiceIssues(b, u, { customerId: sister, lines: [{ taxCodeId: vat5, description: "x" }] }), []);
   updateCustomer(b, u, sister, { name: "Sister Company LLC", ...uaeAddress, trn: "100234567800003", ...licence, einvoiceSameTaxGroup: false } as never);
   assert.equal(service.recheckEInvoice(b, u, "sales_invoice", id).status, "Ready");
   assert.equal(doc(id).not_applicable_code, null);
+});
+
+test("a part invoice says its part in the e-invoice as on paper, and what was invoiced before is an allowance: officially valid", () => {
+  const orderId = orders.saveSalesOrder(b, u, { customerId: uae, date: DAY, lines: [{ description: "Generator 5 kVA", quantity: "5", unitPrice: "2750", discountType: "percentage", discountValue: "4", taxCodeId: vat5 }, { description: "Installation", quantity: "17.5", unitPrice: "68", discountType: "none", discountValue: "0", taxCodeId: vat5 }] } as never, "issue");
+  const part = orders.createInvoiceFromSalesOrder(b, u, orderId, { mode: "percentage", value: "30" });
+  postInvoice(b, u, part);
+  const [generator, installation] = canonical(part).lines;
+  assert.deepEqual([generator.quantity, generator.netPrice, generator.netAmount, generator.allowance?.amount, generator.item.name, generator.item.description], ["1", "4125.00", "3960.00", "165.00", "Generator 5 kVA", "Generator 5 kVA\n30% of 5 at AED 2,750.00"]);
+  assert.equal(installation.item.description, "Installation\n30% of 17.5 at AED 68.00");
+  assertOfficiallyValid(doc(part).xml_payload, "part invoice");
+  // Goods after an advance: the agreed price, and no line or price below zero (ibr-027).
+  const goods = createInvoice(b, u, { customerId: uae, salesOrderId: orderId, invoiceDate: DAY, dueDate: DAY, currencyCode: "AED", lines: [{ description: "Generator 5 kVA", quantity: "5", unitPrice: "2750", discountType: "fixed", discountValue: "4510", alreadyInvoiced: "3960", salesAccountId: income, taxCodeId: vat5 }] } as never, "post");
+  const [rest] = canonical(goods).lines;
+  assert.deepEqual([rest.quantity, rest.netPrice, rest.netAmount, rest.allowance], ["5", "2750.00", "9240.00", { amount: "4510.00", reasonCode: "95", reason: "Discount and already invoiced" }]);
+  assertOfficiallyValid(doc(goods).xml_payload, "goods after an advance");
 });
 
 test("part invoices of one sales order: a later one names the earlier posted ones", () => {
@@ -444,12 +459,10 @@ test("the draft hint: what an invoice being typed would miss, once per fact, and
     service.draftEInvoiceIssues(b, u, { customerId, lines, ...extra }).map((issue) => issue.ruleId);
   assert.deepEqual(hint(uae, [{ taxCodeId: vat5, description: "Service" }]), []);
   assert.deepEqual(hint(bare, [{ taxCodeId: vat5 }]), ["BUYER_ENDPOINT", "BUYER_ADDRESS_LINE", "BUYER_ADDRESS_CITY"]);
-  assert.deepEqual(hint(uae, [{ itemId: goodsId, taxCodeId: vat5 }, { itemId: goodsId, taxCodeId: vat5 }, { taxCodeId: vat5, description: "" }]), ["LINE_HS_CODE"], "the same item is mentioned once; an empty description is the form's own business");
-  const issue = service.draftEInvoiceIssues(b, u, { customerId: uae, lines: [{ itemId: goodsId, taxCodeId: vat5 }] })[0];
-  assert.deepEqual(issue.fix, { target: "item", id: goodsId });
+  assert.deepEqual(hint(uae, [{ itemId: goodsId, taxCodeId: vat5 }, { itemId: goodsId, taxCodeId: vat5 }, { taxCodeId: vat5, description: "" }]), [], "goods without an HS code are complete; an empty description is the form's own business");
   // Out of scope only: a commercial invoice needs the customer's licence number.
   const noLicence = customer("No Licence LLC", { trn: "100234567800003" });
-  assert.deepEqual(hint(noLicence, [{ taxCodeId: noVat }]), ["BUYER_REGISTRATION"]);
+  assert.deepEqual(hint(noLicence, [{ taxCodeId: noVat }]), ["BUYER_REGISTRATION", "BUYER_REGISTRATION_TYPE", "BUYER_REGISTRATION_AUTHORITY"]);
   assert.deepEqual(hint(noLicence, [{ taxCodeId: noVat }, { taxCodeId: vat5 }]), []);
   // An export needs no buyer tax number; a plain zero-rated sale abroad does.
   const abroad = customer("Abroad Ltd", { ...kuwaitAddress, einvoiceDelivery: "not_on_einvoicing" });
@@ -471,7 +484,7 @@ test("the draft hint: what an invoice being typed would miss, once per fact, and
   // No payment method anywhere.
   settings({ defaultPaymentMeansCode: "" });
   assert.deepEqual(hint(uae, [{ taxCodeId: vat5 }]), ["PAYMENT_MEANS"]);
-  assert.deepEqual(hint(uae, [{ taxCodeId: vat5 }], { paymentMeansCode: "30" }), []);
+  assert.deepEqual(hint(uae, [{ taxCodeId: vat5 }], { paymentMeansCode: "30" }), ["PAYMENT_ACCOUNT"], "no bank account has an IBAN to pay into");
   settings();
   // Nothing when the invoice needs no e-invoice, or e-invoicing is off.
   assert.deepEqual(hint(customer("Walk-in 2", { einvoicePartyKind: "consumer", addressLine1: "" }), [{ taxCodeId: vat5 }]), []);
@@ -590,7 +603,7 @@ test("a business that is not VAT registered: commercial invoices and credit note
 
   // A commercial invoice needs the buyer's licence number (ibr-136-ae).
   const noLicence = post(customer("TRN Only LLC", { trn: "100234567800003" }), [{ unitPrice: "10.00", taxCodeId: noVat }]);
-  assert.deepEqual([doc(noLicence).status, errors(noLicence)], ["NeedsData", ["BUYER_REGISTRATION"]]);
+  assert.deepEqual([doc(noLicence).status, errors(noLicence)], ["NeedsData", ["BUYER_REGISTRATION", "BUYER_REGISTRATION_TYPE", "BUYER_REGISTRATION_AUTHORITY"]]);
 
   // The invoice that charged 5% while the business was registered: held with a plain message, not sent as a broken 480.
   service.recheckEInvoice(b, u, "sales_invoice", charged);

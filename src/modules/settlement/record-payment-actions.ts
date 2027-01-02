@@ -1,12 +1,15 @@
 "use server";
 
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
 import { requirePermission } from "@/core/permissions/require-module";
 import { actionErrorMessage } from "@/lib/action-result";
 import { getBusinessTodayIso } from "@/core/format";
 import { getBusinessDb } from "@/core/db/business";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
-import { getBankAccountOptions } from "@/modules/accounting/services/account-service";
+import { settlementAccounts, startingAccount, takesCurrency } from "@/modules/banking/money-accounts";
+import { cashInHand } from "@/modules/banking/cash-in-hand";
+import { listHeldCheques, type HeldCheque } from "@/modules/banking/invoice-cheques";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 
@@ -21,10 +24,16 @@ export type RecordPaymentContext = {
   currencyCode: string;
   minorUnit: number;
   baseCurrencyCode: string;
+  baseMinorUnit: number;
   balanceMinor: number;
+  /** Cheques that will settle it when they clear. */
+  cheques: HeldCheque[];
   today: string;
-  defaultBankAccountId: string;
-  bankAccounts: { id: string; name: string }[];
+  startAccountId: string;
+  /** `currencyCode`: null in the business's own currency. */
+  bankAccounts: { id: string; name: string; currencyCode: string | null }[];
+  /** Of a payment: what is in each cash box (`cashInHand`). */
+  cash: Record<string, number>;
   currency: DocumentCurrencyOption;
   /** Stored rates for the document currency. */
   rates: DocumentRateOption[];
@@ -54,7 +63,7 @@ export async function getRecordPaymentContextAction(
       : (() => {
           const record = getPurchaseInvoice(businessId, user.id, documentId);
           return record && {
-            number: record.invoice.internalNumber,
+            number: purchaseDocumentName(record.invoice),
             partyId: record.supplier.id,
             partyName: record.supplier.name,
             currencyCode: record.invoice.currencyCode,
@@ -70,18 +79,10 @@ export async function getRecordPaymentContextAction(
     const settings = getCurrencySettings(businessId, user.id);
     const currency = settings.currencies.find((row) => row.code === document.currencyCode);
     // A foreign-currency bank account can only settle documents in its own currency.
-    const bankAccounts = getBankAccountOptions(businessId, user.id)
-      .filter((row) => !row.currencyCode || row.currencyCode === settings.base.code || row.currencyCode === document.currencyCode)
-      .map(({ id, name, currencyCode }) => ({
-        id, name: currencyCode && currencyCode !== settings.base.code ? `${name} · ${currencyCode}` : name,
-      }));
     const { sqlite } = getBusinessDb(businessId, user.id);
-    const configured = sqlite
-      .prepare("SELECT default_bank_account_id FROM business_accounting_settings WHERE id = 'default'")
-      .get() as { default_bank_account_id: string | null } | undefined;
-    const defaultBankAccountId = bankAccounts.some((row) => row.id === configured?.default_bank_account_id)
-      ? configured!.default_bank_account_id!
-      : bankAccounts[0]?.id ?? "";
+    const bankAccounts = settlementAccounts(sqlite, null, true)
+      .filter((row) => takesCurrency(row, document.currencyCode))
+      .map(({ id, name, currencyCode }) => ({ id, currencyCode, name: currencyCode ? `${name} · ${currencyCode}` : name }));
 
     return {
       context: {
@@ -93,10 +94,13 @@ export async function getRecordPaymentContextAction(
         currencyCode: document.currencyCode,
         minorUnit: currency?.minor_unit ?? settings.base.minor_unit,
         baseCurrencyCode: settings.base.code,
+        baseMinorUnit: settings.base.minor_unit,
         balanceMinor: document.balanceMinor,
+        cheques: listHeldCheques(businessId, user.id, kind === "receipt" ? "sales_invoice_id" : "purchase_invoice_id", documentId).get(documentId) ?? [],
         today: getBusinessTodayIso(),
-        defaultBankAccountId,
+        startAccountId: startingAccount(sqlite, kind === "receipt" ? "receipt" : "supplier_payment", { currencyCode: document.currencyCode })?.ledgerId ?? "",
         bankAccounts,
+        cash: kind === "payment" ? cashInHand(businessId, user.id) : {},
         currency: {
           code: document.currencyCode,
           name: currency?.name ?? document.currencyCode,

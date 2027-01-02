@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 /**
  * The one save bar for settings forms: pinned to the bottom of the viewport,
  * "Save changes" is enabled only when something changed, and "Discard" puts
- * the form back. Pair it with `useUnsavedChanges(dirty)` so leaving the page
+ * the form back. Pair it with `useUnfinished` so leaving the page
  * asks first.
  */
 export function SaveBar({
@@ -27,6 +27,7 @@ export function SaveBar({
 }) {
   return (
     <div
+      data-toast-clear=""
       className={cn(
         "sticky bottom-0 z-20 -mx-1 mt-6 flex items-center justify-end gap-3 border-t border-border bg-background/95 px-1 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80",
         className,

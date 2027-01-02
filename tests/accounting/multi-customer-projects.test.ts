@@ -30,7 +30,7 @@ test("Multi-Customer Projects: Architecture, Joint Ventures, Tenant Billing & Le
     listProjectOptions,
   } = await import("../../src/modules/projects/project-service");
   const { getProjectOperationalView, getProjectProfitability } = await import("../../src/modules/projects/project-view-service");
-  const { createInvoice, getInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
+  const { createInvoice, getInvoice, updateInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
   const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
   const { getTrialBalance } = await import("../../src/modules/reports/report-service");
 
@@ -123,7 +123,6 @@ test("Multi-Customer Projects: Architecture, Joint Ventures, Tenant Billing & Le
     const opt = options.find((p) => p.id === projectId);
     assert.ok(opt);
     assert.equal(opt.customerId, customerAId);
-    assert.equal(opt.customer_id, customerAId);
     assert.ok(opt.customerIds.includes(customerAId), "Must include primary customer");
     assert.ok(opt.customerIds.includes(customerBId), "Must include JV partner");
     assert.ok(opt.customerIds.includes(customerCId), "Must include tenant");
@@ -183,26 +182,17 @@ test("Multi-Customer Projects: Architecture, Joint Ventures, Tenant Billing & Le
     assert.ok(invCId, "Tenant invoice must be created successfully on the same project!");
   });
 
-  await t.test("4. Attempting to Bill Unrelated Customer D Throws Data Integrity Error", () => {
-    assert.throws(
-      () => {
-        createInvoice(
-          businessId,
-          userId,
-          {
-            customerId: customerDId,
-            projectId,
-            invoiceDate: "2026-08-01",
-            dueDate: "2026-09-01",
-            currencyCode: "AED",
-            lines: [{ description: "Unrelated delivery", quantity: "1", unitPrice: "5000", taxCodeId: standardVat.id, salesAccountId: incomeAccount.id }],
-          },
-          "post",
-        );
-      },
-      /Selected project belongs to a different customer/,
-      "Unrelated customer billing against this project must be strictly forbidden",
-    );
+  await t.test("4. Another customer billed on the project becomes a co-client of it", () => {
+    const draft = { customerId: customerDId, projectId, invoiceDate: "2026-08-01", dueDate: "2026-09-01", currencyCode: "AED", lines: [{ description: "Deliveries to the site", quantity: "1", unitPrice: "5000", taxCodeId: standardVat.id, salesAccountId: incomeAccount.id }] };
+    // Refused for another reason: nothing changes on the project.
+    assert.throws(() => createInvoice(businessId, userId, { ...draft, lines: [{ ...draft.lines[0]!, salesAccountId: "none" }] }, "draft"));
+    assert.equal(listProjectCustomers(businessId, userId, projectId).length, 3);
+
+    const id = createInvoice(businessId, userId, draft, "draft");
+    updateInvoice(businessId, userId, id, draft, "draft");
+    const added = listProjectCustomers(businessId, userId, projectId).filter((c) => c.customerId === customerDId);
+    assert.deepEqual(added.map(({ role, isPrimary, notes }) => ({ role, isPrimary, notes })), [{ role: "co_client", isPrimary: false, notes: null }]);
+    assert.equal(getProject(businessId, userId, projectId)?.customerId, customerAId, "the primary client stays");
   });
 
   await t.test("5. Record Cash Receipt from Customer A and Verify Per-Customer Project Balances", () => {
@@ -260,7 +250,7 @@ test("Multi-Customer Projects: Architecture, Joint Ventures, Tenant Billing & Le
 
     // When Unrelated Customer D looks at their projects:
     const projectsForD = listProjects(businessId, userId, customerDId);
-    assert.equal(projectsForD.length, 0, "Customer D must have 0 projects");
+    assert.equal(projectsForD.length, 1, "Customer D is on it since the invoice made for them");
   });
 
   await t.test("7. Stakeholder Deletion Guards vs Safe Removal of Unbilled Contacts", () => {
@@ -296,8 +286,8 @@ test("Multi-Customer Projects: Architecture, Joint Ventures, Tenant Billing & Le
 
   await t.test("8. Project Operational View and Profitability Reports with Multi-Customer Aggregations", () => {
     const operational = getProjectOperationalView(businessId, userId, projectId);
-    assert.equal(operational.projectCustomers.length, 3);
-    assert.equal(operational.salesInvoices.length, 3);
+    assert.equal(operational.projectCustomers.length, 4);
+    assert.equal(operational.salesInvoices.length, 4, "the draft too");
 
     // Invoiced net total = 60,000 + 40,000 + 10,000 = 110,000 AED = 11,000,000 minor
     assert.equal(operational.salesInvoices.filter((row) => row.status === "posted").reduce((sum, row) => sum + row.netMinor, 0), 11000000, "Operational view must aggregate revenue across all co-clients");

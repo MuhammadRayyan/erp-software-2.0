@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import Database from "better-sqlite3";
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
@@ -12,7 +11,6 @@ const invoices = await import("../../src/modules/sales-invoices/invoice-service"
 const deliveries = await import("../../src/modules/inventory/delivery-note-service");
 const receipts = await import("../../src/modules/inventory/goods-receipt-service");
 const formData = await import("../../src/modules/inventory/stock-document-form-data");
-const { migrateFlexibleDeliveryDocuments } = await import("../../src/core/db/business-migrations");
 
 const seeded = await seedDemoData();
 const businessId = seeded.business.id;
@@ -51,7 +49,8 @@ test("a delivery note of free text only needs no item, location or stock, and po
 });
 
 test("a line needs an item or a description", () => {
-  assert.throws(() => deliveries.saveDeliveryNote(businessId, userId, note({ lines: [{ description: " ", quantity: "1" }] }), "draft"), /Enter a description/);
+  assert.throws(() => deliveries.saveDeliveryNote(businessId, userId, note({ lines: [{ description: " ", quantity: "1", unitPrice: "5" }] }), "draft"), /Enter a description/);
+  assert.throws(() => deliveries.saveDeliveryNote(businessId, userId, note({ lines: [{ description: " ", quantity: "1" }] }), "post"), /at least one line with a description/);
 });
 
 test("item lines move stock only while Update stock is on", () => {
@@ -167,32 +166,6 @@ test("a goods receipt works without items, and only its item lines enter stock",
   assert.equal(stockOf(stocked.id), before);
 });
 
-test("the v84 migration keeps every row and its links", () => {
-  const db = new Database(":memory:");
-  db.exec(`
-    CREATE TABLE inventory_locations (id TEXT PRIMARY KEY); CREATE TABLE projects (id TEXT PRIMARY KEY); CREATE TABLE customers (id TEXT PRIMARY KEY);
-    CREATE TABLE suppliers (id TEXT PRIMARY KEY); CREATE TABLE sales_quotes (id TEXT PRIMARY KEY); CREATE TABLE purchase_quotes (id TEXT PRIMARY KEY);
-    CREATE TABLE sales_invoices (id TEXT PRIMARY KEY); CREATE TABLE sales_invoice_lines (id TEXT PRIMARY KEY); CREATE TABLE purchase_orders (id TEXT PRIMARY KEY);
-    CREATE TABLE purchase_order_lines (id TEXT PRIMARY KEY); CREATE TABLE purchase_invoices (id TEXT PRIMARY KEY); CREATE TABLE purchase_invoice_lines (id TEXT PRIMARY KEY);
-    CREATE TABLE inventory_items (id TEXT PRIMARY KEY); CREATE TABLE units_of_measure (id TEXT PRIMARY KEY);
-    CREATE TABLE delivery_notes (id TEXT PRIMARY KEY, delivery_number TEXT, customer_id TEXT, sales_invoice_id TEXT, date TEXT, location_id TEXT NOT NULL, reference TEXT, project_id TEXT, notes TEXT, document_status TEXT, created_by TEXT, created_at TEXT, updated_at TEXT, posted_at TEXT, voided_at TEXT, sales_order_id TEXT);
-    CREATE TABLE delivery_note_lines (id TEXT PRIMARY KEY, delivery_note_id TEXT REFERENCES delivery_notes(id) ON DELETE CASCADE, item_id TEXT NOT NULL, description TEXT, quantity_micros INTEGER, project_id TEXT, sales_invoice_line_id TEXT, position INTEGER, unit_id TEXT);
-    CREATE TABLE goods_receipts (id TEXT PRIMARY KEY, receipt_number TEXT, supplier_id TEXT, purchase_order_id TEXT, purchase_invoice_id TEXT, date TEXT, location_id TEXT NOT NULL, reference TEXT, project_id TEXT, notes TEXT, document_status TEXT, created_by TEXT, created_at TEXT, updated_at TEXT, posted_at TEXT, voided_at TEXT);
-    CREATE TABLE goods_receipt_lines (id TEXT PRIMARY KEY, goods_receipt_id TEXT REFERENCES goods_receipts(id) ON DELETE CASCADE, item_id TEXT NOT NULL, description TEXT, quantity_micros INTEGER, unit_cost_minor INTEGER, project_id TEXT, purchase_order_line_id TEXT, purchase_invoice_line_id TEXT, position INTEGER, unit_id TEXT);
-    INSERT INTO inventory_locations VALUES ('l'); INSERT INTO customers VALUES ('c'); INSERT INTO inventory_items VALUES ('i');
-    INSERT INTO delivery_notes VALUES ('d','DN-1','c',NULL,'2026-12-01','l','PO',NULL,'n','posted','u','t','t','t',NULL,'o');
-    INSERT INTO delivery_note_lines VALUES ('dl','d','i','x',10000,NULL,NULL,0,NULL);
-  `);
-  db.pragma("foreign_keys = OFF");
-  db.transaction(() => migrateFlexibleDeliveryDocuments(db))();
-  db.pragma("foreign_keys = ON");
-  assert.deepEqual(db.pragma("foreign_key_check"), []);
-  const row = db.prepare("SELECT n.sales_order_id, n.updates_stock, n.reference, l.item_id FROM delivery_notes n JOIN delivery_note_lines l ON l.delivery_note_id = n.id").get();
-  assert.deepEqual(row, { sales_order_id: "o", updates_stock: 1, reference: "PO", item_id: "i" });
-  db.prepare("DELETE FROM delivery_notes").run();
-  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM delivery_note_lines").get() as { n: number }).n, 0, "lines still go with their note");
-});
-
 test("the PDF prints what is on the note: its lines and links, never what the stock cost; amounts only when ticked", async () => {
   const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
   const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
@@ -214,7 +187,8 @@ test("the PDF prints what is on the note: its lines and links, never what the st
   const { quote_number: quoteNumber, order_number: orderNumber } = deliveries.getDeliveryNote(businessId, userId, id)!.delivery as Record<string, string>;
 
   const plain = text("delivery-note", id);
-  for (const expected of ["DELIVERY NOTE", "Site Customer", "LPO-77", quoteNumber, orderNumber, "Block C", "Level 2 plant room", "Handed to the guard", "Pump overhaul", "Valve as typed"]) assert.ok(plain.text.includes(expected), `${expected} printed`);
+  for (const expected of ["DELIVERY NOTE", "Site Customer", "LPO-77", "Block C", "Level 2 plant room", "Handed to the guard", "Pump overhaul", "Valve as typed"]) assert.ok(plain.text.includes(expected), `${expected} printed`);
+  for (const own of [quoteNumber, orderNumber]) assert.ok(!plain.text.includes(own), `${own} is ours, printed only when ticked`);
   assert.doesNotMatch(plain.text, /1,000\.00|250\.00|80\.00|Unit price|Amount/, "no amounts unless asked for");
   assert.deepEqual(plain.data.lines.map((row) => row.amount.replace(/[^\d.,]/g, "")), ["1,000.00", "80.00", ""]);
   assert.match(plain.data.total, /1,080\.00/, "prices as typed, not the stock's cost");

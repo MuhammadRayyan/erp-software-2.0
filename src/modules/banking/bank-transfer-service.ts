@@ -1,17 +1,20 @@
+import { chosenVoidDay, onDayText, takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
+import { countEdits, keepVersion } from "@/modules/history/history-service";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { refuseChanged } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
-import Decimal from "decimal.js";
-import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
-import { convertToBase, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { formatDate, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
+import { convertToBase, impliedRate, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { bankAccountCurrency, type BankCurrency } from "./bank-currency";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
-import { postTransaction, reverseTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
-import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
+import { postTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
+import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
+import { assertDateNotLocked, closedPeriodText } from "@/modules/accounting/services/financial-lock-service";
 import { bankTransferInputSchema, type BankTransferInput } from "./bank-transfer-input";
-import { releaseStatementMatchesForSource } from "./matching-service";
+import { releaseStatementMatchesForChange, releaseStatementMatchesForSource } from "./matching-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
@@ -21,16 +24,10 @@ type TransferSide = { currency: BankCurrency; amountMinor: number };
 function spotRate(sqlite: Sqlite, currency: BankCurrency, date: string) {
   if (currency.isBase) return "1";
   try {
-    return resolveRateSnapshot(sqlite, { currencyCode: currency.code, relevantDate: date, enforceVatPolicy: false }).exchangeRateToBase;
+    return resolveRateSnapshot(sqlite, { currencyCode: currency.code, follows: [currency.code], relevantDate: date, bankRate: true }).exchangeRateToBase;
   } catch {
     return null;
   }
-}
-
-function impliedRate(baseMinor: number, baseMinorUnit: number, foreignMinor: number, foreignMinorUnit: number) {
-  return new Decimal(baseMinor).div(new Decimal(10).pow(baseMinorUnit))
-    .div(new Decimal(foreignMinor).div(new Decimal(10).pow(foreignMinorUnit)))
-    .toDecimalPlaces(8).toString();
 }
 
 /**
@@ -50,7 +47,7 @@ function valueTransferLegs(sqlite: Sqlite, date: string, from: TransferSide, to:
   let toRate = from.currency.code === to.currency.code ? fromRate : spotRate(sqlite, to.currency, date);
   let toBaseMinor = value(to, toRate);
   if (fromBaseMinor === null && toBaseMinor === null) {
-    throw new Error(`An exchange rate is required for ${from.currency.code} on ${date}.`);
+    throw new Error(`${from.currency.code} has no exchange rate for ${formatDate(date)}. Add it in Settings → Currencies.`);
   }
   if (fromBaseMinor === null) {
     fromBaseMinor = toBaseMinor!;
@@ -64,41 +61,85 @@ function valueTransferLegs(sqlite: Sqlite, date: string, from: TransferSide, to:
   return { fromBaseMinor, toBaseMinor, fromRate: fromRate!, toRate: toRate! };
 }
 
+type TransferRow = {
+  id: string; transfer_number: string; from_bank_account_id: string; to_bank_account_id: string; date: string; amount_minor: number; to_amount_minor: number;
+  from_rate_to_base: string; to_rate_to_base: string; from_base_amount_minor: number; to_base_amount_minor: number; realized_fx_amount_minor: number;
+  reference: string | null; description: string | null; document_status: "posted" | "void";
+};
+const readTransfer = (sqlite: Sqlite, id: string) => sqlite.prepare("SELECT * FROM bank_transfers WHERE id = ?").get(id) as TransferRow | undefined;
+
+/** Changes whenever the transfer does (it keeps no time of its last change); an edit form sends back the one it was opened with. */
+const transferVersion = (row: TransferRow) => createHash("sha256").update(JSON.stringify([
+  row.from_bank_account_id, row.to_bank_account_id, row.date, row.amount_minor, row.to_amount_minor, row.reference, row.description, row.document_status,
+])).digest("hex").slice(0, 32);
+
+/** The accounts and amounts as entered. `current`: a posted transfer keeps an account made inactive since. */
+function readSides(sqlite: Sqlite, data: ReturnType<typeof bankTransferInputSchema.parse>, current?: TransferRow) {
+  const accounts = sqlite.prepare(`
+    SELECT ba.id, ba.ledger_account_id, ba.is_active AND a.is_active AS active
+    FROM bank_accounts ba INNER JOIN accounts a ON a.id = ba.ledger_account_id
+    WHERE ba.id IN (?, ?) AND ba.is_owner = 0
+  `).all(data.fromBankAccountId, data.toBankAccountId) as { id: string; ledger_account_id: string; active: number }[];
+  const kept = [current?.from_bank_account_id, current?.to_bank_account_id];
+  if (accounts.length !== 2 || accounts.some((account) => !account.active && !kept.includes(account.id))) throw new Error("Choose two active bank or cash accounts.");
+  const side = (id: string) => ({ id, ledgerId: accounts.find((account) => account.id === id)!.ledger_account_id, currency: bankAccountCurrency(sqlite, id) });
+  const [from, to] = [side(data.fromBankAccountId), side(data.toBankAccountId)];
+  const amountMinor = parseCurrencyAmountToMinor(data.amount, from.currency.minorUnit, "Amount");
+  let toAmountMinor = amountMinor;
+  if (from.currency.code !== to.currency.code) {
+    if (!data.toAmount) throw new Error(`Enter the ${to.currency.code} amount received.`);
+    toAmountMinor = parseCurrencyAmountToMinor(data.toAmount, to.currency.minorUnit, "Amount received");
+  }
+  return { from: { ...from, amountMinor }, to: { ...to, amountMinor: toAmountMinor } };
+}
+type Sides = ReturnType<typeof readSides>;
+
+function postTransfer(sqlite: Sqlite, transfer: { id: string; number: string; date: string; description: string }, { from, to }: Sides, legs: ReturnType<typeof valueTransferLegs>) {
+  const { number, description } = transfer;
+  const realizedFxMinor = legs.toBaseMinor - legs.fromBaseMinor;
+  const lines: JournalLineInput[] = [
+    {
+      accountId: to.ledgerId, description: description || `Transfer from ${number}`,
+      debitMinor: legs.toBaseMinor, reference: number,
+      currencyAmountMinor: to.currency.isBase ? null : to.amountMinor,
+    },
+    {
+      accountId: from.ledgerId, description: description || `Transfer to ${number}`,
+      creditMinor: legs.fromBaseMinor, reference: number,
+      currencyAmountMinor: from.currency.isBase ? null : -from.amountMinor,
+    },
+  ];
+  if (realizedFxMinor !== 0) {
+    const fx = sqlite.prepare(`
+      SELECT realized_fx_gain_account_id AS gain, realized_fx_loss_account_id AS loss
+      FROM business_accounting_settings WHERE id = 'default'
+    `).get() as { gain: string | null; loss: string | null } | undefined;
+    if (!fx?.gain || !fx.loss) throw new Error("Choose the exchange gain and loss accounts in Settings → Currencies first.");
+    lines.push(realizedFxMinor > 0
+      ? { accountId: fx.gain, description: `Realized FX gain on transfer ${number}`, creditMinor: realizedFxMinor, reference: number }
+      : { accountId: fx.loss, description: `Realized FX loss on transfer ${number}`, debitMinor: -realizedFxMinor, reference: number });
+  }
+  return postTransaction(sqlite, {
+    sourceType: "bank_transfer", sourceId: transfer.id, date: transfer.date, description: `Bank Transfer ${number}`, lines,
+    keptAccountIds: [from.ledgerId, to.ledgerId],
+  });
+}
+
+const amountText = ({ currency, amountMinor }: TransferSide) => `${currency.code} ${minorToDecimalString(amountMinor, currency.code, currency.minorUnit)}`;
+
 export function createBankTransfer(businessId: string, userId: string, input: BankTransferInput) {
   assertMutationPermission(businessId, userId, "banking", "create", "post");
   const data = bankTransferInputSchema.parse(input);
-  const context = getBusinessDb(businessId, userId);
+  const { sqlite } = getBusinessDb(businessId, userId);
   const id = randomUUID();
   const now = new Date().toISOString();
-  context.sqlite.transaction(() => {
-    assertDateNotLocked(context.sqlite, data.date, "Bank transfer");
-    const accounts = context.sqlite.prepare(`
-      SELECT ba.id, ba.currency_code, ba.ledger_account_id, ba.is_active, a.is_active AS ledger_active
-      FROM bank_accounts ba INNER JOIN accounts a ON a.id = ba.ledger_account_id
-      WHERE ba.id IN (?, ?)
-    `).all(data.fromBankAccountId, data.toBankAccountId) as {
-      id: string; currency_code: string; ledger_account_id: string; is_active: number; ledger_active: number;
-    }[];
-    if (accounts.length !== 2 || accounts.some((account) => !account.is_active || !account.ledger_active)) {
-      throw new Error("Choose two active bank or cash accounts.");
-    }
-    const source = accounts.find((account) => account.id === data.fromBankAccountId)!;
-    const destination = accounts.find((account) => account.id === data.toBankAccountId)!;
-    const fromCurrency = bankAccountCurrency(context.sqlite, source.id);
-    const toCurrency = bankAccountCurrency(context.sqlite, destination.id);
-    const amountMinor = parseCurrencyAmountToMinor(data.amount, fromCurrency.minorUnit, "Amount");
-    let toAmountMinor = amountMinor;
-    if (fromCurrency.code !== toCurrency.code) {
-      if (!data.toAmount) throw new Error(`Enter the ${toCurrency.code} amount received.`);
-      toAmountMinor = parseCurrencyAmountToMinor(data.toAmount, toCurrency.minorUnit, "Amount received");
-    }
-    const legs = valueTransferLegs(context.sqlite, data.date,
-      { currency: fromCurrency, amountMinor },
-      { currency: toCurrency, amountMinor: toAmountMinor });
-    const realizedFxMinor = legs.toBaseMinor - legs.fromBaseMinor;
-    assertDocumentCapacity(businessId, context.sqlite, "bank_transfers");
-    const transferNumber = allocateNumber(context.sqlite, "bankTransfer");
-    context.sqlite.prepare(`
+  sqlite.transaction(() => {
+    assertDateNotLocked(sqlite, data.date, "Bank transfer");
+    const sides = readSides(sqlite, data);
+    const legs = valueTransferLegs(sqlite, data.date, sides.from, sides.to);
+    assertDocumentCapacity(businessId, sqlite, "bank_transfers");
+    const transferNumber = allocateNumber(sqlite, "bankTransfer");
+    sqlite.prepare(`
       INSERT INTO bank_transfers (
         id, transfer_number, from_bank_account_id, to_bank_account_id, date,
         amount_minor, to_amount_minor, from_rate_to_base, to_rate_to_base,
@@ -106,48 +147,105 @@ export function createBankTransfer(businessId: string, userId: string, input: Ba
         reference, description, document_status, created_by,
         created_at, posted_at, voided_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?, NULL)
-    `).run(id, transferNumber, data.fromBankAccountId, data.toBankAccountId, data.date,
-      amountMinor, toAmountMinor, legs.fromRate, legs.toRate, legs.fromBaseMinor, legs.toBaseMinor, realizedFxMinor,
+    `).run(id, transferNumber, sides.from.id, sides.to.id, data.date,
+      sides.from.amountMinor, sides.to.amountMinor, legs.fromRate, legs.toRate, legs.fromBaseMinor, legs.toBaseMinor, legs.toBaseMinor - legs.fromBaseMinor,
       data.reference || null, data.description || null, userId, now, now);
-    const lines: JournalLineInput[] = [
-      {
-        accountId: destination.ledger_account_id, description: data.description || `Transfer from ${transferNumber}`,
-        debitMinor: legs.toBaseMinor, reference: transferNumber,
-        currencyAmountMinor: toCurrency.isBase ? null : toAmountMinor,
-      },
-      {
-        accountId: source.ledger_account_id, description: data.description || `Transfer to ${transferNumber}`,
-        creditMinor: legs.fromBaseMinor, reference: transferNumber,
-        currencyAmountMinor: fromCurrency.isBase ? null : -amountMinor,
-      },
-    ];
-    if (realizedFxMinor !== 0) {
-      const fx = context.sqlite.prepare(`
-        SELECT realized_fx_gain_account_id AS gain, realized_fx_loss_account_id AS loss
-        FROM business_accounting_settings WHERE id = 'default'
-      `).get() as { gain: string | null; loss: string | null } | undefined;
-      if (!fx?.gain || !fx.loss) throw new Error("Choose the exchange gain and loss accounts in Settings → Currencies first.");
-      lines.push(realizedFxMinor > 0
-        ? { accountId: fx.gain, description: `Realized FX gain on transfer ${transferNumber}`, creditMinor: realizedFxMinor, reference: transferNumber }
-        : { accountId: fx.loss, description: `Realized FX loss on transfer ${transferNumber}`, debitMinor: -realizedFxMinor, reference: transferNumber });
-    }
-    postTransaction(context.sqlite, {
-      sourceType: "bank_transfer", sourceId: id, date: data.date,
-      description: `Bank Transfer ${transferNumber}`,
-      lines,
-    });
+    postTransfer(sqlite, { id, number: transferNumber, date: data.date, description: data.description }, sides, legs);
     recordActivity(businessId, {
       userId,
       action: "posted",
       entityType: "bank_transfer",
       entityId: id,
       entityNumber: transferNumber,
-      summary: `Posted bank transfer ${transferNumber} for ${fromCurrency.code} ${minorToDecimalString(amountMinor, fromCurrency.code, fromCurrency.minorUnit)}`,
-      details: { fromBankAccountId: source.id, toBankAccountId: destination.id, amountMinor, toAmountMinor, date: data.date },
-      sqlite: context.sqlite,
+      summary: `Posted bank transfer ${transferNumber} for ${amountText(sides.from)}`,
+      details: { fromBankAccountId: sides.from.id, toBankAccountId: sides.to.id, amountMinor: sides.from.amountMinor, toAmountMinor: sides.to.amountMinor, date: data.date },
+      sqlite,
     });
   }).immediate();
   return id;
+}
+
+const closedText = (sqlite: Sqlite, date: string) => {
+  const closed = closedPeriodText(sqlite, date);
+  return closed && `${closed} Only the reference and description can be changed. For the rest, record another transfer on an open date.`;
+};
+
+/** What a closed month holds of a posted transfer, or null. For its form; what the bank holds is said by `BankMatchNote`. */
+export function bankTransferEditLock(businessId: string, userId: string, transferId: string): string | null {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const row = readTransfer(sqlite, transferId);
+  return row?.document_status === "posted" ? closedText(sqlite, row.date) : null;
+}
+
+/**
+ * Changes a posted transfer under its number, by the rules of receipts and
+ * payments: its entry is overwritten, at the rates of its date. Words alone leave the ledger as it is. A bank line is
+ * freed only on the side that changes.
+ */
+export function updateBankTransfer(businessId: string, userId: string, transferId: string, input: BankTransferInput) {
+  assertMutationPermission(businessId, userId, "banking", "edit", "post");
+  const data = bankTransferInputSchema.parse(input);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  sqlite.transaction(() => {
+    const current = readTransfer(sqlite, transferId);
+    if (!current) throw new Error("Transfer not found.");
+    if (current.document_status !== "posted") throw new Error("A cancelled transfer can’t be edited. Duplicate it instead.");
+    if (data.version && data.version !== transferVersion(current)) refuseChanged(sqlite, transferId, "transfer");
+    const sides = readSides(sqlite, data, current);
+    const sideChanged = {
+      from: sides.from.id !== current.from_bank_account_id || sides.from.amountMinor !== current.amount_minor,
+      to: sides.to.id !== current.to_bank_account_id || sides.to.amountMinor !== current.to_amount_minor,
+    };
+    keepVersion(sqlite, { type: "bank_transfer", id: transferId, action: "edited", userId });
+    sqlite.prepare("UPDATE bank_transfers SET reference = ?, description = ? WHERE id = ?").run(data.reference || null, data.description || null, transferId);
+    let journal = "";
+    if (sideChanged.from || sideChanged.to || data.date !== current.date) {
+      const closed = closedText(sqlite, current.date);
+      if (closed) throw new Error(closed);
+      assertDateNotLocked(sqlite, data.date, "Bank transfer");
+      for (const [changed, bankAccountId] of [[sideChanged.from, current.from_bank_account_id], [sideChanged.to, current.to_bank_account_id]] as const) {
+        releaseStatementMatchesForChange(sqlite, "bank_transfer", transferId, { accountOrAmount: changed, from: current.date, to: data.date, bankAccountId });
+      }
+      const legs = valueTransferLegs(sqlite, data.date, sides.from, sides.to);
+      const number = current.transfer_number;
+      const taken = takeBackPosting(sqlite, { sourceType: "bank_transfer", documentId: transferId, documentLabel: "transfer", documentNumber: number });
+      sqlite.prepare(`
+        UPDATE bank_transfers SET from_bank_account_id = ?, to_bank_account_id = ?, date = ?, amount_minor = ?, to_amount_minor = ?, from_rate_to_base = ?, to_rate_to_base = ?,
+          from_base_amount_minor = ?, to_base_amount_minor = ?, realized_fx_amount_minor = ? WHERE id = ?
+      `).run(sides.from.id, sides.to.id, data.date, sides.from.amountMinor, sides.to.amountMinor, legs.fromRate, legs.toRate,
+        legs.fromBaseMinor, legs.toBaseMinor, legs.toBaseMinor - legs.fromBaseMinor, transferId);
+      postTransfer(sqlite, { id: transferId, number, date: data.date, description: data.description }, sides, legs);
+      journal = `; journal entry ${taken.entryNumber} updated`;
+    }
+    const was = amountText({ currency: bankAccountCurrency(sqlite, current.from_bank_account_id), amountMinor: current.amount_minor });
+    const now = amountText(sides.from);
+    recordActivity(businessId, {
+      userId, action: "updated", entityType: "bank_transfer", entityId: transferId, entityNumber: current.transfer_number,
+      summary: `Updated bank transfer ${current.transfer_number}${was === now ? "" : ` from ${was} to ${now}`}${journal}`,
+      details: {
+        fromBankAccountId: sides.from.id, toBankAccountId: sides.to.id, amountMinor: sides.from.amountMinor, toAmountMinor: sides.to.amountMinor, date: data.date,
+        before: { fromBankAccountId: current.from_bank_account_id, toBankAccountId: current.to_bank_account_id, amountMinor: current.amount_minor, toAmountMinor: current.to_amount_minor, date: current.date },
+      },
+      sqlite,
+    });
+  }).immediate();
+  return transferId;
+}
+
+/** For the forms: an edit, or with `copy` a new transfer like it, today and without the bank's reference. */
+export function bankTransferToInput({ transfer }: NonNullable<ReturnType<typeof getBankTransfer>>, { copy = false } = {}): BankTransferInput {
+  const row = transfer as TransferRow & { from_currency_code: string; to_currency_code: string };
+  const oneCurrency = row.from_currency_code === row.to_currency_code;
+  return {
+    version: copy ? undefined : transferVersion(row),
+    fromBankAccountId: row.from_bank_account_id,
+    toBankAccountId: row.to_bank_account_id,
+    date: copy ? getBusinessTodayIso() : row.date,
+    amount: minorToDecimalString(row.amount_minor, row.from_currency_code),
+    toAmount: oneCurrency ? "" : minorToDecimalString(row.to_amount_minor, row.to_currency_code),
+    reference: copy ? "" : row.reference ?? "",
+    description: row.description ?? "",
+  };
 }
 
 export function getBankTransfer(businessId: string, userId: string, transferId: string) {
@@ -166,10 +264,11 @@ export function getBankTransfer(businessId: string, userId: string, transferId: 
     WHERE source_id = ? AND source_type IN ('bank_transfer', 'bank_transfer_void')
     ORDER BY CASE source_type WHEN 'bank_transfer' THEN 0 ELSE 1 END
   `).all(transferId) as { id: string; entry_number: string; source_type: string; date: string }[];
-  return { transfer, journals };
+  return { transfer, journals, edits: countEdits(sqlite, "bank_transfer", transferId) };
 }
 
-export function voidBankTransfer(businessId: string, userId: string, transferId: string) {
+/** `day`: when it leaves the books (void-day-service.ts). */
+export function voidBankTransfer(businessId: string, userId: string, transferId: string, options: { day?: string } = {}) {
   assertMutationPermission(businessId, userId, "banking", "delete");
   const context = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
@@ -178,16 +277,13 @@ export function voidBankTransfer(businessId: string, userId: string, transferId:
       SELECT transfer_number, document_status, date FROM bank_transfers WHERE id = ?
     `).get(transferId) as { transfer_number: string; document_status: string; date: string } | undefined;
     if (!transfer) throw new Error("Transfer not found.");
-    if (transfer.document_status !== "posted") throw new Error("Only a posted transfer can be voided.");
-    assertDateNotLocked(context.sqlite, transfer.date, "Bank transfer");
-    assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Bank transfer void");
-    releaseStatementMatchesForSource(context.sqlite, "bank_transfer", transferId,
-      "This transfer is in a completed reconciliation and can’t be voided.");
-    reverseTransaction(context.sqlite, {
-      originalSourceType: "bank_transfer", originalSourceId: transferId,
-      reversalSourceType: "bank_transfer_void", reversalSourceId: transferId,
-      date: getBusinessTodayIso(), description: `Reverse Bank Transfer ${transfer.transfer_number}`,
-    });
+    if (transfer.document_status !== "posted") throw new Error("Only a posted transfer can be cancelled.");
+    const source = { type: "bank_transfer", id: transferId, date: transfer.date };
+    const day = chosenVoidDay(context.sqlite, source, options.day);
+    // On another day the bank keeps what it showed on its own.
+    if (!day.stays) releaseStatementMatchesForSource(context.sqlite, "bank_transfer", transferId);
+    keepVersion(context.sqlite, { type: "bank_transfer", id: transferId, action: "voided" });
+    takeOutOfBooks(context.sqlite, source, day);
     context.sqlite.prepare("UPDATE bank_transfers SET document_status = 'void', voided_at = ? WHERE id = ?")
       .run(now, transferId);
     recordActivity(businessId, {
@@ -196,7 +292,7 @@ export function voidBankTransfer(businessId: string, userId: string, transferId:
       entityType: "bank_transfer",
       entityId: transferId,
       entityNumber: transfer.transfer_number,
-      summary: `Voided bank transfer ${transfer.transfer_number}`,
+      summary: `Cancelled bank transfer ${transfer.transfer_number}${onDayText(day)}`,
       sqlite: context.sqlite,
     });
   }).immediate();

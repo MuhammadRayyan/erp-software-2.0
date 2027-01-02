@@ -1,8 +1,7 @@
+import { nameDraft } from "@/lib/document-name";
 /** Outcome of a bulk operation; partial success is reported per document. */
 export type BatchActionResult = {
   successCount: number;
-  postedCount?: number;
-  pendingApprovalCount?: number;
   failedCount: number;
   errors: { id: string; number?: string; error: string }[];
 };
@@ -29,7 +28,7 @@ export function runBatch(
       } catch {
         number = undefined;
       }
-      result.errors.push({ id, number, error: error instanceof Error ? error.message : "Action failed" });
+      result.errors.push({ id, number, error: error instanceof Error ? nameDraft(error.message).text : "Action failed" });
     }
   }
   return result;

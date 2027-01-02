@@ -16,6 +16,7 @@ import { fieldErrorProps } from "@/lib/form-errors";
 import { Input } from "@/components/ui/input";
 import { Wizard, type WizardStep } from "@/components/ui/wizard";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useSavedHere } from "@/hooks/use-way-back";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { formatDateTime } from "@/core/format";
 import { cn } from "@/lib/cn";
@@ -24,6 +25,7 @@ import { EMAIL_PROVIDERS, detectEmailProvider, getEmailProvider, securityLabel, 
 import { saveEmailSettingsAction, sendTestEmailAction } from "@/modules/email/email-settings-actions";
 import type { SmtpTestStage } from "@/modules/email/smtp-errors";
 import { EmailTestChecklist, type EmailTestResult } from "./email-test-checklist";
+import { saveAnswer } from "@/lib/action-result";
 
 /** How email is delivered while the business has not connected its own account. */
 export type EmailFallback = { kind: "platform"; fromEmail: string | null } | { kind: "simulated" } | { kind: "none" };
@@ -55,9 +57,9 @@ function isConfigured(settings: BusinessEmailSettings) {
   return Boolean(settings.smtpHost && settings.smtpPort && (settings.senderEmail || settings.smtpUser));
 }
 
-function draftFromSettings(settings: BusinessEmailSettings, businessName: string): Draft {
+function draftFromSettings(settings: BusinessEmailSettings, businessName: string, businessEmail: string): Draft {
   const provider = settings.smtpHost ? detectEmailProvider(settings.smtpHost) : getEmailProvider("google");
-  const email = settings.senderEmail || settings.smtpUser || "";
+  const email = settings.senderEmail || settings.smtpUser || businessEmail;
   const username = settings.smtpUser || "";
   return {
     providerId: provider.id,
@@ -85,12 +87,15 @@ const SMTP_SECURITY_OPTIONS = [
 export function EmailSettingsClient({
   businessId,
   businessName,
+  businessEmail,
   userEmail,
   initialSettings,
   fallback,
 }: {
   businessId: string;
   businessName: string;
+  /** The address of the business profile: what the first setup starts with. */
+  businessEmail: string;
   userEmail: string;
   initialSettings: BusinessEmailSettings;
   fallback: EmailFallback;
@@ -98,7 +103,7 @@ export function EmailSettingsClient({
   const [settings, setSettings] = useState(initialSettings);
   const [mode, setMode] = useState<"overview" | "wizard">("overview");
   const [step, setStep] = useState(0);
-  const [draft, setDraft] = useState<Draft>(() => draftFromSettings(initialSettings, businessName));
+  const [draft, setDraft] = useState<Draft>(() => draftFromSettings(initialSettings, businessName, businessEmail));
   const [showPassword, setShowPassword] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [replyToTicked, setReplyToTicked] = useState(false);
@@ -112,6 +117,8 @@ export function EmailSettingsClient({
   const [isTesting, startTesting] = useTransition();
 
   useUnsavedChanges(mode === "wizard");
+  // Back to the document that wanted to be emailed, once it can be.
+  const savedHere = useSavedHere();
 
   const provider = getEmailProvider(draft.providerId);
   const configured = isConfigured(settings);
@@ -144,7 +151,7 @@ export function EmailSettingsClient({
   }
 
   function startWizard() {
-    setDraft(draftFromSettings(settings, businessName));
+    setDraft(draftFromSettings(settings, businessName, businessEmail));
     setStep(0);
     setErrors({});
     setWizardTest({ status: "idle" });
@@ -195,7 +202,7 @@ export function EmailSettingsClient({
   ) {
     setResult({ status: "running" });
     startTesting(async () => {
-      const res = await sendTestEmailAction(businessId, { recipient: recipient.trim(), ...(payload ?? {}) });
+      const res = await saveAnswer(sendTestEmailAction(businessId, { recipient: recipient.trim(), ...(payload ?? {}) }));
       if (res.settings) setSettings(res.settings);
       if (!res.error) {
         setResult({ status: "passed", message: res.message ?? "Test message sent." });
@@ -227,17 +234,17 @@ export function EmailSettingsClient({
 
   function finish(turnOn: boolean) {
     startSaving(async () => {
-      const res = await saveEmailSettingsAction(businessId, {
+      const res = await saveAnswer(saveEmailSettingsAction(businessId, {
         ...connectionPayload(),
         replyToEmail: draft.replyTo.trim() || "",
         isActive: turnOn,
-      });
+      }));
       if (!res.error && res.settings) {
         setSettings(res.settings);
         setMode("overview");
         setOverviewTest({ status: "idle" });
         setOverviewTestOpen(false);
-        toast.success(turnOn ? "Email is connected and turned on" : "Email settings saved");
+        savedHere(turnOn ? "Email is connected" : "Email settings saved");
       } else {
         toast.error("Email settings were not saved.", { description: res.error });
       }
@@ -246,11 +253,12 @@ export function EmailSettingsClient({
 
   function setActive(isActive: boolean) {
     startSaving(async () => {
-      const res = await saveEmailSettingsAction(businessId, { isActive });
+      const res = await saveAnswer(saveEmailSettingsAction(businessId, { isActive }));
       if (!res.error && res.settings) {
         setSettings(res.settings);
         setConfirmOff(false);
-        toast.success(isActive ? "Email turned on" : "Email turned off");
+        if (isActive) savedHere("Email is on");
+        else toast.success("Email is off");
       } else {
         toast.error("Could not change the email setting.", { description: res.error });
       }
@@ -281,7 +289,7 @@ export function EmailSettingsClient({
         title: `Sign in to ${provider.id === "other" ? "your mail server" : provider.name}`,
         body: (
           <div className="max-w-xl space-y-4">
-            {provider.guidance ? <Callout tone="info">{provider.guidance}</Callout> : null}
+            {provider.guidance ? <Callout tone="info">{provider.guidance}{provider.guidanceLink ? <> <a href={provider.guidanceLink.href} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2">{provider.guidanceLink.label}</a></> : null}</Callout> : null}
             <FormField label="Email address" htmlFor="email-address" required error={errors.email}>
               <Input
                 id="email-address"
@@ -349,9 +357,10 @@ export function EmailSettingsClient({
                     <FormField label="Port" htmlFor="smtp-port" required error={errors.port}>
                       <Input
                         id="smtp-port"
+                        type="number"
                         inputMode="numeric"
                         value={draft.port}
-                        onChange={(e) => update({ port: e.target.value.replace(/\D/g, "") })}
+                        onChange={(e) => update({ port: e.target.value })}
                       />
                     </FormField>
                   </div>

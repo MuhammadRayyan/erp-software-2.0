@@ -4,11 +4,6 @@ import { getEInvoiceSettingsOverview } from "@/modules/einvoicing/einvoice-servi
 import { EInvoiceSettingsForm } from "@/modules/einvoicing/ui/settings-form";
 import { MOCK_SCENARIOS } from "@/modules/einvoicing/providers/mock";
 
-export function eInvoicingActive(businessId: string, userId: string) {
-  const { settings } = getEInvoiceSettingsOverview(businessId, userId);
-  return { active: settings.enabled && settings.aspEnvironment !== "disabled", environment: settings.aspEnvironment };
-}
-
 /** E-invoicing provider, submission mode and e-invoice-only business details. */
 export function EInvoicingSettingsSection({ businessId, userId }: { businessId: string; userId: string }) {
   const overview = getEInvoiceSettingsOverview(businessId, userId);
@@ -23,7 +18,7 @@ export function EInvoicingSettingsSection({ businessId, userId }: { businessId: 
         submissionMode: settings.submissionMode,
         startDate: settings.startDate ?? (settings.enabled ? "" : getBusinessTodayIso()),
         mockScenario: typeof settings.aspConfig.mockScenario === "string" ? settings.aspConfig.mockScenario : "accepted",
-        legalRegistrationType: settings.legalRegistrationType ?? "",
+        legalRegistrationType: settings.legalRegistrationType ?? "TL",
         legalRegistrationAuthority: settings.legalRegistrationAuthority ?? "",
         defaultPaymentMeansCode: settings.defaultPaymentMeansCode ?? "",
         defaultPaymentBankAccountId: settings.defaultPaymentBankAccountId ?? "",
@@ -32,9 +27,10 @@ export function EInvoicingSettingsSection({ businessId, userId }: { businessId: 
       }}
       seller={overview.seller}
       vatRegistered={overview.vatRegistered}
+      vatAnswered={overview.vatAnswered}
       sellerIssues={overview.sellerIssues}
       validatorInstalled={overview.validatorInstalled}
-      counts={overview.counts}
+      mainBankHasIban={overview.mainBankHasIban}
       bankAccounts={listPaymentBankAccounts(businessId, userId)}
       mockScenarios={MOCK_SCENARIOS.map((scenario) => ({ ...scenario }))}
     />

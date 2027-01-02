@@ -45,9 +45,8 @@ export default async function DeliveryNotesPage({
           serverSnapshot={columnSnapshots["delivery-notes"]}
         />
       ) : (
-        <EmptyState
+        <EmptyState page="/sales/delivery-notes"
           title="No delivery notes yet"
-          description="Create a delivery from a posted sales invoice or directly."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/delivery-notes/new`}>New delivery note</Link>

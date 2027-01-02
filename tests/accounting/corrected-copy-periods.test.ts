@@ -17,7 +17,7 @@ const { saveCurrency, saveExchangeRate } = await import("../../src/modules/curre
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { createSupplierPayment, voidSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
-const { applyPartyCredit } = await import("../../src/modules/settlement/party-credit-service");
+const { removeCreditAllocation } = await import("../../src/modules/settlement/party-credit-service");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
 const { getVatWorkingPaper } = await import("../../src/modules/tax/vat-report-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
@@ -59,7 +59,7 @@ const bill = (extra: object = {}, price = "1000", taxCodeId = VAT_IN) => idOf(bi
 } as never, "post"));
 const invoice = (price = "1000") => invoices.createInvoice(b, u, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: lines(price, { salesAccountId: INCOME, taxCodeId: VAT_OUT }) } as never, "post");
 const debit = (billId: string, price: string, extra: object = {}, noteId?: string) => idOf(debitNotes.saveDebitNote(b, u, { supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED", lines: lines(price, { expenseAccountId: EXPENSE, taxCodeId: VAT_IN }), ...extra } as never, "post", noteId));
-const credit = (invoiceId: string, price: string, noteId?: string) => creditNotes.saveCreditNote(b, u, { customerId, sourceInvoiceId: invoiceId, date: today, taxDate: today, currencyCode: "AED", lines: lines(price, { salesAccountId: INCOME, taxCodeId: VAT_OUT }) } as never, "post", noteId);
+const credit = (invoiceId: string, price: string, noteId?: string) => creditNotes.saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, taxDate: today, currencyCode: "AED", lines: lines(price, { salesAccountId: INCOME, taxCodeId: VAT_OUT }) } as never, "post", noteId);
 const payment = (billId: string, amount: string, date = old, extra: object = {}) => createSupplierPayment(b, u, { supplierId, date, bankAccountId: BANK, amount, allocations: [{ invoiceId: billId, amount }], ...extra } as never).id;
 const run = (side: Side, id: string, choice: Choice, way: Way, reason = "Wrong price") => cancelOrCorrectInvoice(b, u, side, id, { choice, way, reason });
 const blocked = (side: Side, id: string) => getCancelPlan(b, u, side, id).outcomes.map((entry) => entry.blocked);
@@ -103,9 +103,9 @@ test("two open VAT periods: the corrected copy of an old bill counts once in the
   bills.postPurchaseInvoiceDoc(b, u, copyId!);
   assert.deepEqual(since(), [[100_000, 5_000], [0, 0]]);
 
-  // The copy cancelled for good is a plain void: the old period keeps it, today's takes it back.
+  // The copy cancelled for good leaves the period it is in; today's knows nothing of it.
   run("purchases", copyId!, "cancel", "void");
-  assert.deepEqual(since(), [[100_000, 5_000], [-100_000, -5_000]]);
+  assert.deepEqual(since(), [[0, 0], [0, 0]]);
   sqlite.prepare("DELETE FROM vat_periods WHERE id IN ('p-old', 'p-new')").run();
 });
 
@@ -128,7 +128,7 @@ test("two months without VAT periods: cost, VAT and ageing hold the bill once, a
   bills.postPurchaseInvoiceDoc(b, u, corrected);
   assert.deepEqual(changed(start), [100_000, 0, 0, 5_000], "cost on the bill's date, VAT on its tax date");
   cleanUp(corrected);
-  assert.deepEqual([changed(start), agedAt(monthEnd), agedAt(today)], [[100_000, 0, -100_000, 0], [[nr(corrected), 105_000]], []], "a plain void is dated today");
+  assert.deepEqual([changed(start), agedAt(monthEnd), agedAt(today)], [[0, 0, 0, 0], [], []], "a void leaves its own month");
 });
 
 test("a bill paid in the old month: the payment is credit from its own date and settles the copy", () => {
@@ -140,19 +140,19 @@ test("a bill paid in the old month: the payment is credit from its own date and 
   const { copyId } = run("purchases", id, "copy", "void");
   bills.postPurchaseInvoiceDoc(b, u, copyId!);
   assert.deepEqual([changed(start).slice(0, 3), agedAt(monthEnd)], [[370_000, 18_500, 0], [[nr(copyId!), 388_500]]]);
-  applyPartyCredit(b, u, "supplier", { sourceKind: "payment", sourceId: paymentId, documentId: copyId!, amount: "1050.00" });
+  assert.equal(pluck("SELECT purchase_invoice_id FROM supplier_payment_allocations WHERE payment_id = ?", paymentId), copyId, "posting the copy put it there");
   assert.deepEqual(agedAt(today), []);
 });
 
-test("a plain void of an old bill is dated today, as before", () => {
+test("a void of an old bill leaves the old month, and today is not touched", () => {
   const start = snapshot();
   const id = bill();
   run("purchases", id, "cancel", "void");
-  assert.deepEqual([changed(start), pluck("SELECT date FROM journal_entries WHERE source_type = 'purchase_invoice_void' AND source_id = ?", id)], [[100_000, 5_000, -100_000, -5_000], today]);
+  assert.deepEqual([changed(start), pluck("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?", id)], [[0, 0, 0, 0], 0]);
 });
 
-test("a copy that can't keep the dates: the void or debit note and the copy are both dated today", () => {
-  // Its VAT return is finalized, but the bill has no VAT: voided, and both land today.
+test("a copy that can't keep the dates is dated today, and so is a debit note", () => {
+  // Its VAT return is finalized, but the bill has no VAT: it leaves its month, and the copy is dated today.
   const start = snapshot();
   const plain = bill({}, "300", NO_VAT);
   sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = ? WHERE id = 'default'").run(monthEnd);
@@ -160,7 +160,7 @@ test("a copy that can't keep the dates: the void or debit note and the copy are 
   sqlite.prepare("UPDATE business_tax_settings SET tax_lock_date = NULL WHERE id = 'default'").run();
   assert.deepEqual([dates(copy), statusOf(plain)], [{ date: today, taxDate: today }, "void"]);
   bills.postPurchaseInvoiceDoc(b, u, copy);
-  assert.deepEqual(changed(start), [30_000, 0, 0, 0]);
+  assert.deepEqual(changed(start), [0, 0, 30_000, 0]);
 
   // Debited in full by hand while its month is still open: the note is dated today, so the copy is too.
   const debited = bill();
@@ -168,7 +168,7 @@ test("a copy that can't keep the dates: the void or debit note and the copy are 
   const other = run("purchases", debited, "copy", "none").copyId!;
   assert.deepEqual(dates(other), { date: today, taxDate: today });
   bills.postPurchaseInvoiceDoc(b, u, other);
-  assert.deepEqual(changed(start), [130_000, 5_000, 0, 0]);
+  assert.deepEqual(changed(start), [100_000, 5_000, 30_000, 0]);
 
   // Closed: a debit note.
   const closed = bill();
@@ -176,18 +176,16 @@ test("a copy that can't keep the dates: the void or debit note and the copy are 
   const third = run("purchases", closed, "copy", "note").copyId!;
   setFinancialLockDate(b, u, null);
   bills.postPurchaseInvoiceDoc(b, u, third);
-  assert.deepEqual([dates(third), changed(start)], [{ date: today, taxDate: today }, [230_000, 10_000, 0, 0]]);
+  assert.deepEqual([dates(third), changed(start)], [{ date: today, taxDate: today }, [200_000, 10_000, 30_000, 0]]);
   cleanUp(copy, other, third);
 });
 
-test("a copy dated today in US dollars needs today's rate, and says so before anything is done", () => {
+test("a copy dated today in US dollars takes the newest rate up to today", () => {
   sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 1 WHERE id = 'default'").run();
   sqlite.prepare("DELETE FROM exchange_rates WHERE currency_code = 'USD' AND rate_date = ? AND source = 'CBUAE'").run(today);
   const id = bill({ currencyCode: "USD", exchangeRateToBase: "3.700000", exchangeRateDate: old, exchangeRateSource: "CBUAE" });
   assert.deepEqual(blocked("purchases", id), [null, null], "a copy that keeps the date keeps its rate");
   const noteId = debit(id, "1000", { currencyCode: "USD" });
-  assert.deepEqual(blocked("purchases", id), ["The copy is dated today, and USD has no exchange rate for today. Add it in Settings → Currencies first."]);
-  rate(today, "3.672500");
   assert.deepEqual(blocked("purchases", id), [null]);
   debitNotes.voidDebitNote(b, u, noteId);
   cleanUp(id);
@@ -201,7 +199,7 @@ for (const side of ["sales", "purchases"] as const) {
     const voidNote = (noteId: string) => (sales ? creditNotes.voidCreditNote : debitNotes.voidDebitNote)(b, u, noteId);
     const post = (id: string) => (sales ? invoices.postInvoice(b, u, id) : bills.postPurchaseInvoiceDoc(b, u, id));
     const remove = (id: string) => (sales ? invoices.deleteInvoice : bills.deletePurchaseInvoice)(b, u, id);
-    const refusal = (id: string, copyId: string) => ({ message: `${nr(id)} has a corrected copy, ${nr(copyId)}. Void or delete ${nr(copyId)} first.` });
+    const refusal = (id: string, copyId: string) => ({ message: `${nr(id)} has a corrected copy, ${nr(copyId)}. Cancel or delete ${nr(copyId)} first.` });
     const taxOf = (...ids: string[]) => ids.reduce((sum, id) => sum + pluck<number>("SELECT COALESCE(SUM(vat_amount_minor), 0) FROM tax_entries WHERE source_id = ?", id), 0);
 
     const id = make();
@@ -211,7 +209,7 @@ for (const side of ["sales", "purchases"] as const) {
     const before = lineOf();
     for (const state of ["draft", "posted"]) {
       assert.equal(statusOf(copyId!), state);
-      for (const noteId of [part, rest]) assert.throws(() => voidNote(noteId), refusal(id, copyId!), `void, copy ${state}`);
+      for (const noteId of [part, rest]) assert.throws(() => voidNote(noteId), refusal(id, copyId!), `cancel, copy ${state}`);
       assert.throws(() => note(id, "599.99", rest), refusal(id, copyId!), `reduced, copy ${state}`);
       note(id, "600", rest);
       if (state === "draft") {
@@ -239,6 +237,8 @@ test("paid before it was cancelled: the note is refused too, and the money stays
   createReceipt(b, u, { customerId, date: today, bankAccountId: BANK, amount: "1050.00", allocations: [{ invoiceId: id, amount: "1050.00" }] } as never);
   const { noteId, copyId } = run("sales", id, "copy", "note");
   invoices.postInvoice(b, u, copyId!);
+  assert.throws(() => creditNotes.voidCreditNote(b, u, noteId!), /is used on INV-\d+\. Take it off there first/);
+  removeCreditAllocation(b, u, "customer", "note", pluck<string>("SELECT id FROM sales_credit_note_allocations WHERE sales_invoice_id = ?", copyId));
   assert.throws(() => creditNotes.voidCreditNote(b, u, noteId!), /has a corrected copy/);
   run("sales", copyId!, "cancel", "void");
   creditNotes.voidCreditNote(b, u, noteId!);
@@ -275,7 +275,7 @@ test("a cancelled invoice with a live copy can't be made larger: the rest would 
   const sale = invoice("100");
   const { copyId } = run("sales", sale, "copy", "note");
   const raise = (id: string) => invoices.updateInvoice(b, u, id, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: lines("150", { salesAccountId: INCOME, taxCodeId: VAT_OUT }) } as never, "post");
-  assert.throws(() => raise(sale), new RegExp(`${nr(sale)} has a corrected copy, ${nr(copyId!)}\\. Void or delete ${nr(copyId!)} first\\.`));
+  assert.throws(() => raise(sale), new RegExp(`${nr(sale)} has a corrected copy, ${nr(copyId!)}\\. Cancel or delete ${nr(copyId!)} first\\.`));
   assert.equal(pluck("SELECT total_minor FROM sales_invoices WHERE id = ?", sale), 10_500);
   invoices.deleteInvoice(b, u, copyId!);
   raise(sale);

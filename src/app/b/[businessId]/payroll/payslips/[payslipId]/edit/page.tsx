@@ -1,11 +1,10 @@
+import { payslipName } from "@/modules/documents/record-names";
 import { notFound, redirect } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { PayslipForm } from "@/modules/payroll/components/payslip-form";
 import { editPayslipFormData } from "@/modules/payroll/components/payslip-form-data";
-
-export const metadata = { title: "Edit payslip" };
 
 export default async function EditPayslipPage({ params }: { params: Promise<{ businessId: string; payslipId: string }> }) {
   const { businessId, payslipId } = await params;
@@ -17,8 +16,8 @@ export default async function EditPayslipPage({ params }: { params: Promise<{ bu
   if (payslip.documentStatus === "void") redirect(`${listHref}/${payslipId}`);
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: "Payslips", href: listHref }, { label: payslip.payslipNumber, href: `${listHref}/${payslipId}` }, { label: "Edit" }]} />
-      <PageHeader title={`Edit ${payslip.payslipNumber}`} />
+      <Breadcrumbs businessId={businessId} items={[{ label: "Payslips", href: listHref }, { label: payslipName(data.record.employee.name, payslip.period), href: `${listHref}/${payslipId}` }, { label: "Edit" }]} />
+      <PageHeader title="Edit payslip" />
       <PayslipForm {...data.form} />
     </div>
   );

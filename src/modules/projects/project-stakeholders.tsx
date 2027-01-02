@@ -19,6 +19,7 @@ import { ProjectCustomerRoleBadge } from "./project-status";
 import { useActionPermission } from "@/components/permissions-provider";
 import type { ProjectCustomerSummary } from "./project-service";
 import type { ProjectCustomerRole } from "./project-input";
+import { saveAnswer } from "@/lib/action-result";
 
 const PROJECT_ROLE_OPTIONS = [
   { value: "co_client", label: "Co-client" },
@@ -73,13 +74,13 @@ export function ProjectStakeholders({
     }
     setPending(true);
     setError("");
-    const result = await addProjectCustomerAction(businessId, projectId, {
+    const result = await saveAnswer(addProjectCustomerAction(businessId, projectId, {
       customerId: selectedCustomerId,
       role: selectedRole,
       billingPercentage: billingPercentage || undefined,
       notes: notes || undefined,
       isPrimary: selectedRole === "primary_client",
-    });
+    }));
     setPending(false);
     if (result.error) {
       setError(result.error);
@@ -99,7 +100,7 @@ export function ProjectStakeholders({
     if (!removingCustomer) return;
     setPending(true);
     setError("");
-    const result = await removeProjectCustomerAction(businessId, projectId, removingCustomer.customerId);
+    const result = await saveAnswer(removeProjectCustomerAction(businessId, projectId, removingCustomer.customerId));
     setPending(false);
     if (result.error) {
       setError(result.error);
@@ -128,7 +129,7 @@ export function ProjectStakeholders({
                 <th className="text-right!">Share %</th>
                 {showAmounts && <th className="text-right!">Invoiced</th>}
                 {showAmounts && <th className="text-right!">Collected</th>}
-                {showAmounts && <th className="text-right!">Outstanding</th>}
+                {showAmounts && <th className="text-right!">Owes you</th>}
                 <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -245,9 +246,6 @@ export function ProjectStakeholders({
                 id="splitPercent"
                 aria-label="Share %"
                 type="number"
-                step="0.01"
-                min="0"
-                max="100"
                 value={billingPercentage}
                 onChange={(e) => setBillingPercentage(e.target.value)}
               />

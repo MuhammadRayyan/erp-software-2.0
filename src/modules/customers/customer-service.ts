@@ -1,12 +1,14 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, or, sql, type SQL } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { customers } from "@/core/db/business-schema";
 import { saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
-import { customerInputSchema, type CustomerInput } from "./customer-input";
+import { customerInputSchema, type CustomerDetails, type CustomerInput } from "./customer-input";
+import { partyIdentityFormValues } from "@/modules/shared/party-identity";
 import { partyIdentityColumns } from "@/core/validation/party-schemas";
-import { getBaseCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, partyCurrencyCode } from "@/modules/currency/currency";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import type { ListSortDir } from "@/lib/list-query-params";
@@ -16,7 +18,10 @@ import {
   DEFAULT_LIST_PAGE_SIZE,
   MAX_LIST_PAGE_SIZE,
 } from "@/modules/shared/list-query-helpers";
+import type Database from "better-sqlite3";
+import { agreedTermColumns } from "@/modules/payment-terms/payment-terms-service";
 import { runBatch } from "@/modules/shared/batch";
+import { partyBalancesSql } from "@/modules/shared/party-balances";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 export function listCustomers(businessId: string, userId: string, includeInactive = false) {
@@ -54,9 +59,10 @@ export type DirectoryListSummary = {
 /** Result of `listCustomersPaginated`. The `rows` slice is just the rows for the requested
  *  page; `total` is the filtered count across the database. */
 export type PaginatedCustomers = {
-  rows: ReturnType<typeof listCustomers>;
+  /** With what each owes in the business's own currency, as on its page; below zero when we owe them. */
+  rows: (ReturnType<typeof listCustomers>[number] & { balanceMinor: number })[];
   total: number;
-  summary: DirectoryListSummary;
+  summary: DirectoryListSummary & { totalOwedMinor: number };
   /** 1-indexed page number actually returned (clamped to the last valid page). */
   page: number;
   /** Rows per page that were requested. */
@@ -66,7 +72,7 @@ export type PaginatedCustomers = {
 };
 
 /**
- * Paginated customer list with SQL filtering, sorting, and DB-wide counts.
+ * Paginated customer list with SQL filtering, sorting, and what all of them owe together.
  */
 export function listCustomersPaginated(
   businessId: string,
@@ -107,15 +113,18 @@ export function listCustomersPaginated(
   const unfilteredRow = sqlite.prepare("SELECT COUNT(*) AS total FROM customers").get() as { total: number };
   const summaryRow = sqlite
     .prepare(
-      `SELECT COUNT(*) AS filtered_total, COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) AS active_count FROM customers ${sqlWhere}`,
+      `SELECT COUNT(*) AS filtered_total, COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) AS active_count,
+        COALESCE(SUM(b.balance_minor), 0) AS total_owed_minor
+      FROM customers LEFT JOIN (${partyBalancesSql("customer")}) b ON b.party_id = customers.id ${sqlWhere}`,
     )
-    .get(...sqlValues) as { filtered_total: number; active_count: number };
+    .get(...sqlValues) as { filtered_total: number; active_count: number; total_owed_minor: number };
 
   const total = summaryRow.filtered_total;
   const maxPage = Math.max(1, Math.ceil(total / pageSize));
   const effectivePage = Math.min(page, maxPage);
   const offset = (effectivePage - 1) * pageSize;
 
+  const balance = sql<number>`COALESCE(b.balance_minor, 0)`;
   const isDesc = filters.dir === "desc";
   const sortOrder = (() => {
     switch (filters.sort) {
@@ -123,6 +132,8 @@ export function listCustomersPaginated(
         return [isDesc ? desc(sql`lower(COALESCE(${customers.email}, ''))`) : asc(sql`lower(COALESCE(${customers.email}, ''))`), asc(customers.name)];
       case "phone":
         return [isDesc ? desc(sql`COALESCE(${customers.phone}, '')`) : asc(sql`COALESCE(${customers.phone}, '')`), asc(customers.name)];
+      case "outstanding":
+        return [isDesc ? desc(balance) : asc(balance), asc(customers.name)];
       case "status":
         return [isDesc ? desc(customers.isActive) : asc(customers.isActive), asc(customers.name)];
       case "name":
@@ -133,8 +144,9 @@ export function listCustomersPaginated(
 
   const whereExpr = drizzleConditions.length ? and(...drizzleConditions) : undefined;
   const rows = db
-    .select()
+    .select({ ...getTableColumns(customers), balanceMinor: balance })
     .from(customers)
+    .leftJoin(sql`(${sql.raw(partyBalancesSql("customer"))}) b`, sql`b.party_id = ${customers.id}`)
     .where(whereExpr)
     .orderBy(...sortOrder)
     .limit(pageSize)
@@ -148,6 +160,7 @@ export function listCustomersPaginated(
       unfilteredTotal: unfilteredRow.total,
       filteredTotal: total,
       activeCount: summaryRow.active_count,
+      totalOwedMinor: summaryRow.total_owed_minor,
     },
     page: effectivePage,
     pageSize,
@@ -164,7 +177,7 @@ export function getCustomer(businessId: string, userId: string, customerId: stri
 }
 
 /** Maps parsed form input to customer columns (empty strings become NULL). */
-function customerColumns(data: ReturnType<typeof customerInputSchema.parse>, baseMinorUnit: number) {
+function customerColumns(sqlite: Database.Database, data: ReturnType<typeof customerInputSchema.parse>, baseMinorUnit: number) {
   return {
     name: data.name,
     email: data.email || null,
@@ -176,7 +189,7 @@ function customerColumns(data: ReturnType<typeof customerInputSchema.parse>, bas
     einvoicePartyKind: data.einvoicePartyKind,
     einvoiceSameTaxGroup: data.einvoiceSameTaxGroup,
     deliveryAddress: data.deliveryAddress || null,
-    paymentTermsDays: data.paymentTermsDays,
+    ...agreedTermColumns(sqlite, data),
     creditLimitMinor: data.creditLimit ? parseCurrencyAmountToMinor(data.creditLimit, baseMinorUnit, "Credit limit") : null,
     isActive: data.isActive,
   };
@@ -191,8 +204,8 @@ export function createCustomer(
   assertMutationPermission(businessId, userId, "sales", "create");
   const data = customerInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
-  // Kept up to date by the database: the currency of the customer's latest document (base until then).
   const base = getBaseCurrency(context.sqlite);
+  const defaultCurrencyCode = partyCurrencyCode(context.sqlite, data.defaultCurrencyCode);
   const now = new Date().toISOString();
   const id = randomUUID();
   const insertCustomer = () =>
@@ -200,8 +213,8 @@ export function createCustomer(
       .insert(customers)
       .values({
         id,
-        ...customerColumns(data, base.minor_unit),
-        defaultCurrencyCode: base.code,
+        ...customerColumns(context.sqlite, data, base.minor_unit),
+        defaultCurrencyCode,
         createdAt: now,
         updatedAt: now,
       })
@@ -247,19 +260,17 @@ export function updateCustomer(
     context.db
       .update(customers)
       .set({
-        ...customerColumns(data, base.minor_unit),
+        ...customerColumns(context.sqlite, data, base.minor_unit),
+        defaultCurrencyCode: partyCurrencyCode(context.sqlite, data.defaultCurrencyCode, current.defaultCurrencyCode),
         updatedAt: new Date().toISOString(),
       })
       .where(eq(customers.id, customerId))
       .run();
-  if (!customFieldValues) {
+  context.sqlite.transaction(() => {
+    assertUnchanged(context.sqlite, "customers", customerId, data.version, "customer");
     updateCustomerRow();
-  } else {
-    context.sqlite.transaction(() => {
-      updateCustomerRow();
-      saveCustomFieldValuesInTransaction(context.sqlite, "customer", customerId, customFieldValues);
-    }).immediate();
-  }
+    if (customFieldValues) saveCustomFieldValuesInTransaction(context.sqlite, "customer", customerId, customFieldValues);
+  }).immediate();
 
   recordActivity(businessId, {
     userId,
@@ -270,6 +281,38 @@ export function updateCustomer(
     summary: `Updated customer ${data.name}`,
     details: { email: data.email, phone: data.phone },
   });
+  checkEInvoicesAgain(businessId, userId);
+}
+
+/** "Private person": the customer gets no e-invoice, so none of his invoices waits for a TRN any more. */
+export function markCustomerPrivate(businessId: string, userId: string, customerId: string) {
+  assertMutationPermission(businessId, userId, "sales", "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const customer = sqlite.prepare("SELECT name, einvoice_party_kind AS kind FROM customers WHERE id = ?").get(customerId) as { name: string; kind: string | null } | undefined;
+  if (!customer) throw new Error("Customer not found.");
+  if (customer.kind === "consumer") return;
+  sqlite.transaction(() => {
+    sqlite.prepare("UPDATE customers SET einvoice_party_kind = 'consumer', updated_at = ? WHERE id = ?").run(new Date().toISOString(), customerId);
+    recordActivity(businessId, { userId, action: "updated", entityType: "customer", entityId: customerId, entityNumber: customer.name, summary: `Customer ${customer.name} is a private person: no e-invoices`, sqlite });
+  }).immediate();
+  checkEInvoicesAgain(businessId, userId);
+}
+
+/** Fills in details the customer doesn't have yet. What somebody else entered meanwhile stays. */
+export function fillInCustomer(businessId: string, userId: string, customerId: string, details: CustomerDetails) {
+  assertMutationPermission(businessId, userId, "sales", "edit");
+  const customer = getCustomer(businessId, userId, customerId);
+  if (!customer) throw new Error("Customer not found.");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const typed = Object.fromEntries(Object.entries(details).filter(([key, value]) => value && !customer[key as keyof CustomerDetails]?.trim())) as CustomerDetails;
+  if (!Object.keys(typed).length) return;
+  // The same rules as the customer's form.
+  const { trn, addressLine1, city, countrySubdivision } = customerInputSchema.parse({ name: customer.name, ...partyIdentityFormValues(customer), ...typed });
+  sqlite.transaction(() => {
+    sqlite.prepare("UPDATE customers SET trn = ?, address_line_1 = ?, city = ?, country_subdivision = ?, updated_at = ? WHERE id = ?")
+      .run(trn || null, addressLine1 || null, city || null, countrySubdivision || null, new Date().toISOString(), customerId);
+    recordActivity(businessId, { userId, action: "updated", entityType: "customer", entityId: customerId, entityNumber: customer.name, summary: `Updated customer ${customer.name}`, details: typed, sqlite });
+  }).immediate();
   checkEInvoicesAgain(businessId, userId);
 }
 

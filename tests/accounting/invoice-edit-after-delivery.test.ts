@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 // The amounts and goods of an invoice (bill) are locked by a delivery note
 // (goods receipt) only while that note is not void and moved stock. Editing it otherwise keeps the notes'
@@ -25,7 +26,7 @@ const userId = seeded.admin.id;
 const { sqlite } = getBusinessDb(businessId, userId);
 const pluck = <T>(sql: string, ...params: unknown[]) => sqlite.prepare(sql).pluck().get(...params) as T;
 const idOf = (value: unknown) => (typeof value === "string" ? value : (value as { id: string }).id);
-const today = new Date().toISOString().slice(0, 10);
+const today = businessDay();
 const income = pluck<string>("SELECT id FROM accounts WHERE type = 'income' LIMIT 1");
 const expense = pluck<string>("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1");
 const location = pluck<string>("SELECT id FROM inventory_locations WHERE is_active = 1 LIMIT 1");
@@ -34,6 +35,7 @@ const otherCustomer = createCustomer(businessId, userId, { name: "Other Customer
 const supplierId = idOf(createSupplier(businessId, userId, { name: "Edit Supplier" } as never));
 const otherSupplier = idOf(createSupplier(businessId, userId, { name: "Other Supplier" } as never));
 const newItem = (name: string) => idOf(saveInventoryItem(businessId, userId, {
+  trackStock: true,
   sku: `EDL-${randomUUID().slice(0, 6)}`, name, unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));
@@ -56,7 +58,7 @@ const deliver = (invoiceId: string, quantity: string, options: { stock?: boolean
 const links = (deliveryId: string) => sqlite.prepare(`SELECT dl.description AS note, il.description AS invoice, il.invoice_id AS invoiceId
   FROM delivery_note_lines dl LEFT JOIN sales_invoice_lines il ON il.id = dl.sales_invoice_line_id WHERE dl.delivery_note_id = ? ORDER BY dl.position`).all(deliveryId) as { note: string; invoice: string | null; invoiceId: string | null }[];
 const toDeliver = (itemId: string) => getInventoryItem(businessId, userId, itemId)!.toDeliverMicros;
-const lockOf = (invoiceId: string) => invoices.getInvoice(businessId, userId, invoiceId)!.editLock;
+const lockOf = (invoiceId: string) => invoices.getInvoice(businessId, userId, invoiceId)!.editLock?.text ?? null;
 
 // Stock to deliver from.
 receipts.saveGoodsReceipt(businessId, userId, { supplierId, date: today, locationId: location, lines: [valve, pump].map((itemId) => ({ itemId, description: "Opening", quantity: "100", unitCost: "10" })) } as never, "post");
@@ -65,7 +67,7 @@ test("a note that moved stock locks the invoice until it is void; then the edit 
   const invoiceId = invoice([{ itemId: valve, description: "Valve", quantity: "5" }]);
   const deliveryId = deliver(invoiceId, "2", { stock: true });
   const number = pluck<string>("SELECT delivery_number FROM delivery_notes WHERE id = ?", deliveryId);
-  const expected = `Delivery note ${number} moved stock for this sales invoice. Only the due date, reference and wording can be changed. For the rest, void the delivery note first.`;
+  const expected = `Delivery note ${number} moved stock for this sales invoice, so its items, their quantities and the sales order stay. To change those, cancel the delivery note first.`;
   assert.equal(lockOf(invoiceId), expected);
   assert.throws(() => edit(invoiceId, [{ itemId: valve, description: "Valve", quantity: "6" }]), { message: expected });
 
@@ -164,7 +166,7 @@ test("bills and goods receipts follow the same rule", () => {
 
   const locked = bill(lines);
   const moved = receive(locked, true);
-  assert.throws(() => editBill(locked, more), /Goods receipt .+ moved stock for this purchase invoice\. .+ void the goods receipt first\./);
+  assert.throws(() => editBill(locked, more), /Goods receipt .+ moved stock for this purchase invoice\. .+ cancel the goods receipt first\./);
   receipts.voidGoodsReceipt(businessId, userId, moved);
   editBill(locked, more);
 

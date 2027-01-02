@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 // Drafts of bank transactions and payslips can be deleted; a copied bill waits
 // for its own supplier number; receipts, payments and delivery notes can be
@@ -47,7 +48,7 @@ const userId = seeded.admin.id;
 const { sqlite } = getBusinessDb(businessId, userId);
 const pluck = <T>(sql: string, ...params: unknown[]) => sqlite.prepare(sql).pluck().get(...params) as T;
 const idOf = (value: unknown) => (typeof value === "string" ? value : (value as { id: string }).id);
-const today = new Date().toISOString().slice(0, 10);
+const today = businessDay();
 const expense = pluck<string>("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1");
 const income = pluck<string>("SELECT id FROM accounts WHERE type = 'income' LIMIT 1");
 const customerId = createCustomer(businessId, userId, { name: "Log Customer", email: "ar@customer.example", isActive: true });
@@ -133,15 +134,15 @@ test("a draft payslip can be deleted; a posted one is voided", () => {
   assert.ok(!JSON.stringify(sqlite.prepare("SELECT * FROM activity_logs WHERE entity_type IN ('payslip', 'employee')").all()).includes("765432"), "no pay in the log");
 });
 
-test("a copied bill has no supplier number, and can't be posted without one", () => {
+test("a copied bill has no supplier number; it may stay empty, but not be another bill's", () => {
   const input = { supplierId, supplierInvoiceNumber: "SUP-1", invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [{ description: "Rent", quantity: "1", unitPrice: "50", discountType: "none", discountValue: "0", expenseAccountId: expense, taxCodeId: "tax-out-of-scope" }] } as never;
   const original = idOf(bills.savePurchaseInvoice(businessId, userId, input, "post"));
   const copies = [1, 2].map(() => idOf(bills.duplicatePurchaseInvoice(businessId, userId, original)));
   for (const copy of copies) assert.equal(bills.getPurchaseInvoice(businessId, userId, copy)!.invoice.supplierInvoiceNumber, "", "two copies can wait at once");
-  assert.throws(() => bills.postPurchaseInvoiceDoc(businessId, userId, copies[0]), /Enter the supplier invoice number first/);
-  assert.throws(() => bills.postPurchaseInvoiceDoc(businessId, userId, copies[0], "submit_approval"), /Enter the supplier invoice number first/);
-  assert.throws(() => bills.savePurchaseInvoice(businessId, userId, { ...(input as object), supplierInvoiceNumber: " " } as never, "draft"), /supplier invoice number/, "a bill typed by hand still needs it");
-  assert.throws(() => bills.savePurchaseInvoice(businessId, userId, input, "post", copies[0]), /already exists/);
+  bills.postPurchaseInvoiceDoc(businessId, userId, copies[1]);
+  assert.equal(bills.getPurchaseInvoice(businessId, userId, copies[1])!.invoice.documentStatus, "posted");
+  assert.equal(bills.getPurchaseInvoice(businessId, userId, copies[0])!.sameAs?.id, original, "one without a number, the same day and amount: a hint");
+  assert.throws(() => bills.savePurchaseInvoice(businessId, userId, input, "post", copies[0]), /is already on PI-/);
   bills.savePurchaseInvoice(businessId, userId, { ...(input as object), supplierInvoiceNumber: "SUP-2" } as never, "post", copies[0]);
   assert.equal(pluck("SELECT document_status FROM purchase_invoices WHERE id = ?", copies[0]), "posted");
 });
@@ -160,7 +161,7 @@ test("receipts and payments: the email goes to the other party, with today's bal
   createReceipt(businessId, userId, { customerId, date: today, bankAccountId: "acct-bank-1010", amount: "250.00" } as never);
   assert.match(getSettlementEmailDefaults(businessId, userId, "Biz", "receipt", document)!.messageHtml.replace(/&nbsp;|\u00a0/g, " "), /AED 50\.00 in credit/);
   assert.equal(getSettlementEmailDefaults(businessId, userId, "Biz", "receipt", { ...document, partyEmail: null })!.to, "");
-  for (const status of ["draft", "pending_approval", "void"]) assert.equal(getSettlementEmailDefaults(businessId, userId, "Biz", "receipt", { ...document, status }), undefined, `not for a ${status} one`);
+  for (const status of ["draft", "void"]) assert.equal(getSettlementEmailDefaults(businessId, userId, "Biz", "receipt", { ...document, status }), undefined, `not for a ${status} one`);
   assert.equal(getSettlementEmailDefaults(businessId, clerk, "Biz", "receipt", document), undefined, "needs the export right");
 
   const paymentId = idOf(createSupplierPayment(businessId, userId, { supplierId, date: today, bankAccountId: "acct-bank-1010", amount: "20.00" } as never));
@@ -184,18 +185,20 @@ test("receipts and payments: the email goes to the other party, with today's bal
 
 test("money and stock: each change is logged once, with what it was", () => {
   let id = "";
+  let draft = "";
   const entries = logged(() => {
     id = banking.saveBankTransaction(businessId, userId, spend(), "draft");
+    draft = number(id);
     banking.saveBankTransaction(businessId, userId, spend("90.00"), "draft", id);
     banking.saveBankTransaction(businessId, userId, spend("90.00"), "post", id);
     banking.voidBankTransaction(businessId, userId, id);
   });
   const name = number(id);
   assert.deepEqual(words(entries), [
-    ["created", "bank_transaction", `Created draft bank transaction ${name}: money out AED 105.00`],
-    ["updated", "bank_transaction", `Updated draft bank transaction ${name}: money out AED 90.00`],
+    ["created", "bank_transaction", `Created draft bank transaction ${draft}: money out AED 105.00`],
+    ["updated", "bank_transaction", `Updated draft bank transaction ${draft}: money out AED 90.00`],
     ["posted", "bank_transaction", `Posted bank transaction ${name}: money out AED 90.00`],
-    ["voided", "bank_transaction", `Voided bank transaction ${name}`],
+    ["voided", "bank_transaction", `Cancelled bank transaction ${name}`],
   ]);
   fails(() => banking.voidBankTransaction(businessId, userId, id), /Only a posted/);
   fails(() => banking.saveBankTransaction(businessId, userId, spend("10.00", { bankAccountId: randomUUID() }), "post"), /active bank account/);
@@ -221,7 +224,7 @@ test("money and stock: each change is logged once, with what it was", () => {
     deliveries.saveDeliveryNote(businessId, userId, note, "draft", posted);
     deliveries.voidDeliveryNote(businessId, userId, posted);
   });
-  assert.deepEqual(stock.map((entry) => entry.summary.replace(/ \S+$/, "")), ["Created draft delivery note", "Deleted draft delivery note", "Posted delivery note", "Updated posted delivery note", "Voided delivery note"]);
+  assert.deepEqual(stock.map((entry) => entry.summary.replace(/ \S+$/, "")), ["Created draft delivery note", "Deleted draft delivery note", "Posted delivery note", "Updated posted delivery note", "Cancelled delivery note"]);
   assert.deepEqual(stock.map((entry) => entry.entity_type), Array(5).fill("delivery_note"));
 });
 
@@ -229,7 +232,7 @@ test("books and settings: each change is logged once; secrets are not", () => {
   const one = (run: () => unknown) => { const entries = logged(run); assert.equal(entries.length, 1, JSON.stringify(entries)); return entries[0]; };
   const equity = pluck<string>("SELECT id FROM accounts WHERE type = 'equity' LIMIT 1");
   assert.equal(one(() => saveOpeningBalances(businessId, userId, "2020-01-01", [{ accountId: expense, debitMinor: 100, creditMinor: 0 }, { accountId: equity, debitMinor: 0, creditMinor: 100 }])).summary, "Saved opening balances as of 2020-01-01");
-  assert.equal(one(() => saveOpeningBalances(businessId, userId, "2020-01-01", [])).summary, "Cleared opening balances as of 2020-01-01");
+  assert.equal(one(() => saveOpeningBalances(businessId, userId, "2020-01-01", [expense, equity].map((accountId) => ({ accountId, debitMinor: 0, creditMinor: 0 })))).summary, "Cleared opening balances as of 2020-01-01");
   fails(() => saveOpeningBalances(businessId, userId, "2020-01-01", [{ accountId: expense, debitMinor: -1, creditMinor: 0 }]), /non-negative/);
 
   const settings = getAccountingSettings(businessId, userId);
@@ -263,8 +266,8 @@ test("books and settings: each change is logged once; secrets are not", () => {
 
   const email = one(() => saveEmailSettings(businessId, userId, { smtpHost: "smtp.example.com", smtpPort: 587, smtpUser: "me", smtpPass: "hunter2-secret", isActive: true } as never));
   assert.ok(!JSON.stringify(email).includes("hunter2"), "never the password");
-  assert.equal(one(() => saveEmailTemplate(businessId, userId, "receipt", { subject: "S", body: "B" })).summary, 'Updated the "Receipt" email template');
-  assert.equal(one(() => resetEmailTemplate(businessId, userId, "receipt")).summary, 'Reset the "Receipt" email template');
+  assert.equal(one(() => saveEmailTemplate(businessId, userId, "receipt", { subject: "S", body: "B" })).summary, 'Updated the "Receipt" email template: Subject: as delivered → S; Text: as delivered → B');
+  assert.match(one(() => resetEmailTemplate(businessId, userId, "receipt")).summary, /^Reset the "Receipt" email template: Subject: S → /);
 
   let period = "";
   assert.equal(one(() => { period = vat.createVatPeriod(businessId, userId, { periodReference: "2037-Q1", startDate: "2037-01-01", endDate: "2037-03-31", filingDueDate: "2037-04-28" } as never); }).summary, "Created VAT period 2037-Q1");
@@ -295,7 +298,7 @@ test("a failed log entry never stops the change, and reaches the error log once"
 test("the log's entries open their record, unless it was deleted", () => {
   const href = (entityType: string, action = "updated", entityId: string | null = "ID") => activityEntityHref("B", { entityType, entityId, action });
   assert.equal(href("bank_transaction"), "/b/B/banking/transactions/ID");
-  assert.equal(href("bank_reconciliation"), "/b/B/banking/accounts/ID/reconcile");
+  assert.equal(href("bank_reconciliation"), "/b/B/banking/accounts/ID?section=reconciliation");
   assert.equal(href("delivery_note"), "/b/B/sales/delivery-notes/ID");
   assert.equal(href("vat_period"), "/b/B/tax/vat/periods/ID");
   assert.equal(href("payslip", "deleted"), null);

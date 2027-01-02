@@ -1,4 +1,5 @@
 "use client";
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
@@ -8,16 +9,21 @@ import { Input } from "@/components/ui/input";
 import { InfoTip } from "@/components/ui/info-tip";
 import { SaveBar } from "@/components/ui/save-bar";
 import { SettingsTabs } from "@/components/settings-tabs";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useUnfinished } from "@/hooks/use-unfinished";
 import { updateInvoiceNumberingAction } from "../actions";
 import type { InvoiceNumberingInput } from "../numbering-input";
+import { saveAnswer } from "@/lib/action-result";
 
-export function NumberingForm({ businessId, initial }: { businessId: string; initial: InvoiceNumberingInput }) {
+/** A whole number as such; anything else as typed, for the check to refuse. */
+const numberAsTyped = (text: string) => (/^\d+$/.test(text) ? Number(text) : text);
+
+export function NumberingForm({ businessId, showStock, initial }: { businessId: string; /** The business keeps stock. */ showStock: boolean; initial: InvoiceNumberingInput }) {
   const canEdit = useActionPermission("edit");
   const [saved, setSaved] = useState(initial);
   const [values, setValues] = useState(initial);
   const dirty = JSON.stringify(values) !== JSON.stringify(saved);
-  useUnsavedChanges(dirty);
+  const unfinished = useUnfinished({ name: "numbering", dirty, values, restore: setValues });
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [serverError, setServerError] = useState("");
   const [pending, setPending] = useState(false);
@@ -25,12 +31,12 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
   async function save() {
     setPending(true);
     setServerError("");
-    const result = await updateInvoiceNumberingAction(businessId, values);
+    const result = await saveAnswer(updateInvoiceNumberingAction(businessId, values));
     setPending(false);
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setSaved(values);
-    toast.success("Document numbering updated");
+    toast.success(CHANGES_SAVED);
   }
 
   const groups = [
@@ -45,22 +51,10 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           paddingKey: "padding",
         },
         {
-          label: "Sales invoice drafts",
-          prefixKey: "invoiceDraftPrefix",
-          nextKey: "invoiceDraftNextNumber",
-          paddingKey: "invoiceDraftPadding",
-        },
-        {
           label: "Sales credit notes",
           prefixKey: "creditNotePrefix",
           nextKey: "creditNoteNextNumber",
           paddingKey: "creditNotePadding",
-        },
-        {
-          label: "Sales credit note drafts",
-          prefixKey: "creditNoteDraftPrefix",
-          nextKey: "creditNoteDraftNextNumber",
-          paddingKey: "creditNoteDraftPadding",
         },
         {
           label: "Sales quotes",
@@ -69,22 +63,10 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           paddingKey: "salesQuotePadding",
         },
         {
-          label: "Sales quote drafts",
-          prefixKey: "salesQuoteDraftPrefix",
-          nextKey: "salesQuoteDraftNextNumber",
-          paddingKey: "salesQuoteDraftPadding",
-        },
-        {
           label: "Sales orders",
           prefixKey: "salesOrderPrefix",
           nextKey: "salesOrderNextNumber",
           paddingKey: "salesOrderPadding",
-        },
-        {
-          label: "Sales order drafts",
-          prefixKey: "salesOrderDraftPrefix",
-          nextKey: "salesOrderDraftNextNumber",
-          paddingKey: "salesOrderDraftPadding",
         },
         {
           label: "Pro forma invoices",
@@ -93,28 +75,10 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           paddingKey: "salesProformaPadding",
         },
         {
-          label: "Pro forma invoice drafts",
-          prefixKey: "salesProformaDraftPrefix",
-          nextKey: "salesProformaDraftNextNumber",
-          paddingKey: "salesProformaDraftPadding",
-        },
-        {
           label: "Customer receipts",
           prefixKey: "receiptPrefix",
           nextKey: "receiptNextNumber",
           paddingKey: "receiptPadding",
-        },
-        {
-          label: "Customer receipt drafts",
-          prefixKey: "receiptDraftPrefix",
-          nextKey: "receiptDraftNextNumber",
-          paddingKey: "receiptDraftPadding",
-        },
-        {
-          label: "Customer refunds",
-          prefixKey: "customerRefundPrefix",
-          nextKey: "customerRefundNextNumber",
-          paddingKey: "customerRefundPadding",
         },
       ],
     },
@@ -129,22 +93,10 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           paddingKey: "purchaseInvoicePadding",
         },
         {
-          label: "Purchase invoice drafts",
-          prefixKey: "purchaseInvoiceDraftPrefix",
-          nextKey: "purchaseInvoiceDraftNextNumber",
-          paddingKey: "purchaseInvoiceDraftPadding",
-        },
-        {
           label: "Supplier debit notes",
           prefixKey: "debitNotePrefix",
           nextKey: "debitNoteNextNumber",
           paddingKey: "debitNotePadding",
-        },
-        {
-          label: "Supplier debit note drafts",
-          prefixKey: "debitNoteDraftPrefix",
-          nextKey: "debitNoteDraftNextNumber",
-          paddingKey: "debitNoteDraftPadding",
         },
         {
           label: "Purchase orders",
@@ -153,22 +105,10 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           paddingKey: "purchaseOrderPadding",
         },
         {
-          label: "Purchase order drafts",
-          prefixKey: "purchaseOrderDraftPrefix",
-          nextKey: "purchaseOrderDraftNextNumber",
-          paddingKey: "purchaseOrderDraftPadding",
-        },
-        {
           label: "Supplier pro formas",
           prefixKey: "purchaseProformaPrefix",
           nextKey: "purchaseProformaNextNumber",
           paddingKey: "purchaseProformaPadding",
-        },
-        {
-          label: "Supplier pro forma drafts",
-          prefixKey: "purchaseProformaDraftPrefix",
-          nextKey: "purchaseProformaDraftNextNumber",
-          paddingKey: "purchaseProformaDraftPadding",
         },
         {
           label: "Purchase quotes",
@@ -177,33 +117,15 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           paddingKey: "purchaseQuotePadding",
         },
         {
-          label: "Purchase quote drafts",
-          prefixKey: "purchaseQuoteDraftPrefix",
-          nextKey: "purchaseQuoteDraftNextNumber",
-          paddingKey: "purchaseQuoteDraftPadding",
-        },
-        {
           label: "Payments",
           prefixKey: "supplierPaymentPrefix",
           nextKey: "supplierPaymentNextNumber",
           paddingKey: "supplierPaymentPadding",
         },
-        {
-          label: "Payment drafts",
-          prefixKey: "supplierPaymentDraftPrefix",
-          nextKey: "supplierPaymentDraftNextNumber",
-          paddingKey: "supplierPaymentDraftPadding",
-        },
-        {
-          label: "Supplier refunds",
-          prefixKey: "supplierRefundPrefix",
-          nextKey: "supplierRefundNextNumber",
-          paddingKey: "supplierRefundPadding",
-        },
       ],
     },
     {
-      title: "Inventory & projects",
+      title: showStock ? "Inventory & projects" : "Deliveries & projects",
       tab: "inventory",
       items: [
         {
@@ -218,12 +140,12 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           nextKey: "goodsReceiptNextNumber",
           paddingKey: "goodsReceiptPadding",
         },
-        {
+        ...(showStock ? [{
           label: "Stock adjustments",
           prefixKey: "stockAdjustmentPrefix",
           nextKey: "stockAdjustmentNextNumber",
           paddingKey: "stockAdjustmentPadding",
-        },
+        }] : []),
         { label: "Projects", prefixKey: "projectPrefix", nextKey: "projectNextNumber", paddingKey: "projectPadding" },
       ],
     },
@@ -291,10 +213,10 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           <tbody className="divide-y divide-border/60">
             {group.items.map((sequence) => {
               const prefix = String(values[sequence.prefixKey as keyof typeof values] ?? "");
-              const next = Number(values[sequence.nextKey as keyof typeof values] ?? 1);
+              const next = String(values[sequence.nextKey as keyof typeof values] ?? 1);
               const pKey = sequence.paddingKey as keyof InvoiceNumberingInput;
-              const padValue = pKey && values[pKey] != null ? Number(values[pKey]) : 4;
-              const sample = `${prefix}${String(next).padStart(Math.max(1, padValue), "0")}`;
+              const padValue = pKey && values[pKey] != null ? String(values[pKey]) : "4";
+              const sample = `${prefix}${next.padStart(Number(padValue) || 1, "0")}`;
 
               return (
                 <tr key={sequence.label} className="hover:bg-surface-muted/30">
@@ -318,10 +240,10 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
                       id={sequence.nextKey}
                       aria-label={`${sequence.label} next number`}
                       type="number"
-                      min="1"
+                      inputMode="numeric"
                       value={next}
                       disabled={!canEdit}
-                      onChange={(e) => setValues((c) => ({ ...c, [sequence.nextKey]: Number(e.target.value) }))}
+                      onChange={(e) => setValues((c) => ({ ...c, [sequence.nextKey]: numberAsTyped(e.target.value) }))}
                       aria-invalid={!!errors[sequence.nextKey]}
                       className="h-8 font-mono text-xs"
                     />
@@ -334,11 +256,10 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
                       id={pKey}
                       aria-label={`${sequence.label} digits`}
                       type="number"
-                      min="1"
-                      max="10"
+                      inputMode="numeric"
                       value={padValue}
                       disabled={!canEdit}
-                      onChange={(e) => setValues((c) => ({ ...c, [pKey]: Number(e.target.value) }))}
+                      onChange={(e) => setValues((c) => ({ ...c, [pKey]: numberAsTyped(e.target.value) }))}
                       aria-invalid={!!errors[pKey]}
                       className="h-8 font-mono text-xs"
                     />
@@ -362,12 +283,12 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
 
   return (
     <div className="max-w-4xl space-y-5">
+      <UnfinishedBanner unfinished={unfinished} />
       <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
         Numbers are given out automatically when documents are created.
         <InfoTip label="How document numbers work">
-          Invoices, credit and debit notes, receipts and payments get a draft
-          reference first; their real number is given when they are posted, so deleted drafts leave no gaps. Their next
-          number can&apos;t be set at or below a number already issued. Changing a next number never changes existing
+          Invoices, credit and debit notes, receipts and payments get their number when they are posted, so deleted
+          drafts leave no gaps. A next number can&apos;t be set at or below a number already issued. Changing a next number never changes existing
           documents.
         </InfoTip>
       </p>

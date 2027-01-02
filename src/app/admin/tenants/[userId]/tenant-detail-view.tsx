@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
-import { Breadcrumbs } from "@/components/breadcrumbs";
+import { BreadcrumbTrail } from "@/components/breadcrumb-trail";
 import { EmptyState } from "@/components/empty-state";
 import { SimpleList } from "@/components/simple-list";
 import { FormField } from "@/components/ui/form-field";
@@ -154,10 +154,10 @@ function LimitsSection({ details }: { details: TenantDetails }) {
           hint={`${usedBusinesses} in use`}
           error={errors.businesses}
         >
-          <Input id="max-businesses" type="number" min={1} value={maxBusinesses} onChange={(e) => setMaxBusinesses(e.target.value)} />
+          <Input id="max-businesses" type="number" inputMode="numeric" value={maxBusinesses} onChange={(e) => setMaxBusinesses(e.target.value)} />
         </FormField>
         <FormField label="Users" htmlFor="max-users" hint={`${usedUsers} in use`} error={errors.users}>
-          <Input id="max-users" type="number" min={1} value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} />
+          <Input id="max-users" type="number" inputMode="numeric" value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} />
         </FormField>
         <Button type="submit" className="sm:mt-[22px]" disabled={!dirty} loading={pending}>
           Save
@@ -342,7 +342,7 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
 
   return (
     <>
-      <Breadcrumbs items={[{ label: "Accounts", href: "/admin" }, { label: user.name }]} />
+      <BreadcrumbTrail items={[{ label: "Accounts", href: "/admin" }, { label: user.name }]} />
 
       <PageHeader
         title={user.name}

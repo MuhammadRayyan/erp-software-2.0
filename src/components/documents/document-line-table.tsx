@@ -1,5 +1,8 @@
 "use client";
 
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
+import { Held, holds } from "@/components/documents/held-fields";
+import type { HeldField } from "@/modules/documents/engine/invoice-edit-lock";
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { Controller, useWatch, type UseFormRegister, type FieldErrors } from "react-hook-form";
 import { ArrowDown, ArrowUp, Copy, GripVertical, MoreHorizontal, Trash2 } from "lucide-react";
@@ -17,7 +20,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatMoney } from "@/core/format";
 import Decimal from "decimal.js";
-import { currencyDecimalsError, currencyInputStep, itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
+import { typedLinePartText } from "@/modules/documents/line-part";
+import { itemLineText } from "@/modules/inventory/item-line-text";
+import { projectOptions } from "@/modules/projects/project-options";
+import { currencyDecimalsError, itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
 import { cn } from "@/lib/cn";
 import { lineTaxCodeIds, type DocumentLinePreview, type DocumentLineTaxOption } from "./document-calculations";
 import { SearchableItemSelect } from "./searchable-item-select";
@@ -36,16 +42,20 @@ import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-
 export interface DocumentLineItemOption {
   id: string;
   name: string;
+  description?: string | null;
   sku?: string | null;
   salesPriceMinor?: number | null;
   purchasePriceMinor?: number | null;
   salesAccountId?: string;
-  inventoryAssetAccountId?: string;
+  /** The inventory account, or for a service its cost of sales. */
+  purchaseAccountId?: string;
 }
 
 interface DocumentLineAccountOption {
   id: string;
   name: string;
+  /** Listed under this heading. */
+  group?: string;
 }
 
 interface DocumentLineProjectOption {
@@ -53,7 +63,8 @@ interface DocumentLineProjectOption {
   name: string;
   code?: string;
   customerId?: string | null;
-  supplierId?: string | null;
+  /** Whose it is, for a project of another customer. */
+  note?: string;
 }
 
 export function resolvePastedTSVRow({
@@ -61,6 +72,7 @@ export function resolvePastedTSVRow({
   startColId,
   items,
   minorUnit,
+  itemRate = "1",
   accountFieldName,
   isPurchase,
 }: {
@@ -68,6 +80,8 @@ export function resolvePastedTSVRow({
   startColId: string;
   items?: DocumentLineItemOption[];
   minorUnit: number;
+  /** Base currency for one unit of the document's: item prices are converted with it. */
+  itemRate?: string;
   accountFieldName?: "salesAccountId" | "expenseAccountId";
   isPurchase: boolean;
 }) {
@@ -160,8 +174,8 @@ export function resolvePastedTSVRow({
     Boolean(matchedItem?.sku) &&
     matchedItem!.sku!.toLowerCase() === descVal.toLowerCase();
   const resolvedDesc = matchedDescBySkuOnly
-    ? matchedItem!.name
-    : descVal || (matchedItem ? matchedItem.name : "");
+    ? itemLineText(matchedItem!)
+    : descVal || (matchedItem ? itemLineText(matchedItem) : "");
 
   const isPurchaseAccount = isPurchase;
   const itemPriceMinor = isPurchaseAccount
@@ -172,12 +186,12 @@ export function resolvePastedTSVRow({
     priceVal !== "0.00" && priceVal !== ""
       ? priceVal
       : itemPriceMinor != null
-      ? itemPriceInput(itemPriceMinor, minorUnit)
+      ? itemPriceInput(itemPriceMinor, minorUnit, itemRate)
       : minorToCurrencyInput(0, minorUnit);
 
   const resolvedItemAccountId = isPurchaseAccount
-    ? matchedItem?.inventoryAssetAccountId || matchedItem?.salesAccountId || ""
-    : matchedItem?.salesAccountId || matchedItem?.inventoryAssetAccountId || "";
+    ? matchedItem?.purchaseAccountId || matchedItem?.salesAccountId || ""
+    : matchedItem?.salesAccountId || matchedItem?.purchaseAccountId || "";
 
   const lineData: Record<string, any> = {
     itemId: resolvedItemId,
@@ -210,13 +224,23 @@ export function plainAmountMinor(quantity: unknown, price: unknown, minorUnit: n
   return Number.isFinite(amount) ? new Decimal(String(quantity || 0)).times(String(price || 0)).times(10 ** minorUnit).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber() : 0;
 }
 
-/** The optional columns the lines need shown: a line discount, a line project, or lines with different tax codes. */
-export function columnsTheLinesNeed(lines: any[] | null | undefined) {
+/**
+ * The optional columns the lines need shown: a line discount, a line project,
+ * lines with different tax codes, or a sales account that is not the default.
+ * An item posts to its own account, so its line never asks for the column.
+ */
+export function columnsTheLinesNeed(lines: any[] | null | undefined, defaultSalesAccountId?: string) {
   return {
+    accounts: defaultSalesAccountId !== undefined && (lines ?? []).some((l) => l && !l.itemId && (!l.salesAccountId || l.salesAccountId !== defaultSalesAccountId)),
     discounts: (lines ?? []).some((l) => l?.discountType && l?.discountType !== "none"),
     projects: (lines ?? []).some((l) => Boolean(l?.projectId)),
     lineTaxCodes: lineTaxCodeIds(lines).length > 1,
   };
+}
+
+/** "Unit price incl. VAT" while "Prices include VAT" is ticked. */
+function PriceHeading({ control }: { control: any }) {
+  return useWatch({ control, name: "amountsIncludeTax" }) ? <span className="block leading-tight whitespace-normal">{DOCUMENT_WORDS.unitPriceInclVat}</span> : DOCUMENT_WORDS.unitPrice;
 }
 
 /**
@@ -226,17 +250,27 @@ export function columnsTheLinesNeed(lines: any[] | null | undefined) {
  */
 function LineColumnsAutoReveal({
   control,
+  defaultSalesAccountId,
+  accountRefused,
+  onShowAccountsChange,
   onShowDiscountsChange,
   onShowLineProjectsChange,
   onShowLineTaxCodesChange,
 }: {
   control: any;
+  defaultSalesAccountId?: string;
+  /** A line's account was refused on saving: the message stands in its cell. */
+  accountRefused: boolean;
+  onShowAccountsChange?: (show: boolean) => void;
   onShowDiscountsChange?: (show: boolean) => void;
   onShowLineProjectsChange?: (show: boolean) => void;
   onShowLineTaxCodesChange?: (show: boolean) => void;
 }) {
   const lines = useWatch({ control, name: "lines" }) as any[] | undefined;
-  const needs = columnsTheLinesNeed(lines);
+  const needs = columnsTheLinesNeed(lines, defaultSalesAccountId);
+  useEffect(() => {
+    if (needs.accounts || accountRefused) onShowAccountsChange?.(true);
+  }, [needs.accounts, accountRefused, onShowAccountsChange]);
   useEffect(() => {
     if (needs.discounts) onShowDiscountsChange?.(true);
   }, [needs.discounts, onShowDiscountsChange]);
@@ -252,7 +286,9 @@ function LineColumnsAutoReveal({
 /**
  * Which optional columns the line table shows. Discount and Project start shown
  * when a line uses them; Tax code starts as `lineTaxCodes` (default shown), and
- * shown anyway when the lines' tax codes differ.
+ * shown anyway when the lines' tax codes differ. Account is a choice only on
+ * sales documents (`defaultSalesAccountId` given), where it starts hidden while
+ * every line posts to the default.
  */
 export function useDocumentColumnVisibility(initial?: {
   lineNumber?: boolean;
@@ -260,11 +296,15 @@ export function useDocumentColumnVisibility(initial?: {
   discounts?: boolean;
   projects?: boolean;
   lineTaxCodes?: boolean;
+  defaultSalesAccountId?: string;
   lines?: any[];
 }) {
+  const defaultSalesAccountId = initial?.defaultSalesAccountId;
   const [showLineNumber, setShowLineNumber] = useState(initial?.lineNumber ?? true);
   const [showDescription, setShowDescription] = useState(initial?.description ?? true);
-  const [initialNeeds] = useState(() => columnsTheLinesNeed(initial?.lines));
+  const [initialNeeds] = useState(() => columnsTheLinesNeed(initial?.lines, defaultSalesAccountId));
+  const [showAccounts, setShowAccounts] = useState(initialNeeds.accounts);
+  const accounts = defaultSalesAccountId === undefined ? {} : { showAccounts, onShowAccountsChange: setShowAccounts };
   const [showDiscounts, setShowDiscounts] = useState(() => initial?.discounts ?? initialNeeds.discounts);
   const [showLineProjects, setShowLineProjects] = useState(() => initial?.projects ?? initialNeeds.projects);
   const [showLineTaxCodes, setShowLineTaxCodes] = useState(() => (initial?.lineTaxCodes ?? true) || initialNeeds.lineTaxCodes);
@@ -281,6 +321,8 @@ export function useDocumentColumnVisibility(initial?: {
     showLineTaxCodes,
     setShowLineTaxCodes,
     tableProps: {
+      ...accounts,
+      defaultSalesAccountId,
       showLineNumber,
       onShowLineNumberChange: setShowLineNumber,
       showDescription,
@@ -293,6 +335,7 @@ export function useDocumentColumnVisibility(initial?: {
       onShowLineTaxCodesChange: setShowLineTaxCodes,
     },
     togglesProps: {
+      ...accounts,
       showLineNumber,
       onShowLineNumberChange: setShowLineNumber,
       showDescription,
@@ -338,6 +381,8 @@ export interface DocumentLineTableProps {
   // Currency & Previews
   currencyCode: string;
   minorUnit: number;
+  /** Base currency for one unit of the document's ("1" in the base currency): pasted lines take their item's price with it. */
+  itemRate?: string;
   previews?: DocumentLinePreview[];
   amountsIncludeTax?: boolean;
   lineCustomFields?: CustomFieldInputDefinition[];
@@ -354,12 +399,19 @@ export interface DocumentLineTableProps {
   onShowLineNumberChange?: (show: boolean) => void;
   showDescription?: boolean;
   onShowDescriptionChange?: (show: boolean) => void;
+  /** Left out where the account always shows (purchases). */
+  showAccounts?: boolean;
+  onShowAccountsChange?: (show: boolean) => void;
+  defaultSalesAccountId?: string;
   showDiscounts?: boolean;
   onShowDiscountsChange?: (show: boolean) => void;
   showLineProjects?: boolean;
   onShowLineProjectsChange?: (show: boolean) => void;
   showLineTaxCodes?: boolean;
   onShowLineTaxCodesChange?: (show: boolean) => void;
+
+  /** Groups of fields that can't be changed on this document: their cells are grey (`EditLock`). */
+  held?: readonly HeldField[];
 
   // Initial column toggles (uncontrolled)
   initialShowLineNumber?: boolean;
@@ -398,12 +450,17 @@ export function DocumentLineTable({
   projects,
   currencyCode,
   minorUnit,
+  itemRate,
   previews = [],
   amountsIncludeTax = false,
   lineCustomFields = [],
   plainPrice,
+  held,
   showLineNumber: controlledShowLineNumber,
   showDescription: controlledShowDescription,
+  showAccounts = true,
+  onShowAccountsChange,
+  defaultSalesAccountId,
   showDiscounts: controlledShowDiscounts,
   onShowDiscountsChange,
   showLineProjects: controlledShowLineProjects,
@@ -445,7 +502,7 @@ export function DocumentLineTable({
     accountAriaLabel ?? (accountFieldName === "salesAccountId" ? "sales account" : "expense account");
 
   const accountComboboxOptions = useMemo<ComboboxOption[]>(
-    () => accounts.map((account) => ({ value: account.id, label: account.name })),
+    () => accounts.map((account) => ({ value: account.id, label: account.name, group: account.group })),
     [accounts],
   );
 
@@ -454,15 +511,7 @@ export function DocumentLineTable({
     [taxCodes],
   );
 
-  const projectComboboxOptions = useMemo<ComboboxOption[]>(
-    () =>
-      (projects ?? []).map((project) => ({
-        value: project.id,
-        label: "code" in project && project.code ? `${project.code} — ${project.name}` : project.name,
-        keywords: ["code" in project && project.code ? project.code : "", project.name].filter(Boolean),
-      })),
-    [projects],
-  );
+  const projectComboboxOptions = useMemo(() => projectOptions(projects ?? []), [projects]);
 
   // Default multi-row TSV clipboard paste handler (Excel / Google Sheets import)
   const defaultPasteTSV = useCallback(
@@ -485,6 +534,7 @@ export function DocumentLineTable({
           startColId,
           items,
           minorUnit,
+          itemRate,
           accountFieldName,
           isPurchase: (direction ?? (accountFieldName === "expenseAccountId" ? "purchases" : "sales")) === "purchases",
         });
@@ -521,7 +571,7 @@ export function DocumentLineTable({
         }
       });
     },
-    [items, fields.length, onAppend, setValue, minorUnit, accountFieldName, direction]
+    [items, fields.length, onAppend, setValue, minorUnit, itemRate, accountFieldName, direction]
   );
 
   // Column widths are minimums: nothing is ever clipped. Description (or Item when
@@ -535,7 +585,7 @@ export function DocumentLineTable({
     cols.push({
       id: "lineNumber",
       header: "#",
-      width: 32,
+      width: 30,
       align: "center",
       isVisible: showLineNumber,
       isEditable: false,
@@ -557,7 +607,7 @@ export function DocumentLineTable({
       cols.push({
         id: "item",
         header: "Item",
-        width: 160,
+        width: 162,
         flex: !showDescription,
         resizable: true,
         isEditable: true,
@@ -573,6 +623,8 @@ export function DocumentLineTable({
                 setValue(`lines.${index}.itemId`, itemId, { shouldDirty: true, shouldTouch: true });
                 // The item brings its own description: formatting of the one it replaces must not come back.
                 if (itemId && onItemSelect) setValue(`lines.${index}.descriptionRich`, null, { shouldDirty: true });
+                // Another item is no part of what was agreed.
+                if (line?.partQuantity) for (const field of ["partQuantity", "partUnitPrice"]) setValue(`lines.${index}.${field}`, "", { shouldDirty: true });
                 onItemSelect?.(index, itemId);
               }}
               ariaLabel={`Line ${index + 1} inventory item`}
@@ -587,13 +639,14 @@ export function DocumentLineTable({
     cols.push({
       id: "description",
       header: "Description",
-      width: 180,
+      width: 124,
       flex: true,
       resizable: true,
       isVisible: showDescription,
       isEditable: true,
-      renderCell: ({ index, line, errors: rowErrors, handleKeyDown }) => {
+      renderCell: ({ index, line, errors: rowErrors, handleKeyDown, minorUnit: cellMinorUnit, currencyCode: cellCurrencyCode }) => {
         const lineError = (rowErrors?.lines as any)?.[index];
+        const partText = typedLinePartText(line, cellMinorUnit, (minor) => formatMoney(minor, cellCurrencyCode, cellMinorUnit));
         return (
           <div className="min-w-0">
             <LineDescriptionField
@@ -608,6 +661,7 @@ export function DocumentLineTable({
               }}
               onKeyDown={(e) => handleKeyDown(e, "description")}
             />
+            {partText && <p className="px-1.5 text-xs text-muted-foreground">{partText}</p>}
             {lineError?.description && (
               <p className="field-error">{lineError.description.message}</p>
             )}
@@ -620,7 +674,7 @@ export function DocumentLineTable({
     cols.push({
       id: "quantity",
       header: "Qty",
-      width: 72,
+      width: 66,
       resizable: true,
       align: "right",
       isEditable: true,
@@ -633,12 +687,10 @@ export function DocumentLineTable({
               data-grid-col-id="quantity"
               aria-invalid={Boolean(lineError?.quantity)}
               className={cn(
-                "money text-right w-full min-w-0 text-xs h-8 px-1.5 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
+                "money text-right w-full min-w-0 text-xs h-8 px-1.5",
                 lineError?.quantity && "border-destructive focus-visible:ring-destructive"
               )}
               type="number"
-              step="0.0001"
-              min="0.0001"
               aria-label={`Line ${index + 1} quantity`}
               {...register(`lines.${index}.quantity`)}
               onKeyDown={(e) => handleKeyDown(e, "quantity")}
@@ -654,9 +706,9 @@ export function DocumentLineTable({
     // 5. Rate / Unit Price
     cols.push({
       id: "unitPrice",
-      header: plainPrice?.label ?? "Unit price",
+      header: plainPrice?.label ?? <PriceHeading control={control} />,
       isVisible: plainPrice?.shown ?? true,
-      width: 104,
+      width: 96,
       resizable: true,
       align: "right",
       isEditable: true,
@@ -671,12 +723,10 @@ export function DocumentLineTable({
               data-grid-col-id="unitPrice"
               aria-invalid={Boolean(priceError)}
               className={cn(
-                "money text-right w-full min-w-0 text-xs h-8 px-1.5 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
+                "money text-right w-full min-w-0 text-xs h-8 px-1.5",
                 priceError && "border-destructive focus-visible:ring-destructive"
               )}
               type="number"
-              step={currencyInputStep(cellMinorUnit)}
-              min="0"
               aria-label={`Line ${index + 1} ${(plainPrice?.label ?? "Unit price").toLowerCase()}`}
               {...register(`lines.${index}.${priceField}`)}
               onKeyDown={(e) => handleKeyDown(e, "unitPrice")}
@@ -719,10 +769,10 @@ export function DocumentLineTable({
               data-grid-row={index}
               data-grid-col-id="discountValue"
               aria-label={`Line ${index + 1} discount value`}
-              className="money h-full w-full min-w-0 bg-transparent text-right px-1.5 text-xs text-foreground outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-              type="number"
-              step="any"
-              min="0"
+              className="money h-full w-full min-w-0 bg-transparent text-right px-1.5 text-xs text-foreground outline-none"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
               {...register(`lines.${index}.discountValue`)}
               onKeyDown={(e) => handleKeyDown(e, "discountValue")}
             />
@@ -739,15 +789,16 @@ export function DocumentLineTable({
     cols.push({
       id: "account",
       header: accountColumnLabel,
-      width: 140,
+      width: 96,
       resizable: true,
-      isVisible: Boolean(accountFieldName),
+      isVisible: Boolean(accountFieldName) && showAccounts,
       isEditable: true,
       renderCell: ({ index, line, errors: rowErrors, handleKeyDown }) => {
         const lineError = (rowErrors?.lines as any)?.[index];
         return (
           <div className="min-w-0">
-            {line?.itemId ? (
+            {line?.itemId && (items || accountField === "salesAccountId") ? (
+              // An item posts to its own account; only on a debit note, which moves no stock, its line has one to choose.
               <div className="h-8 flex items-center px-2 rounded-[6px] bg-surface-muted/40 border border-transparent">
                 <input type="hidden" {...register(`lines.${index}.${accountField}`)} />
                 <span className="text-xs text-muted-foreground italic truncate">Auto (item)</span>
@@ -808,7 +859,7 @@ export function DocumentLineTable({
     cols.push({
       id: "taxCode",
       header: "Tax code",
-      width: 124,
+      width: 126,
       resizable: true,
       isVisible: showLineTaxCodes,
       isEditable: true,
@@ -928,7 +979,7 @@ export function DocumentLineTable({
       cols.push({
         id: colId,
         header: cf.name,
-        width: cf.fieldType === "checkbox" ? 64 : 110,
+        width: cf.fieldType === "checkbox" ? 64 : cf.fieldType === "date" ? 128 : 110,
         resizable: cf.fieldType !== "checkbox",
         align: cf.fieldType === "checkbox" ? "center" : cf.fieldType === "number" ? "right" : "left",
         isVisible: true,
@@ -992,7 +1043,7 @@ export function DocumentLineTable({
       id: "vatAmount",
       header: "VAT",
       isVisible: !plainPrice,
-      width: 88,
+      width: 84,
       resizable: true,
       align: "right",
       isEditable: false,
@@ -1013,7 +1064,7 @@ export function DocumentLineTable({
       id: "total",
       header: plainPrice ? "Amount" : "Total",
       isVisible: plainPrice?.shown ?? true,
-      width: 112,
+      width: 106,
       resizable: true,
       align: "right",
       isEditable: false,
@@ -1110,13 +1161,29 @@ export function DocumentLineTable({
       },
     });
 
-    return cols;
+    const linesHeld = holds(held, "lines");
+    const goodsHeld = holds(held, "goods");
+    /** Whether this cell is held; a delivered line keeps its item and quantity, the others don't. */
+    const isHeld = (column: string, line: any) => {
+      if (column === "account") return holds(held, "accounts");
+      if (column === "project") return holds(held, "projects");
+      if (column === "item" || column === "quantity" || column === "actions") return linesHeld || (goodsHeld && (column === "item" || Boolean(line?.itemId)));
+      // What stock came in at.
+      if (column === "unitPrice" && plainPrice?.field === "unitCost" && goodsHeld) return Boolean(line?.itemId);
+      return linesHeld && (column === "unitPrice" || column === "discount" || column === "taxCode");
+    };
+    if (!held?.length) return cols;
+    return cols.map((column) => ({ ...column, renderCell: (context) => (
+      <Held when={isHeld(column.id, context.line)}>{column.id === "actions" && isHeld("actions", context.line) ? null : column.renderCell(context)}</Held>
+    ) }));
   }, [
+    held,
     showLineNumber,
     items,
     plainPrice,
     showDescription,
     showDiscounts,
+    showAccounts,
     accountColumnLabel,
     accountFieldName,
     accountField,
@@ -1146,6 +1213,9 @@ export function DocumentLineTable({
       {control ? (
         <LineColumnsAutoReveal
           control={control}
+          defaultSalesAccountId={defaultSalesAccountId}
+          accountRefused={Array.isArray(errors?.lines) && errors.lines.some((line: any) => line?.[accountField])}
+          onShowAccountsChange={onShowAccountsChange}
           onShowDiscountsChange={onShowDiscountsChange}
           onShowLineProjectsChange={onShowLineProjectsChange}
           onShowLineTaxCodesChange={onShowLineTaxCodesChange}
@@ -1164,11 +1234,11 @@ export function DocumentLineTable({
         minorUnit={minorUnit}
         currencyCode={currencyCode}
         amountsIncludeTax={amountsIncludeTax}
-        onAppend={() => onAppend()}
+        onAppend={holds(held, "lines") ? undefined : () => onAppend()}
         onRemove={onRemove}
         onDuplicate={onDuplicate}
-        onMove={onMove}
-        onPasteTSV={onPasteTSV ?? defaultPasteTSV}
+        onMove={holds(held, "lines") ? undefined : onMove}
+        onPasteTSV={holds(held, "lines", "goods") ? undefined : onPasteTSV ?? defaultPasteTSV}
       />
 
     </div>

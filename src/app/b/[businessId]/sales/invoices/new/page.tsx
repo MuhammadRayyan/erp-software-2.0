@@ -1,10 +1,17 @@
+import { startCurrency } from "@/modules/currency/rates";
+import { nameDraft } from "@/lib/document-name";
+import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
+import { SetupMissing } from "@/components/documents/setup-missing";
 
 
+import { carriedHeaderFields } from "@/modules/custom-fields/carry-custom-fields";
+import { VatQuestion } from "@/modules/tax/vat-question";
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
+import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
+import { withMade } from "@/lib/way-back";
 import { PageHeader } from "@/components/page-header";
-import { defaultPaymentTermDays } from "@/modules/payment-terms/payment-terms-service";
-import Link from "@/components/ui/link";
-import { ContactRound } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
+import { dueDateFor } from "@/modules/payment-terms/terms";
 import { requireModule } from "@/core/permissions/require-module";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
@@ -12,57 +19,51 @@ import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
-import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
-import { invoiceLinesFromOrder } from "@/modules/documents/engine/document-prefill";
-import { liveOrderOfQuote, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
-import { getSalesQuote, listSalesQuotes } from "@/modules/sales-quotes/quote-service";
-import { getSalesOrder, listSalesOrders } from "@/modules/sales-orders/sales-order-service";
-import { deliveryNoteInvoiceInput } from "@/modules/sales-invoices/invoice-from-delivery-note";
+import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
+import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
+import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
+import { advanceInvoiceStart } from "@/modules/sales-invoices/advance-invoice-start";
+import { salesInvoiceStart } from "@/modules/sales-invoices/invoice-start";
+import { deliveryNoteInvoiceStart } from "@/modules/sales-invoices/invoice-from-delivery-note";
+import { ALREADY_MADE, AlreadyMade } from "@/components/documents/already-made";
 import { InvoiceForm } from "@/modules/sales-invoices/invoice-form";
 import { eInvoiceHintsActive } from "@/modules/einvoicing/einvoice-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessDb } from "@/core/db/business";
-import { defaultInvoiceLineAccountId, withLineAccount } from "@/modules/documents/engine/document-action-helpers";
+import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
 
 import { getBusinessTodayIso } from "@/core/format";
-import { addDaysIso } from "@/core/dates";
-import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { defaultTermsSections } from "@/modules/document-sections/terms-options";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
-import { orderInvoiceLinesInput } from "@/modules/sales-orders/order-invoicing";
 
 export default async function NewInvoicePage({
   params,
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ customerId?: string; projectId?: string; quoteId?: string; orderId?: string; deliveryId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ customerId?: string; made?: string; projectId?: string; quoteId?: string; orderId?: string; proformaId?: string; deliveryId?: string; /** Money that came before its invoice. */ receiptId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const query = withMade(await searchParams);
   const { user, access } = await requireModule(businessId, "sales");
   const termsOptions = getTermsSectionOptions(businessId, user.id);
 
-  const sourceQuote = query.quoteId ? getSalesQuote(businessId, user.id, query.quoteId) : null;
-  // A quote that is ordered is invoiced through its order.
-  const ofQuote = sourceQuote && !query.orderId ? liveOrderOfQuote(getBusinessDb(businessId, user.id).sqlite, SALES_ORDER_SIDE, sourceQuote.quote.id, sourceQuote.quote.customerId) : null;
-  const sourceOrderId = query.orderId || ofQuote?.orderId;
-  const sourceOrder = sourceOrderId ? getSalesOrder(businessId, user.id, sourceOrderId) : null;
+  // From an order, a quote or a pro forma: filled in with what is left of it. A delivery note brings its own.
+  const advance = query.receiptId ? advanceInvoiceStart(businessId, user.id, query.receiptId) : null;
+  const { orderId, quoteId, proformaId } = advance?.ids ?? query;
+  const start = advance ? advance.start : query.deliveryId ? null : salesInvoiceStart(businessId, user.id, { orderId, quoteId, proformaId });
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
   const orders = listSalesOrders(businessId, user.id, { onlyLatest: true, withInvoicing: false });
 
-  const customers = listCustomers(businessId, user.id);
   const salesAccounts = getSalesAccountOptions(businessId, user.id);
   const taxCodes = getActiveTaxCodes(businessId, user.id).filter(
     (code) => code.vatCategory && taxCodeUsableFor(code, "sales"),
   );
-  const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
   const customFields = listCustomFieldDefinitions(businessId, user.id, "sales_invoice").map(
     ({ id, name, fieldType, selectOptions, isRequired }) => ({
@@ -84,83 +85,55 @@ export default async function NewInvoicePage({
   );
   const currencySettings = getCurrencySettings(businessId, user.id);
 
+  // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
+  const today = getBusinessTodayIso();
   const formDefaults = getFormDefaults(businessId, user.id, "sales-invoice");
-  // None when every sales tax code is inactive: the page then says that the setup needs attention.
-  const defaultTaxCode: (typeof taxCodes)[number] | undefined =
-    (formDefaults.defaultTaxCodeId ? taxCodes.find((t) => t.id === formDefaults.defaultTaxCodeId) : undefined) ??
-    taxCodes.find((taxCode) => taxCode.vatCategory === "standard" && taxCode.rateBasisPoints === 500) ??
-    taxCodes[0];
+  // None when every sales tax code is inactive: the page then says so.
+  const taxDefaults = getTaxDefaults(businessId, user.id, "sales", formDefaults.defaultTaxCodeId);
+  const defaultTax = defaultTaxCodeId(taxDefaults, today);
 
   // From a delivery note: what was delivered, at its order's prices.
   let deliveryError = "";
   const fromDelivery = query.deliveryId
     ? (() => {
         try {
-          return deliveryNoteInvoiceInput(businessId, user.id, query.deliveryId!, defaultTaxCode);
+          return deliveryNoteInvoiceStart(businessId, user.id, query.deliveryId!);
         } catch (error) {
-          deliveryError = error instanceof Error ? error.message : "The delivery note could not be invoiced.";
+          deliveryError = error instanceof Error ? nameDraft(error.message).text : "The delivery note could not be invoiced.";
           return null;
         }
       })()
     : null;
 
-  const selectedProject =
-    (sourceOrder?.order.projectId ? projects.find((p) => p.id === sourceOrder.order.projectId) : null) ??
-    (sourceQuote?.quote.projectId ? projects.find((p) => p.id === sourceQuote.quote.projectId) : null) ??
-    projects.find((project) => project.id === query.projectId);
+  const customers = listCustomers(businessId, user.id, true);
+  // Projects of the source document stay usable, also when cancelled since.
+  const projects = listProjectOptions(businessId, user.id, [
+    fromDelivery?.initial.projectId || start?.initial.projectId || null,
+    ...(fromDelivery?.lines ?? start?.initial.lines ?? []).map((line) => line.projectId || null),
+  ]);
+
+  const selectedProject = projects.find((project) => project.id === (start ? start.initial.projectId : query.projectId));
 
   const selectedCustomerId =
     fromDelivery?.initial.customerId ??
-    sourceOrder?.order.customerId ??
-    sourceQuote?.quote.customerId ??
-    selectedProject?.customer_id ??
-    (customers.some((customer) => customer.id === query.customerId) ? query.customerId! : "");
+    start?.initial.customerId ??
+    advance?.customerId ??
+    selectedProject?.customerId ??
+    (customers.some((customer) => customer.isActive && customer.id === query.customerId) ? query.customerId! : "");
 
-  const documentCurrency =
-    sourceOrder?.order.currencyCode ??
-    sourceQuote?.quote.currencyCode ??
-    customers.find((customer) => customer.id === selectedCustomerId)?.defaultCurrencyCode ??
-    access.business.currency;
-
-  const documentMinorUnit =
-    currencySettings.currencies.find((c) => c.code === documentCurrency)?.minor_unit ?? 2;
-
-  // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
-  const today = getBusinessTodayIso();
+  // Money that came in dollars stays in dollars, also while other currencies are off.
+  const documentCurrency = advance?.currencyCode ?? startCurrency(currencySettings.currencies, customers.find((customer) => customer.id === selectedCustomerId)?.defaultCurrencyCode, access.business.currency);
   const selectedCustomer = customers.find((customer) => customer.id === selectedCustomerId);
-  const rawCustTerms = selectedCustomer?.paymentTermsDays;
-  const rawDefTerms = formDefaults.defaultPaymentTermsDays;
-  const termDays = (rawCustTerms !== null && rawCustTerms !== undefined)
-    ? Number(rawCustTerms)
-    : !formDefaults.defaultPaymentTermId && rawDefTerms !== null && rawDefTerms !== undefined
-      ? Number(rawDefTerms)
-      : (defaultPaymentTermDays(businessId, user.id, today, formDefaults.defaultPaymentTermId) ?? 30);
-  const due = addDaysIso(today, termDays);
+  const paymentTerms = getPaymentTermRules(businessId, user.id, "sales");
+  const due = dueDateFor(today, selectedCustomer, paymentTerms);
   const defaultSalesAccount = defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "sales", formDefaults.defaultSalesAccountId);
 
-  // From an order: what is left of each line, linked to it (the whole order when nothing is invoiced yet).
-  const orderInvoiceable = sourceOrder && (sourceOrder.order.documentStatus === "active" || sourceOrder.order.documentStatus === "completed");
-  const orderPart = orderInvoiceable
-    ? (() => {
-        try {
-          return orderInvoiceLinesInput(getBusinessDb(businessId, user.id).sqlite, sourceOrder, { mode: "remaining" });
-        } catch {
-          return null;
-        }
-      })()
-    : null;
-  const blankLine = { itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none" as const, discountValue: "0", salesAccountId: defaultSalesAccount, taxCodeId: defaultTaxCode?.id ?? "", projectId: "" };
-  const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
-  // Once nothing is left on the order, the invoice starts with an empty line for work above it, not the whole order again.
-  const lines = orderPart
-    ? withLineAccount(orderPart.lines, "salesAccountId", defaultSalesAccount)
-    : orderInvoiceable
-    ? [blankLine]
-    : sourceLines.length
-    ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "salesAccountId", id: defaultSalesAccount }, defaultTaxCode?.id ?? "")
-    : [blankLine];
+  const blankLine = { itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none" as const, discountValue: "0", salesAccountId: defaultSalesAccount, taxCodeId: defaultTax, projectId: "" };
+  const customFieldValues = carriedHeaderFields(businessId, user.id, "sales-invoice", [
+    query.deliveryId ? { documentType: "delivery-note", documentId: query.deliveryId } : start?.customFieldsFrom ?? { documentType: "sales-quote", documentId: undefined },
+  ]);
 
-  const ready = customers.length && salesAccounts.length && taxCodes.length;
+  const ready = salesAccounts.length && taxCodes.length;
 
   return (
     <div className="page-container">
@@ -169,47 +142,48 @@ export default async function NewInvoicePage({
         items={[
           { label: "Sales invoices", href: `/b/${businessId}/sales/invoices` },
           ...(fromDelivery ? [{ label: fromDelivery.number, href: `/b/${businessId}/sales/delivery-notes/${query.deliveryId}` }] : []),
+          ...(start ? [{ label: start.crumb.label, href: `/b/${businessId}${start.crumb.path}` }] : []),
           { label: "New invoice" },
         ]}
       />
-      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New sales invoice" />
-      {orderInvoiceable && !orderPart && <p className="mb-4 text-sm text-warning">{sourceOrder.order.orderNumber}: fully invoiced, so this invoice is above the order.</p>}
-      {ofQuote?.notice && <p className="mb-4 text-sm text-warning">{ofQuote.notice}</p>}
+      <VatQuestion businessId={businessId} userId={user.id} />
+      {start && <AlreadyMade documents={start.made} rest={start.madeFrom === "quote" ? ALREADY_MADE.fromQuote : ALREADY_MADE.fromProforma} className="mb-4 text-sm text-warning" />}
+      {start?.notice && <p className="mb-4 text-sm text-warning">{start.notice}</p>}
       {(deliveryError || fromDelivery?.notice) && <p className="mb-4 text-sm text-warning">{deliveryError || fromDelivery?.notice}</p>}
       {ready ? (
         <InvoiceForm termsOptions={termsOptions}
           eInvoicingActive={eInvoiceHintsActive(businessId, user.id)}
-          key={query.fresh ?? "new"}
+          key={[query.fresh, orderId, quoteId, proformaId, query.deliveryId, query.receiptId].join("|")}
+          partOf={start?.partOf}
           businessId={businessId}
-          isPrefilled={Boolean(query.quoteId || query.orderId || query.deliveryId || query.customerId || query.projectId)}
           customers={customers as any}
+          taxDefaults={taxDefaults}
+          paymentTerms={paymentTerms}
           salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
+          defaultSalesAccountId={defaultSalesAccount}
           taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
-          projects={projects.map((project) => ({
-            id: project.id,
-            code: project.code,
-            name: project.name,
-            customerId: project.customer_id,
-          }))}
-          items={items.map(({ id, sku, name, salesPriceMinor, salesAccountId }) => ({
+          projects={projects}
+          items={items.map(({ id, sku, name, description, salesPriceMinor, salesAccountId }) => ({
             id,
             sku,
             name,
+            description,
             salesPriceMinor,
             salesAccountId,
           }))}
           orders={orders
-            .filter((o) => o.documentStatus === "active" || o.documentStatus === "completed" || o.id === sourceOrder?.order.id)
+            .filter((o) => o.documentStatus === "active" || o.documentStatus === "completed" || o.id === start?.initial.salesOrderId)
             .map((o) => ({ id: o.id, orderNumber: o.order_number, customerId: o.customer_id, date: o.date, customerReference: o.reference ?? "", currencyCode: o.currency_code }))}
           quotes={quotes
-            .filter((q) => !["cancelled", "rejected"].includes(q.documentStatus) || q.id === sourceQuote?.quote.id)
+            .filter((q) => !["cancelled", "rejected"].includes(q.documentStatus) || q.id === start?.initial.quoteId)
             .map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
           customFields={customFields}
+          customFieldValues={customFieldValues}
           lineCustomFields={lineCustomFields}
           currency={access.business.currency}
           currencies={currencySettings.currencies
-            .filter((entry) => entry.is_active)
+            .filter((entry) => entry.is_active || entry.code === documentCurrency)
             .map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}
           rates={currencySettings.rates.map((entry) => ({
             id: entry.id,
@@ -220,47 +194,31 @@ export default async function NewInvoicePage({
             sourceReference: entry.source_reference,
           }))}
           initial={{
-            // Never the order's or quote's rate: a VAT invoice needs the rate of its own date.
-            ...newRateInput(documentCurrency, access.business.currency),
-            salesOrderId: sourceOrder?.order.id ?? "",
-            quoteId: sourceOrder?.order.salesQuoteId ?? sourceQuote?.quote.id ?? "",
+            ...rateInputFrom(getBusinessDb(businessId, user.id).sqlite, null, documentCurrency, access.business.currency),
+            salesOrderId: "",
+            quoteId: "",
             customerId: selectedCustomerId,
             projectId: selectedProject?.id ?? "",
             invoiceDate: today,
             dueDate: due,
-            // The customer's PO number, from the order.
-            reference: sourceOrder?.order.reference ?? "",
-            amountsIncludeTax: sourceOrder
-              ? Boolean(sourceOrder.order.amountsIncludeTax)
-              : sourceQuote
-              ? Boolean(sourceQuote.quote.amountsIncludeTax)
-              : Boolean(formDefaults.amountsIncludeTax),
-            ...(orderPart
-              ? { documentDiscountType: orderPart.documentDiscountType, documentDiscountValue: orderPart.documentDiscountValue }
-              : documentDiscountInputOf(orderInvoiceable ? undefined : sourceOrder?.order ?? sourceQuote?.quote)),
-            ...(sourceOrder || sourceQuote ? documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),
-            lines,
+            reference: "",
+            amountsIncludeTax: pricesIncludeVatByDefault(businessId, user.id, formDefaults),
+            ...documentDiscountInputOf(undefined),
+            contentSections: [],
+            termsSections: defaultTermsSections(termsOptions),
+            lines: [blankLine],
+            ...(advance ? { amountsIncludeTax: true, lines: [{ ...blankLine, unitPrice: advance.amount }] } : {}),
+            ...(start ? { ...start.initial, lines: start.initial.lines.length ? start.initial.lines : [blankLine] } : {}),
             ...(fromDelivery
               ? {
                   ...fromDelivery.initial,
-                  lines: fromDelivery.lines.length
-                    ? withLineAccount(fromDelivery.lines, "salesAccountId", defaultSalesAccount).map((line) => ({ ...line, taxCodeId: line.taxCodeId || (defaultTaxCode?.id ?? "") }))
-                    : [blankLine],
+                  lines: fromDelivery.lines.length ? fromDelivery.lines : [blankLine],
                 }
               : {}),
           }}
         />
       ) : (
-        <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
-          <ContactRound className="size-6 text-primary" />
-          <h2 className="mt-4 text-base font-semibold">Invoice setup needs attention</h2>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Add a customer and ensure at least one active sales account and tax code exist.
-          </p>
-          <Button permission="create" asChild className="mt-5">
-            <Link href={`/b/${businessId}/customers/new`}>New customer</Link>
-          </Button>
-        </div>
+        <SetupMissing businessId={businessId} account={!salesAccounts.length && "sales account"} taxCode={!taxCodes.length && "tax code for sales"} />
       )}
     </div>
   );

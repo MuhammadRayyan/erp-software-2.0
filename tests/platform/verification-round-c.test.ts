@@ -8,6 +8,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 // the e-invoice XML route's messages.
 
 (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage = AsyncLocalStorage;
+const { noteFormStart } = await import("../../src/modules/documents/note-start-service");
 const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external.js");
 const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external.js");
 
@@ -22,13 +23,10 @@ const invoices = await import("../../src/modules/sales-invoices/invoice-service"
 const creditNotes = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const bills = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const debitNotes = await import("../../src/modules/debit-notes/debit-note-service");
-const salesQuotes = await import("../../src/modules/sales-quotes/quote-service");
-const SalesQuoteActions = await import("../../src/modules/sales-quotes/actions");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
-const { getPartyCreditOverview } = await import("../../src/modules/settlement/party-credit-service");
+const { getUnusedMoneyOptions } = await import("../../src/modules/settlement/party-credit-service");
 const { saveInventoryItem } = await import("../../src/modules/inventory/inventory-item-service");
 const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
-const prefill = await import("../../src/modules/documents/engine/document-prefill");
 const { actionFieldErrors } = await import("../../src/lib/action-result");
 const { getCustomerStatement, getCustomerAging } = await import("../../src/modules/reports/customer-statement-service");
 const { getSupplierStatement, getSupplierAging } = await import("../../src/modules/reports/supplier-statement-service");
@@ -151,6 +149,14 @@ test("statement with AED and BHD balances: one total and one aging per currency,
   assert.match(customerPdf.headers.get("content-disposition")!, /Statement-Two-Currency-Customer-LLC-\d{4}-\d\d-\d\d\.pdf/);
   assert.equal(Buffer.from(await customerPdf.arrayBuffer()).subarray(0, 4).toString(), "%PDF");
   assert.equal((await route("customer-statement", "missing"))!.status, 404);
+  // From a later day to an earlier one there is no statement: not as a PDF, and not in an email either.
+  const reversed = (await route("customer-statement", customerId, "?from=2026-12-31&to=2026-12-01"))!;
+  assert.deepEqual([reversed.status, await reversed.json()], [422, { error: "From must be before To." }]);
+  assert.equal((await route("customer-statement", customerId, "?from=2026-12-01&to=2026-12-01"))!.status, 200, "one day");
+  const { sendDocumentEmail } = await import("../../src/modules/email/document-email-send");
+  const sent = await sendDocumentEmail({ userId, userEmail: null, businessName: "Business", businessCurrency: "AED" }, businessId, "customer-statement", customerId, "Statement",
+    { to: "someone@example.test", subject: "Statement", messageHtml: "<p>Hello</p>", statement: { from: "2026-12-31", to: "2026-12-01" } });
+  assert.match(sent.error ?? "", /From must be before To/);
 
   const supplierId = createSupplier(businessId, userId, { name: "Two Currency Supplier LLC" } as never) as unknown as string;
   for (const [currencyCode, price, rate] of [["AED", "200.00", "1"], ["BHD", "20.000", "9.741000"]] as const) {
@@ -192,7 +198,6 @@ test("receivables aging lists each customer's documents together, oldest due fir
 // ---------------------------------------------------------------- words
 
 test("status words, source labels, counts and unit costs read as plain sentence-case text", () => {
-  assert.equal(statusLabel("pending_approval"), "Pending approval");
   assert.equal(statusLabel("posted"), "Posted");
   assert.equal(statusLabel("on_hold"), "On hold", "unknown slugs read as words");
   assert.equal(statusLabel("Complete"), "Complete", "a label stays as it is");
@@ -213,10 +218,10 @@ test("status words, source labels, counts and unit costs read as plain sentence-
 
 // ---------------------------------------------------------------- debit note from a stock bill
 
-test("a debit note from a bill with a stock line: the stock line asks for an expense account; saved on one, it posts", () => {
+test("a debit note from a bill with a stock line: the stock line starts on stock adjustments, never on the inventory account; saved on an expense account, it posts", () => {
   const supplierId = createSupplier(businessId, userId, { name: "Stock Bill Supplier LLC" } as never) as unknown as string;
   const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get() as string;
-  const itemId = saveInventoryItem(businessId, userId, { sku: "DN-STOCK", name: "Debit stock", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
+  const itemId = saveInventoryItem(businessId, userId, { trackStock: true, sku: "DN-STOCK", name: "Debit stock", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
   const billId = id(bills.savePurchaseInvoice(businessId, userId, {
     supplierId, supplierInvoiceNumber: "DN-STK-1", invoiceDate: today, dueDate: today, currencyCode: "AED",
     lines: [
@@ -226,14 +231,14 @@ test("a debit note from a bill with a stock line: the stock line asks for an exp
   } as never, "post"));
   const source = debitNotes.debitableSourceBill(businessId, userId, billId)!;
   assert.equal(source.lines[0].expenseAccountId, INVENTORY, "the bill's stock line is on the inventory account");
-  const lines = prefill.debitNoteLinesFromBill(source.lines, "AED", 2, EXPENSE);
-  assert.deepEqual(lines.map((line) => line.expenseAccountId), ["", EXPENSE], "stock line: no account until one is chosen");
+  const lines = noteFormStart(businessId, userId, "purchases", billId)!.lines as any[];
+  assert.deepEqual(lines.map((line) => line.expenseAccountId), ["acct-inventory-adjustment-5010", EXPENSE], "stock line: where the adjustment that takes the goods out meets it");
 
   // Saved on the inventory account (e.g. an old prefill): a field error on that line, not a crash.
   const onInventory = { supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED", lines: [{ ...lines[0], expenseAccountId: INVENTORY }, lines[1]] };
   let refusal: unknown;
-  assert.throws(() => { try { debitNotes.saveDebitNote(businessId, userId, onInventory as never, "post"); } catch (error) { refusal = error; throw error; } }, /Line 1: choose an expense account\./);
-  assert.deepEqual(actionFieldErrors(refusal), { "lines.0.expenseAccountId": ["Line 1: choose an expense account."] });
+  assert.throws(() => { try { debitNotes.saveDebitNote(businessId, userId, onInventory as never, "post"); } catch (error) { refusal = error; throw error; } }, /Line 1: choose an account\./);
+  assert.deepEqual(actionFieldErrors(refusal), { "lines.0.expenseAccountId": ["Line 1: choose an account."] });
 
   const noteId = debitNotes.saveDebitNote(businessId, userId, { ...onInventory, lines: [{ ...lines[0], expenseAccountId: EXPENSE }, lines[1]] } as never, "post");
   const note = sqlite.prepare("SELECT total_minor, document_status FROM debit_notes WHERE id = ?").get(noteId) as { total_minor: number; document_status: string };
@@ -252,7 +257,7 @@ test("a full credit note on an invoice from before per-category VAT rounding equ
   sqlite.prepare("UPDATE sales_invoices SET calculation_version = 1, tax_minor = 0, total_minor = 24, base_tax_minor = 0, base_total_minor = 24 WHERE id = ?").run(invoiceId);
   sqlite.prepare("UPDATE sales_invoice_lines SET tax_amount_minor = 0, gross_amount_minor = net_amount_minor WHERE invoice_id = ?").run(invoiceId);
 
-  const input = { customerId, sourceInvoiceId: invoiceId, date: today, currencyCode: "AED", lines: [line, line, line] };
+  const input = { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, currencyCode: "AED", lines: [line, line, line] };
   const noteId = creditNotes.saveCreditNote(businessId, userId, input as never, "draft");
   const note = sqlite.prepare("SELECT total_minor, calculation_version FROM sales_credit_notes WHERE id = ?").get(noteId) as { total_minor: number; calculation_version: number };
   assert.deepEqual(note, { total_minor: 24, calculation_version: 1 }, "rounded as its invoice was");
@@ -261,7 +266,7 @@ test("a full credit note on an invoice from before per-category VAT rounding equ
 
   // A credit note on a current invoice stays on the current method.
   const current = invoices.createInvoice(businessId, userId, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [line, line, line] } as never, "post");
-  const currentNote = creditNotes.saveCreditNote(businessId, userId, { ...input, sourceInvoiceId: current } as never, "post");
+  const currentNote = creditNotes.saveCreditNote(businessId, userId, { ...input, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: current } as never, "post");
   assert.deepEqual(sqlite.prepare("SELECT total_minor, calculation_version FROM sales_credit_notes WHERE id = ?").get(currentNote), { total_minor: 25, calculation_version: 2 });
 });
 
@@ -270,27 +275,9 @@ test("a debit note on a bill rounds VAT as the bill did", () => {
   const line = { description: "Tiny", quantity: "1", unitPrice: "0.08", taxCodeId: PVAT5, expenseAccountId: EXPENSE, discountType: "none", discountValue: "0" };
   const billId = id(bills.savePurchaseInvoice(businessId, userId, { supplierId, supplierInvoiceNumber: "OLD-R", invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [line, line, line] } as never, "post"));
   sqlite.prepare("UPDATE purchase_invoices SET calculation_version = 1, tax_minor = 0, total_minor = 24, base_tax_minor = 0, base_total_minor = 24 WHERE id = ?").run(billId);
+  sqlite.prepare("UPDATE purchase_invoice_lines SET tax_amount_minor = 0, gross_amount_minor = 8 WHERE purchase_invoice_id = ?").run(billId);
   const noteId = debitNotes.saveDebitNote(businessId, userId, { supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED", lines: [line, line, line] } as never, "post");
   assert.deepEqual(sqlite.prepare("SELECT total_minor, calculation_version FROM debit_notes WHERE id = ?").get(noteId), { total_minor: 24, calculation_version: 1 });
-});
-
-// ---------------------------------------------------------------- sales quote → order
-
-test("sales quote → order keeps sections and notes from before sections, as purchase quote → order does", async () => {
-  const customerId = createCustomer(businessId, userId, { name: "Quote Notes Customer LLC", isActive: true } as never) as unknown as string;
-  const termsSections = [{ id: "t1", title: "Payment", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "50% upfront" }] }] } }];
-  const quoteId = id(salesQuotes.saveSalesQuote(businessId, userId, {
-    customerId, date: today, currencyCode: "AED", subject: "Office fit-out", termsSections,
-    lines: [{ description: "Fit-out", quantity: "1", unitPrice: "100.00", taxCodeId: VAT5 }],
-  } as never, "issue"));
-  // A quote saved before sections (v60) still has its notes.
-  sqlite.prepare("UPDATE sales_quotes SET notes = 'Deliver after 5pm' WHERE id = ?").run(quoteId);
-  const result = await asAdmin(() => SalesQuoteActions.convertSalesQuoteToOrderAction(businessId, quoteId));
-  assert.equal(result.error, undefined);
-  const order = sqlite.prepare("SELECT notes, subject, terms_sections FROM sales_orders WHERE id = ?").get(result.orderId) as { notes: string; subject: string; terms_sections: string };
-  assert.equal(order.notes, "Deliver after 5pm");
-  assert.equal(order.subject, "Office fit-out");
-  assert.match(order.terms_sections, /50% upfront/);
 });
 
 // ---------------------------------------------------------------- refund banks
@@ -300,10 +287,10 @@ test("the refund bank list names bank accounts as Banking does", () => {
   const bank = sqlite.prepare("SELECT ba.name, ba.ledger_account_id, a.name AS ledger_name FROM bank_accounts ba JOIN accounts a ON a.id = ba.ledger_account_id WHERE ba.is_active = 1 AND ba.currency_code = 'AED' LIMIT 1").get() as { name: string; ledger_account_id: string; ledger_name: string };
   sqlite.prepare("UPDATE bank_accounts SET name = 'Main Operating Account' WHERE ledger_account_id = ?").run(bank.ledger_account_id);
   createReceipt(businessId, userId, { customerId, date: today, bankAccountId: bank.ledger_account_id, amount: "50.00", currencyCode: "AED", allocations: [] } as never);
-  const overview = getPartyCreditOverview(businessId, userId, "customer", customerId);
-  const names = overview.sources[0].bankAccounts.map((account) => account.name);
+  const { bankAccounts } = getUnusedMoneyOptions(businessId, userId, "customer", { partyId: customerId, currencyCode: "AED" });
+  const names = bankAccounts.map((account) => account.name);
   assert.ok(names.includes("Main Operating Account"), names.join(", "));
-  assert.equal(new Set(overview.sources[0].bankAccounts.map((account) => account.id)).size, names.length, "each account once");
+  assert.equal(new Set(bankAccounts.map((account) => account.id)).size, names.length, "each account once");
 });
 
 // ---------------------------------------------------------------- e-invoice XML route

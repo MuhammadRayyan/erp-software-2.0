@@ -2,14 +2,17 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import Handlebars from "handlebars";
 import { PDF_FONT_FILE_NAMES } from "../layout/fonts";
-import { htmlTemplateParts } from "../layout/layout-html";
+import { htmlTemplateParts, pdfTitle } from "../layout/layout-html";
 import { hasPageFill, needsLastPagePlacement, placeLastPageFooter, printedPageHeightPt, withoutPageFill } from "../layout/page-frame";
 import { withHtmlPdfPage } from "./browser-pool";
-import { documentWatermark, withWatermarkHtml } from "../document-watermark";
+import { isStockThanks } from "../closing-line";
+import { documentWatermark, isWithdrawn, withWatermarkHtml } from "../document-watermark";
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData } from "../types";
 
 const HTML_RENDER_TIMEOUT_MS = 15_000;
+/** Where a page's head begins; without one, after its doctype. */
+const HEAD_START = /<head(\s[^>]*)?>|^\s*(<!doctype[^>]*>)?\s*(<html[^>]*>)?(?![\s\S]*<head[\s>])/i;
 
 /**
  * Renders a custom Handlebars HTML template to PDF through a pooled headless
@@ -26,7 +29,7 @@ export async function renderHtmlTemplate(
   return printHtml(embedImages(embedPdfFonts(composeHtmlTemplate(htmlTemplate, data, settings))), { margins: pageMargins(settings) });
 }
 
-type HtmlRecord = { status?: string; trial?: boolean; customerAddress?: string; notes?: string; partyDetails?: { label: string; value: string }[]; consent?: { text: string; signer: string } };
+type HtmlRecord = { status?: string; trial?: boolean; noThanks?: boolean; customerAddress?: string; notes?: string; partyDetails?: { label: string; value: string }[]; consent?: { text: string; signer: string } };
 
 /**
  * Who the employee is, and what they sign for an advance, in the places every
@@ -41,28 +44,33 @@ function payrollText(htmlTemplate: string, { customerAddress, notes, partyDetail
 }
 
 /**
- * The page a custom HTML design prints: the template filled in, plus the
- * TRIAL watermark for a trial account (which the template cannot leave out).
+ * The page a custom HTML design prints: the template filled in, plus what
+ * the template cannot leave out: that a paper no longer counts
+ * (CANCELLED, REPLACED), and TRIAL for a trial account.
  */
 export function composeHtmlTemplate(htmlTemplate: string, data: unknown, settings: unknown): string {
   const template = Handlebars.compile(htmlTemplate);
   const record: HtmlRecord = typeof data === "object" && data !== null ? data : {};
   const words = payrollText(htmlTemplate, record);
+  const given = settings as Partial<TemplateSettings> | null;
+  const look = record.noThanks && isStockThanks(given?.footerText ?? "") ? { ...given, footerText: "" } : given;
   let html: string;
   if (/\b(sectionsAbove|sectionsBelow|formattedTerms|formattedDescription)\b/.test(htmlTemplate)) {
-    const { css, descriptions, ...parts } = htmlTemplateParts(data as DocumentTemplateData, settings as TemplateSettings);
+    const { css, descriptions, ...parts } = htmlTemplateParts(data as DocumentTemplateData, look as TemplateSettings);
     const safe = (value: string) => (value ? new Handlebars.SafeString(value) : "");
     html = template({
       ...record,
       ...words,
       ...Object.fromEntries(Object.entries(parts).map(([name, value]) => [name, safe(value)])),
       lines: (data as DocumentTemplateData).lines.map((line, index) => ({ ...line, formattedDescription: safe(descriptions[index]) })),
-      settings,
+      settings: look,
     });
     // Before the template's own styles, which win, and after its doctype, or the page is read as one without.
-    html = html.replace(/<head(\s[^>]*)?>|^\s*(<!doctype[^>]*>)?\s*(<html[^>]*>)?(?![\s\S]*<head[\s>])/i, (start) => `${start}<style>${css}</style>`);
-  } else html = template({ ...record, ...words, settings });
-  return record.trial ? withWatermarkHtml(html, documentWatermark(record.status, undefined, true)) : html;
+    html = html.replace(HEAD_START, (start) => `${start}<style>${css}</style>`);
+  } else html = template({ ...record, ...words, settings: look });
+  const title = pdfTitle(record as Partial<DocumentTemplateData>);
+  if (title && !/<title[\s>]/i.test(html)) html = html.replace(HEAD_START, (start) => `${start}<title>${Handlebars.escapeExpression(title)}</title>`);
+  return record.trial || isWithdrawn(record.status) ? withWatermarkHtml(html, documentWatermark(record.status, undefined, record.trial)) : html;
 }
 
 /**

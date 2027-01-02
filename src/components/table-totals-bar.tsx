@@ -2,7 +2,8 @@
 
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { formatMoney } from "@/core/format";
+import { countLabel, formatMoney } from "@/core/format";
+import { SMALLEST_PAGE } from "@/components/list-pagination";
 
 export interface MultiCurrencyTotal {
   currency: string;
@@ -51,41 +52,43 @@ export interface TableTotalMetric {
   tone?: "default" | "primary" | "warning" | "danger" | "success";
 }
 
+/** "orders" → "order", "entries" → "entry". */
+const singular = (plural: string) => plural.replace(/ies$/, "y").replace(/s$/, "");
+
+/**
+ * The line under a list: how many rows it has and what they come to. With more
+ * than one page the pages below count the rows, so the number is not said twice.
+ */
 export function TableTotalsBar({
-  filteredCount,
-  totalCount,
+  count,
   itemLabel = "items",
   metrics = [],
+  paged = true,
   className,
 }: {
-  filteredCount: number;
-  totalCount: number;
+  /** Rows that match the filters, on all pages. */
+  count: number;
+  /** What they are, in the plural. */
   itemLabel?: string;
   metrics?: TableTotalMetric[];
+  /** `false`: a list without pages under it always says its count here. */
+  paged?: boolean;
   className?: string;
 }) {
+  const showCount = !paged || count <= SMALLEST_PAGE;
+  if (!showCount && metrics.length === 0) return null;
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 border-t border-border bg-surface-muted/30 px-4 py-2.5 text-xs text-muted-foreground transition-colors sm:px-6",
+        "flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-t border-border bg-surface-muted/30 px-4 py-2.5 text-xs text-muted-foreground sm:px-6",
         className
       )}
       aria-label="Table totals and summary"
     >
-      <div className="flex items-center gap-1.5 font-medium">
-        <span>Showing</span>
-        <span className="font-semibold text-foreground tabular">{filteredCount}</span>
-        {filteredCount !== totalCount && (
-          <>
-            <span>of</span>
-            <span className="font-semibold text-foreground tabular">{totalCount}</span>
-          </>
-        )}
-        <span>{itemLabel}</span>
-      </div>
+      {showCount && <span className="font-medium tabular">{countLabel(count, singular(itemLabel), itemLabel)}</span>}
 
       {metrics.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
+        <div className="ml-auto flex flex-wrap items-center gap-x-6 gap-y-1.5">
           {metrics.map((metric, idx) => (
             <div key={idx} className="flex items-center gap-1.5">
               <span className="text-muted-foreground">{metric.label}:</span>

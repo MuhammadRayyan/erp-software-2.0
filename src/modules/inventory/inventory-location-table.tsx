@@ -1,5 +1,6 @@
 "use client";
 
+import { useActionPermission } from "@/components/permissions-provider";
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "@/components/ui/link";
@@ -10,7 +11,7 @@ import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { ActiveFiltersRow, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { StatusBadge } from "@/components/status-badge";
+import { ActiveBadge } from "@/components/status-badge";
 import { ListRowActions } from "@/components/list-row-actions";
 import { TableTotalsBar } from "@/components/table-totals-bar";
 import { Badge } from "@/components/ui/badge";
@@ -20,8 +21,12 @@ import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import { toast } from "@/lib/toast";
-import { deleteInventoryLocationAction } from "./actions";
+import { deleteInventoryLocationAction, setInventoryLocationsActiveAction } from "./actions";
 import { formatQuantityMicros } from "./inventory-format";
+import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
+import { saveAnswer } from "@/lib/action-result";
+
+const LOCATION_NOUN = { one: "location", many: "locations" };
 
 export type InventoryLocationRow = {
   id: string;
@@ -47,6 +52,7 @@ export function InventoryLocationTable({
   serverSnapshot?: ColumnVisibility;
 }) {
   const { density } = useTableDensity();
+  const costs = useActionPermission("view", "costs");
   const router = useRouter();
   const { ask, dialog } = useConfirmDialog();
   const {
@@ -78,6 +84,7 @@ export function InventoryLocationTable({
       {
         accessorKey: "name",
         header: "Location",
+        meta: { name: true },
         enableHiding: false,
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
           <>
@@ -100,19 +107,19 @@ export function InventoryLocationTable({
           <span className="money">{formatQuantityMicros(Number(row.original.quantity_micros))}</span>
         ),
       },
-      {
+      ...(costs ? [{
         accessorKey: "value_minor",
         header: "Value",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
           <span className="money">{formatMoney(Number(row.original.value_minor), currency)}</span>
         ),
-      },
+      }] : []),
       {
         accessorKey: "is_active",
         header: "Status",
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
-          <StatusBadge status={row.original.is_active ? "active" : "inactive"} />
+          <ActiveBadge active={Boolean(row.original.is_active)} />
         ),
       },
       {
@@ -120,18 +127,19 @@ export function InventoryLocationTable({
         header: () => <span className="sr-only">Actions</span>,
         enableSorting: false,
         enableHiding: false,
-        meta: { className: "w-24 text-right" },
+        meta: { className: "w-28 text-right" },
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
           <ListRowActions
             name={row.original.name}
             editHref={`/b/${businessId}/inventory/locations/${row.original.id}/edit`}
+            menu={row.original.is_default ? undefined : <RowActiveMenuItem id={row.original.id} active={Boolean(row.original.is_active)} noun={LOCATION_NOUN} setActive={(ids, active) => setInventoryLocationsActiveAction(businessId, ids, active)} />}
             canDelete={!row.original.is_default && !row.original.in_use}
             deletePermission="delete"
             onDelete={() => ask({
               title: `Delete ${row.original.name}?`,
               confirmLabel: "Delete location",
               onConfirm: async () => {
-                const result = await deleteInventoryLocationAction(businessId, row.original.id);
+                const result = await saveAnswer(deleteInventoryLocationAction(businessId, row.original.id));
                 if (result.error) throw new Error(result.error);
                 toast.success("Location deleted");
                 router.refresh();
@@ -141,7 +149,7 @@ export function InventoryLocationTable({
         ),
       },
     ],
-    [businessId, currency, ask, router],
+    [businessId, currency, ask, router, costs],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
@@ -184,7 +192,7 @@ export function InventoryLocationTable({
               { header: "Code", accessorKey: "code" },
               { header: "Name", accessorKey: "name" },
               { header: "Total Quantity", accessorFn: (r: InventoryLocationRow) => formatQuantityMicros(Number(r.quantity_micros)) },
-              { header: "Valuation", accessorFn: (r: InventoryLocationRow) => minorToDecimalString(Number(r.value_minor || 0), currency) },
+              ...(costs ? [{ header: "Valuation", accessorFn: (r: InventoryLocationRow) => minorToDecimalString(Number(r.value_minor || 0), currency) }] : []),
               { header: "Status", accessorFn: (r: InventoryLocationRow) => (r.is_active ? "Active" : "Inactive") },
             ]}
           />
@@ -209,10 +217,9 @@ export function InventoryLocationTable({
         />
         {rows.length > 0 && (
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={locations.length}
+            count={rows.length}
             itemLabel="locations"
-            metrics={[{ label: "Total value", value: formatMoney(totalValue, currency), tone: "primary" }]}
+            metrics={costs ? [{ label: "Total value", value: formatMoney(totalValue, currency), tone: "primary" }] : []}
           />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />

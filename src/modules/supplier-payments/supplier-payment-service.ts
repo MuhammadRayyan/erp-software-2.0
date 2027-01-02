@@ -1,3 +1,7 @@
+import type { VoidOptions } from "@/modules/settlement/settlement-service";
+import { purchaseDocumentNameSql } from "@/modules/documents/engine/purchase-document-name";
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
+import { countEdits } from "@/modules/history/history-service";
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
 import { allocationEngine } from "@/modules/settlement/settlement-engine";
@@ -5,16 +9,13 @@ import {
   applySettlementDocumentCredit,
   createSettlementDocument,
   deleteDraftSettlementDocument,
-  postPendingSettlementDocument,
-  revertSettlementDocumentToDraft,
-  submitOrPostDraftSettlementDocument,
+  postDraftSettlementDocument,
   updateSettlementDocument,
   voidSettlementDocument,
   type SettlementCreditDefinition,
   type SettlementDocumentDefinition,
 } from "@/modules/settlement/settlement-document-service";
 import { getBusinessDb } from "@/core/db/business";
-import { listAmendmentHistory } from "@/modules/accounting/services/posting-amendment-service";
 import { postSupplierPayment } from "@/modules/accounting/services/supplier-payment-posting-service";
 import { supplierPaymentInputSchema, type SupplierPaymentInput, type ApplySupplierPaymentCreditInput } from "./supplier-payment-input";
 
@@ -54,7 +55,7 @@ export const supplierPaymentConfig: SettlementConfig = {
   postSettlement: (sqlite, { number, partyId, ...rest }) => postSupplierPayment(sqlite, { ...rest, paymentNumber: number, supplierId: partyId }),
 };
 
-/** Supplier payments on the shared settlement commands: purchases permissions, payment approvals and activity wording. */
+/** Supplier payments on the shared settlement commands: purchases permissions and activity wording. */
 const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput> & SettlementCreditDefinition<ApplySupplierPaymentCreditInput> = {
   engine: allocationEngine(supplierPaymentConfig),
   settlement: supplierPaymentConfig,
@@ -88,29 +89,16 @@ export function updateSupplierPayment(businessId: string, userId: string, paymen
   return updateSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId, input);
 }
 
-export function postPendingSupplierPayment(businessId: string, userId: string, paymentId: string) {
-  postPendingSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId);
-}
-
-export function revertSupplierPaymentToDraft(businessId: string, userId: string, paymentId: string) {
-  revertSettlementDocumentToDraft(businessId, userId, supplierPaymentDocument, paymentId);
-}
-
-export function submitOrPostDraftSupplierPayment(
-  businessId: string,
-  userId: string,
-  paymentId: string,
-  intent: "post" | "submit_approval" = "post",
-) {
-  return submitOrPostDraftSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId, intent);
+export function postDraftSupplierPayment(businessId: string, userId: string, paymentId: string) {
+  return postDraftSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId);
 }
 
 export function deleteDraftSupplierPayment(businessId: string, userId: string, paymentId: string) {
   deleteDraftSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId);
 }
 
-export function voidSupplierPayment(businessId: string, userId: string, paymentId: string) {
-  voidSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId);
+export function voidSupplierPayment(businessId: string, userId: string, paymentId: string, options: VoidOptions = {}) {
+  voidSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId, options);
 }
 
 export function applySupplierPaymentCredit(
@@ -138,9 +126,13 @@ type SupplierPaymentDetailRecord = {
   base_amount_minor: number;
   released_carrying_amount_minor: number;
   realized_fx_amount_minor: number;
+  closed_minor: number;
+  base_closed_minor: number;
+  closed_as: "write_off" | null;
+  closed_document_id: string | null;
   reference: string | null;
   description: string | null;
-  document_status: "draft" | "pending_approval" | "posted" | "void";
+  document_status: "draft" | "posted" | "void";
   created_by: string;
   created_at: string;
   posted_at: string | null;
@@ -209,7 +201,7 @@ export function getSupplierPayment(
     unallocated_amount_minor: unallocatedAmountMinor,
   };
 
-  return { payment: detailRecord, allocations, journals, amendmentJournals: listAmendmentHistory(sqlite, "supplier_payment", paymentId) };
+  return { payment: detailRecord, allocations, journals, edits: countEdits(sqlite, "supplier_payment", paymentId) };
 }
 
 export type SupplierUnallocatedPrepayment = {
@@ -274,11 +266,11 @@ export function listSupplierPayments(
     SELECT sp.id, sp.payment_number, sp.date, sp.amount_minor, sp.currency_code,
       cur.minor_unit AS currency_minor_unit, sp.reference,
       COALESCE((
-        SELECT group_concat(pi.internal_number, ', ')
+        SELECT group_concat(${purchaseDocumentNameSql("pi")}, ', ')
         FROM supplier_payment_allocations spa
         INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
         WHERE spa.payment_id = sp.id
-      ), 'Unallocated') AS internal_number,
+      ), '${DOCUMENT_WORDS.unused}') AS internal_number,
       (
         SELECT spa.purchase_invoice_id
         FROM supplier_payment_allocations spa

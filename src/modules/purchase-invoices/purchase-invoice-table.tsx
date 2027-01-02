@@ -1,7 +1,9 @@
 "use client";
 
+import { isDraftNumber } from "@/lib/document-name";
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
+import { VOID } from "@/lib/undo-words";
 import { useMemo, type ReactNode } from "react";
-import { BookOpenText } from "lucide-react";
 import { countLabel } from "@/core/format";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { InvoiceListTable, type InvoiceListRow, type InvoiceListTableConfig } from "@/components/documents/invoice-list-table";
@@ -24,6 +26,8 @@ type Row = {
   currency_minor_unit: number;
   document_status: PurchaseInvoiceStatus;
   paymentStatus: PurchasePaymentStatus | null;
+  cancelledWithNote?: boolean;
+  hasCopy?: boolean;
   purchase_order_id?: string | null;
   order_number?: string | null;
   projectIds: string[];
@@ -41,32 +45,31 @@ const CONFIG: InvoiceListTableConfig = {
   zipFilePrefix: "purchase-invoices-batch",
   noun: { one: "purchase invoice", many: "purchase invoices", title: "Invoice" },
   listName: "purchase invoices",
-  minWidth: "min-w-table-md",
+  minWidth: "min-w-table-xl",
   noResultsMessage: "No purchase invoices match",
   columns: {
     number: { id: "internal_number", header: "Invoice" },
-    party: { id: "supplier_name", header: "Supplier", wrap: true },
-    reference: { id: "supplierInvoice", header: "Supplier invoice no.", label: "Supplier invoice no.", csvHeader: "Supplier Invoice No." },
+    party: { id: "supplier_name", header: "Supplier" },
+    reference: { id: "ourNumber", header: "Our no.", label: "Our no.", csvHeader: "Our No.", hidden: true },
     order: { id: "orderNumber", header: "Order", label: "Order", csvHeader: "Purchase Order", basePath: "/purchases/orders" },
     date: { id: "date", header: "Date", label: "Date" },
     due: { id: "due", header: "Due", label: "Due" },
     total: { id: "total", header: "Total", label: "Total" },
     balance: { id: "balance", header: "Balance", label: "Balance" },
-    payment: { id: "payment", header: "Payment", label: "Payment" },
-    document: { id: "document", header: "Document", label: "Document" },
+    payment: { id: "payment", header: "Status", label: "Status" },
+    document: { id: "document", header: "Document status", label: "Document status" },
   },
   renderPaymentStatus: (status) => <StatusBadge status={status} />,
   renderDocumentStatus: (status) => <StatusBadge status={status} />,
   statusFilterLabel: (token) => (token === "payment:open" ? "Open (all unsettled)" : statusLabel(token.split(":")[1] ?? "")),
-  payment: { kind: "payment", label: "Record payment" },
-  rowLinks: [{ label: "Debit note", icon: BookOpenText, href: (row) => `/purchases/debit-notes/new?invoiceId=${row.id}` }],
-  totals: { totalLabel: "Total billed", balanceLabel: "Balance payable", overdueValue: (count) => `${count} overdue` },
+  payment: { kind: "payment" },
+  totals: { totalLabel: "Total billed", balanceLabel: "Balance payable", overdueValue: (count) => String(count) },
   postedToast: (count) => `Posted ${countLabel(count, "purchase invoice")}`,
   voidDialog: {
-    title: "Void selected purchase invoices",
+    title: "Cancel selected purchase invoices",
     description:
-      "Posted purchase invoices are kept and their amounts are reversed. Drafts are not affected; delete them separately. For those that were paid, use Cancel or correct on the purchase invoice.",
-    confirmLabel: "Void purchase invoices",
+      `They stay in the list and no longer count. Drafts are not affected; delete them separately. Cancel those that were paid one by one.`,
+    confirmLabel: `${VOID} purchase invoices`,
     itemLabel: "purchase invoices",
   },
   deleteDialog: {
@@ -99,9 +102,10 @@ export function PurchaseInvoiceTable({
     (): InvoiceListRow[] =>
       invoices.map((bill) => ({
         id: bill.id,
-        number: bill.internal_number,
+        number: purchaseDocumentName({ supplierInvoiceNumber: bill.supplier_invoice_number, internalNumber: bill.internal_number }),
+        partyId: bill.supplier_id,
         partyName: bill.supplier_name,
-        reference: bill.supplier_invoice_number,
+        reference: isDraftNumber(bill.internal_number) ? "" : bill.internal_number,
         date: bill.invoice_date,
         dueDate: bill.due_date,
         totalMinor: bill.total_minor,
@@ -110,6 +114,7 @@ export function PurchaseInvoiceTable({
         currencyMinorUnit: bill.currency_minor_unit,
         documentStatus: bill.document_status,
         paymentStatus: bill.paymentStatus,
+        cancelledWithNote: bill.cancelledWithNote,
         orderId: bill.purchase_order_id,
         orderNumber: bill.order_number,
       })),

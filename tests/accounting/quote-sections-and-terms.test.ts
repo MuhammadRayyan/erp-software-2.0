@@ -130,9 +130,20 @@ test("terms sections in Settings: seeded list, defaults ticked on new quotes, or
   const names = termsSettings.listTermsSectionSettings(businessId, userId).map((section) => section.name);
   assert.equal(names.indexOf("Disclaimer 2"), names.length - 2);
 
-  const defaults = defaultTermsSections(termsSettings.getTermsSectionOptions(businessId, userId));
+  const options = () => termsSettings.getTermsSectionOptions(businessId, userId);
+  const defaults = defaultTermsSections(options());
   assert.deepEqual(defaults.map((section) => section.title), ["Disclaimer 2"]);
   assert.equal(richText.richDocToPlainText(defaults[0].body), "• Prices exclude civil work");
+  // Ticked for quotes and orders alone, while there was a tick for each: it is on, with its text, and saving it keeps the one tick.
+  const kept = () => sqlite.prepare("SELECT default_on FROM document_terms_sections WHERE id = ?").pluck().get(id);
+  assert.equal(kept(), 1);
+  sqlite.prepare("UPDATE document_terms_sections SET default_on = 6 WHERE id = ?").run(id);
+  const [before] = defaultTermsSections(options());
+  assert.deepEqual([before.title, richText.richDocToPlainText(before.body)], ["Disclaimer 2", "• Prices exclude civil work"]);
+  termsSettings.updateTermsSectionSetting(businessId, userId, id, { name: "Disclaimer 2", defaultBody: bullets("Prices exclude civil work"), defaultOn: true });
+  assert.equal(kept(), 1);
+  termsSettings.updateTermsSectionSetting(businessId, userId, id, { name: "Disclaimer 2", defaultBody: bullets("Prices exclude civil work"), defaultOn: false });
+  assert.equal(defaultTermsSections(options()).length, 0);
 
   termsSettings.setTermsSectionSettingActive(businessId, userId, id, false);
   assert.equal(termsSettings.getTermsSectionOptions(businessId, userId).some((option) => option.id === id), false, "inactive sections are not offered");

@@ -26,7 +26,6 @@ const { saveGoodsReceipt, goodsReceiptLinesFromSource } = await import("../../sr
 const { getDefaultInventoryLocation } = await import("../../src/modules/inventory/inventory-location-service");
 const { saveInventoryItem } = await import("../../src/modules/inventory/inventory-item-service");
 const { getItemsToReceiveReport } = await import("../../src/modules/inventory/inventory-report-service").catch(() => ({ getItemsToReceiveReport: undefined }));
-const { migratePurchaseOrderBilling } = await import("../../src/core/db/business-migrations");
 const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { getBusinessTodayIso } = await import("../../src/core/format");
 
@@ -132,7 +131,7 @@ test("closing by hand, voiding and deleting: the status follows the bills", () =
   editOrder(orderId, [{ description: "Cement", quantity: "12", unitPrice: "100" }]);
   assert.equal(order(orderId).order.status, "issued", "editing a hand-closed order reopens it");
   // Cancelling an order that has bills is refused.
-  assert.throws(() => orders.cancelPurchaseOrder(businessId, userId, orderId), /purchase invoice/);
+  assert.throws(() => orders.cancelPurchaseOrder(businessId, userId, orderId), /was billed on this order/);
 });
 
 test("debit notes: one for the bill's full amount takes it out of the order; a partial one is only debited", () => {
@@ -337,8 +336,8 @@ test("the purchase quote page lists its orders with what each is billed", () => 
 
 test("goods: a closed order still receives; editing it after a receipt keeps the receipt's lines; no quantity limits", () => {
   const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get() as string;
-  const itemId = id(saveInventoryItem(businessId, userId, { sku: "STEEL-12", name: "Steel bar 12mm", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
-  const otherItem = id(saveInventoryItem(businessId, userId, { sku: "STEEL-16", name: "Steel bar 16mm", unitId, salesPrice: "30.00", purchasePrice: "15.00", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
+  const itemId = id(saveInventoryItem(businessId, userId, { trackStock: true, sku: "STEEL-12", name: "Steel bar 12mm", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
+  const otherItem = id(saveInventoryItem(businessId, userId, { trackStock: true, sku: "STEEL-16", name: "Steel bar 16mm", unitId, salesPrice: "30.00", purchasePrice: "15.00", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
   const location = getDefaultInventoryLocation(businessId, userId)!;
   const orderId = newOrder([{ itemId, description: "Steel bar 12mm", quantity: "10", unitPrice: "10" }]);
   billFromOrder(orderId, "remaining");
@@ -358,7 +357,7 @@ test("goods: a closed order still receives; editing it after a receipt keeps the
   assert.deepEqual(order(orderId).lines.map((l) => l.receivedMicros), [80_000, 0]);
   // More than ordered is accepted (as in Manager) and shown as over-received.
   saveGoodsReceipt(businessId, userId, { supplierId, purchaseOrderId: orderId, date: today, locationId: location.id, lines: [{ ...line, quantity: "3" }] } as never, "post");
-  assert.deepEqual([order(orderId).lines[0].receivedMicros, order(orderId).lines[0].remainingMicros, order(orderId).fulfilment.surplusMicros], [100_000, 0, 10_000]);
+  assert.deepEqual([order(orderId).lines[0].receivedMicros, order(orderId).lines[0].remainingMicros, order(orderId).fulfilment.surplusMicros], [110_000, 0, 10_000]);
   // Removing an item that was received is allowed now: its receipts stay, counted as over-received.
   editOrder(orderId, [{ itemId: otherItem, description: "Steel bar 16mm", quantity: "5", unitPrice: "15" }]);
   const without = order(orderId);
@@ -383,33 +382,7 @@ test("PDFs carry the supplier's numbers and our order", () => {
   const poData = buildDocumentTemplateData(businessId, userId, "Test", "AED", "purchase-order", orderId).data;
   assert.deepEqual(poData.references, [{ label: "Your ref.", value: "SUPP-SO-55" }]);
   const billData = buildDocumentTemplateData(businessId, userId, "Test", "AED", "purchase-invoice", billId).data;
-  assert.deepEqual(billData.references?.map((r) => r.label), ["Supplier invoice no.", "PO no."]);
-});
-
-test("v76 data fix: our numbers leave purchase references; issued orders already billed in full close", () => {
-  const quoteId = id(quotes.savePurchaseQuote(businessId, userId, { supplierId, date: today, reference: "SUPQ-9", lines: [poLine({ description: "Old", quantity: "1", unitPrice: "500" })] } as never, "issue"));
-  const quoteNumber = quotes.getPurchaseQuote(businessId, userId, quoteId)!.quote.quoteNumber;
-  const orderId = newOrder([{ description: "Old", quantity: "1", unitPrice: "500" }], { purchaseQuoteId: quoteId });
-  const orderNumber = order(orderId).order.orderNumber;
-  const fullBill = plainBill({ purchaseOrderId: orderId }, "500");
-  const partOrder = newOrder([{ description: "Part", quantity: "1", unitPrice: "1000" }]);
-  plainBill({ purchaseOrderId: partOrder }, "400");
-  const closedByHand = newOrder([{ description: "Closed", quantity: "1", unitPrice: "100" }]);
-  orders.closePurchaseOrder(businessId, userId, closedByHand);
-  // How v75 left them: our quote number on the order, the PO number on the bill, never closed by billing.
-  sqlite.prepare("UPDATE purchase_orders SET status = 'issued', closed_by_invoicing = 0, reference = ? WHERE id = ?").run(quoteNumber, orderId);
-  sqlite.prepare("UPDATE purchase_orders SET status = 'issued', closed_by_invoicing = 0 WHERE id = ?").run(partOrder);
-  sqlite.prepare("UPDATE purchase_orders SET closed_by_invoicing = 0 WHERE id = ?").run(closedByHand);
-  sqlite.prepare("UPDATE purchase_invoices SET reference = ? WHERE id = ?").run(orderNumber, fullBill);
-
-  migratePurchaseOrderBilling(sqlite);
-  migratePurchaseOrderBilling(sqlite); // runs twice safely
-
-  assert.equal(order(orderId).order.reference, "SUPQ-9", "the supplier's quote number takes the place of ours");
-  assert.equal(bill(fullBill).invoice.reference, null);
-  assert.deepEqual([order(orderId).order.status, order(orderId).order.closedByInvoicing], ["closed", true]);
-  assert.equal(order(partOrder).order.status, "issued", "part billed: stays open");
-  assert.deepEqual([order(closedByHand).order.status, order(closedByHand).order.closedByInvoicing], ["closed", false]);
+  assert.deepEqual(billData.references?.map((r) => r.label), ["Our no.", "PO no."]);
 });
 
 test("a bill debited in full can't come back on a cancelled order (voiding or reducing the debit note)", () => {

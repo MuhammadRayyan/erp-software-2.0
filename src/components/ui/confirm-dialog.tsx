@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormError } from "@/components/form-error";
 import { cn } from "@/lib/cn";
+import { KEEP_IT } from "@/lib/undo-words";
 import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
 
 type ConfirmDialogTone = "danger" | "warning" | "primary";
@@ -20,16 +21,20 @@ export interface ConfirmDialogProps {
   onOpenChange: (open: boolean) => void;
   title: React.ReactNode;
   description?: React.ReactNode;
-  confirmLabel?: string;
+  /** Null: nothing can be confirmed, the window only says why. */
+  confirmLabel?: string | null;
   cancelLabel?: string;
   tone?: ConfirmDialogTone;
   pending?: boolean;
   error?: string;
+  /** For the way out beside the error (`FormError`). */
+  record?: string;
   contentClassName?: string;
   overlayClassName?: string;
   /** Fields the confirmation needs (e.g. a reason), shown under the description. */
   children?: React.ReactNode;
-  onConfirm: () => void | Promise<void>;
+  /** Left out when there is nothing to confirm: the window only says why, and closes. */
+  onConfirm?: () => void | Promise<void>;
 }
 
 const TONE_ICON_STYLES: Record<ConfirmDialogTone, string> = {
@@ -44,10 +49,11 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
+  cancelLabel,
   tone = "danger",
   pending = false,
   error,
+  record,
   contentClassName,
   overlayClassName,
   children,
@@ -59,10 +65,12 @@ export function ConfirmDialog({
       : tone === "warning"
         ? AlertTriangle
         : HelpCircle;
+  const confirms = Boolean(onConfirm) && confirmLabel !== null;
 
   return (
     <DialogRoot
       open={open}
+      unsaved={false}
       onOpenChange={(next) => {
         if (!pending) onOpenChange(next);
       }}
@@ -97,7 +105,7 @@ export function ConfirmDialog({
 
         {error ? (
           <div className="mt-4">
-            <FormError message={error} />
+            <FormError message={error} record={record} />
           </div>
         ) : null}
 
@@ -108,16 +116,18 @@ export function ConfirmDialog({
             disabled={pending}
             onClick={() => onOpenChange(false)}
           >
-            {cancelLabel}
+            {cancelLabel ?? (!confirms ? "Close" : confirmLabel?.startsWith("Cancel") ? KEEP_IT : "Cancel")}
           </Button>
-          <Button
-            type="button"
-            variant={tone === "danger" ? "danger" : "primary"}
-            loading={pending}
-            onClick={() => void onConfirm()}
-          >
-            {confirmLabel}
-          </Button>
+          {confirms && (
+            <Button
+              type="button"
+              variant={tone === "danger" ? "danger" : "primary"}
+              loading={pending}
+              onClick={() => void onConfirm?.()}
+            >
+              {confirmLabel}
+            </Button>
+          )}
         </div>
       </DialogContent>
     </DialogRoot>
@@ -130,7 +140,10 @@ export type ConfirmDialogRequest = {
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: ConfirmDialogTone;
-  onConfirm: () => void | Promise<void>;
+  /** The id of what it is about, where that isn't the record of the page. */
+  record?: string;
+  /** Left out when there is nothing to confirm: the window only says why, and closes. */
+  onConfirm?: () => void | Promise<void>;
 };
 
 export function useConfirmDialog() {
@@ -154,7 +167,7 @@ export function useConfirmDialog() {
   }, [pending]);
 
   const handleConfirm = React.useCallback(async () => {
-    if (!request || pendingRef.current) return;
+    if (!request?.onConfirm || pendingRef.current) return;
     pendingRef.current = true;
     setPending(true);
     setError("");
@@ -183,7 +196,8 @@ export function useConfirmDialog() {
       tone={request.tone}
       pending={pending}
       error={error}
-      onConfirm={handleConfirm}
+      record={request.record}
+      onConfirm={request.onConfirm && handleConfirm}
     />
   ) : null;
 

@@ -108,7 +108,7 @@ test("Customer & Supplier Statements, Accounting Parity & PDF Export", async (t)
     // 3. Post Credit Note for AED 500
     saveCreditNote(businessId, userId, {
       customerId,
-      sourceInvoiceId: invId,
+      einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invId,
       date: "2026-09-10",
       taxDate: "2026-09-10",
       reason: "Discount adjustment",

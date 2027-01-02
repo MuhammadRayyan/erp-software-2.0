@@ -3,7 +3,7 @@
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Trash2 } from "lucide-react";
 import { Controller, useFieldArray, useWatch } from "react-hook-form";
@@ -16,79 +16,89 @@ import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatMoney, getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { DocumentCurrencyFields, type DocumentCurrencyFieldsHandle, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
+import { saveAnswer } from "@/lib/action-result";
 import { saveBankTransactionAction } from "./actions";
 import { bankTransactionInputSchema, type BankTransactionInput } from "./bank-transaction-input";
 import { emirateLabels, emirates, isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { FormSelect } from "@/components/ui/select";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
-import { AskApprover } from "@/components/documents/ask-approver";
-import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
 import { MoneyKindSwitch, type MoneyKindChoice } from "@/components/documents/money-kind-switch";
-import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { Callout } from "@/components/ui/callout";
+import { CashShort } from "./cash-short";
+import { hasTaxedLine, OtherTaxDate } from "@/components/documents/other-tax-date";
 
-const DIRECTION_OPTIONS = [
-  { value: "money_out", label: "Money out" },
-  { value: "money_in", label: "Money in" },
-];
+/** What it was for is said on the lines only. A text the whole transaction had for itself (older ones) stays as it is, unseen. */
+function describedByLine(initial: BankTransactionInput): BankTransactionInput {
+  const lines = initial.lines.map((line) => ({ ...line, description: line.description || initial.description }));
+  return { ...initial, lines, description: lines.some((line) => line.description === initial.description) ? "" : initial.description };
+}
+
 const SUPPLY_EMIRATE_OPTIONS = [
   { value: "", label: "Use business default" },
   ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] })),
 ];
 
-export function BankTransactionForm({ businessId, transactionId, bankAccounts, counterAccounts, taxCodes, projects, approvalLimits, initial, currency: baseCurrency, other }: {
+/** What the lines come to; one that isn't an amount yet counts as nothing. */
+const sumOf = (lines: readonly ({ amount?: string } | undefined)[], minorUnit: number) => lines.reduce((sum, line) => {
+  try {
+    return sum + parseCurrencyAmountToMinor(line?.amount ?? "0", minorUnit);
+  } catch {
+    return sum;
+  }
+}, 0);
+
+export function BankTransactionForm({ businessId, transactionId, bankAccounts, cash, rates, counterAccounts, taxCodes, projects, initial, currency: baseCurrency, choice, cancelHref, posted = false, editLock }: {
   businessId: string; transactionId?: string;
+  /** `transactionId` is posted: saving posts it again under its number. */
+  posted?: boolean;
+  /** What of it can't be changed any more (`bankTransactionEditLock`); a refusal says it itself. */
+  editLock?: string | null;
   /** Base currency; amounts are entered in the selected bank account's currency. */
   currency: string;
-  bankAccounts: { id: string; name: string; is_cash_account: number; currency_code?: string }[];
-  counterAccounts: { id: string; name: string; type: string; subtype: string }[];
+  bankAccounts: { id: string; name: string; /** Null in the business's own currency. */ currencyCode: string | null }[];
+  /** What is in each cash box (`cashInHand`). */
+  cash: Record<string, number>;
+  rates: DocumentRateOption[];
+  counterAccounts: { id: string; name: string; type: string }[];
   taxCodes: { id: string; name: string; rateBasisPoints: number; direction: string; vatCategory: string | null }[];
   projects: { id: string; name: string }[];
   /** From which amount in the base currency the person needs someone else to post it (0: always; null: never). */
-  approvalLimits: Record<BankTransactionInput["type"], number | null>;
   initial: BankTransactionInput;
-  /** Opened as the "Other" of a new receipt or payment: money in or out is settled, and a name is asked for. */
-  other?: { choice?: MoneyKindChoice; cancelHref: string };
+  /** The row of kinds above a new one. */
+  choice?: MoneyKindChoice;
+  cancelHref: string;
 }) {
   const [serverError, setServerError] = useState("");
   const [intent, setIntent] = useState<"draft" | "post">("post");
-  const form = useSaveForm<BankTransactionInput>({ resolver: zodResolver(bankTransactionInputSchema), defaultValues: initial });
-  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  // New transactions keep a recoverable draft per bank account; one matched to a statement line starts fresh.
-  const keepsDraft = !transactionId && !initial.statementLineId;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful, { draftKept: keepsDraft });
-  const draftRecovery = useFormDraftRecovery({
-    storageKey: `erp-draft:${businessId}:bank-transaction:${other ? initial.type : initial.bankAccountId}:new`,
-    enabled: keepsDraft,
-    watch: form.watch,
-    reset: form.reset,
-    isDirty,
-    isSubmitSuccessful,
-  });
+  const form = useSaveForm<BankTransactionInput>({ resolver: zodResolver(bankTransactionInputSchema), defaultValues: describedByLine(initial) });
+  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove } = useFieldArray({ control, name: "lines" });
   const type = useWatch({ control, name: "type" });
   const watchedLines = useWatch({ control, name: "lines" });
   const selectedBankAccountId = useWatch({ control, name: "bankAccountId" });
-  const currency = bankAccounts.find((account) => account.id === selectedBankAccountId)?.currency_code ?? baseCurrency;
+  const currency = bankAccounts.find((account) => account.id === selectedBankAccountId)?.currencyCode ?? baseCurrency;
+  const [date, taxDate, exchangeRateToBase, exchangeRateDate, exchangeRateSource] = useWatch({ control, name: ["date", "taxDate", "exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] });
   const minorUnit = getCurrencyMinorUnit(currency);
-  const totalMinor = watchedLines.reduce((sum, line) => {
-    try {
-      return sum + parseCurrencyAmountToMinor(line?.amount ?? "0", minorUnit);
-    } catch {
-      return sum;
-    }
-  }, 0);
-  const limit = initial.statementLineId ? null : approvalLimits[type];
-  // The base value of a foreign amount is worked out by the server, which then refuses to post it.
-  const needsApproval = reachesApprovalLimit(limit, currency === baseCurrency ? totalMinor : null);
-  async function save(values: BankTransactionInput) {
+  const totalMinor = sumOf(watchedLines, minorUnit);
+  // Made from a bank line, it has to be what the line is; once posted, a change frees the line.
+  const fromLine = Boolean(initial.statementLineId) && !posted;
+  // The date the VAT is reported on only matters with a tax on a line, the emirate only with the standard rate.
+  const taxed = hasTaxedLine(watchedLines, taxCodes);
+  // The supplier's TRN on the receipt proves the VAT that is claimed.
+  const asksTrn = type === "money_out" && taxed;
+  const asksEmirate = type === "money_in" && watchedLines.some((line) => taxCodes.find((tax) => tax.id === line?.taxCodeId)?.vatCategory === "standard");
+  // A posted one keeps its rate; another account's currency, or VAT put on it, brings its own (`saveBankTransaction`).
+  const openedCurrency = bankAccounts.find((account) => account.id === initial.bankAccountId)?.currencyCode ?? baseCurrency;
+  const keepsRate = posted && currency === openedCurrency && taxed === hasTaxedLine(initial.lines, taxCodes);
+  const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
+  async function save(entered: BankTransactionInput) {
+    const values = taxed ? entered : { ...entered, taxDate: "", contactTrn: "" };
     setServerError("");
-    draftRecovery.clearDraft();
-    const result = await saveBankTransactionAction(businessId, transactionId ?? null, intent, values);
-    if (result.error || result.fieldErrors) draftRecovery.preserveDraft(values);
+    if (await currencyFields.current?.confirmRate() === false) return;
+    const result = await saveAnswer(saveBankTransactionAction(businessId, transactionId ?? null, intent, values));
     if (result.fieldErrors) {
       const { lines: _lines, ...headerErrors } = result.fieldErrors;
       void _lines;
@@ -96,24 +106,27 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
     }
     if (result.error) setServerError(result.error);
   }
-  const accountOptions = counterAccounts.filter((account) => !["bank", "cash", "accounts_receivable", "accounts_payable"].includes(account.subtype));
+  // What the money was most likely for comes first: costs for money out, income for money in.
+  const likely = type === "money_in" ? "income" : "expense";
+  const accountOptions = counterAccounts
+    .toSorted((a, b) => Number(b.type === likely) - Number(a.type === likely));
   const defaultTax = taxCodes.find((tax) => tax.vatCategory === "out_of_scope")?.id ?? taxCodes[0]?.id ?? "";
   const availableTaxCodes = taxCodes.filter((tax) => [type === "money_in" ? "sales" : "purchases", "both"].includes(tax.direction) && !isSelfAssessedVatCategory(tax.vatCategory));
-  const nameInput = <><Input id="contactName" aria-label="Name" {...register("contactName")} {...fieldErrorProps("contactName", errors.contactName)} /><FieldError name="contactName" message={errors.contactName?.message} /></>;
-  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
-    {initial.statementLineId && <Callout tone="info">This transaction matches a bank statement line, so its {other ? "" : "type and "}total can’t change.</Callout>}
-    <DraftRecoveryBanner hasDraft={draftRecovery.hasDraft} savedAt={draftRecovery.savedAt} onRestore={draftRecovery.restoreDraft} onDiscard={draftRecovery.discardDraft} />
-    {serverError && <FormError message={serverError} />}
-    {other?.choice && (
+  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-5" noValidate>
+    {fromLine && <Callout tone="info">This transaction matches a bank statement line, so its total can’t change.</Callout>}
+    <UnfinishedBanner unfinished={form.unfinished} />
+    {serverError ? <FormError message={serverError} /> : editLock && <Callout>{editLock}</Callout>}
+    {choice && (
       <MoneyKindSwitch
-        choice={other.choice}
-        typed={() => ({ ...form.getValues(), reference: form.getValues("reference") ?? "", amount: totalMinor > 0 ? minorToDecimalString(totalMinor, currency) : "", currency })}
-        onSwitch={draftRecovery.clearDraft}
+        choice={choice}
+        typed={() => ({ ...form.getValues(), description: form.getValues("lines.0.description") || form.getValues("description"), reference: form.getValues("reference") ?? "", amount: totalMinor > 0 ? minorToDecimalString(totalMinor, currency) : "", currency, rate: form.getValues("exchangeRateSource") === "Typed" ? form.getValues("exchangeRateToBase") : "" })}
+        onSwitch={form.unfinished.forget}
       />
     )}
     <input type="hidden" {...register("statementLineId")} />
-    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">{other ? (type === "money_in" ? "Receipt details" : "Payment details") : "Transaction details"}</h2><div className="mt-5 grid gap-5 md:grid-cols-3">
-      {other && <div className="space-y-1.5"><Label htmlFor="contactName">Name</Label>{nameInput}</div>}
+    <section className="form-section"><h2 className="text-base font-semibold">{type === "money_in" ? "Receipt details" : "Payment details"}</h2><div className="mt-5 grid gap-5 md:grid-cols-3">
+      <div className="space-y-1.5"><Label htmlFor="contactName">Name</Label><Input id="contactName" {...register("contactName")} {...fieldErrorProps("contactName", errors.contactName)} /><FieldError name="contactName" message={errors.contactName?.message} /></div>
+      {asksTrn && <div className="space-y-1.5"><Label htmlFor="contactTrn">TRN</Label><Input id="contactTrn" inputMode="numeric" {...register("contactTrn")} {...fieldErrorProps("contactTrn", errors.contactTrn)} /><FieldError name="contactTrn" message={errors.contactTrn?.message} /></div>}
       <div className="space-y-1.5">
         <Label htmlFor="bankAccountId" required>{type === "money_in" ? "Paid into" : "Paid from"}</Label>
         <Controller
@@ -122,9 +135,15 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
           render={({ field }) => (
             <Combobox ref={field.ref}
               id="bankAccountId"
-              options={bankAccounts.map((account) => ({ value: account.id, label: account.currency_code && account.currency_code !== baseCurrency ? `${account.name} · ${account.currency_code}` : account.name }))}
+              options={bankAccounts.map((account) => ({ value: account.id, label: account.currencyCode ? `${account.name} · ${account.currencyCode}` : account.name }))}
               value={field.value ?? ""}
-              onValueChange={field.onChange}
+              onValueChange={(next) => {
+                field.onChange(next);
+                const nextCurrency = bankAccounts.find((account) => account.id === next)?.currencyCode ?? baseCurrency;
+                if (nextCurrency === currency) return;
+                const own = posted && nextCurrency === openedCurrency;
+                for (const name of ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] as const) setValue(name, own ? initial[name] ?? "" : "", { shouldDirty: true });
+              }}
               placeholder="Choose account…"
               searchPlaceholder="Search accounts…"
               emptyText="No accounts found."
@@ -133,18 +152,35 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
           )}
         />
         <FieldError name="bankAccountId" message={errors.bankAccountId?.message} />
+        {type === "money_out" && <CashShort cash={cash} accountId={selectedBankAccountId} name={bankAccounts.find((account) => account.id === selectedBankAccountId)?.name} amountMinor={totalMinor} ownMinor={posted && initial.type === "money_out" && selectedBankAccountId === initial.bankAccountId ? sumOf(initial.lines, minorUnit) : 0} currency={currency} />}
       </div>
-      {!other && <div className="space-y-1.5"><Label htmlFor="type" required>Type</Label><FormSelect control={control} name="type" id="type" ariaLabel="Type" options={DIRECTION_OPTIONS} /></div>}
       <div className="space-y-1.5"><Label htmlFor="date" required>Date</Label><Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} /><FieldError name="date" message={errors.date?.message} /></div>
-      <div className="space-y-1.5"><Label htmlFor="taxDate">Tax date</Label><Input id="taxDate" type="date" {...register("taxDate")} {...fieldErrorProps("taxDate", errors.taxDate)} /><FieldError name="taxDate" message={errors.taxDate?.message} /></div>
-      {type === "money_in" && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
-      {!other && <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["contactName"]} label="Name" contentClassName={FIELD_WIDTH.md}>{nameInput}</FormRevealField>}
+      {currency !== baseCurrency && (
+        <DocumentCurrencyFields
+          ref={currencyFields}
+          saved={Boolean(transactionId)}
+          disabled={keepsRate}
+          followsDate={posted}
+          rateOnly
+          baseCurrencyCode={baseCurrency}
+          currencies={[]}
+          rates={rates}
+          currencyCode={currency}
+          exchangeRateToBase={exchangeRateToBase ?? ""}
+          exchangeRateDate={exchangeRateDate ?? ""}
+          exchangeRateSource={exchangeRateSource ?? ""}
+          relevantDate={(taxed && taxDate) || date}
+          bankRate={!taxed}
+          onChange={(field, value, byHand) => { if (field !== "currencyCode") setValue(field, value as never, { shouldDirty: byHand }); }}
+        />
+      )}
+      {asksEmirate && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
       <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}><Input id="reference" aria-label="Reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} /><FieldError name="reference" message={errors.reference?.message} /></FormRevealField>
-      <div className="space-y-1.5 md:col-span-2"><Label htmlFor="description" required>Description</Label><Input id="description" {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} /></div>
+      <OtherTaxDate control={control as never} register={register as never} setValue={setValue as never} taxCodes={taxCodes} error={errors.taxDate} />
     </div></section>
-    <section><div className="flex items-start justify-between gap-4"><h2 className="text-base font-semibold">{type === "money_in" ? "Income lines" : "Expense lines"}</h2><Button press type="button" variant="secondary" size="sm" onClick={() => append({ accountId: "", taxCodeId: defaultTax, projectId: "", description: "", amount: minorToDecimalString(0, currency) })}><Plus className="size-4" /> Add line</Button></div>
+    <section className="form-section"><div className="flex items-start justify-between gap-4"><h2 className="text-base font-semibold">{type === "money_in" ? "Income lines" : "Expense lines"}</h2><Button press type="button" variant="secondary" size="sm" onClick={() => append({ accountId: "", taxCodeId: defaultTax, projectId: "", description: "", amount: minorToDecimalString(0, currency) })}><Plus className="size-4" /> Add line</Button></div>
       <div className="mt-4 space-y-3">{fields.map((field, index) => <div key={field.id} className="grid gap-3 rounded-md border border-border bg-surface px-3 py-3 md:grid-cols-[1.3fr_1.3fr_0.9fr_0.9fr_auto]">
-        <div className="space-y-1"><Label className="text-xs">Description</Label><Input aria-label={`Line ${index + 1} description`} {...register(`lines.${index}.description`)} aria-invalid={!!errors.lines?.[index]?.description} />{errors.lines?.[index]?.description && <p className="field-error">{errors.lines[index].description?.message}</p>}</div>
+        <div className="space-y-1"><Label className="text-xs" required={index === 0}>Description</Label><Input aria-label={`Line ${index + 1} description`} {...register(`lines.${index}.description`)} aria-invalid={!!errors.lines?.[index]?.description} />{errors.lines?.[index]?.description && <p className="field-error">{errors.lines[index].description?.message}</p>}</div>
         <div className="space-y-1">
           <Label className="text-xs" required>Account</Label>
           <Controller
@@ -209,12 +245,15 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
         <div className="flex items-end gap-1 self-start"><div className="space-y-1"><Label className="text-xs" required>Amount incl. tax</Label><Input className="w-32 text-right tabular" inputMode="decimal" {...register(`lines.${index}.amount`)} aria-invalid={!!errors.lines?.[index]?.amount} />{errors.lines?.[index]?.amount && <p className="field-error">{errors.lines[index].amount?.message}</p>}</div><Button type="button" variant="ghost" size="icon" aria-label={`Remove line ${index + 1}`} disabled={fields.length === 1} onClick={() => remove(index)}><Trash2 className="size-4" /></Button></div>
       </div>)}</div>
       {errors.lines?.root?.message && <p className="field-error">{errors.lines.root.message}</p>}
-      <div className="mt-4 flex justify-end"><div className="min-w-64 border-t border-border pt-3 text-sm"><div className="flex justify-between gap-6"><span className="text-muted-foreground">Total{currency !== baseCurrency ? ` (${currency}, converted to ${baseCurrency} at the saved rate)` : ""}</span><span className="money font-semibold">{formatMoney(totalMinor, currency)}</span></div></div></div>
+      <div className="mt-4 flex justify-end"><div className="min-w-64 border-t border-border pt-3 text-sm"><div className="flex justify-between gap-6"><span className="text-muted-foreground">Total</span><span className="money font-semibold">{formatMoney(totalMinor, currency)}</span></div></div></div>
     </section>
-    <DocumentFormFooter cancelHref={other ? other.cancelHref : transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}><div className="flex flex-wrap items-center justify-end gap-2">
-      {needsApproval && <AskApprover />}
-      <Button press permission={"save"} permissionModule="banking" type="submit" variant={needsApproval ? "primary" : "secondary"} disabled={isSubmitting || !!initial.statementLineId} onClick={() => setIntent("draft")}>Save draft</Button>
-      {!needsApproval && <Button permission={["save", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>{type === "money_in" ? "Post receipt" : "Post payment"}</Button>}
+    <DocumentFormFooter cancelHref={cancelHref}><div className="flex flex-wrap items-center justify-end gap-2">
+      {posted ? (
+        <Button permission={["edit", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>Save changes</Button>
+      ) : <>
+        <Button press permission={"save"} permissionModule="banking" type="submit" variant="secondary" disabled={isSubmitting || fromLine} onClick={() => setIntent("draft")}>Save draft</Button>
+        <Button permission={["save", "post"]} permissionModule="banking" type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>{type === "money_in" ? "Post receipt" : "Post payment"}</Button>
+      </>}
     </div></DocumentFormFooter>
   </form>;
 }

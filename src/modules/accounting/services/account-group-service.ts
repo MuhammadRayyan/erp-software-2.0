@@ -1,3 +1,4 @@
+import { nameKey } from "@/lib/same-name";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { cache } from "react";
@@ -75,10 +76,28 @@ export function nextSortOrderInGroup(sqlite: Sqlite, groupId: string | null) {
   return (sqlite.prepare("SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM accounts WHERE group_id = ?").get(groupId) as { next: number }).next;
 }
 
+/** Another account of the chart with this name, an active one first. */
+export function accountNamed(sqlite: Sqlite, name: string, exceptId = "") {
+  const key = nameKey(name);
+  return (sqlite.prepare("SELECT id, name, type, subtype, is_active AS isActive FROM accounts WHERE id <> ? ORDER BY is_active DESC").all(exceptId) as { id: string; name: string; type: string; subtype: string; isActive: number }[])
+    .find((account) => nameKey(account.name) === key);
+}
+
+/** The name, or with a number behind it when another account has it: for accounts the app makes or renames by itself. */
+export function freeAccountName(sqlite: Sqlite, name: string, exceptId = "") {
+  let free = name;
+  for (let number = 2; accountNamed(sqlite, free, exceptId); number += 1) free = `${name} (${number})`;
+  return free;
+}
+
+/** Whether `accountName` is what `freeAccountName` made of `name`: the name itself, or with a number behind it. */
+export const isNameGivenFor = (accountName: string, name: string) =>
+  accountName === name || (accountName.startsWith(`${name} (`) && /^\(\d+\)$/.test(accountName.slice(name.length + 1)));
+
 /**
  * Inserts an account row, last in its group (`groupId`, or the group for its
  * subtype). The one place accounts are inserted, so every account is grouped.
- * With `orIgnore`, an existing id is left alone. Returns whether a row was added.
+ * With `orIgnore`, an existing id is left alone. A name that is taken gets a number. Returns whether a row was added.
  */
 export function insertAccountRow(
   sqlite: Sqlite,
@@ -100,7 +119,7 @@ export function insertAccountRow(
   sqlite.prepare(`
     INSERT INTO accounts (id, name, type, subtype, is_system, is_active, group_id, sort_order, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(account.id, account.name, account.type, account.subtype, account.isSystem ? 1 : 0, account.isActive === false ? 0 : 1,
+  `).run(account.id, freeAccountName(sqlite, account.name), account.type, account.subtype, account.isSystem ? 1 : 0, account.isActive === false ? 0 : 1,
     groupId, nextSortOrderInGroup(sqlite, groupId), now, now);
   return true;
 }
@@ -124,9 +143,9 @@ function logGroupActivity(
 }
 
 function assertUniqueName(sqlite: Sqlite, section: AccountSection, name: string, exceptId: string | null) {
-  const clash = sqlite.prepare("SELECT 1 FROM account_groups WHERE section = ? AND name = ? COLLATE NOCASE AND id <> ?")
-    .get(section, name, exceptId ?? "");
-  if (clash) throw new Error(`${accountSectionLabels[section]} already has a group called "${name}".`);
+  const clash = (sqlite.prepare("SELECT name FROM account_groups WHERE section = ? AND id <> ?").pluck().all(section, exceptId ?? "") as string[])
+    .find((other) => nameKey(other) === nameKey(name));
+  if (clash) throw new Error(`${accountSectionLabels[section]} already has a group called "${clash}".`);
 }
 
 /** A new group, last in its section. */
@@ -158,7 +177,7 @@ export function renameAccountGroup(businessId: string, userId: string, groupId: 
     const group = readAccountGroup(sqlite, groupId);
     if (!group) throw new Error("Group not found.");
     if (group.name === name) return group.name;
-    assertUniqueName(sqlite, group.section, name, groupId);
+    if (nameKey(group.name) !== nameKey(name)) assertUniqueName(sqlite, group.section, name, groupId);
     sqlite.prepare("UPDATE account_groups SET name = ?, updated_at = ? WHERE id = ?").run(name, new Date().toISOString(), groupId);
     return group.name;
   }).immediate();

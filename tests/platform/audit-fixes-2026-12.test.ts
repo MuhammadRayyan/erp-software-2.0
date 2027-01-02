@@ -545,7 +545,7 @@ test("7. emailing a document needs the export right, like downloading it", () =>
   assert.match(route, /requireApiAuth\(request, \{ businessId, module: requiredModule, action: "export"(, write: true)? \}\)/);
   const actions = readFileSync("src/modules/email/actions.ts", "utf8");
   assert.match(actions, /requireActionAuth\(\{ businessId, module: requiredModule, action: "export" \}\)/, "the compose window's action");
-  assert.match(actions, /module: "sales",\s+action: "export",/, "batch invoice email");
+  assert.match(actions, /module: "sales",\s+action: "export"/, "batch invoice email");
 });
 
 // ---------------------------------------------------------------- 9. cross-origin
@@ -575,8 +575,6 @@ test("9. state-changing API requests must come from the app's own origin", async
   const preferences = await import("../../src/app/api/businesses/[businessId]/preferences/route");
   assert.equal((await preferences.PUT(req("PUT", evil), { params }))?.status, 403);
   assert.equal((await preferences.DELETE(req("DELETE", {}), { params }))?.status, 403);
-  const notifications = await import("../../src/app/api/businesses/[businessId]/notifications/route");
-  assert.equal((await notifications.POST(req("POST", evil), { params }))?.status, 403);
   const email = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/email/route");
   assert.equal((await email.POST(req("POST", evil), { params })).status, 403);
   const imports = await import("../../src/app/api/businesses/import/route");

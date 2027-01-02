@@ -15,6 +15,7 @@ Object.assign(process.env, {
   NODE_ENV: "test",
 });
 
+const { noteFormStart } = await import("../../src/modules/documents/note-start-service");
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
@@ -75,12 +76,12 @@ test("credit note from an invoice keeps line discounts and the discount on the t
       lines: tradeLines(VAT5).map((line) => ({ ...line, salesAccountId: SALES })),
     } as never, "post");
     const source = creditNotes.creditableSourceInvoice(businessId, userId, invoiceId)!;
-    const lines = prefill.creditNoteLinesFromInvoice(source.lines, "AED", 2);
+    const lines = noteFormStart(businessId, userId, "sales", invoiceId)!.lines as any[];
     assert.deepEqual(discounts(lines), ["percentage:10", "fixed:12.34", "none:0"], label);
     assert.deepEqual(lines.map((line) => line.salesAccountId), [SALES, SALES, SALES]);
     assert.equal(lines[0].projectId, projectId);
     const input = {
-      customerId, sourceInvoiceId: invoiceId, date: today, currencyCode: "AED",
+      customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, currencyCode: "AED",
       amountsIncludeTax: Boolean(source.invoice.amountsIncludeTax), ...documentDiscountInputOf(source.invoice), lines,
     };
     const noteId = creditNotes.saveCreditNote(businessId, userId, input as never, "draft");
@@ -119,17 +120,14 @@ test("debit note from a bill keeps line discounts: a full debit is exactly the b
     lines: tradeLines(PVAT5).map((line) => ({ ...line, expenseAccountId: EXPENSE })),
   } as never, "post"));
   const source = debitNotes.debitableSourceBill(businessId, userId, billId)!;
-  const lines = prefill.debitNoteLinesFromBill(source.lines, "AED", 2, EXPENSE);
+  const lines = noteFormStart(businessId, userId, "purchases", billId)!.lines as any[];
   assert.deepEqual(discounts(lines), ["percentage:10", "fixed:12.34", "none:0"]);
-  assert.equal("itemId" in lines[0], false, "a debit note has no item lines");
+  assert.equal(lines[0].itemId, "", "a debit note has no item lines");
   const noteId = debitNotes.saveDebitNote(businessId, userId, {
     supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED",
     amountsIncludeTax: Boolean(source.invoice.amountsIncludeTax), ...documentDiscountInputOf(source.invoice), lines,
   } as never, "draft");
   assert.equal(header("debit_notes", noteId).total_minor, header("purchase_invoices", billId).total_minor);
-  // Duplicating the debit note (lines without a project) keeps it whole.
-  const copy = debitNotes.duplicateDebitNote(businessId, userId, noteId);
-  assert.equal(header("debit_notes", copy).total_minor, header("debit_notes", noteId).total_minor);
 });
 
 test("purchase quote → order → bill and sales quote → order → invoice keep line discounts, the total discount, tax-inclusive, items and projects", () => {
@@ -146,7 +144,7 @@ test("purchase quote → order → bill and sales quote → order → invoice ke
     } as never, "issue"));
     assert.equal(header("purchase_orders", po).total_minor, header("purchase_quotes", pq).total_minor, `PO = PQ (inclusive ${amountsIncludeTax})`);
     const order = purchaseOrders.getPurchaseOrder(businessId, userId, po)!;
-    const billLines = prefill.invoiceLinesFromOrder(order.lines, "AED", 2, { field: "expenseAccountId", id: EXPENSE }, PVAT5);
+    const billLines = prefill.orderLinesFromQuote(order.lines, "AED", 2, PVAT5).map((line) => ({ ...line, expenseAccountId: EXPENSE }));
     assert.deepEqual(discounts(billLines), ["percentage:10", "fixed:12.34", "none:0"]);
     assert.equal(billLines[0].projectId, projectId);
     const bill = id(bills.savePurchaseInvoice(businessId, userId, {
@@ -168,7 +166,7 @@ test("purchase quote → order → bill and sales quote → order → invoice ke
     const invoiceId = invoices.createInvoice(businessId, userId, {
       customerId, invoiceDate: today, dueDate: today, salesOrderId: so, amountsIncludeTax: Boolean(sorder.order.amountsIncludeTax),
       ...documentDiscountInputOf(sorder.order), ...documentSectionsInputOf(sorder.order),
-      lines: prefill.invoiceLinesFromOrder(sorder.lines, "AED", 2, { field: "salesAccountId", id: SALES }, VAT5),
+      lines: prefill.orderLinesFromQuote(sorder.lines, "AED", 2, VAT5).map((line) => ({ ...line, salesAccountId: SALES })),
     } as never, "draft");
     assert.equal(header("sales_invoices", invoiceId).total_minor, header("sales_orders", so).total_minor, "invoice = SO");
     assert.equal(invoices.getInvoice(businessId, userId, invoiceId)!.invoice.subject, "Fit-out, Block B");
@@ -183,7 +181,7 @@ test("goods receipt from a foreign-currency order is costed in the base currency
     saveExchangeRate(businessId, userId, { currencyCode: code, rateDate: today, rateToBase: rate, source: "Manual", sourceReference: "prefill test" });
   }
   const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get() as string;
-  const itemId = saveInventoryItem(businessId, userId, { sku: "FX-STOCK", name: "FX stock", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
+  const itemId = saveInventoryItem(businessId, userId, { trackStock: true, sku: "FX-STOCK", name: "FX stock", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: SALES, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never) as unknown as string;
   const location = getDefaultInventoryLocation(businessId, userId)!;
   const cases = [
     // BHD 4 × 1.255 = 5.020 × 9.741 = AED 48.90 over 4 units = 12.225 → 12.23 (was 12.55: 3 decimals read as 2, no rate).
@@ -227,7 +225,7 @@ test("a fixed discount on the total above the lines is refused on every document
   for (const intent of ["draft", "post"] as const) {
     refused(() => invoices.createInvoice(businessId, userId, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", ...big, lines: [{ ...line, salesAccountId: SALES, taxCodeId: VAT5 }] } as never, intent), `invoice ${intent}`);
     refused(() => bills.savePurchaseInvoice(businessId, userId, { supplierId, supplierInvoiceNumber: `PF-BIG-${intent}`, invoiceDate: today, dueDate: today, currencyCode: "AED", ...big, lines: [{ ...line, expenseAccountId: EXPENSE, taxCodeId: PVAT5 }] } as never, intent), `bill ${intent}`);
-    refused(() => creditNotes.saveCreditNote(businessId, userId, { customerId, sourceInvoiceId: posted, date: today, ...big, lines: [{ ...line, salesAccountId: SALES, taxCodeId: VAT5 }] } as never, intent), `credit note ${intent}`);
+    refused(() => creditNotes.saveCreditNote(businessId, userId, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: posted, date: today, ...big, lines: [{ ...line, salesAccountId: SALES, taxCodeId: VAT5 }] } as never, intent), `credit note ${intent}`);
     refused(() => debitNotes.saveDebitNote(businessId, userId, { supplierId, purchaseInvoiceId: postedBill, date: today, ...big, lines: [{ ...line, expenseAccountId: EXPENSE, taxCodeId: PVAT5 }] } as never, intent), `debit note ${intent}`);
   }
   refused(() => salesQuotes.saveSalesQuote(businessId, userId, { customerId, date: today, ...big, lines: [{ ...line, taxCodeId: VAT5 }] } as never, "draft"), "sales quote");

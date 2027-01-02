@@ -1,48 +1,11 @@
-/** What the page of a receipt, payment or refund says and links to. */
-export type SettlementViewConfig = {
-  /** Its pages inside the business. */
-  basePath: string;
-  /** PDF document type. */
-  pdfType: "sales-receipt" | "supplier-payment" | "customer-refund" | "supplier-refund";
-  /** Its name in buttons and dialogs ("Receipt"). */
-  documentType: string;
-  /** The same inside a sentence. */
-  noun: string;
-  /** Toast after posting. */
-  postedMessage: string;
-  /** What voiding does to the documents it settles or pays back; their numbers follow. */
-  voidEffect: string;
-};
-
-export const RECEIPT_CONFIG: SettlementViewConfig = {
-  basePath: "/sales/receipts",
-  pdfType: "sales-receipt",
-  documentType: "Receipt",
-  noun: "receipt",
-  postedMessage: "Receipt posted",
-  voidEffect: "These invoices open again",
-};
-
-export const SUPPLIER_PAYMENT_CONFIG: SettlementViewConfig = {
-  basePath: "/purchases/payments",
-  pdfType: "supplier-payment",
-  documentType: "Payment",
-  noun: "payment",
-  postedMessage: "Payment posted",
-  voidEffect: "These purchase invoices open again",
-};
-
-const REFUND = {
-  documentType: "Refund",
-  noun: "refund",
-  postedMessage: "Refund posted",
-  voidEffect: "The credit comes back on",
-};
-
-export const REFUND_CONFIG: Record<"customer" | "supplier", SettlementViewConfig> = {
-  customer: { ...REFUND, basePath: "/sales/refunds", pdfType: "customer-refund" },
-  supplier: { ...REFUND, basePath: "/purchases/refunds", pdfType: "supplier-refund" },
-};
+/** Receipts, payments and refunds, named as their PDF is: their pages inside the business, and what deleting one does to the documents it settles or pays back (their numbers follow). */
+export const MONEY_DOCUMENTS = {
+  "sales-receipt": { basePath: "/sales/receipts", deleteEffect: "These invoices open again" },
+  "supplier-payment": { basePath: "/purchases/payments", deleteEffect: "These purchase invoices open again" },
+  "customer-refund": { basePath: "/sales/refunds", deleteEffect: "The money is unused again on" },
+  "supplier-refund": { basePath: "/purchases/refunds", deleteEffect: "The money is unused again on" },
+} as const;
+export type MoneyDocumentKind = keyof typeof MONEY_DOCUMENTS;
 
 /** Whose money a row of the Receipts or Payments list is, and the module that shows it. */
 export const MONEY_KINDS = [
@@ -67,23 +30,29 @@ export const MONEY_LISTS = {
     noun: "receipt",
     nounPlural: "receipts",
     numberHeader: "Receipt",
+    /** Money of neither a customer, a supplier nor an employee. */
+    other: "Other income",
     partyHeader: "From",
     accountHeader: "Paid into",
     ids: { number: "receipt_number", party: "customer_name" },
     storageKey: "sales-receipts",
     /** The pages of each kind's documents. */
-    pages: { customer: "/sales/receipts", supplier: REFUND_CONFIG.supplier.basePath, other: "/banking/transactions" },
+    pages: { customer: "/sales/receipts", supplier: MONEY_DOCUMENTS["supplier-refund"].basePath, other: "/banking/transactions" },
   },
   payments: {
     basePath: "/purchases/payments",
     noun: "payment",
     nounPlural: "payments",
     numberHeader: "Payment",
+    other: "Expense",
     partyHeader: "To",
     accountHeader: "Paid from",
     ids: { number: "payment_number", party: "supplier_name" },
     storageKey: "purchase-payments",
-    pages: { customer: REFUND_CONFIG.customer.basePath, supplier: "/purchases/payments", other: "/banking/transactions" },
+    pages: { customer: MONEY_DOCUMENTS["customer-refund"].basePath, supplier: "/purchases/payments", other: "/banking/transactions" },
   },
 } as const satisfies Record<string, { pages: Record<MoneyKind, string>; [key: string]: unknown }>;
 export type MoneyListName = keyof typeof MONEY_LISTS;
+
+/** What a kind is called on a list and its form: other money has its own word on each. */
+export const moneyKindLabel = (list: MoneyListName, kind: { value: string; label: string }) => (kind.value === "other" ? MONEY_LISTS[list].other : kind.label);

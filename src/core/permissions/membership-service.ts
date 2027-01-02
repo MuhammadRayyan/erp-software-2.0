@@ -40,7 +40,7 @@ type UserInvitationStatus = "registered" | "invited" | "suspended";
 
 export function listBusinessUsers(businessId: string, adminUserId: string) {
   const access = getBusinessAccess(businessId, adminUserId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED: Only an administrator can do this.");
 
   const db = getSystemDb();
   const currentBusiness = db.select().from(businesses).where(eq(businesses.id, businessId)).get();
@@ -52,29 +52,6 @@ export function listBusinessUsers(businessId: string, adminUserId: string) {
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(eq(memberships.businessId, businessId))
     .all();
-
-  // Check pending invites in verification table (only non-expired)
-  const activeInviteTokens = db
-    .select()
-    .from(verifications)
-    .where(like(verifications.identifier, "invite:%"))
-    .all();
-
-  const now = Date.now();
-  const userIdsWithPendingInvite = new Set<string>();
-  for (const inv of activeInviteTokens) {
-    try {
-      const expiresTime = inv.expiresAt instanceof Date ? inv.expiresAt.getTime() : Number(inv.expiresAt);
-      if (expiresTime > now) {
-        const parsed = JSON.parse(inv.value);
-        if (parsed.userId && parsed.businessId === businessId) {
-          userIdsWithPendingInvite.add(parsed.userId);
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
 
   // Check accounts with set passwords
   const userIdsWithAccountPassword = new Set(
@@ -92,7 +69,8 @@ export function listBusinessUsers(businessId: string, adminUserId: string) {
     // Suspended account-wide by the platform admin, or here by a business admin.
     if (user.status === "suspended" || membership.status === "suspended") {
       invitationStatus = "suspended";
-    } else if (!user.emailVerified || userIdsWithPendingInvite.has(user.id) || !userIdsWithAccountPassword.has(user.id)) {
+    } else if (user.id !== ownerUserId && !userIdsWithAccountPassword.has(user.id)) {
+      // Choosing a password is what ends an invitation; whoever has one signs in.
       invitationStatus = "invited";
     }
 
@@ -101,12 +79,10 @@ export function listBusinessUsers(businessId: string, adminUserId: string) {
       membership,
       invitationStatus,
       isOwner: user.id === ownerUserId,
-      requiresApproval: membership.role !== "administrator" && Boolean(membership.requiresApproval),
       modules: parseModules(membership.role, membership.modulesJson),
       capabilities: parseCapabilities(membership.role, membership.modulesJson),
       /** What they'd have as a Standard user (kept while they're an Administrator). */
       standardCapabilities: parseCapabilities("standard", membership.modulesJson),
-      standardRequiresApproval: Boolean(membership.requiresApproval),
     };
   });
 }
@@ -245,7 +221,6 @@ export async function inviteBusinessUser(
     role?: "administrator" | "standard";
     modules?: ModuleKey[];
     capabilities?: ModuleCapabilitiesInput;
-    requiresApproval?: boolean;
     sendEmail?: boolean;
     /** Extra businesses of the same account to grant the same access to. */
     businessIds?: string[];
@@ -366,12 +341,11 @@ export async function inviteBusinessUser(
 
   // Create membership
   const membershipId = randomUUID();
-  const requiresApproval = role === "administrator" ? false : Boolean(input.requiresApproval);
   const grantedAt = new Date().toISOString();
   const memberUserId = user.id;
   getSystemSqlite().transaction(() => {
     db.insert(memberships)
-      .values({ id: membershipId, businessId, userId: memberUserId, role, modulesJson, requiresApproval, createdAt: grantedAt })
+      .values({ id: membershipId, businessId, userId: memberUserId, role, modulesJson, createdAt: grantedAt })
       .run();
     const grantedExtra: string[] = [];
     for (const extraId of extraBusinessIds) {
@@ -382,7 +356,7 @@ export async function inviteBusinessUser(
         .get();
       if (already) continue;
       db.insert(memberships)
-        .values({ id: randomUUID(), businessId: extraId, userId: memberUserId, role, modulesJson, requiresApproval, createdAt: grantedAt })
+        .values({ id: randomUUID(), businessId: extraId, userId: memberUserId, role, modulesJson, createdAt: grantedAt })
         .run();
       grantedExtra.push(extraId);
     }
@@ -415,6 +389,7 @@ export async function inviteBusinessUser(
   const isRegistered = Boolean(user.emailVerified && existingAccount?.password);
 
   let inviteUrl: string | undefined;
+  let linkInstead = signInUrl;
   let emailDeliveryResult: { success: boolean; error?: string } = { success: true };
 
   if (isRegistered) {
@@ -438,7 +413,8 @@ export async function inviteBusinessUser(
     // accounts this business manages; anyone else gets it by email and the
     // admin gets the sign-in link (same reply shape either way).
     const issuable = !userExisted || canIssueDirectCredentialLink(businessId, adminUserId, user.id);
-    inviteUrl = shouldSendEmail ? undefined : issuable ? generatedUrl : signInUrl;
+    linkInstead = issuable ? generatedUrl : signInUrl;
+    inviteUrl = shouldSendEmail ? undefined : linkInstead;
     if (shouldSendEmail || !issuable) {
       const token = (generatedUrl.match(/token=([a-f0-9]+)/) || [])[1];
       const emailRes = await sendInvitationEmail({
@@ -467,6 +443,9 @@ export async function inviteBusinessUser(
       emailDispatched: shouldSendEmail,
     },
   });
+
+  // The email didn't go out: the administrator gets what a link would have been, to share it.
+  if (shouldSendEmail && !emailDeliveryResult.success) inviteUrl = linkInstead;
 
   return {
     userId: user.id,
@@ -900,7 +879,6 @@ export function updateMembership(
   membershipId: string,
   role: "administrator" | "standard",
   modulesOrCapabilities: ModuleKey[] | ModuleCapabilitiesInput,
-  requiresApproval?: boolean
 ) {
   requireBusinessAdministratorAccess(businessId, adminUserId);
 
@@ -923,7 +901,7 @@ export function updateMembership(
 
   if (role === "administrator") {
     // Administrators get everything at runtime; keep their standard permissions
-    // and approval setting stored so switching back to Standard restores them.
+    // stored so switching back to Standard restores them.
     modulesJson = target.modulesJson;
     safeModules = [...moduleKeys];
   } else if (Array.isArray(modulesOrCapabilities)) {
@@ -942,13 +920,6 @@ export function updateMembership(
     throw new Error("Give them access to at least one module.");
   }
 
-  const nextRequiresApproval =
-    role === "administrator"
-      ? Boolean(target.requiresApproval)
-      : requiresApproval !== undefined
-        ? Boolean(requiresApproval)
-        : Boolean(target.requiresApproval);
-
   const targetUser = getSystemDb().select().from(users).where(eq(users.id, target.userId)).get();
   withAuditEvent(
     {
@@ -959,14 +930,14 @@ export function updateMembership(
       targetId: target.userId,
       metadata: {
         targetEmail: targetUser?.email ?? null,
-        from: { role: target.role, modules: parseModules(target.role, target.modulesJson), requiresApproval: Boolean(target.requiresApproval) },
-        to: { role, modules: safeModules, requiresApproval: nextRequiresApproval },
+        from: { role: target.role, modules: parseModules(target.role, target.modulesJson) },
+        to: { role, modules: safeModules },
       },
     },
     () => {
       getSystemDb()
         .update(memberships)
-        .set({ role, modulesJson, requiresApproval: nextRequiresApproval })
+        .set({ role, modulesJson })
         .where(eq(memberships.id, membershipId))
         .run();
     },
@@ -1004,7 +975,6 @@ export async function createAndAddBusinessUser(
     role?: "administrator" | "standard";
     modules?: ModuleKey[];
     capabilities?: ModuleCapabilitiesInput;
-    requiresApproval?: boolean;
   }
 ) {
   requireBusinessAdministratorAccess(businessId, adminUserId);
@@ -1102,7 +1072,6 @@ export async function createAndAddBusinessUser(
           userId: addedUser.id,
           role,
           modulesJson,
-          requiresApproval: role === "administrator" ? false : Boolean(input.requiresApproval),
           createdAt: new Date().toISOString(),
         })
         .run();

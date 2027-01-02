@@ -1,14 +1,19 @@
+import { startCurrency } from "@/modules/currency/rates";
+import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
+import { withMade } from "@/lib/way-back";
+import { VatQuestion } from "@/modules/tax/vat-question";
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
+import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
 import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { PurchaseQuoteForm } from "@/modules/purchase-quotes/purchase-quote-form";
-import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
+import { listAllSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getBusinessTodayIso } from "@/core/format";
@@ -19,15 +24,15 @@ export default async function NewPurchaseQuotePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ supplierId?: string; projectId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ made?: string; supplierId?: string; projectId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const query = withMade(await searchParams);
   const { user, access } = await requireModule(businessId, "purchases");
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "purchase-quote");
 
-  const suppliers = listActiveSuppliers(businessId, user.id);
+  const suppliers = listAllSuppliers(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (tax) => ["purchases", "both"].includes(tax.direction) && tax.vatCategory,
   );
@@ -39,15 +44,12 @@ export default async function NewPurchaseQuotePage({
   );
 
   const today = getBusinessTodayIso();
-  const defaultTax =
-    (formDefaults.defaultTaxCodeId ? taxes.find((tax) => tax.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
-    taxes.find((tax) => tax.rateBasisPoints === 500 && tax.vatCategory === "standard")?.id ??
-    taxes[0]?.id ??
-    "";
+  const taxDefaults = getTaxDefaults(businessId, user.id, "purchases", formDefaults.defaultTaxCodeId);
   const projectId = projects.some((project) => project.id === query.projectId) ? query.projectId! : "";
-  const supplierId = suppliers.some((supplier) => supplier.id === query.supplierId) ? query.supplierId! : "";
+  const supplierId = suppliers.some((supplier) => supplier.isActive && supplier.id === query.supplierId) ? query.supplierId! : "";
+  const defaultTax = defaultTaxCodeId(taxDefaults, today, suppliers.find((supplier) => supplier.id === supplierId));
   const documentCurrency =
-    suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode ?? access.business.currency;
+    startCurrency(currencySettings.currencies, suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode, access.business.currency);
 
   return (
     <div className="page-container">
@@ -58,22 +60,23 @@ export default async function NewPurchaseQuotePage({
           { label: "New purchase quote" },
         ]}
       />
-      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New purchase quote" />
+      <VatQuestion businessId={businessId} userId={user.id} />
       <PurchaseQuoteForm
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-quote", null)} termsOptions={termsOptions}
         key={query.fresh ?? "new"}
         businessId={businessId}
-        isPrefilled={Boolean(query.supplierId || query.projectId)}
-        suppliers={suppliers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
+        suppliers={suppliers.map(({ id, name, isActive, defaultCurrencyCode, countryCode, trn }) => ({ id, name, isActive, defaultCurrencyCode, countryCode, trn }))}
+        taxDefaults={taxDefaults}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
-        items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({
+        items={items.map(({ id, sku, name, description, purchasePriceMinor, purchaseAccountId }) => ({
           id,
           sku,
           name,
+          description,
           purchasePriceMinor,
-          inventoryAssetAccountId,
+          purchaseAccountId,
         }))}
         currency={access.business.currency}
         lineCustomFields={lineCustomFields}
@@ -98,7 +101,7 @@ export default async function NewPurchaseQuotePage({
           date: today,
           expiryDate: "",
           reference: "",
-          amountsIncludeTax: Boolean(formDefaults.amountsIncludeTax),
+          amountsIncludeTax: pricesIncludeVatByDefault(businessId, user.id, formDefaults),
           lines: [
             {
               itemId: "",

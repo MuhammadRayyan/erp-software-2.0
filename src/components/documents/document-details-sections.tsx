@@ -1,12 +1,15 @@
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 import Link from "@/components/ui/link";
 import { formatDate, formatMoney } from "@/core/format";
+import type { SourceBankingStatus } from "@/modules/banking/banking-report-service";
+import { NOT_ON_STATEMENT } from "@/modules/banking/words";
 import { DetailsSection, DetailsTable } from "./document-details";
 
-type SettlementStatus = "draft" | "pending_approval" | "posted" | "void";
+type SettlementStatus = "draft" | "posted" | "void";
 
 /** The invoices (or bills) a receipt or supplier payment settles, or the credits a refund pays back. Nothing without any. */
 export function SettlementAllocations({
-  title = "Allocations",
+  title = DOCUMENT_WORDS.usedFor,
   documentLabel,
   currencyCode,
   baseCurrencyCode,
@@ -49,8 +52,9 @@ export function SettlementAllocations({
 }
 
 /**
- * Where a receipt, supplier payment or refund stands in banking: its bank account,
- * statement match and reconciliation. Left out when the money is not in a
+ * Where a receipt, supplier payment or refund stands in banking: its account,
+ * and whether the bank statement shows it (nothing for one from before the
+ * first statement, as in the account's list). Left out when the money is not in a
  * bank account, or for a draft that has not been matched.
  */
 export function SettlementBanking({
@@ -61,33 +65,28 @@ export function SettlementBanking({
 }: {
   businessId: string;
   status: SettlementStatus;
-  banking: { bank_account_id: string | null; bank_account_name: string | null; statement_line_id: string | null; statement_date: string | null; reconciled: number } | undefined;
+  banking: SourceBankingStatus | undefined;
   canOpenBankAccount: boolean;
 }) {
   if (!banking?.bank_account_id || (status !== "posted" && !banking.statement_line_id)) return null;
+  const account = `/b/${businessId}/banking/accounts/${banking.bank_account_id}`;
+  const link = (href: string, text: string) => (canOpenBankAccount ? <Link href={href} className="font-medium text-primary hover:underline">{text}</Link> : text);
   return (
     <DetailsSection title="Banking">
       <dl className="grid gap-4 text-sm sm:grid-cols-3">
         <div>
-          <dt className="text-xs text-muted-foreground">Bank account</dt>
-          <dd className="mt-1">
-            {canOpenBankAccount ? (
-              <Link href={`/b/${businessId}/banking/accounts/${banking.bank_account_id}`} className="font-medium text-primary hover:underline">
-                {banking.bank_account_name}
-              </Link>
-            ) : (
-              banking.bank_account_name
-            )}
-          </dd>
+          <dt className="text-xs text-muted-foreground">{banking.is_cash_account ? "Cash account" : "Bank account"}</dt>
+          <dd className="mt-1">{link(account, banking.bank_account_name ?? "")}</dd>
         </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">Statement match</dt>
-          <dd className="mt-1">{banking.statement_line_id ? `Matched${banking.statement_date ? ` ${formatDate(banking.statement_date)}` : ""}` : "Not matched"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">Reconciliation</dt>
-          <dd className="mt-1">{banking.reconciled ? "Reconciled" : "Outstanding"}</dd>
-        </div>
+        {!banking.is_cash_account && (banking.statement_date || banking.reconciliation_date || banking.state === "open") && (
+          <div>
+            <dt className="text-xs text-muted-foreground">Bank statement</dt>
+            <dd className="mt-1">
+              {banking.reconciliation_id && banking.reconciliation_date ? link(`${account}/reconcile?reconciliationId=${banking.reconciliation_id}`, `Reconciled ${formatDate(banking.reconciliation_date)}`)
+                : banking.statement_date ? `Matched ${formatDate(banking.statement_date)}` : NOT_ON_STATEMENT}
+            </dd>
+          </div>
+        )}
       </dl>
     </DetailsSection>
   );

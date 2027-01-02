@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import type { ReactNode } from "react";
 import { ListChecks, MoreHorizontal, Plus } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -21,7 +22,7 @@ export function PayslipsHeader({ businessId, month, children }: { businessId: st
       <DropdownMenu>
         <DropdownMenuTrigger asChild><Button variant="secondary" size="icon" aria-label="More"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
-          <DropdownMenuItem permission="create" asChild><Link href={`${base}/payslips/new${month ? `?period=${month}` : ""}`}><Plus className="size-4 text-muted-foreground" /> New payslip</Link></DropdownMenuItem>
+          <DropdownMenuItem permission="create" asChild><DetourLink back="cancel" href={`${base}/payslips/new${month ? `?period=${month}` : ""}`}><Plus className="size-4 text-muted-foreground" /> New payslip</DetourLink></DropdownMenuItem>
           <DropdownMenuItem asChild><Link href={`${base}/items`}><ListChecks className="size-4 text-muted-foreground" /> Payslip items</Link></DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

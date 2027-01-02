@@ -1,10 +1,12 @@
 import "server-only";
 
+import { EditLockNotice } from "@/components/documents/held-fields";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { MONEY_LISTS, REFUND_CONFIG } from "@/components/documents/settlement-document-config";
+import { MONEY_LISTS, MONEY_DOCUMENTS } from "@/components/documents/settlement-document-config";
 import { PageHeader } from "@/components/page-header";
 import { requirePermission } from "@/core/permissions/require-module";
+import { BankMatchNote } from "@/modules/banking/bank-match-note";
 import type { PartySide } from "./credit-sources";
 import { RefundForm } from "./refund-form";
 import { getRefundFormData, refundToInput } from "./refund-form-data";
@@ -25,11 +27,13 @@ export async function RefundEditPage({ side, params }: { side: PartySide; params
         businessId={businessId}
         items={[
           { label: `${list.numberHeader}s`, href: `/b/${businessId}${list.basePath}` },
-          { label: number, href: `/b/${businessId}${REFUND_CONFIG[side].basePath}/${refundId}` },
+          { label: number, href: `/b/${businessId}${MONEY_DOCUMENTS[`${side}-refund`].basePath}/${refundId}` },
           { label: "Edit" },
         ]}
       />
       <PageHeader title={`Edit refund ${number}`} />
+      <BankMatchNote businessId={businessId} userId={user.id} type={side === "customer" ? "customer_refund" : "supplier_refund"} id={refundId} />
+      <EditLockNotice lock={form.editing?.lock} />
       <RefundForm businessId={businessId} side={side} {...form} initial={refundToInput(record, minorUnitOf(currency))} />
     </div>
   );

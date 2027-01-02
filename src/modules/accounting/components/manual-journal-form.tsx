@@ -18,16 +18,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatMoney, getCurrencyMinorUnit } from "@/core/format";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { saveAnswer } from "@/lib/action-result";
 import { cn } from "@/lib/cn";
 import { applyServerFieldErrors, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
 import { currencyDecimalsError, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { addMinor } from "../calculations/money";
 import { saveManualJournalAction } from "../manual-journal-actions";
+import type { JournalAccountOption } from "../services/manual-journal-service";
 import { emptyJournalLine, manualJournalInputSchema, type ManualJournalInput, type ManualJournalIntent } from "../manual-journal-input";
 
 type Line = ManualJournalInput["lines"][number];
-type Option = { value: string; label: string };
+type Option = { value: string; label: string; description?: string; disabled?: boolean; keywords?: string[] };
 
 function lineColumns(accountOptions: Option[], projectOptions: Option[]): DocumentGridColumnDef<Line>[] {
   const error = (context: DocumentGridCellContext<Line>, field: keyof Line) =>
@@ -165,19 +167,18 @@ export function ManualJournalForm({ businessId, journalId, status = "draft", cur
   journalId?: string;
   status?: "draft" | "posted";
   currency: string;
-  accounts: { id: string; name: string }[];
+  accounts: JournalAccountOption[];
   projects: { id: string; code: string; name: string }[];
   initial: ManualJournalInput;
 }) {
   const [serverError, setServerError] = useState("");
   const form = useSaveForm<ManualJournalInput>({ resolver: zodResolver(manualJournalInputSchema), defaultValues: initial });
-  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
+  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove } = useFieldArray({ control, name: "lines" });
   const lines = useWatch({ control, name: "lines" });
   const columns = useMemo(
     () => lineColumns(
-      accounts.map((account) => ({ value: account.id, label: account.name })),
+      accounts.map(({ id, name, hint, keywords }) => ({ value: id, label: name, description: hint, disabled: Boolean(hint), keywords })),
       projects.map((project) => ({ value: project.id, label: `${project.code} — ${project.name}` })),
     ),
     [accounts, projects],
@@ -186,22 +187,23 @@ export function ManualJournalForm({ businessId, journalId, status = "draft", cur
 
   const save = (intent: ManualJournalIntent) => handleSubmit(async (values) => {
     setServerError("");
-    const result = await saveManualJournalAction(businessId, journalId ?? null, values, intent);
+    const result = await saveAnswer(saveManualJournalAction(businessId, journalId ?? null, values, intent));
     if (result?.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result?.error) setServerError(result.error);
   }, focusFirstInvalidField);
 
   return (
-    <form className="space-y-7" noValidate onSubmit={(event) => event.preventDefault()}>
+    <form className="space-y-5" noValidate onSubmit={(event) => event.preventDefault()}>
+      <UnfinishedBanner unfinished={form.unfinished} />
       {serverError && <FormError message={serverError} />}
-      <section className="grid gap-5 border-b border-border pb-7 md:grid-cols-3">
+      <section className="form-section grid gap-5 md:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="date" required>Date</Label>
           <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} />
           <FieldError name="date" message={errors.date?.message} />
         </div>
         <div className="space-y-1.5 md:col-span-2">
-          <Label htmlFor="narration">Narration</Label>
+          <Label htmlFor="narration">Description</Label>
           <Input id="narration" {...register("narration")} {...fieldErrorProps("narration", errors.narration)} />
           <FieldError name="narration" message={errors.narration?.message} />
         </div>
@@ -211,7 +213,7 @@ export function ManualJournalForm({ businessId, journalId, status = "draft", cur
         </FormRevealField>
       </section>
 
-      <section className="space-y-4">
+      <section className="form-section space-y-4">
         <DocumentGrid<Line>
           columns={columns}
           fields={fields}

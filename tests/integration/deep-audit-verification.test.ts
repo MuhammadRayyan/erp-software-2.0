@@ -150,6 +150,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     // Setup inventory item and initial stock via goods receipt
     const locId = saveInventoryLocation(businessId, userId, { name: "Main Hub", code: "HUB-1" });
     const itemId = saveInventoryItem(businessId, userId, {
+      trackStock: true,
       name: "Enterprise Server Node",
       sku: "SRV-NODE-01",
       unitId: "ea",
@@ -307,7 +308,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     // 6. Test Delivery Note Guard on Invoice Voiding BEFORE receipts are allocated:
     assert.throws(
       () => voidInvoice(businessId, userId, invoiceId),
-      /moved stock for this sales invoice\. Void the delivery note first/,
+      /moved stock for this sales invoice\. Cancel the delivery note first/,
       "An invoice whose delivery note moved stock can't be voided"
     );
 
@@ -364,7 +365,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     // Closing a draft order must fail with sales order specific message
     assert.throws(
       () => closeSalesOrder(businessId, userId, draftOrderId),
-      /Only an active sales order can be completed/i
+      /Only an issued sales order can be completed/i
     );
 
     // Issue it
@@ -407,6 +408,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
       sqlite.prepare("SELECT id FROM tax_codes LIMIT 1").get()) as { id: string };
     const locId = saveInventoryLocation(businessId, userId, { name: "Purchasing Warehouse", code: "WH-2" });
     const itemId = saveInventoryItem(businessId, userId, {
+      trackStock: true,
       name: "DDR5 ECC RAM 64GB",
       sku: "RAM-DDR5-64G",
       unitId: "pcs",
@@ -483,7 +485,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     // 5. Guard check: Cannot void bill with active goods receipts
     assert.throws(
       () => voidPurchaseInvoice(businessId, userId, billId),
-      /moved stock for this purchase invoice\. Void the goods receipt first/
+      /moved stock for this purchase invoice\. Cancel the goods receipt first/
     );
 
     // 6. Pay the bill

@@ -1,23 +1,24 @@
 "use server";
 
+import { getCreditableInvoices } from "./creditable-invoices";
+import { errorLinks, type DocumentLink } from "@/lib/document-links";
+import { openSaved } from "@/lib/open-saved";
+import { documentNotice } from "@/lib/saved-notice";
 import { actionFieldErrors } from "@/lib/action-result";
 
-import { redirect } from "next/navigation";
-import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
-import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
-import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
+import { requireSavePermission, requirePermission, requireDeleteDraftPermission } from "@/core/permissions/require-module";
 import {
   actionErrorMessage,
   businessPath,
-  documentUrl,
+  recordStatus,
   revalidateBusinessDocument,
 } from "@/modules/documents/engine/document-action-helpers";
 import { creditNoteInputSchema } from "./credit-note-input";
-import { deleteCreditNote, duplicateCreditNote, saveCreditNote, voidCreditNote, type CreditNoteIntent, postDraftCreditNote } from "./credit-note-service";
+import { deleteCreditNote, saveCreditNote, voidCreditNote, type CreditNoteIntent, postDraftCreditNote } from "./credit-note-service";
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 
-export type CreditNoteActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
+export type CreditNoteActionResult = { error?: string; links?: DocumentLink[]; fieldErrors?: Record<string, string[]> };
 
 const SECTION = "sales/credit-notes";
 
@@ -28,39 +29,25 @@ export async function saveCreditNoteAction(
   intent: CreditNoteIntent
 ): Promise<CreditNoteActionResult> {
   let id: string;
+  let before: string | undefined;
   try {
     const { user } = await requireSavePermission(businessId, "sales", noteId, intent);
     const parsed = creditNoteInputSchema.safeParse(input);
     if (!parsed.success) {
       return { error: "Check the credit note fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
     }
+    before = recordStatus(businessId, user.id, "sales_credit_notes", noteId);
     id = saveCreditNote(businessId, user.id, parsed.data, intent, noteId ?? undefined);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The credit note could not be saved."), fieldErrors: actionFieldErrors(error) };
+    return { error: actionErrorMessage(error, "The credit note could not be saved."), fieldErrors: actionFieldErrors(error), links: errorLinks(error) };
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId, id]);
-  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: intent === "post" ? "Credit note posted" : "Draft saved" }));
-}
-
-export async function duplicateCreditNoteAction(businessId: string, noteId: string) {
-  let userId: string;
-  let id: string;
-  try {
-    const { user } = await requirePermission(businessId, "sales", "create");
-    userId = user.id;
-    id = duplicateCreditNote(businessId, user.id, noteId);
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The credit note could not be duplicated.") };
-  }
-  revalidateBusinessDocument(businessId, SECTION, [id]);
-  copyDocumentTemplate(businessId, userId, "sales-credit-note", noteId, id);
-  copyHeaderCustomFields(businessId, userId, "sales-credit-note", noteId, id);
-  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Credit note duplicated as draft" }));
+  return openSaved(businessId, { path: `${businessPath(businessId, SECTION)}/${id}`, notice: documentNotice("Credit note", before, intent === "post" ? "posted" : "draft"), created: !noteId });
 }
 
 export async function deleteCreditNoteAction(businessId: string, noteId: string) {
   try {
-    const { user } = await requirePermission(businessId, "sales", "delete");
+    const { user } = await requireDeleteDraftPermission(businessId, "sales", noteId);
     deleteCreditNote(businessId, user.id, noteId);
     revalidateBusinessDocument(businessId, SECTION);
     return {};
@@ -69,14 +56,14 @@ export async function deleteCreditNoteAction(businessId: string, noteId: string)
   }
 }
 
-export async function voidCreditNoteAction(businessId: string, noteId: string) {
+export async function voidCreditNoteAction(businessId: string, noteId: string, day?: string) {
   try {
     const { user } = await requirePermission(businessId, "sales", "delete");
-    voidCreditNote(businessId, user.id, noteId);
+    voidCreditNote(businessId, user.id, noteId, { day });
     revalidateBusinessDocument(businessId, SECTION, [noteId]);
     return {};
   } catch (error) {
-    return { error: actionErrorMessage(error, "The credit note could not be voided.") };
+    return { error: actionErrorMessage(error, "The credit note could not be cancelled.") };
   }
 }
 
@@ -90,4 +77,14 @@ export async function postDraftCreditNoteAction(businessId: string, noteId: stri
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId]);
   return {};
+}
+
+/** Invoices of a customer that can be credited, for the form when another one is chosen. */
+export async function creditableInvoicesAction(businessId: string, partyId: string, noteId?: string): Promise<{ invoices?: ReturnType<typeof getCreditableInvoices>; error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "sales", "view");
+    return { invoices: getCreditableInvoices(businessId, user.id, String(partyId), { id: noteId }) };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The invoices could not be read.") };
+  }
 }

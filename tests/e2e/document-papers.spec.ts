@@ -1,0 +1,289 @@
+import { test, expect } from '@playwright/test';
+import { openDemoBusiness } from './helpers/session';
+import { selectComboboxOption } from './helpers/combobox';
+import { enterPricesExcludingVat } from "./helpers/tax-inclusive";
+import { saveDraftThen } from "./helpers/document-actions";
+import { documentPaper, documentPaperFrame } from "./helpers/paper";
+import { convertTo } from './helpers/convert';
+
+test.describe('Documents as they print, from quote to invoice', () => {
+  let businessId = '';
+
+  test.beforeEach(async ({ page }) => {
+    await openDemoBusiness(page);
+
+    const url = page.url();
+    const match = url.match(/\/b\/([^/]+)/);
+    if (match) {
+      businessId = match[1];
+    }
+  });
+
+  test('Visual Paper Document View: Sales Invoice, Zoom, Print CSS, Tabs & PDF Download', async ({ page }) => {
+    test.setTimeout(60000);
+    // Navigate to Sales Invoices
+    await page.goto(`/b/${businessId}/sales/invoices`);
+    await expect(page.getByRole('heading', { name: 'Sales Invoices' })).toBeVisible();
+
+    // Click on the first invoice link in the table
+    const firstInvoiceLink = page.locator('table tbody tr a').first();
+    await expect(firstInvoiceLink).toBeVisible();
+    await firstInvoiceLink.click();
+
+    // 1. Check Breadcrumb / BackLink
+    const backLink = page.locator('a:has-text("Sales Invoices")').first();
+    await expect(backLink).toBeVisible();
+    await expect(backLink).toHaveAttribute('href', `/b/${businessId}/sales/invoices`);
+
+    // 2. The paper: the PDF's own HTML in a frame on the page
+    await expect(documentPaperFrame(page)).toBeVisible();
+    // Print CSS: the sheet around the frame drops its shadow and fills the printed page.
+    await expect(page.locator('.print-document-paper').filter({ has: documentPaperFrame(page) })).toBeVisible();
+    const paperSheet = documentPaper(page);
+    // "Draft" on the paper until it is posted.
+    const invoiceNumber = (await page.locator('h1.page-title').textContent())!.trim().replace(/^Draft .*/, "Draft");
+
+    // 3. Paper header: business name, document title, number, customer label, date
+    await expect(paperSheet.locator('.l-company').first()).not.toBeEmpty(); // Company Name
+    await expect(paperSheet.locator('.l-title').first()).toContainText(/INVOICE/); // Document title (e.g. TAX INVOICE)
+    await expect(paperSheet).toContainText(invoiceNumber);
+    await expect(paperSheet).toContainText('BILL TO'); // Customer label
+    await expect(paperSheet).toContainText('Date');
+
+    // 4. Items & totals
+    await expect(paperSheet.locator('table').first()).toBeVisible();
+    await expect(paperSheet.getByText('Total before VAT').first()).toBeVisible();
+
+    // Take screenshot of Document Paper View
+    await page.screenshot({ path: 'test-results/visual/01-sales-invoice-paper-view.png', fullPage: true });
+
+    // 6. Test Zoom controls
+    const zoom75 = page.getByRole('radio', { name: '75%' });
+    const zoomFit = page.getByRole('radio', { name: 'Fit' });
+    const zoom100 = page.getByRole('radio', { name: '100%' });
+    await expect(zoom75).toBeVisible();
+    await zoom75.click();
+    await page.waitForTimeout(300);
+    await zoomFit.click();
+    await page.waitForTimeout(300);
+    await zoom100.click();
+    await page.waitForTimeout(300);
+
+    // 7. Test View Switcher Tab (Document View vs. Operational & Ledger)
+    const ledgerTab = page.getByRole('tab', { name: 'Details', exact: true });
+    await expect(ledgerTab).toBeVisible();
+    await ledgerTab.click();
+
+    // Verify operational components are visible
+    const flowStepper = page.locator('nav[aria-label="Document flow"]');
+    if (await flowStepper.isVisible()) {
+      await expect(flowStepper).toBeVisible();
+    }
+    await page.screenshot({ path: 'test-results/visual/02-sales-invoice-operational-ledger.png', fullPage: true });
+
+    // Switch back to Document View
+    const docTab = page.getByRole('tab', { name: 'Document', exact: true });
+    await expect(docTab).toBeVisible();
+    await docTab.click();
+    await expect(documentPaperFrame(page)).toBeVisible();
+    await expect(paperSheet).toContainText(invoiceNumber);
+
+    // 8. No Print button: PDF (or Ctrl+P) covers printing
+    await expect(page.getByRole('button', { name: /^Print$/i })).toHaveCount(0);
+
+    // 9. Test PDF Download endpoint directly
+    const downloadPdfLink = page.locator('a[download]').or(page.getByRole("link", { name: "PDF", exact: true })).first();
+    const pdfHref = await downloadPdfLink.getAttribute('href');
+    expect(pdfHref).toBeTruthy();
+    expect(pdfHref).toContain('/pdf');
+
+    const pdfResponse = await page.request.get(pdfHref!);
+    expect(pdfResponse.status()).toBe(200);
+    expect(pdfResponse.headers()['content-type']).toBe('application/pdf');
+    const pdfBody = await pdfResponse.body();
+    expect(pdfBody.length).toBeGreaterThan(1000); // Valid PDF binary
+  });
+
+  test('Customer Form Validation: inline field feedback on submit, cleared live on correction', async ({ page }) => {
+    test.setTimeout(45000);
+    await page.goto(`/b/${businessId}/customers/new`);
+    await expect(page.getByRole('heading', { name: 'New Customer' })).toBeVisible();
+
+    await page.locator('#name').fill('Visual Audit Customer');
+    const emailInput = page.locator('#email');
+    await emailInput.fill('not-a-valid-email');
+
+    // The form validates on submit (blur validation shifted the Save button mid-click).
+    await page.getByRole('button', { name: "Save", exact: true }).click();
+    await expect(emailInput).toHaveAttribute('aria-invalid', 'true');
+    const emailError = page.locator('p.field-error:has-text("email")');
+    await expect(emailError).toBeVisible();
+    await expect(page).toHaveURL(/\/customers\/new/);
+
+    await page.screenshot({ path: 'test-results/visual/03-customer-email-validation-error.png' });
+
+    // After a failed submit, fields re-validate as the user types.
+    await emailInput.fill('valid.customer@example.com');
+    await expect(emailInput).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('p.field-error:has-text("email")')).toHaveCount(0);
+
+    await page.screenshot({ path: 'test-results/visual/04-customer-email-validation-resolved.png' });
+  });
+
+  test('Top-Down Sales Architecture Flow & Calculation Math: Quote -> Order -> Invoice -> Paper Canvas', async ({ page }) => {
+    test.setTimeout(120000);
+    const ts = Date.now();
+    const customerName = `Flow Customer ${ts}`;
+    const itemName = `Flow Item ${ts}`;
+
+    // 1. Create a Customer
+    await page.getByRole('link', { name: 'Customers', exact: true }).click();
+    await page.getByRole('link', { name: 'New Customer' }).first().click();
+    await page.getByLabel(/customer name/i).first().fill(customerName);
+    await page.getByRole('button', { name: /^(Save|Create customer)$/i }).click();
+    await expect(page.getByRole('heading', { name: customerName, exact: true })).toBeVisible();
+
+    // 2. Create an Item
+    await page.getByRole('link', { name: 'Inventory items', exact: true }).click();
+    await page.getByRole('link', { name: 'New Item' }).first().click();
+    await page.getByLabel(/item name/i).first().fill(itemName);
+    await page.getByRole('textbox', { name: 'Sales price' }).fill('100.00');
+    await page.getByRole('button', { name: /^(Save|Create item)$/i }).click();
+    await expect(page.getByRole('heading', { name: itemName })).toBeVisible();
+
+    // 3. Create Sales Quote
+    await page.getByRole('link', { name: 'Sales quotes', exact: true }).click();
+    await page.getByRole('link', { name: 'New Quote' }).first().click();
+    await enterPricesExcludingVat(page);
+
+    // Select customer
+    await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customerName);
+    await page.getByLabel('Line 1 description', { exact: true }).fill('Custom Consulting Services');
+    await page.getByLabel(/Line 1 quantity/i).fill('10');
+    await page.getByLabel(/Line 1 unit price/i).fill('100.00');
+
+    // Issue Quote directly
+    await saveDraftThen(page, /Issue Quote/i);
+
+    // Wait for the quote view to load
+    await expect(documentPaperFrame(page)).toBeVisible({ timeout: 20000 });
+    const quotePaper = documentPaper(page);
+    await expect(quotePaper.locator('.l-title').first()).toHaveText('QUOTATION');
+    await expect(quotePaper.locator('text=Custom Consulting Services')).toBeVisible();
+
+    // Math check: 10 * 100 = 1,000.00 subtotal. VAT 5% = 50.00. Total = 1,050.00 AED
+    await expect(quotePaper.locator('text=1,000.00').first()).toBeVisible();
+    await expect(quotePaper.locator('text=1,050.00').first()).toBeVisible();
+
+    await page.screenshot({ path: 'test-results/visual/05-quote-flow-paper.png', fullPage: true });
+
+    // 4. Convert Quote to Sales Order
+    await convertTo(page, 'order');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+
+    // On Order View (as draft)
+    await expect(page).toHaveURL(/.*\/sales\/orders\/[a-zA-Z0-9-]{10,}.*/);
+    
+    // Edit and Issue the order
+    const editOrderLink = page.getByRole('link', { name: 'Edit', exact: true });
+    await editOrderLink.click();
+    await saveDraftThen(page, /Issue Order/i);
+
+    // Wait for issued order paper canvas
+    await expect(page.locator('h1.page-title')).toHaveText(/^SO-\d+$/, { timeout: 15000 });
+    const orderPaper = documentPaper(page);
+    await expect(orderPaper.locator('.l-title').first()).toHaveText('SALES ORDER');
+    await expect(orderPaper.locator('text=1,050.00').first()).toBeVisible();
+
+    await page.screenshot({ path: 'test-results/visual/06-order-flow-paper.png', fullPage: true });
+
+    // 5. Convert Order to Sales Invoice
+    await convertTo(page, 'invoice');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+
+    // On Invoice View (as draft)
+    await expect(page).toHaveURL(/.*\/sales\/invoices\/[a-zA-Z0-9-]{10,}.*/);
+    const editInvoiceLink = page.getByRole('link', { name: 'Edit', exact: true });
+    await editInvoiceLink.click();
+    await saveDraftThen(page, /Post Invoice/i);
+
+    // Wait for posted invoice paper canvas
+    await expect(page.getByRole('button', { name: 'Record receipt', exact: true }).first()).toBeVisible({ timeout: 15000 });
+    const invoicePaper = documentPaper(page);
+    await expect(invoicePaper.locator('.l-title').first()).toContainText(/INVOICE/i);
+    await expect(invoicePaper.locator('text=1,050.00').first()).toBeVisible();
+
+    await page.screenshot({ path: 'test-results/visual/07-invoice-flow-paper.png', fullPage: true });
+  });
+
+  test('Visual Paper Document View across all modules: Customer Receipt, Purchase Bill, Purchase Order, Debit Note, Supplier Payment', async ({ page }) => {
+    test.setTimeout(90000);
+
+    // 1. Customer Receipts
+    await page.goto(`/b/${businessId}/sales/receipts?type=customer`);
+    const receiptLink = page.locator('table tbody tr a').first();
+    if (await receiptLink.isVisible()) {
+      await receiptLink.click();
+      await expect(documentPaperFrame(page)).toBeVisible();
+      await expect(documentPaper(page).locator('.l-title').first()).toHaveText('RECEIPT');
+      await page.screenshot({ path: 'test-results/visual/08-customer-receipt-paper.png', fullPage: true });
+    }
+
+    // 2. Purchase Bills (Invoices)
+    await page.goto(`/b/${businessId}/purchases/invoices`);
+    const billLink = page.locator('table tbody tr a').first();
+    if (await billLink.isVisible()) {
+      await billLink.click();
+      await expect(documentPaperFrame(page)).toBeVisible();
+      await expect(documentPaper(page).locator('.l-title').first()).toHaveText('PURCHASE INVOICE');
+      await page.screenshot({ path: 'test-results/visual/09-purchase-bill-paper.png', fullPage: true });
+
+      // Copy to Debit Note
+      const copyToBtn = page.getByRole('button', { name: /copy to/i });
+      if (await copyToBtn.isVisible()) {
+        await copyToBtn.click();
+        const dnMenuItem = page.getByRole('menuitem', { name: /debit note/i });
+        if (await dnMenuItem.isVisible()) {
+          await dnMenuItem.click();
+          const postDnBtn = page.getByRole('button', { name: /post debit note/i });
+          if (await postDnBtn.isVisible({ timeout: 10000 })) {
+            await postDnBtn.click();
+            await expect(documentPaperFrame(page)).toBeVisible({ timeout: 15000 });
+            await expect(documentPaper(page).locator('.l-title').first()).toHaveText('DEBIT NOTE', { timeout: 15000 });
+            await page.screenshot({ path: 'test-results/visual/11-debit-note-paper.png', fullPage: true });
+          }
+        }
+      }
+    }
+
+    // 3. Purchase Orders
+    await page.goto(`/b/${businessId}/purchases/orders`);
+    const poLink = page.locator('table tbody tr a').first();
+    if (await poLink.isVisible()) {
+      await poLink.click();
+      await expect(documentPaperFrame(page)).toBeVisible();
+      await expect(documentPaper(page).locator('.l-title').first()).toHaveText('PURCHASE ORDER');
+      await page.screenshot({ path: 'test-results/visual/10-purchase-order-paper.png', fullPage: true });
+    }
+
+    // 4. Debit Notes
+    await page.goto(`/b/${businessId}/purchases/debit-notes`);
+    const dnLink = page.locator('table tbody tr a').first();
+    if (await dnLink.isVisible()) {
+      await dnLink.click();
+      await expect(documentPaperFrame(page)).toBeVisible();
+      await expect(documentPaper(page).locator('.l-title').first()).toHaveText('DEBIT NOTE');
+      await page.screenshot({ path: 'test-results/visual/11-debit-note-paper.png', fullPage: true });
+    }
+
+    // 5. Supplier Payments
+    await page.goto(`/b/${businessId}/purchases/payments?type=supplier`);
+    const payLink = page.locator('table tbody tr a').first();
+    if (await payLink.isVisible()) {
+      await payLink.click();
+      await expect(documentPaperFrame(page)).toBeVisible();
+      await expect(documentPaper(page).locator('.l-title').first()).toHaveText('PAYMENT');
+      await page.screenshot({ path: 'test-results/visual/12-supplier-payment-paper.png', fullPage: true });
+    }
+  });
+});

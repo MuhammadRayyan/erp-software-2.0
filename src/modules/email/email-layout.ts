@@ -117,3 +117,19 @@ function renderPlainEmail(messageHtml: string): string {
 export function renderEmail(style: EmailStyle, input: EmailLayoutInput): string {
   return style === "branded" ? renderEmailLayout(input) : renderPlainEmail(input.messageHtml);
 }
+
+/** Used when neither a personal nor a business signature exists. */
+export function defaultSignatureHtml(businessName: string): string {
+  return `<p>Best regards,<br>${escapeEmailText(businessName)}</p>`;
+}
+
+const CLOSING = /\n\s*\n\s*(best regards|kind regards|warm regards|regards|best wishes|sincerely|yours sincerely|yours faithfully|many thanks|thanks|cheers),?[ \t]*(\n[^\n]*)?\s*$/i;
+
+/**
+ * Templates saved before signatures existed end with their own sign-off
+ * ("Best regards,\nAcme LLC"). The signature now follows the message, so that
+ * closing is dropped to avoid signing twice.
+ */
+export function stripTemplateClosing(body: string): string {
+  return body.replace(/\r\n/g, "\n").replace(CLOSING, "").trimEnd();
+}

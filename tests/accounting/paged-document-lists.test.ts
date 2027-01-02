@@ -85,7 +85,7 @@ order("250", "draft");
 so.cancelSalesOrder(b, u, order("9999"));
 idOf(spf.saveSalesProforma(b, u, { customerId: plain, date: day(7), lines: [line("800")], requestMode: "percentage", requestValue: "50", salesOrderId: open } as never, "issue"));
 const credited = invoice("600", { lines: [{ ...line("600", { projectId: project }), salesAccountId: income }] });
-const creditNote = (intent: "draft" | "post") => idOf(cn.saveCreditNote(b, u, { customerId: plain, sourceInvoiceId: credited, date: day(8), reason: "Returned", lines: [{ ...line("50", { projectId: project }), salesAccountId: income }] } as never, intent));
+const creditNote = (intent: "draft" | "post") => idOf(cn.saveCreditNote(b, u, { customerId: plain, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: credited, date: day(8), reason: "Returned", lines: [{ ...line("50", { projectId: project }), salesAccountId: income }] } as never, intent));
 const voided = creditNote("post");
 cn.voidCreditNote(b, u, voided);
 creditNote("draft");
@@ -170,7 +170,7 @@ test("search looks through every page and takes %, _ and \\ as typed", () => {
   const orderNumber = pluck<string>("SELECT order_number FROM sales_orders WHERE id = ?", open);
   assert.deepEqual(list("delivery-note", { q: orderNumber }).rows.map((row) => row.id), [note], "a delivery note by its order");
   assert.deepEqual(list("journal", { q: "100% draft" }).rows.map((row) => row.id), [draftJournal]);
-  assert.equal(total("journal", { q: "credit note void" }), list("journal", { type: "sales_credit_note_void" }).total, "an entry by its source's name");
+  assert.equal(total("journal", { q: "sales credit note" }), list("journal", { type: "sales_credit_note" }).total, "an entry by its source's name");
 });
 
 // ---------------------------------------------------------------- filters, old links, revisions
@@ -193,15 +193,17 @@ test("old links still filter: party id or name, project, dates, status, invoicin
   const { options } = list("sales-quote", { q: "nothing at all" });
   assert.ok(options.parties!.some((option) => option.value === odd), "choices do not depend on the filters");
   assert.ok(options.projects!.some((option) => option.value === project && option.label === "Paged tower"));
-  assert.ok(list("journal").options.sources!.some((option) => option.value === "sales_credit_note_void" && option.label === "Sales credit note void"));
+  assert.ok(list("journal").options.sources!.some((option) => option.value === "sales_credit_note" && option.label === "Sales credit note"));
 });
 
-test("a replaced revision shows only when asked for, and counts among all documents", () => {
+test("a draft revision is listed beside the quote in force; a replaced one only when asked for", () => {
   const ids = (query = {}) => list("sales-quote", query, { all: true }).rows.map((row) => row.id);
+  assert.ok(ids().includes(revision) && ids().includes(first));
+  assert.ok(ids({ status: "draft" }).includes(revision));
+  sq.issueSalesQuote(b, u, revision);
   assert.ok(ids().includes(revision) && !ids().includes(first));
   assert.deepEqual(ids({ status: "superseded" }), [first]);
   assert.equal(list("sales-quote").unfilteredTotal, sq.listSalesQuotes(b, u).length);
-  assert.equal((list("sales-quote", { q: pluck<string>("SELECT quote_number FROM sales_quotes WHERE id = ?", revision) }).rows[0] as { revisionNumber?: number }).revisionNumber, 1);
 });
 
 // ---------------------------------------------------------------- totals
@@ -209,14 +211,15 @@ test("a replaced revision shows only when asked for, and counts among all docume
 test("totals are over all pages, leave out the same documents as before, and keep currencies apart", () => {
   if (!pluck("SELECT 1 FROM currencies WHERE code = 'USD' AND is_active = 1")) saveCurrency(b, u, { code: "USD", name: "US Dollar", symbol: "$", minorUnit: 2, isActive: true } as never);
   saveExchangeRate(b, u, { currencyCode: "USD", rateDate: day(9), rateToBase: "3.6725", source: "Manual", sourceReference: "test" });
-  const usd = quote(plain, 9, "11", "draft", { currencyCode: "USD", exchangeRateToBase: "3.6725", exchangeRateDate: day(9), exchangeRateSource: "Manual" });
+  const usd = quote(plain, 9, "11", "issue", { currencyCode: "USD", exchangeRateToBase: "3.6725", exchangeRateDate: day(9), exchangeRateSource: "Manual" });
   const quotes = sq.listSalesQuotes(b, u);
   const sum = (rows: { currency_code: string; total_minor: number }[], currency: string) => rows.filter((row) => row.currency_code === currency).reduce((value, row) => value + row.total_minor, 0);
-  const counted = quotes.filter((row) => !["cancelled", "superseded", "rejected"].includes(row.documentStatus));
+  const counted = quotes.filter((row) => !["draft", "cancelled", "superseded", "rejected"].includes(row.documentStatus));
   const page = list("sales-quote", { pageSize: 25, page: 2 });
   assert.deepEqual(Object.fromEntries(page.currencies.map((entry) => [entry.currencyCode, entry.amounts.total])), { AED: sum(counted, "AED"), USD: sum(counted, "USD") });
   assert.equal(page.counts.highlighted, quotes.filter((row) => row.documentStatus === "accepted").length);
   assert.deepEqual(list("sales-quote", { status: "cancelled", customerId: plain }).currencies.map((entry) => entry.amounts.total), [500000], "filtered to cancelled: exactly those");
+  assert.deepEqual(list("sales-quote", { status: "draft" }).currencies.map((entry) => entry.amounts.total), [quotes.filter((row) => row.documentStatus === "draft").reduce((value, row) => value + row.total_minor, 0)], "drafts only when asked for");
   assert.deepEqual(list("sales-quote", { q: pluck("SELECT quote_number FROM sales_quotes WHERE id = ?", usd) }).currencies.map((entry) => entry.currencyCode), ["USD"]);
 
   assert.deepEqual(list("sales-credit-note", { customerId: "Paged Customer" }).currencies.map((entry) => entry.amounts.total), [5000], "a void note is not in the total");
@@ -247,7 +250,7 @@ test("orders: invoicing per row, filter, sort and invoiced total follow the orde
     assert.deepEqual(summaries.get(entry.id), { status: one.status, invoicedTotalMinor: one.amounts.invoiced.total }, "all at once is the same as one by one");
   }
   const mine = list("sales-order", { customerId: plain });
-  assert.deepEqual(mine.currencies.map((entry) => entry.amounts), [{ total: 275000, invoiced: 90000 }], "cancelled left out");
+  assert.deepEqual(mine.currencies.map((entry) => entry.amounts), [{ total: 250000, invoiced: 90000 }], "cancelled ones and drafts left out");
   assert.deepEqual(list("sales-order", { customerId: plain, invoicing: "not_invoiced" }).rows.map((row) => row.id), [open], "a draft and a cancelled order have no invoicing");
   assert.deepEqual(list("sales-order", { customerId: plain, invoicing: "invoiced" }).rows.map((row) => row.id), [done]);
   assert.deepEqual(list("sales-order", { customerId: plain, sort: "invoiced_minor", dir: "desc" }).rows.slice(0, 2).map((row) => row.id), [done, part]);
@@ -256,9 +259,9 @@ test("orders: invoicing per row, filter, sort and invoiced total follow the orde
 
 // ---------------------------------------------------------------- columns, rights
 
-test("stock documents show what they are linked to and how much moved", () => {
-  const [row] = list("delivery-note", { q: "Paged" }).rows as unknown as { linkedTo: string; quantityMicros: number; locationCode: string | null }[];
-  assert.deepEqual([row!.linkedTo, row!.quantityMicros, row!.locationCode], [pluck("SELECT order_number FROM sales_orders WHERE id = ?", open), 25000, null]);
+test("stock documents show what they are linked to, and no sum of metres and pieces", () => {
+  const [row] = list("delivery-note", { q: "Paged" }).rows as unknown as Record<string, unknown>[];
+  assert.deepEqual([row!.linkedTo, row!.locationCode, "quantityMicros" in row!], [pluck("SELECT order_number FROM sales_orders WHERE id = ?", open), null, false]);
 });
 
 test("a custom field marked Shows in list comes with the page of any of these documents", () => {

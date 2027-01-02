@@ -259,7 +259,7 @@ const lastActivity = (entityId: string) => sqlite.prepare(`
   SELECT summary, details_json FROM activity_logs WHERE entity_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1
 `).get(entityId) as { summary: string; details_json: string };
 
-test("editing a posted sales invoice reverses and reposts, keeping AR and VAT tied to the GL", () => {
+test("editing a posted sales invoice overwrites its entry, keeping AR and VAT tied to the GL", () => {
   const gapBefore = arGap();
   const invoiceInput = {
     customerId: aedCustomer.id, invoiceDate: "2034-05-10", taxDate: "2034-05-10", dueDate: "2034-06-10", reference: "TIEOUT-AMEND",
@@ -278,13 +278,13 @@ test("editing a posted sales invoice reverses and reposts, keeping AR and VAT ti
 
   updateInvoice(businessId, adminId, invoiceId, { ...invoiceInput, lines: twoLines }, "post");
 
-  // The old version survives as its own entry and is reversed, not rewritten.
+  // The entry is overwritten under its number; the old version stands in the history.
   const history = sqlite.prepare(`
     SELECT entry_number, source_type FROM journal_entries WHERE source_id = ? OR source_id LIKE ? || ':%'
   `).all(invoiceId, invoiceId) as { entry_number: string; source_type: string }[];
-  assert.deepEqual(history.map((row) => row.source_type).sort(), ["sales_invoice", "sales_invoice_amendment", "sales_invoice_superseded"]);
-  assert.equal(history.find((row) => row.source_type === "sales_invoice_superseded")?.entry_number, original.entry_number);
-  assert.notEqual(history.find((row) => row.source_type === "sales_invoice")?.entry_number, original.entry_number);
+  assert.deepEqual(history.map((row) => row.source_type).sort(), ["sales_invoice"]);
+  assert.equal(history[0].entry_number, original.entry_number);
+  assert.equal(sqlite.prepare("SELECT json_extract(snapshot_json, '$.entries[0].number') FROM document_history WHERE document_id = ?").pluck().get(invoiceId), original.entry_number);
   const live = sqlite.prepare(`
     SELECT SUM(jl.debit_minor) AS debit FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
     WHERE je.source_type = 'sales_invoice' AND je.source_id = ? AND jl.account_id = ?
@@ -302,15 +302,7 @@ test("editing a posted sales invoice reverses and reposts, keeping AR and VAT ti
   assert.deepEqual([details.before.vatMinor, details.after.vatMinor], [5_000, 6_500]);
   assert.equal(details.lineChangeSummary, "1 line added, 1 line changed");
   assert.match(log.summary, /1050\.00 → AED 1365\.00/);
-  assert.equal(details.amendment.supersededEntry, original.entry_number);
-
-  assert.throws(
-    () => updateInvoice(businessId, adminId, invoiceId, {
-      ...invoiceInput,
-      lines: [{ description: "Consulting", quantity: "1", unitPrice: "100.00", salesAccountId: settings.sales, taxCodeId: "tax-uae-vat-5-sales" }],
-    }, "post"),
-    /300\.00 is already settled/,
-  );
+  assert.equal(details.amendment.journalEntry, original.entry_number);
 
   // A notes-only edit leaves the ledger alone.
   const journalsBefore = countJournals();
@@ -354,7 +346,7 @@ test("posted invoice edits are refused when the old or new date is in a locked p
   assert.equal(amendments.count, 0);
 });
 
-test("editing a posted purchase invoice reverses and reposts, keeping AP and input VAT tied to the GL", () => {
+test("editing a posted purchase invoice overwrites its entry, keeping AP and input VAT tied to the GL", () => {
   const gapBefore = apGap();
   const billInput = {
     supplierId: aedSupplier.id, supplierInvoiceNumber: "TIEOUT-AMEND-BILL", invoiceDate: "2034-05-10", taxDate: "2034-05-10", dueDate: "2034-06-10",
@@ -374,16 +366,9 @@ test("editing a posted purchase invoice reverses and reposts, keeping AP and inp
   const vat = vatTieOut("purchase_invoice", billId, vatAccounts.input);
   assert.equal(vat.tax.recoverable, 4_000);
   assert.equal(-vat.gl, vat.tax.recoverable, "input VAT rows tie to the VAT ledger");
-  const superseded = sqlite.prepare("SELECT COUNT(*) AS count FROM journal_entries WHERE source_type = 'purchase_invoice_superseded' AND source_id LIKE ? || ':%'").get(billId) as { count: number };
-  assert.equal(superseded.count, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id LIKE ? || '%'").pluck().get(billId), 1, "one entry, however often it is edited");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) FROM document_history WHERE document_id = ?").pluck().get(billId), 1);
 
-  assert.throws(
-    () => savePurchaseInvoice(businessId, adminId, {
-      ...billInput,
-      lines: [{ description: "Supplies", quantity: "1", unitPrice: "50.00", expenseAccountId: vatAccounts.expense, taxCodeId: "tax-uae-vat-5-purchases" }],
-    }, "post", billId),
-    /100\.00 is already settled/,
-  );
   const details = JSON.parse(lastActivity(billId).details_json);
   assert.deepEqual([details.before.netMinor, details.after.netMinor], [40_000, 80_000]);
 });
@@ -398,9 +383,9 @@ test("crediting a fully paid invoice leaves customer credit that can be applied 
   createReceipt(businessId, adminId, { customerId: aedCustomer.id, invoiceId: paidInvoiceId, date: "2034-08-02", bankAccountId: settings.bank, amount: "1000.00" });
 
   const noteInput = {
-    customerId: aedCustomer.id, sourceInvoiceId: paidInvoiceId, date: "2034-08-05", taxDate: "2034-08-05", reason: "Returned", lines: line("400.00"),
+    customerId: aedCustomer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: paidInvoiceId, date: "2034-08-05", taxDate: "2034-08-05", reason: "Returned", lines: line("400.00"),
   };
-  assert.throws(() => saveCreditNote(businessId, adminId, { ...noteInput, lines: line("1000.01") }, "post"), /cannot exceed AED 1000\.00/);
+  assert.throws(() => saveCreditNote(businessId, adminId, { ...noteInput, lines: line("1000.01") }, "post"), /can't be more than AED 1,000\.00/);
   const noteId = saveCreditNote(businessId, adminId, noteInput, "post");
   assert.equal(arGap(), gapBefore, "the excess credit sits in AR as a customer credit balance");
   const credit = listPartyNoteCredits(businessId, adminId, "customer", aedCustomer.id).find((row) => row.noteId === noteId);
@@ -417,14 +402,14 @@ test("crediting a fully paid invoice leaves customer credit that can be applied 
   // Refund the rest from the bank.
   assert.throws(
     () => createCustomerRefund(businessId, adminId, { noteId, date: "2034-08-07", bankAccountId: settings.bank, amount: "300.01" }),
-    /available to refund/,
+    /is unused/,
   );
   const refund = createCustomerRefund(businessId, adminId, { noteId, date: "2034-08-07", bankAccountId: settings.bank, amount: "300.00", reference: "REF-1" });
-  assert.match(refund.refundNumber, /^CRF-\d{4}$/);
+  assert.match(refund.refundNumber, /^PAY-\d{4}$/);
   assert.equal(arGap(), gapBefore, "AR control equals the subledger after the refund");
   assert.equal(glBalance(settings.bank) - bankBefore, 100_000 - 30_000);
   assert.equal(listPartyNoteCredits(businessId, adminId, "customer", aedCustomer.id).some((row) => row.noteId === noteId), false);
-  assert.throws(() => voidCreditNote(businessId, adminId, noteId), /applied to another invoice or refunded/);
+  assert.throws(() => voidCreditNote(businessId, adminId, noteId), /is used on INV-\d+ and paid back with PAY-\d+\. Take it off there and delete the refund first\./);
   assert.match(lastActivity(noteId).summary, /Refunded AED 300\.00 to customer/);
 
   voidCustomerRefund(businessId, adminId, refund.id);
@@ -444,7 +429,7 @@ test("a foreign-currency customer refund books realized FX and keeps AR tied out
   }, "post");
   createReceipt(businessId, adminId, { ...usd, customerId: usdCustomer.id, invoiceId, date: "2034-09-01", bankAccountId: settings.bank, amount: "100.00" });
   const noteId = saveCreditNote(businessId, adminId, {
-    ...usd, customerId: usdCustomer.id, sourceInvoiceId: invoiceId, date: "2034-09-02", taxDate: "2034-09-02",
+    ...usd, customerId: usdCustomer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2034-09-02", taxDate: "2034-09-02",
     lines: [{ description: "USD refund", quantity: "1", unitPrice: "100.00", salesAccountId: settings.sales, taxCodeId: "tax-out-of-scope" }],
   }, "post");
   assert.equal(arGap(), gapBefore);
@@ -468,7 +453,7 @@ test("debiting a fully paid purchase invoice leaves supplier credit that can be 
   assert.equal(apGap(), gapBefore);
 
   const noteInput = { supplierId: aedSupplier.id, purchaseInvoiceId: billId, date: "2034-08-05", taxDate: "2034-08-05", lines: line("200.00") };
-  assert.throws(() => saveDebitNote(businessId, adminId, { ...noteInput, lines: line("500.01") }, "post"), /cannot exceed AED 500\.00/);
+  assert.throws(() => saveDebitNote(businessId, adminId, { ...noteInput, lines: line("500.01") }, "post"), /can't be more than AED 500\.00/);
   const noteId = saveDebitNote(businessId, adminId, noteInput, "post");
   assert.equal(apGap(), gapBefore, "the excess sits in AP as a supplier debit balance");
   assert.equal(listPartyNoteCredits(businessId, adminId, "supplier", aedSupplier.id).find((row) => row.noteId === noteId)?.unallocatedMinor, 20_000);
@@ -482,15 +467,15 @@ test("debiting a fully paid purchase invoice leaves supplier credit that can be 
   assert.equal(apGap(), gapBefore);
   assert.throws(
     () => createSupplierPayment(businessId, adminId, { supplierId: aedSupplier.id, purchaseInvoiceId: nextBillId, date: "2034-08-07", bankAccountId: settings.bank, amount: "80.00" }),
-    /exceeds/,
+    /is still due on/,
     "a payment cannot exceed what the applied debit note left open",
   );
 
   const refund = createSupplierRefund(businessId, adminId, { noteId, date: "2034-08-08", bankAccountId: settings.bank, amount: "150.00" });
-  assert.match(refund.refundNumber, /^SRF-\d{4}$/);
+  assert.match(refund.refundNumber, /^REC-\d{4}$/);
   assert.equal(apGap(), gapBefore, "AP control equals the subledger after the refund");
   assert.equal(glBalance(settings.bank) - bankBefore, -50_000 + 15_000);
-  assert.throws(() => voidDebitNote(businessId, adminId, noteId), /applied to another purchase invoice or refunded/);
+  assert.throws(() => voidDebitNote(businessId, adminId, noteId), /is used on PI-\d+ and paid back with REC-\d+\. Take it off there and delete the refund first\./);
   voidSupplierRefund(businessId, adminId, refund.id);
   assert.equal(apGap(), gapBefore);
 });

@@ -1,10 +1,12 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
+import { documentLines } from "@/modules/documents/document-lines";
 import { DOCUMENT_TERMS_MAX } from "@/modules/document-sections/sections";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
   itemIdField,
-  moneySchema,
+  unitPriceSchema,
   projectIdField,
   quantitySchema,
 amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
@@ -17,13 +19,14 @@ const salesOrderLineSchema = z.object({
   quantity: quantitySchema,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
-  unitPrice: moneySchema,
+  unitPrice: unitPriceSchema,
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,
   customFields: lineCustomFieldsSchema,
 });
 
 export const salesOrderInputSchema = z.object({
+  version: versionInput,
   ...documentHeaderCustomFieldsShape,
   ...exchangeRateInputShape,
   customerId: z.string().uuid("Choose a customer"),
@@ -39,7 +42,7 @@ export const salesOrderInputSchema = z.object({
   salesQuoteId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   notes: z.string().trim().max(1_000).optional().default(""),
   terms: z.string().trim().max(DOCUMENT_TERMS_MAX).optional().default(""),
-  lines: z.array(salesOrderLineSchema).min(1, "Add at least one line").max(100),
+  lines: documentLines(salesOrderLineSchema),
 });
 
 export type SalesOrderInput = z.input<typeof salesOrderInputSchema>;

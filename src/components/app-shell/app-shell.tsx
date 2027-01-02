@@ -7,7 +7,9 @@ import {
   Activity,
   ArrowRightLeft,
   Banknote,
+  BarChart3,
   CircleHelp,
+  Coins,
   ContactRound,
   FileInput,
   FileMinus2,
@@ -24,32 +26,32 @@ import {
   ReceiptText,
   Scale,
   Search,
-  ShieldCheck,
   ShoppingCart,
   SlidersHorizontal,
   Truck,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
+import { FirstFieldFocus } from "@/components/app-shell/first-field-focus";
 import { CommandPalette, type CommandItem } from "@/components/command-palette";
 import type { SearchResult } from "@/modules/search/search-service";
 import { Button } from "@/components/ui/button";
-import { DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ModuleCapabilities, ModuleKey } from "@/core/permissions/permissions";
 import type { AccountFeatures } from "@/core/permissions/account-features";
-import { hasPermission } from "@/core/permissions/module-access";
+import { hasPermission, mayOpen } from "@/core/permissions/module-access";
+import { BULK_ACCOUNT_CHANGE, MONTH_END_RATES } from "@/modules/accounting/journal-source";
+import { REPORT_GROUPS } from "@/modules/reports/report-list";
 import { useUiState } from "@/core/theme/ui-state-provider";
 import { requestGuardedNavigation } from "@/hooks/use-unsaved-changes";
 import { AccountMenu } from "@/components/account-menu";
 import { getFlatSettingsItems } from "@/modules/settings/settings-registry";
 import { isNavItemAllowed, settingsNav } from "./nav-items";
-import { isNavPathVisible, resolveDefaultLandingPath, resolveNavGroups, type NavGroup, type NavLayoutGroup } from "./nav-customization";
+import { FX_REVALUATION_PATH, isNavPathVisible, resolveDefaultLandingPath, resolveNavGroups, type NavGroup, type NavLayoutGroup } from "./nav-customization";
 import { SidebarNav } from "./sidebar-nav";
-import { NotificationBell } from "./notification-bell";
-import { OPEN_SETUP_CHECKLIST_EVENT, SetupChecklistButton } from "./setup-checklist-button";
 import { cn } from "@/lib/cn";
 import { initials } from "@/lib/initials";
-import { showSetupChecklistAction } from "@/modules/onboarding/actions";
+import { showGetStartedAction } from "@/modules/onboarding/actions";
 
 type BusinessOption = { id: string; name: string };
 
@@ -61,6 +63,8 @@ type ShellProps = {
   features?: AccountFeatures;
   capabilities?: ModuleCapabilities;
   hiddenNavPaths?: readonly string[];
+  /** Of the hidden pages, those that show with their first record: the search still finds them, or nobody could make that record. */
+  waitingNavPaths?: readonly string[];
   /** The business's own menu order and groups; null for the default setup. */
   navLayout?: readonly NavLayoutGroup[] | null;
   user: {
@@ -68,11 +72,7 @@ type ShellProps = {
     email: string;
     isSuperAdmin?: boolean;
     isAdministrator?: boolean;
-    requiresApproval?: boolean;
   };
-  approvalsEnabled?: boolean;
-  unreadNotificationsCount?: number;
-  pendingApprovalsCount?: number;
   /** Things to do per sidebar path. */
   navCounts?: Readonly<Record<string, number>>;
 };
@@ -86,8 +86,6 @@ function buildCommands(
   hiddenNavPaths: readonly string[],
   isSuperAdmin: boolean,
   isAdministrator: boolean,
-  approvalsEnabled: boolean,
-  requiresApproval: boolean,
   push: (path: string) => void,
 ): CommandItem[] {
   const go = (path: string) => () => push(`/b/${business.id}${path}`);
@@ -103,6 +101,19 @@ function buildCommands(
         keywords: [group.label, item.label, item.path, item.keywords].filter(Boolean).join(" "),
         onSelect: go(item.path),
       });
+    }
+  }
+
+  const base = `/b/${business.id}`;
+  const may = (path: string) => (capabilities ? mayOpen(capabilities, `${base}${path}`) : modules.includes("reports"));
+  const pages: CommandItem[] = REPORT_GROUPS.flatMap((group) => group.reports)
+    .filter(({ path }) => may(path))
+    .map((report) => ({ group: "Reports", label: report.title, hint: "Report", icon: BarChart3, keywords: `report ${report.keywords}`, onSelect: go(report.path) }));
+  // Tools the menu leaves out.
+  if (modules.includes("accounting")) {
+    pages.push({ group: "Navigation", label: BULK_ACCOUNT_CHANGE, hint: "Chart of accounts", icon: SlidersHorizontal, keywords: "find and recode reclassify move entries account tax code", onSelect: go("/accounting/find-and-recode") });
+    if (isNavPathVisible(FX_REVALUATION_PATH, hiddenNavPaths)) {
+      pages.push({ group: "Navigation", label: MONTH_END_RATES, hint: "Journal", icon: Coins, keywords: "fx revaluation foreign exchange currency unrealized gain loss period end closing rate", onSelect: go(FX_REVALUATION_PATH) });
     }
   }
 
@@ -126,12 +137,11 @@ function buildCommands(
     hasSettingsModule,
     modules,
     features,
-    approvalsEnabled,
   })) {
     settings.push({
       group: "Settings",
       label: item.pageTitle ? `${item.pageTitle} › ${item.title}` : item.title,
-      hint: item.groupShortLabel,
+      hint: item.groupCategory,
       icon: item.icon,
       keywords: item.keywords,
       onSelect: () => push(item.href),
@@ -188,19 +198,22 @@ function buildCommands(
       actions.push({ group: "Create", label: "New supplier pro forma", hint: "Create", icon: FileText, keywords: "new create add supplier pro forma proforma advance", onSelect: go("/purchases/proformas/new") });
     }
     if (isNavPathVisible("/purchases/debit-notes", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New debit note", hint: "Create", icon: FilePlus2, keywords: "new create add purchase debit note supplier refund", onSelect: go("/purchases/debit-notes/new") });
+      actions.push({ group: "Create", label: "New debit note", hint: "Create", icon: FilePlus2, keywords: "new create add purchase debit note supplier credit note return refund", onSelect: go("/purchases/debit-notes/new") });
     }
     if (isNavPathVisible("/suppliers", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New supplier", hint: "Create", icon: Truck, keywords: "new create add supplier vendor purchases", onSelect: go("/suppliers/new") });
     }
   }
   // Both forms take money of customers, suppliers and others: any one of the three is enough to open them.
-  if (canCreate("banking") || (["sales", "purchases"] as const).some((mod) => canCreate(mod) && (requiresApproval || canPost(mod)))) {
+  if (canCreate("banking") || (["sales", "purchases"] as const).some((mod) => canCreate(mod) && canPost(mod))) {
     if (isNavPathVisible("/sales/receipts", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "Record receipt", hint: "Create", icon: Receipt, keywords: "new create add record customer receipt payment collection supplier refund money in", onSelect: go("/sales/receipts/new") });
+      actions.push({ group: "Create", label: "Record receipt", hint: "Create", icon: Receipt, keywords: "new create add record customer receipt payment collection supplier refund money in other income interest bank transaction", onSelect: go("/sales/receipts/new") });
     }
     if (isNavPathVisible("/purchases/payments", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "Record payment", hint: "Create", icon: HandCoins, keywords: "new create add record supplier vendor payment disbursement customer refund money out", onSelect: go("/purchases/payments/new") });
+      actions.push({ group: "Create", label: "Record payment", hint: "Create", icon: HandCoins, keywords: "new create add record supplier vendor payment disbursement customer refund money out bank transaction", onSelect: go("/purchases/payments/new") });
+      if (canCreate("banking") || canCreate("purchases")) {
+        actions.push({ group: "Create", label: "Record expense", hint: "Create", icon: HandCoins, keywords: "new create add expenses petrol fuel salik toll parking petty cash rent bank fee charges till receipt", onSelect: go("/purchases/payments/new?to=other") });
+      }
     }
   }
   if ((canCreate("sales") || canCreate("inventory")) && isNavPathVisible("/sales/delivery-notes", hiddenNavPaths)) {
@@ -219,9 +232,8 @@ function buildCommands(
   }
   if (canCreate("banking") && isNavPathVisible("/banking/accounts", hiddenNavPaths)) {
     actions.push(
-      { group: "Create", label: "New bank account", hint: "Create", icon: Banknote, keywords: "new create add bank account", onSelect: go("/banking/accounts/new?type=bank") },
+      { group: "Create", label: "New bank account", hint: "Create", icon: Banknote, keywords: "new create add bank account iban", onSelect: go("/banking/accounts/new?type=bank") },
       { group: "Create", label: "New cash account", hint: "Create", icon: Banknote, keywords: "new create add cash account petty", onSelect: go("/banking/accounts/new?type=cash") },
-      { group: "Create", label: "New bank transaction", hint: "Create", icon: Banknote, keywords: "new create add bank transaction money in out", onSelect: go("/banking/transactions/new") },
     );
     if (canPost("banking")) {
       actions.push({ group: "Create", label: "New transfer", hint: "Create", icon: ArrowRightLeft, keywords: "new create add bank transfer inter account", onSelect: go("/banking/transfers/new") });
@@ -237,7 +249,7 @@ function buildCommands(
     actions.push({ group: "Create", label: "New payslip", hint: "Create", icon: ReceiptText, keywords: "new create add payroll payslip salary", onSelect: go("/payroll/payslips/new") });
   }
 
-  return [...actions, ...navigation, ...settings];
+  return [...actions, ...navigation, ...pages, ...settings];
 }
 
 function ActiveBusinessLabel({
@@ -277,11 +289,9 @@ export function AppShell({
   features,
   capabilities,
   hiddenNavPaths = [],
+  waitingNavPaths = [],
   navLayout = null,
   user,
-  approvalsEnabled = false,
-  unreadNotificationsCount = 0,
-  pendingApprovalsCount = 0,
   navCounts,
 }: ShellProps) {
   const router = useRouter();
@@ -293,7 +303,6 @@ export function AppShell({
   const [shortcutLabel, setShortcutLabel] = useState("Ctrl K");
   const isSuperAdmin = Boolean(user.isSuperAdmin);
   const isAdministrator = user.isAdministrator ?? false;
-  const requiresApproval = Boolean(user.requiresApproval);
   const defaultLandingPath = useMemo(
     () => resolveDefaultLandingPath(hiddenNavPaths, new Set(modules), features),
     [hiddenNavPaths, modules, features],
@@ -326,14 +335,12 @@ export function AppShell({
         features,
         capabilities,
         navGroups,
-        hiddenNavPaths,
+        hiddenNavPaths.filter((path) => !waitingNavPaths.includes(path)),
         isSuperAdmin,
         isAdministrator,
-        approvalsEnabled,
-        requiresApproval,
         (path) => requestGuardedNavigation(path, () => router.push(path)),
       ),
-    [business, modules, features, capabilities, navGroups, hiddenNavPaths, isSuperAdmin, isAdministrator, approvalsEnabled, requiresApproval, router],
+    [business, modules, features, capabilities, navGroups, hiddenNavPaths, waitingNavPaths, isSuperAdmin, isAdministrator, router],
   );
 
   useEffect(() => {
@@ -356,6 +363,10 @@ export function AppShell({
   return (
     <TooltipProvider>
       <div className="min-h-dvh bg-background">
+        <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-[6px] focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground">
+          Skip to content
+        </a>
+        <FirstFieldFocus />
         <header className="sticky top-0 z-40 flex h-14 items-center border-b border-border bg-surface/95 px-3 backdrop-blur-sm lg:pl-4">
           <div className="flex w-full items-center gap-2">
             <DialogRoot open={mobileOpen} onOpenChange={setMobileOpen}>
@@ -377,6 +388,7 @@ export function AppShell({
                     features={features}
                     groups={navGroups}
                     hiddenNavPaths={hiddenNavPaths}
+              more={waitingNavPaths.length > 0}
                     counts={navCounts}
                     onNavigate={() => setMobileOpen(false)}
                   />
@@ -411,26 +423,6 @@ export function AppShell({
               <Search className="size-[18px]" />
             </Button>
 
-            {pendingApprovalsCount > 0 && (
-              <Button asChild variant="ghost" size="sm" className="inline-flex h-8 gap-1 px-2 text-xs">
-                <Link
-                  href={`/b/${business.id}/approvals`}
-                  title="Waiting for approval"
-                  aria-label={`${pendingApprovalsCount} pending approvals`}
-                >
-                  <ShieldCheck className="size-4 text-warning" />
-                  <span className="font-semibold tabular-nums">{pendingApprovalsCount}</span>
-                </Link>
-              </Button>
-            )}
-            {isAdministrator ? <SetupChecklistButton businessId={business.id} /> : null}
-            {/* Every notification so far is about an approval. */}
-            {approvalsEnabled && (
-              <NotificationBell
-                businessId={business.id}
-                initialUnreadCount={unreadNotificationsCount}
-              />
-            )}
             <Button variant="ghost" size="icon" aria-label="Help" title="Help" onClick={() => setHelpOpen(true)}>
               <CircleHelp className="size-[18px]" />
             </Button>
@@ -456,6 +448,7 @@ export function AppShell({
               features={features}
               groups={navGroups}
               hiddenNavPaths={hiddenNavPaths}
+              more={waitingNavPaths.length > 0}
               counts={navCounts}
               collapsed={sidebarCollapsed}
             />
@@ -490,15 +483,14 @@ export function AppShell({
             </div>
           </aside>
 
-          <main className="min-w-0 flex-1 overflow-x-clip">{children}</main>
+          <main id="content" tabIndex={-1} className="min-w-0 flex-1 overflow-x-clip outline-none">{children}</main>
         </div>
 
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} onSearch={searchRecords} />
 
         <DialogRoot open={helpOpen} onOpenChange={setHelpOpen}>
-          <DialogContent>
+          <DialogContent aria-describedby={undefined}>
             <DialogTitle>Help</DialogTitle>
-            <DialogDescription>The essentials for getting around UAE Manager.</DialogDescription>
             <div className="mt-4 space-y-4 text-sm">
               <section>
                 <h3 className="font-semibold">Getting started</h3>
@@ -513,26 +505,24 @@ export function AppShell({
                     size="sm"
                     className="mt-3"
                     onClick={async () => {
-                      await showSetupChecklistAction(business.id);
+                      await showGetStartedAction(business.id);
                       setHelpOpen(false);
-                      // The top-bar setup button re-reads its status and opens its panel.
-                      window.dispatchEvent(new Event(OPEN_SETUP_CHECKLIST_EVENT));
+                      router.push(`/b/${business.id}/overview`);
                     }}
                   >
-                    Show setup checklist
+                    Show Get started
                   </Button>
                 ) : null}
               </section>
-              <section>
-                <h3 className="font-semibold">Keyboard shortcuts</h3>
+              <section className="pointer-coarse:hidden">
+                <h3 className="font-semibold">Keyboard</h3>
                 <ul className="mt-1.5 space-y-1 text-[13px] leading-5 text-muted-foreground">
                   <li className="flex items-center justify-between gap-4">
-                    <span>Open the command palette</span>
+                    <span>Search or jump to anything</span>
                     <kbd className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">{shortcutLabel}</kbd>
                   </li>
-                  <li>In the palette: move with ↑ ↓, run with Enter, dismiss with Esc.</li>
-                  <li>In document grids: use Tab, Enter, or paste spreadsheet TSV rows directly.</li>
-                  <li>On mobile: tap the search icon in the top header bar to open the palette.</li>
+                  <li>In the lines of a document: Tab goes to the next field, Enter to the next line.</li>
+                  <li>Copy rows from Excel and paste them into the lines.</li>
                 </ul>
               </section>
             </div>

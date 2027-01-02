@@ -1,6 +1,7 @@
+import { supplierDateSql } from "./late-bill";
 import type Database from "better-sqlite3";
-import { quoteFamilySql } from "@/modules/documents/engine/document-sql";
-import { derivePurchasePaymentStatus, type PurchaseInvoiceStatus } from "./purchase-invoice-service";
+import { inForceSql, quoteFamilySql } from "@/modules/documents/engine/document-sql";
+import { paymentStatusOf } from "@/modules/shared/payment-status";
 
 /**
  * Live bills of a purchase order (`orderId`) or of a purchase quote, any
@@ -10,8 +11,8 @@ import { derivePurchasePaymentStatus, type PurchaseInvoiceStatus } from "./purch
 export function listRelatedPurchaseInvoices(sqlite: Database.Database, link: { orderId: string } | { quoteId: string }) {
   const [where, id] = "orderId" in link
     ? ["pi.purchase_order_id = ?", link.orderId]
-    : [`pi.purchase_order_id IN (SELECT id FROM purchase_orders WHERE purchase_quote_id IN (${quoteFamilySql("purchase_quotes")}) AND status NOT IN ('cancelled', 'superseded'))`, link.quoteId];
-  const rows = sqlite.prepare(`SELECT pi.id, pi.internal_number, pi.supplier_invoice_number, pi.invoice_date, pi.due_date, pi.document_status,
+    : [`pi.purchase_order_id IN (SELECT id FROM purchase_orders WHERE purchase_quote_id IN (${quoteFamilySql("purchase_quotes")}) AND ${inForceSql("purchase_orders", "status")})`, link.quoteId];
+  const rows = sqlite.prepare(`SELECT pi.id, pi.internal_number, pi.supplier_invoice_number, ${supplierDateSql("pi")} AS invoice_date, pi.due_date, pi.document_status,
       pi.subtotal_minor, pi.total_minor, pi.currency_code, pi.purchase_order_id AS order_id,
       (SELECT po.order_number FROM purchase_orders po WHERE po.id = pi.purchase_order_id) AS order_number,
       COALESCE((SELECT SUM(spa.amount_minor) FROM supplier_payment_allocations spa
@@ -34,7 +35,7 @@ export function listRelatedPurchaseInvoices(sqlite: Database.Database, link: { o
     balance_minor: bill.document_status === "posted" ? Math.max(0, bill.total_minor - bill.payments_minor - bill.settled_by_notes_minor) : null,
     // Cancelled by debit notes for its full amount: it no longer counts towards the order (as in order-invoicing).
     payment_status: bill.document_status === "posted" && bill.total_minor > 0 && bill.debit_noted_minor >= bill.total_minor ? "debited"
-      : derivePurchasePaymentStatus(bill.document_status as PurchaseInvoiceStatus, bill.total_minor, bill.payments_minor + bill.settled_by_notes_minor, bill.due_date, bill.payments_minor),
+      : paymentStatusOf({ documentStatus: bill.document_status, totalMinor: bill.total_minor, settledMinor: bill.payments_minor + bill.settled_by_notes_minor, ownNotesMinor: bill.debited_minor, dueDate: bill.due_date }),
   }));
 }
 

@@ -121,7 +121,7 @@ test("settings and menus leave out what a feature that is off covers; unknown or
   const without = ids(resolveAccountFeatures(JSON.stringify({ "email.send_documents": false, "purchases.bill_scanning": false })));
   for (const id of ["email-connection", "email-signature", "email-templates", "bill-reading"]) assert.ok(!without.includes(id), id);
   assert.ok(without.includes("email") && without.includes("sent-emails"), "Email stays for its Sent emails tab");
-  // The rest of those pages stays: Document defaults keeps its other tabs.
+  // The rest of those pages stays.
   for (const id of ["form-defaults", "numbering", "document-templates", "profile"]) assert.ok(without.includes(id), id);
   // With emailing off, Email stays in Settings for its Sent emails history; the other email tabs go.
   const documents = getVisibleSettingsGroups({ businessId: "b", features: { "email.send_documents": false } }).find((group) => group.id === "documents")!;
@@ -155,12 +155,12 @@ test("the plan page names a feature that is off, and does not claim one that is 
     as(staff.userId, () => ForbiddenPage({ params: Promise.resolve({ businessId }), searchParams: Promise.resolve({ feature }) }));
   off("email.send_documents");
   const text = textOf(await page("email.send_documents"));
-  assert.match(text, /Not turned on for your account/);
+  assert.match(text, /isn't turned on for your account/);
   assert.match(text, /Email documents isn't turned on for your account\./);
   assert.doesNotMatch(text, /have the right/);
   // A feature that is on, or a made-up one, is not called "not in your plan".
-  assert.doesNotMatch(textOf(await page("pdf.print_fields")), /Not turned on for your account/);
-  assert.doesNotMatch(textOf(await page("made.up")), /Not turned on for your account/);
+  assert.doesNotMatch(textOf(await page("pdf.print_fields")), /isn't turned on for your account/);
+  assert.doesNotMatch(textOf(await page("made.up")), /isn't turned on for your account/);
 });
 
 // ---------------------------------------------------------------- page guard
@@ -298,19 +298,17 @@ test("email: a batch of invoices (mixed: with and without an email address) send
   const mixed = [...invoices, randomUUID()];
   off("email.send_documents");
   const before = sentCount(businessId, ownerId);
-  const result = await as(ownerId, () => EmailActions.batchSendDocumentEmailsAction(businessId, "sales-invoice", mixed));
-  assert.equal(result.sentCount, 0);
-  assert.equal(result.failedCount, mixed.length);
-  assert.ok(result.errors.every((error) => error.error === ACCOUNT_FEATURE_OFF_MESSAGE));
+  const result = await as(ownerId, () => EmailActions.batchSendInvoiceEmailsAction(businessId, mixed));
+  assert.deepEqual(result, { sentCount: 0, notSent: [], error: ACCOUNT_FEATURE_OFF_MESSAGE });
   assert.equal(sentCount(businessId, ownerId), before);
 });
 
-test("email: the setup checklist drops 'Connect your email' while off", () => {
+test("email: Get started leaves out the email step while off", () => {
   assert.ok(getSetupChecklist(businessId, ownerId).steps.some((step) => step.key === "email"));
   off("email.send_documents");
   const checklist = getSetupChecklist(businessId, ownerId);
   assert.ok(!checklist.steps.some((step) => step.key === "email"));
-  assert.equal(checklist.requiredCount, checklist.steps.filter((step) => !step.optional).length);
+  assert.equal(checklist.steps.length, 5);
 });
 
 // ---------------------------------------------------------------- purchases.bill_scanning

@@ -211,15 +211,16 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     assert.deepEqual(Object.entries(partial ?? {}).filter(([, value]) => value !== undefined).map(([key]) => key).sort(), ["accountName", "iban"]);
     await pdfOk();
 
-    // The invoice's payment bank account has no IBAN: the next account with one prints.
+    // The invoice's payment bank account has no IBAN: nothing prints, and no other account is taken instead.
     const noIbanId = saveBankAccount(businessId, userId, { name: "No IBAN account", bankName: "Some Bank", currencyCode: "AED" });
     sqlite.prepare("UPDATE sales_invoices SET payment_bank_account_id = ? WHERE id = ?").run(noIbanId, invoiceId);
-    assert.equal(bankOf()?.iban, MAIN_SHOWN, "an account without an IBAN is skipped");
+    assert.equal(bankOf(), undefined, "only the chosen account prints");
 
     // A cash account never prints as bank details.
     sqlite.prepare("UPDATE bank_accounts SET iban = 'AE070331234567890123456', is_cash_account = 1 WHERE id = ?").run(noIbanId);
-    assert.equal(bankOf()?.iban, MAIN_SHOWN, "a cash account is skipped");
+    assert.equal(bankOf(), undefined, "a cash account never prints");
     sqlite.prepare("UPDATE bank_accounts SET is_cash_account = 0, iban = NULL WHERE id = ?").run(noIbanId);
+    sqlite.prepare("UPDATE sales_invoices SET payment_bank_account_id = NULL WHERE id = ?").run(invoiceId);
 
     // No bank account with an IBAN anywhere: no bank details, and the PDF still prints.
     sqlite.prepare("UPDATE bank_accounts SET iban = NULL WHERE id = ?").run(mainId);
@@ -314,7 +315,7 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
 
     // Credit note: the invoice it corrects and the reason.
     const invoiceNumber = getInvoice(businessId, userId, invoiceId)!.invoice.invoiceNumber;
-    const saved: unknown = saveCreditNote(businessId, userId, { customerId, sourceInvoiceId: invoiceId, date: "2026-10-20", reason: "Hours over-billed", lines: [{ description: "Credit", quantity: "1", unitPrice: "450.00", salesAccountId: incomeAccount.id, taxCodeId: standardVat.id }] } as never, "post");
+    const saved: unknown = saveCreditNote(businessId, userId, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2026-10-20", reason: "Hours over-billed", lines: [{ description: "Credit", quantity: "1", unitPrice: "450.00", salesAccountId: incomeAccount.id, taxCodeId: standardVat.id }] } as never, "post");
     const creditId = typeof saved === "string" ? saved : (saved as { id: string }).id;
     assert.ok(creditId);
     const credit = view("sales-credit-note", creditId);
@@ -335,10 +336,10 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     saveExchangeRate(businessId, userId, { currencyCode: "USD", rateDate: "2026-10-18", rateToBase: "3.672500", source: "CBUAE", sourceReference: "pdf test" });
     const usdInvoiceId = createInvoice(businessId, userId, { customerId, invoiceDate: "2026-10-18", dueDate: "2026-11-17", currencyCode: "USD", exchangeRateToBase: "3.672500", exchangeRateDate: "2026-10-18", exchangeRateSource: "CBUAE", lines: [{ description: "Consulting", quantity: "1", unitPrice: "100", salesAccountId: incomeAccount.id, taxCodeId: standardVat.id }] } as never, "post");
     const usd = view("sales-invoice", usdInvoiceId);
-    assert.match(usd.data.foreignDetail ?? "", /Rate: 1 USD = 3\.6725.*Base VAT/);
+    assert.match(usd.data.foreignDetail ?? "", /Rate: 1 USD = 3\.6725.*VAT in AED/);
     assert.ok(page(usd, [{ type: "Totals", props: {} }]).includes("l-total-note"));
-    assert.ok(page(usd, [{ type: "Totals", props: { inTable: true } }]).includes("Base VAT"));
-    assert.ok(!page(usd, [{ type: "Totals", props: { showForeign: false } }]).includes("Base VAT"));
+    assert.ok(page(usd, [{ type: "Totals", props: { inTable: true } }]).includes("VAT in AED"));
+    assert.ok(!page(usd, [{ type: "Totals", props: { showForeign: false } }]).includes("VAT in AED"));
 
     // Reverse charge: tax codes refuse it on sales today, so this simulates an old code left on a line.
     const now = new Date().toISOString();
@@ -484,7 +485,7 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     // On screen: one sheet with the header at the top, the footer at the bottom, the background repeating.
     const screen = renderLayoutDocument({ content } as never, { data: { companyName: "S", invoiceTitle: "I", invoiceNumber: "1", invoiceDate: "1", customerName: "C", lines: [], subtotal: "1", tax: "0", total: "1", status: "void" }, variant, settings: { ...defaultSettings, templateType: "layout", ...modes.images } as never }, { pagePadding: true });
     assert.ok(screen.includes('class="l-sheet-head"') && screen.includes('class="l-sheet-foot"') && !screen.includes("@page"));
-    assert.match(screen, /data-watermark[^>]*>.*VOID/s);
+    assert.match(screen, /data-watermark[^>]*>.*CANCELLED/s);
     const screenBg = renderLayoutDocument({ content } as never, { data: { companyName: "S", invoiceTitle: "I", invoiceNumber: "1", invoiceDate: "1", customerName: "C", lines: [], subtotal: "1", tax: "0", total: "1" }, variant, settings: { ...defaultSettings, templateType: "layout", ...modes.background } as never }, { pagePadding: true });
     assert.match(screenBg, /background:url\("data:image\/png;base64,[^"]+"\) center top\/100% 297mm repeat-y/);
 

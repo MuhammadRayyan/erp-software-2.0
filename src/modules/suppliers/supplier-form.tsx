@@ -1,7 +1,7 @@
 "use client";
 import { FormError } from "@/components/form-error";
 
-import Link from "@/components/ui/link";
+import { DocumentFormFooter } from "@/components/document-form-footer";
 import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller } from "react-hook-form";
@@ -15,22 +15,32 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { Textarea } from "@/components/ui/textarea";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { buildInitialCustomFieldValues, firstMissingRequiredCustomField, haveCustomFieldValuesChanged } from "@/modules/custom-fields/custom-field-display";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { saveAnswer } from "@/lib/action-result";
 import { createSupplierAction, updateSupplierAction } from "./actions";
 import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicingError } from "@/modules/shared/party-identity-fields";
 import { supplierInputSchema, type SupplierInput } from "./supplier-input";
+import { PartyCurrencyField, type PartyCurrencies } from "@/modules/currency/party-currency-field";
+import { PaymentTermField } from "@/modules/payment-terms/components/payment-term-field";
+import type { PaymentTermRules } from "@/modules/payment-terms/terms";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 
-export function SupplierForm({ businessId, supplierId, initial, customFields = [], customFieldValues, onCreated, onCancel }: {
+export function SupplierForm({ businessId, supplierId, initial, paymentTerms, currencies, customFields = [], customFieldValues, onCreated, onCancel, eInvoicingActive = false }: {
   businessId: string;
   supplierId?: string;
   initial: SupplierInput;
+  /** The list of Settings and the default. */
+  paymentTerms: PaymentTermRules;
+  /** Those of the business, for the currency field. */
+  currencies?: PartyCurrencies;
   customFields?: CustomFieldInputDefinition[];
   customFieldValues?: Record<string, string>;
   /** In a dialog: called with the new supplier instead of opening its page. */
   onCreated?: (supplierId: string, values: SupplierInput) => void;
   onCancel?: () => void;
+  /** E-invoicing is on: the form has its fields. */
+  eInvoicingActive?: boolean;
 }) {
   const [serverError, setServerError] = useState("");
   const initialCustomValues = useMemo(
@@ -45,20 +55,21 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
     mode: "onSubmit",
     reValidateMode: "onChange",
     defaultValues: initial,
+  }, {
+    beside: { dirty: haveCustomFieldValuesChanged(initialCustomValues, customValues), values: customValues, restore: (values) => setCustomValues(values as Record<string, string>) },
+    keep: !onCreated,
   });
-  const { register, control, handleSubmit, setError, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  const customDirty = haveCustomFieldValuesChanged(initialCustomValues, customValues);
-  useUnsavedChanges((isDirty || customDirty) && !isSubmitSuccessful && !onCreated);
-  // The e-invoicing section is collapsible; it opens itself when one of its
+  const { register, control, handleSubmit, setError, formState: { errors, isSubmitting } } = form;
+  // The e-invoicing section is there while e-invoicing is on, collapsed; it opens itself when one of its
   // fields fails validation so the error is never hidden behind the fold.
   const [eInvoicingOpen, setEInvoicingOpen] = useState(false);
   async function submit(values: SupplierInput) {
     setServerError("");
     const missingCustomField = firstMissingRequiredCustomField(customFields, customValues);
     if (missingCustomField) return refuseSave(setError, setServerError, `"${missingCustomField}" is required.`);
-    const result = supplierId
-      ? await updateSupplierAction(businessId, supplierId, values, customValues)
-      : await createSupplierAction(businessId, values, customValues, { stay: Boolean(onCreated) });
+    const result = await saveAnswer(supplierId
+      ? updateSupplierAction(businessId, supplierId, values, customValues)
+      : createSupplierAction(businessId, values, customValues, { stay: Boolean(onCreated) }));
     if (result.fieldErrors) {
       if (hasEInvoicingError(Object.keys(result.fieldErrors))) setEInvoicingOpen(true);
       applyServerFieldErrors(setError, result.fieldErrors);
@@ -76,17 +87,18 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
         if (hasEInvoicingError(Object.keys(invalid))) setEInvoicingOpen(true);
         focusFirstInvalidField(invalid, event);
       })}
-      className="space-y-7 max-w-4xl"
+      className="space-y-5 max-w-4xl"
       noValidate
     >
+      <UnfinishedBanner unfinished={form.unfinished} />
       {serverError && <FormError message={serverError} />}
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Primary details</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="name" required>Supplier name</Label>
-            <Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} />
+            <Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} />
             <FieldError name="name" message={errors.name?.message} />
           </div>
           <div className="space-y-1.5">
@@ -103,21 +115,16 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
         </div>
       </section>
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Address</h2>
         <div className="mt-5"><PartyAddressFields form={form} /></div>
       </section>
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Additional options</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          <FormRevealField control={form.control} setValue={form.setValue} names={["paymentTermsDays"]} emptyValues={{ paymentTermsDays: 0 }} label="Payment terms" className="sm:col-span-2">
-            <div className="flex items-center gap-2">
-              <Input id="paymentTermsDays" aria-label="Payment terms in days" type="number" min={0} max={365} className={FIELD_WIDTH.xs} {...register("paymentTermsDays")} {...fieldErrorProps("paymentTermsDays", errors.paymentTermsDays)} />
-              <span className="text-sm text-muted-foreground">days</span>
-            </div>
-            <FieldError name="paymentTermsDays" message={errors.paymentTermsDays?.message} />
-          </FormRevealField>
+          <PaymentTermField control={control} setValue={form.setValue} rules={paymentTerms} initialDays={initial?.paymentTermsId ? 0 : Number(initial?.paymentTermsDays ?? 0)} />
+          <PartyCurrencyField control={control} setValue={form.setValue} currencies={currencies} />
           <FormRevealField control={form.control} setValue={form.setValue} names={["notes"]} label="Notes" className="sm:col-span-2" contentClassName={FIELD_WIDTH.lg}>
             <Textarea id="notes" aria-label="Notes" rows={4} {...register("notes")} {...fieldErrorProps("notes", errors.notes)} />
             <FieldError name="notes" message={errors.notes?.message} />
@@ -128,19 +135,19 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
         </div>
       </section>
 
-      <details
+      {(eInvoicingActive || eInvoicingOpen) && <details
         open={eInvoicingOpen}
         onToggle={(event) => setEInvoicingOpen(event.currentTarget.open)}
-        className="group border-b border-border pb-7"
+        className="form-section group"
       >
         <summary className="cursor-pointer text-base font-semibold text-foreground select-none">
           E-invoicing
         </summary>
         <div className="mt-5"><PartyEInvoicingFields form={form} party="supplier" /></div>
-      </details>
+      </details>}
 
       {customFields.length > 0 && (
-        <section className="border-b border-border pb-7">
+        <section className="form-section">
           <h2 className="text-base font-semibold">Custom fields</h2>
           <CustomFieldInputs
             definitions={customFields}
@@ -152,14 +159,11 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
         </section>
       )}
 
-      <div className="flex justify-end gap-2">
-        {onCancel
-          ? <Button press type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-          : <Button press asChild variant="ghost"><Link href={cancelHref}>Cancel</Link></Button>}
+      <DocumentFormFooter {...(onCancel ? { onCancel } : { cancelHref })}>
         <Button permission={"save"} type="submit" loading={isSubmitting}>
-          {supplierId ? "Save changes" : "Save supplier"}
+          {supplierId ? "Save changes" : "Save"}
         </Button>
-      </div>
+      </DocumentFormFooter>
     </form>
   );
 }

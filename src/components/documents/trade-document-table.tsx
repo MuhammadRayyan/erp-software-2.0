@@ -1,17 +1,18 @@
 "use client";
 
-import { useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { useOnlyOwnCurrency } from "@/components/other-currencies-provider";
+import type { DocumentKind } from "@/modules/documents/document-steps";
+import { PartyLink } from "@/components/documents/party-link";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "@/components/ui/link";
-import { Download, FileEdit, MoreHorizontal } from "lucide-react";
+import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
-import { useActionPermission, useMayEditDocument, useStatusOptions } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useColumns } from "@/components/columns-dropdown";
+import { DownloadZipButton } from "@/components/batch/download-zip-button";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
@@ -20,7 +21,7 @@ import { TableTotalsBar, renderMultiCurrencyString } from "@/components/table-to
 import { BatchActionBar } from "@/components/batch-action-bar";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useUrlListState } from "@/hooks/use-url-list-state";
-import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
+import { countLabel, formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { exportCsv } from "@/lib/export-csv";
 import { DOCUMENT_LIST_FILTERS } from "@/lib/list-query-params";
 import { toast } from "@/lib/toast";
@@ -33,14 +34,21 @@ import { INVOICING_STATUSES, showsOrderInvoicing } from "@/modules/documents/eng
 export type TradeDocumentRow = {
   id: string;
   number: string;
-  revisionNumber?: number;
+  partyId: string;
   partyName: string;
   date: string;
   expectedDate: string | null;
+  /** The customer's or supplier's own number of it. */
+  reference: string | null;
   totalMinor: number;
   currencyCode: string;
   currencyMinorUnit: number;
   status: string;
+  /** Quotes: the word on the badge ("expired" once its validity has passed), and whether it can still be ordered or invoiced. */
+  shownStatus?: string;
+  convertible?: boolean;
+  /** Quotes: it has an order already; a further one starts as a form. */
+  ordered?: boolean;
   /** Sales and purchase orders: not_invoiced / partly_invoiced / invoiced. */
   invoicingStatus?: string;
   /** Sales and purchase orders: posted invoices with VAT, in the order's currency. */
@@ -58,16 +66,6 @@ export type TradeDocumentExtraColumn = {
   csv: (row: TradeDocumentRow) => string;
 };
 
-/** A "make something from this" link in the row menu (convert, bill, receive…). */
-type TradeDocumentRowLink = {
-  label: string;
-  /** Path inside the business, e.g. `/sales/orders/new?quoteId=…`. */
-  href: (row: TradeDocumentRow) => string;
-  icon: ComponentType<{ className?: string }>;
-  /** When it differs from the document's own module (delivery notes, goods receipts). */
-  permissionModule?: "delivery-notes" | "goods-receipts";
-};
-
 export type TradeDocumentTableConfig = {
   kind: "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order" | "sales-proforma" | "purchase-proforma";
   /** List path inside the business, e.g. "/sales/quotes"; also the column-visibility key. */
@@ -79,12 +77,9 @@ export type TradeDocumentTableConfig = {
   /** Plural shown in search and empty text, e.g. "sales quotes". */
   listName: string;
   expectedDateLabel: string;
+  /** As on its form ("Customer PO no."); a column to switch on. */
+  referenceLabel: string;
   statusOptions: { value: string; label: string }[];
-  /** Statuses in which the document can no longer be edited. */
-  lockedStatuses: readonly string[];
-  /** Row menu links, shown while a row is in `rowLinksStatus`. */
-  rowLinks: TradeDocumentRowLink[];
-  rowLinksStatus: string;
   totalLabel: string;
   /** Hide the expected-date column until chosen under Columns. */
   expectedDateHidden?: boolean;
@@ -99,7 +94,14 @@ export type TradeDocumentTableConfig = {
    */
   invoicingColumn?: boolean;
   extraColumns?: TradeDocumentExtraColumn[];
+  /** Rows with a menu of their own, e.g. purchase quotes that only ask for prices. */
+  otherRows?: { kind: DocumentKind; is: (row: TradeDocumentRow) => boolean };
+  /** The word on a row's badge when it is not the filter's. */
+  statusText?: (row: TradeDocumentRow) => string | undefined;
 };
+
+/** Left out of a list's total (document-list-sources), unless one of them is asked for: then it is just their total. */
+const NOT_IN_TOTAL = ["draft", "cancelled", "superseded", "rejected"];
 
 const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 
@@ -109,12 +111,7 @@ export type TradeDocumentTableProps = { businessId: string; list: DocumentListPa
 
 export function TradeDocumentTable({ businessId, list, config, serverSnapshot }: TradeDocumentTableProps & { config: TradeDocumentTableConfig }) {
   const { density } = useTableDensity();
-  const statusOptions = useStatusOptions(config.statusOptions);
-  const mayEdit = useMayEditDocument();
-  const canExportPerm = useActionPermission("export");
-  const canCreatePerm = useActionPermission("create");
-  const canCreateDelivery = useActionPermission("create", "delivery-notes");
-  const canCreateReceipt = useActionPermission("create", "goods-receipts");
+  const isQuote = config.noun === "quote";
   const { state, query, status, customerId, supplierId, projectId, fromDate, toDate, invoicing: invoicingParam, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters } =
     useUrlListState({ server: true });
   const { rows, total } = list;
@@ -142,22 +139,24 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
   const statusColumnId = config.statusColumnId;
   const invoicingFilter = config.invoicingColumn && (INVOICING_STATUSES as readonly string[]).includes(invoicingParam) ? invoicingParam : "";
 
+  const onlyOwnCurrency = useOnlyOwnCurrency();
   const csvColumns = useMemo(
     () => [
       { header: `${Noun} Number`, accessorKey: "number" },
       { header: PartyLabel, accessorKey: "partyName" },
       { header: "Date", accessorKey: "date" },
       { header: config.expectedDateLabel, accessorKey: "expectedDate" },
-      { header: "Currency", accessorKey: "currencyCode" },
+      { header: config.referenceLabel, accessorKey: "reference" },
+      { header: "Currency", accessorKey: "currencyCode", omit: onlyOwnCurrency },
       { header: "Total", accessorFn: (row: TradeDocumentRow) => minorToDecimalString(row.totalMinor, row.currencyCode, row.currencyMinorUnit) },
       ...(config.invoicingColumn
         ? [{ header: "Invoiced", accessorFn: (row: TradeDocumentRow) => (invoicingShown(row) ? minorToDecimalString(row.invoicedMinor ?? 0, row.currencyCode, row.currencyMinorUnit) : "") }]
         : []),
-      { header: "Status", accessorKey: "status" },
+      { header: "Status", accessorFn: (row: TradeDocumentRow) => row.shownStatus ?? row.status },
       ...(config.invoicingColumn ? [{ header: "Invoicing", accessorFn: (row: TradeDocumentRow) => (invoicingShown(row) ? statusLabel(row.invoicingStatus!) : "") }] : []),
       ...(config.extraColumns ?? []).map((column) => ({ header: column.header, accessorFn: column.csv })),
     ],
-    [Noun, PartyLabel, config.expectedDateLabel, config.invoicingColumn, config.extraColumns],
+    [Noun, PartyLabel, config.expectedDateLabel, config.referenceLabel, config.invoicingColumn, config.extraColumns, onlyOwnCurrency],
   );
 
   const columns: any[] = useMemo(
@@ -193,13 +192,10 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
             <Link href={`${listHref}/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
               {row.original.number}
             </Link>
-            {(row.original.revisionNumber ?? 0) > 0 && (
-              <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">Rev {row.original.revisionNumber}</span>
-            )}
           </div>
         ),
       },
-      { id: `${config.party}_name`, accessorKey: "partyName", header: PartyLabel, meta: { wrap: true } },
+      { id: `${config.party}_name`, accessorKey: "partyName", header: PartyLabel, meta: { name: true }, cell: ({ row }: any) => <PartyLink businessId={businessId} party={config.party} id={row.original.partyId} name={row.original.partyName} /> },
       { accessorKey: "date", header: "Date", cell: ({ row }: any) => formatDate(row.original.date) },
       {
         id: "expected_date",
@@ -208,6 +204,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
         meta: config.expectedDateHidden ? { defaultHidden: true } : undefined,
         cell: ({ row }: any) => (row.original.expectedDate ? formatDate(row.original.expectedDate) : "—"),
       },
+      { accessorKey: "reference", header: config.referenceLabel, meta: { defaultHidden: true }, cell: ({ row }: any) => row.original.reference || "—" },
       {
         id: "total_minor",
         accessorKey: "totalMinor",
@@ -232,7 +229,15 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
         meta: column.numeric ? { numeric: true } : undefined,
         cell: ({ row }: any) => column.cell(row.original, businessId),
       })),
-      { id: statusColumnId, accessorKey: "status", header: "Status", cell: ({ row }: any) => <StatusBadge status={row.original.status} label={config.statusOptions.find((option) => option.value === row.original.status)?.label} /> },
+      {
+        id: statusColumnId,
+        accessorKey: "status",
+        header: "Status",
+        cell: ({ row }: any) => {
+          const shown = row.original.shownStatus ?? row.original.status;
+          return <StatusBadge status={shown} label={(shown === row.original.status && config.statusText?.(row.original)) || config.statusOptions.find((option) => option.value === shown)?.label} />;
+        },
+      },
       ...(config.invoicingColumn
         ? [{
             id: "invoicing_status",
@@ -247,51 +252,10 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
         header: () => <span className="sr-only">Actions</span>,
         meta: { className: "w-12 text-right" },
         enableSorting: false,
-        cell: ({ row }: any) => {
-          const doc: TradeDocumentRow = row.original;
-          const canEdit = !config.lockedStatuses.includes(doc.status) && mayEdit(doc.status);
-          const links = doc.status === config.rowLinksStatus
-            ? config.rowLinks.filter((link) => (link.permissionModule === "delivery-notes" ? canCreateDelivery : link.permissionModule === "goods-receipts" ? canCreateReceipt : canCreatePerm))
-            : [];
-          const hasUpper = canEdit || canExportPerm;
-          if (!hasUpper && links.length === 0) return null;
-          return (
-            <div className="flex items-center justify-end gap-1">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${doc.number}`}>
-                    <MoreHorizontal className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                  {canEdit && (
-                    <DropdownMenuItem permission="edit" asChild>
-                      <Link href={`${listHref}/${doc.id}/edit`}>
-                        <FileEdit className="size-4 text-muted-foreground" /> Edit {config.noun}
-                      </Link>
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem permission="export" asChild>
-                    <a href={`/api/businesses/${businessId}/documents/${config.kind}/${doc.id}/pdf`} target="_blank" rel="noreferrer">
-                      <Download className="size-4 text-muted-foreground" /> Download PDF
-                    </a>
-                  </DropdownMenuItem>
-                  {links.length > 0 && hasUpper && <DropdownMenuSeparator />}
-                  {links.map((link) => (
-                    <DropdownMenuItem key={link.label} permission="create" permissionModule={link.permissionModule} asChild>
-                      <Link href={`/b/${businessId}${link.href(doc)}`}>
-                        <link.icon className="size-4 text-muted-foreground" /> {link.label}
-                      </Link>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          );
-        },
+        cell: ({ row }: any) => <DocumentRowMenu row={row.original} />,
       },
     ],
-    [Noun, PartyLabel, businessId, canCreateDelivery, canCreateReceipt, canCreatePerm, canExportPerm, config, list.customFields, listHref, mayEdit, statusColumnId],
+    [Noun, PartyLabel, businessId, config, list.customFields, listHref, statusColumnId],
   );
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
@@ -317,8 +281,14 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
   const selected = Object.keys(rowSelection).filter((id) => rowSelection[id]);
   const fileBase = config.storageKey;
 
-  return (
-    <>
+  const withMenus = (
+    <DocumentRowMenus<TradeDocumentRow>
+      businessId={businessId}
+      kind={config.kind}
+      only={config.otherRows && ((row) => !config.otherRows!.is(row))}
+      // Once it is invoiced in full, or ordered, a quote is not invoiced itself; it can always take a further order.
+      without={(row) => (!isQuote || row.convertible ? [] : row.ordered ? ["invoice"] : ["order", "invoice"])}
+    >
       <ListToolbar>
         <SearchInput value={query} onChange={(value) => setFilter("q", value)} placeholder={`Search ${config.listName}…`} ariaLabel={`Search ${config.listName}`} />
         <ToolbarSelect
@@ -347,7 +317,7 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
           value={status}
           onChange={(value) => setFilter("status", value)}
           ariaLabel="Filter by status"
-          options={[{ value: "", label: "All statuses" }, ...statusOptions]}
+          options={[{ value: "", label: "All statuses" }, ...config.statusOptions]}
         />
         {config.invoicingColumn && (
           <ToolbarSelect
@@ -390,14 +360,13 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
         />
         {total > 0 && (
           <TableTotalsBar
-            filteredCount={total}
-            totalCount={list.unfilteredTotal}
+            count={total}
             itemLabel={`${config.noun}s`}
             metrics={[
-              { label: config.totalLabel, value: amountOf("total"), tone: "primary" },
+              { label: NOT_IN_TOTAL.includes(status) ? "Total" : config.totalLabel, value: amountOf("total"), tone: "primary" },
               ...(config.invoicingColumn ? [{ label: "Invoiced", value: amountOf("invoiced") }] : []),
               ...(config.countMetric && (countValue > 0 || !config.countMetric.tone)
-                ? [{ label: config.countMetric.label, value: `${countValue} ${config.noun}s`, tone: config.countMetric.tone }]
+                ? [{ label: config.countMetric.label, value: countLabel(countValue, config.noun), tone: config.countMetric.tone }]
                 : []),
             ]}
           />
@@ -419,7 +388,10 @@ export function TradeDocumentTable({ businessId, list, config, serverSnapshot }:
           const held = { ...seenRows, ...Object.fromEntries(rows.map((row) => [row.id, row])) };
           exportCsv(`${fileBase}-selected-${getBusinessTodayIso()}.csv`, csvColumns, selected.flatMap((id) => held[id] ?? []));
         }}
-      />
-    </>
+      >
+        <DownloadZipButton businessId={businessId} kind={config.kind} ids={selected} filePrefix={fileBase} />
+      </BatchActionBar>
+    </DocumentRowMenus>
   );
+  return config.otherRows ? <DocumentRowMenus<TradeDocumentRow> businessId={businessId} kind={config.otherRows.kind} only={config.otherRows.is}>{withMenus}</DocumentRowMenus> : withMenus;
 }

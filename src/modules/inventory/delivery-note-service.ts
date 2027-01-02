@@ -1,3 +1,6 @@
+import { takeOutOfBooks } from "@/modules/accounting/services/void-day-service";
+import { assertPostDraftPermission } from "@/core/permissions/mutation-permissions";
+import { goodsMicrosSql } from "@/modules/documents/line-part";
 import { formattedDescription, storedFormattedDescription } from "@/modules/documents/line-description";
 import type { BaseStoredLine } from "@/modules/documents/document-types";
 import { getBusinessDb } from "@/core/db/business";
@@ -5,11 +8,7 @@ import {
   addMinor,
   quantityMicrosToInput,
 } from "@/modules/accounting/calculations/money";
-import {
-  postTransaction,
-  reverseTransaction,
-  type JournalLineInput,
-} from "@/modules/accounting/services/posting-service";
+import { postTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import {
   effectiveProjectId,
   validateProjectReferences,
@@ -22,12 +21,15 @@ import {
   type StockDocumentConfig,
   type StockDocumentHeader,
   type StockLine,
+  hasMovedStock,
   stockDocumentEditLock,
 } from "@/modules/documents/engine/stock-document-engine";
 import { deliveryNoteInputSchema, type DeliveryNoteInput } from "./delivery-note-input";
 import { canBeInvoiced, suppliedOnInvoice } from "@/modules/documents/engine/invoice-deliveries";
+import { keptRecords } from "@/modules/documents/engine/kept-records";
+import { assertKnowsJob, deliveryJob, deliveryNoteLinks } from "@/modules/documents/engine/job-documents";
 import { SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
-import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, assertLinkedQuote, matchSourceLines, postedProjectIds } from "./stock-document-links";
+import { assertInvoiceOfOrder, assertLinkedDocument, assertLinkedInvoice, assertLinkedQuote, matchSourceLines } from "./stock-document-links";
 import type { InventoryDocumentIntent } from "./inventory-document";
 import { USES_LOCATIONS_SQL } from "./inventory-location-service";
 import {
@@ -36,8 +38,7 @@ import {
   insertInventoryMovement,
   issueValueMinor,
 } from "./inventory-valuation";
-import { getBusinessTodayIso } from "@/core/format";
-import { getBaseCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { documentSectionColumns, documentSectionsInputOf } from "@/modules/document-sections/sections";
 
@@ -75,26 +76,12 @@ function postDelivery(
   const location = sqlite
     .prepare(`SELECT name FROM inventory_locations WHERE id = ? AND ${USES_LOCATIONS_SQL}`)
     .get(delivery.locationId) as { name: string } | undefined;
-  const cogs = new Map<string, { accountId: string; projectId: string | null; amount: number }>();
-  const assets = new Map<string, number>();
-
   for (const line of lines) {
-    const item = sqlite.prepare(`
-      SELECT name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name, inventory_asset_account_id, cost_of_sales_account_id
-      FROM inventory_items
-      WHERE id = ?
-    `).get(line.itemId) as ItemAccounts | undefined;
-    if (!item?.inventory_asset_account_id) {
-      throw new Error("Inventory asset account is not configured.");
-    }
-    if (!item.cost_of_sales_account_id) {
-      throw new Error(`Cost of Sales account is not configured for ${item.name}.`);
-    }
-
+    const item = itemAccounts(sqlite, line.itemId);
     const balance = getStockBalance(sqlite, line.itemId, delivery.locationId);
     if (line.quantityMicros > balance.quantityMicros) {
       throw new Error(
-        `Cannot deliver ${quantityMicrosToInput(line.quantityMicros)} ${item.unit_name}. `
+        `Cannot deliver ${quantityMicrosToInput(line.quantityMicros)} ${item.unit_name} of ${item.name}. `
         + `Only ${quantityMicrosToInput(balance.quantityMicros)} ${item.unit_name} are available`
         + `${location ? ` at ${location.name}` : ""}. Untick "Update stock" to deliver without changing stock.`,
       );
@@ -116,7 +103,30 @@ function postDelivery(
       description: delivery.number,
       createdAt: delivery.createdAt,
     });
+  }
+  postCostOfSales(sqlite, delivery, replace);
+}
 
+/** An item's accounts, or why it can't be delivered. */
+function itemAccounts(sqlite: Sqlite, itemId: string): ItemAccounts {
+  const item = sqlite.prepare(`
+    SELECT name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name, inventory_asset_account_id, cost_of_sales_account_id
+    FROM inventory_items
+    WHERE id = ?
+  `).get(itemId) as ItemAccounts | undefined;
+  if (!item?.inventory_asset_account_id) throw new Error("Inventory asset account is not configured.");
+  if (!item.cost_of_sales_account_id) throw new Error(`Cost of Sales account is not configured for ${item.name}.`);
+  return item;
+}
+
+/** The journal of what the delivery's movements took out of stock. */
+function postCostOfSales(sqlite: Sqlite, delivery: StockDocumentHeader, replace: boolean) {
+  const cogs = new Map<string, { accountId: string; projectId: string | null; amount: number }>();
+  const assets = new Map<string, number>();
+  const movements = sqlite.prepare("SELECT item_id AS itemId, -value_delta_minor AS value, project_id AS projectId FROM inventory_movements WHERE source_type = 'delivery_note' AND source_id = ? ORDER BY rowid")
+    .all(delivery.id) as { itemId: string; value: number; projectId: string | null }[];
+  for (const { itemId, value, projectId } of movements) {
+    const item = itemAccounts(sqlite, itemId);
     const cogsKey = `${item.cost_of_sales_account_id}\u0000${projectId ?? ""}`;
     const currentCogs = cogs.get(cogsKey);
     cogs.set(cogsKey, {
@@ -226,14 +236,14 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
     if (data.salesOrderId) assertLinkedDocument(sqlite, { ...linked, id: data.salesOrderId, table: "sales_orders", allowed: ["active", "completed"], label: "sales order" });
     if (data.salesInvoiceId) assertLinkedInvoice(sqlite, { ...linked, id: data.salesInvoiceId, table: "sales_invoices", label: "sales invoice" }, { table: "delivery_notes", column: "sales_invoice_id", id: documentId });
     assertInvoiceOfOrder(sqlite, "sales_invoices", data.salesInvoiceId, data.salesOrderId);
-    if (data.currencyCode && !sqlite.prepare("SELECT 1 FROM currencies WHERE code = ?").get(data.currencyCode)) throw new Error("Choose a valid currency.");
+    const kept = keptRecords(sqlite, [["delivery_notes", documentId], ["sales_quotes", data.salesQuoteId], ["sales_orders", data.salesOrderId], ["sales_invoices", data.salesInvoiceId]]);
+    if (data.currencyCode && !kept.currencyCodes.includes(data.currencyCode)) getCurrency(sqlite, data.currencyCode, true);
     validateProjectReferences(sqlite, {
       headerProjectId: data.projectId,
       lineProjectIds: data.lines.map((line) => line.projectId),
-      customerId: data.customerId,
-      customerFacing: true,
-      keptProjectIds: postedProjectIds(sqlite, "delivery_notes", documentId),
+      keptProjectIds: kept.projectIds,
     });
+    if (!documentId && data.known) assertKnowsJob(deliveryJob(sqlite, SALES_FULFILMENT, deliveryNoteLinks(data)), data.known, deliveryNoteLinks(data));
   },
   prepareLine: (line, base, sqlite, data) => ({
     ...base,
@@ -249,16 +259,9 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
     matchSourceLines(sqlite, { table: "sales_invoice_lines", parent: "invoice_id", id: data.salesInvoiceId }, lines, "salesInvoiceLineId");
   },
   post: (sqlite, header, lines, replace) => postDelivery(sqlite, header, lines, replace),
-  afterVoidMovements(sqlite, delivery) {
-    if (!sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_type = 'delivery_note' AND source_id = ?").get(delivery.id)) return;
-    reverseTransaction(sqlite, {
-      originalSourceType: "delivery_note",
-      originalSourceId: delivery.id,
-      reversalSourceType: "delivery_note_void",
-      reversalSourceId: delivery.id,
-      date: getBusinessTodayIso(),
-      description: `Void Delivery Note ${delivery.number}`,
-    });
+  projectsChanged: (sqlite, header) => postCostOfSales(sqlite, header, true),
+  afterVoidMovements(sqlite, delivery, day) {
+    takeOutOfBooks(sqlite, { type: "delivery_note", id: delivery.id, date: delivery.date }, day);
   },
 };
 
@@ -297,7 +300,7 @@ export function getDeliveryNote(businessId: string, userId: string, deliveryId: 
     WHERE source_type = 'delivery_note' AND source_id = ?
   `).get(deliveryId) as { id: string; entry_number: string } | undefined;
   const editLock = stockDocumentEditLock(sqlite, "delivery_note", { id: deliveryId, date: String(delivery.date), status: String(delivery.document_status) });
-  return { delivery, lines, editLock, journal: journal ?? null, currencyMinorUnit: currencyMinorUnitOf(sqlite, delivery.currency_code as string | null) };
+  return { delivery, lines, editLock, movedStock: hasMovedStock(sqlite, "delivery_note", deliveryId), journal: journal ?? null, currencyMinorUnit: currencyMinorUnitOf(sqlite, delivery.currency_code as string | null) };
 }
 
 export function saveDeliveryNote(
@@ -310,8 +313,17 @@ export function saveDeliveryNote(
   return saveStockDocument(deliveryNoteDocument, businessId, userId, input, intent, deliveryId);
 }
 
-export function voidDeliveryNote(businessId: string, userId: string, deliveryId: string) {
-  voidStockDocument(deliveryNoteDocument, businessId, userId, deliveryId);
+/** Posts a draft as it was saved (from its page or its list). */
+export function postDraftDeliveryNote(businessId: string, userId: string, deliveryId: string) {
+  assertPostDraftPermission(businessId, userId, "delivery-notes");
+  const record = getDeliveryNote(businessId, userId, deliveryId);
+  if (!record) throw new Error("Delivery note not found.");
+  if (record.delivery.document_status !== "draft") throw new Error("Only a draft delivery note can be posted.");
+  return saveStockDocument(deliveryNoteDocument, businessId, userId, deliveryNoteToInput(record), "post", deliveryId, true);
+}
+
+export function voidDeliveryNote(businessId: string, userId: string, deliveryId: string, options: { day?: string } = {}) {
+  voidStockDocument(deliveryNoteDocument, businessId, userId, deliveryId, options);
 }
 
 export function deleteDeliveryNote(businessId: string, userId: string, deliveryId: string) {
@@ -357,7 +369,7 @@ export function getDeliverySourceLines(
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const lines = sqlite.prepare(`
-    SELECT sil.id AS source_line_id, sil.item_id, sil.description, sil.description_rich, sil.quantity_micros, sil.net_amount_minor,
+    SELECT sil.id AS source_line_id, sil.item_id, sil.description, sil.description_rich, ${goodsMicrosSql("sil")} AS quantity_micros, sil.net_amount_minor,
       sil.project_id, si.customer_id, si.project_id AS header_project_id
     FROM sales_invoice_lines sil
     INNER JOIN sales_invoices si ON si.id = sil.invoice_id

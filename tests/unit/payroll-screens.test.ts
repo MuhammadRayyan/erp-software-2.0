@@ -57,7 +57,7 @@ test("Ctrl+K finds the payroll pages by the words people use", () => {
   })) for (const word of words) assert.deepEqual(found(word), [label], word);
   assert.ok(found("payroll").includes("Payslips"));
   assert.deepEqual(found("form 201"), ["UAE VAT return"], "the words that were in the shell still work");
-  assert.ok(found("writeoff").includes("Stock adjustments") && found("unrealized").includes("FX revaluation"));
+  assert.ok(found("writeoff").includes("Stock adjustments"));
 });
 
 const row: EmployeeListRow = {
@@ -66,7 +66,7 @@ const row: EmployeeListRow = {
   documents: [
     { type: "emirates_id", number: "784-1990-0000000-1", expiryDate: "2026-12-01" }, { type: "other", number: "A-1", expiryDate: null }, { type: "other", number: "B-2", expiryDate: "2027-05-05" },
   ],
-  nextExpiry: "2026-12-01", basicSalaryMinor: 300_000, monthlySalaryMinor: 450_050, salaryDueMinor: 0, advanceBalanceMinor: 0, gratuityMinor: null, leaveLeftMicros: null,
+  nextExpiry: "2026-12-01", status: "active", basicSalaryMinor: 300_000, monthlySalaryMinor: 450_050, salaryDueMinor: 0, advanceBalanceMinor: 0, gratuityMinor: null, leaveLeftMicros: null,
 } as EmployeeListRow;
 
 test("every employee field is a column, one value per CSV column", () => {
@@ -106,7 +106,7 @@ test("the employee list shows a row menu and tick boxes only to who can use them
 });
 
 test("customers keep their row menu, for the statement", () => {
-  const list = createElement(CustomerTable, { businessId: "b", customers: [{ id: "c1", name: "Gulf", email: null, phone: null, isActive: true }], summary: summary as never });
+  const list = createElement(CustomerTable, { businessId: "b", currency: "AED", customers: [{ id: "c1", name: "Gulf", email: null, phone: null, isActive: true, balanceMinor: 0 }], summary: { ...(summary as object), totalOwedMinor: 0 } as never });
   const shown = (actions: string[]) => {
     const html = render(list, "/b/b/customers", { sales: actions });
     return [/Actions for Gulf/.test(html), /Select Gulf/.test(html)];

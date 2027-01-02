@@ -7,7 +7,7 @@
  * over-) allocations, applying credit, refunds of one or more credits, editing
  * receipts, payments, refunds, invoices and notes, voiding refunds, removing
  * allocations, voiding payments / invoices, credit / debit notes (sometimes
- * larger than the open balance so they carry credit), and Cancel or correct on
+ * larger than the open balance so they carry credit), and Cancel on
  * invoices and bills: by voiding or by a note, with or without a corrected copy,
  * which is posted later. Some runs close their first days half way. Business-rule rejections
  * are counted; any other thrown error is a failure. Invariants are checked
@@ -34,6 +34,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-customer-credit-prop-")),
@@ -57,6 +58,7 @@ const { getComparativeBalanceSheet, getTrialBalance } = await import("../../src/
 const { getOpenState } = await import("../../src/modules/settlement/settlement-service");
 const {
   applyPartyCredit, getCreditState, getPartyCreditOverview,
+  applyAllCredit, undoAppliedCredit,
   removeCreditAllocation, voidCustomerRefund, voidSupplierRefund, getCreditActivity,
 } = await import("../../src/modules/settlement/party-credit-service");
 
@@ -84,6 +86,7 @@ let settings = {} as Settings;
 function switchBusiness(id: string) {
   businessId = id;
   sqlite = getBusinessDb(businessId, adminId).sqlite;
+  setOtherCurrencies(sqlite);
   settings = sqlite.prepare(`
     SELECT accounts_receivable_account_id AS ar, accounts_payable_account_id AS ap,
       default_sales_account_id AS sales, default_bank_account_id AS bank,
@@ -148,7 +151,7 @@ const opCounts = new Map<string, number>();
 /** A message is an expected business-rule rejection unless it looks like a crash. */
 function isUnexpected(error: unknown) {
   if (!(error instanceof Error)) return true;
-  if (error.constructor !== Error) return true; // TypeError, RangeError, ZodError, SqliteError...
+  if (!["Error", "LinkedError", "FieldInputError"].includes(error.constructor.name)) return true; // TypeError, RangeError, ZodError, SqliteError...
   if ((error as { code?: string }).code?.startsWith("SQLITE")) return true;
   return /SQLITE|constraint|undefined|Cannot read|is not a function|journal entry could not be found|\bNaN\b|Infinity/i.test(error.message);
 }
@@ -301,7 +304,7 @@ function checkInvariants(run: Run) {
       const statement = (side === "customer" ? getCustomerStatement : getSupplierStatement)(businessId, adminId, partyId, run.currency).at(-1)?.balanceMinor ?? 0;
       if (statement !== openForeign - creditForeign) fail(run, `8-statement-${side}`, `${side} ${partyId}: statement ${statement} != open ${openForeign} - credit ${creditForeign}`);
       const { outstandingMinor } = (side === "customer" ? getCustomerAccountingSummary : getSupplierAccountingSummary)(businessId, adminId, partyId);
-      if (run.currency === "AED" && outstandingMinor !== ledger) fail(run, `8-outstanding-${side}`, `${side} ${partyId}: outstanding ${outstandingMinor} != ledger ${ledger}`);
+      if (outstandingMinor !== ledger) fail(run, `8-outstanding-${side}`, `${side} ${partyId}: outstanding ${outstandingMinor} != ledger ${ledger}`);
 
       const overview = getPartyCreditOverview(businessId, adminId, side, partyId).totalBaseMinor;
       const agingCredit = -(side === "customer" ? arRows : apRows)
@@ -390,6 +393,22 @@ function applyCredit(run: Run) {
   run.log.push(`apply(src#${run.sources.indexOf(source)}, doc#${run.docs.indexOf(doc)}, ${amount})`);
   const result = applyPartyCredit(businessId, adminId, source.side, { sourceKind: source.kind, sourceId: source.id, documentId: doc.id, amount });
   return result;
+}
+
+/** All unused money of the party on one document, and half the time Undo, after which every amount is as before. */
+function applyAll(run: Run) {
+  const open = run.docs.filter((d) => openOf(d) > 0 && docStatus(d).s === "posted" && run.sources.some((s) => s.side === d.side && s.partyId === d.partyId && (getCreditState(sqlite, s.side, s.kind, s.id)?.unallocatedMinor ?? 0) > 0));
+  const doc = open.length ? pick(open) : null; if (!doc) return false;
+  const amounts = () => JSON.stringify([openOf(doc), ...run.sources.filter((s) => s.partyId === doc.partyId).map((s) => { const state = getCreditState(sqlite, s.side, s.kind, s.id); return state && [state.unallocatedMinor, state.allocatedMinor]; })]);
+  const before = amounts();
+  run.log.push(`applyAll(doc#${run.docs.indexOf(doc)})`);
+  const { used, totalMinor } = applyAllCredit(businessId, adminId, doc.side, doc.id);
+  if (openOf(doc) < 0 || totalMinor !== used.reduce((sum, row) => sum + row.amountMinor, 0)) fail(run, "9-apply-all", `open ${openOf(doc)}, used ${totalMinor}`);
+  if (chance(0.5)) return true;
+  run.log[run.log.length - 1] += " and undo";
+  undoAppliedCredit(businessId, adminId, doc.side, doc.id, used);
+  if (amounts() !== before) fail(run, "9-undo", `${before} -> ${amounts()}`);
+  return true;
 }
 
 /** One to three credits of the same party as this one, each with an amount (sometimes too much). */
@@ -485,7 +504,7 @@ function createNote(run: Run) {
   let id: string;
   if (doc.side === "customer") {
     id = saveCreditNote(businessId, adminId, {
-      customerId: doc.partyId, sourceInvoiceId: doc.id, date, reason: "Property test",
+      customerId: doc.partyId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: doc.id, date, reason: "Property test",
       lines: [{ description: "Credit", quantity: "1", unitPrice: amount, salesAccountId: settings.sales, taxCodeId: "tax-out-of-scope" }],
     } as never, "post") as unknown as string;
   } else {
@@ -515,7 +534,7 @@ function editDoc(run: Run) {
   return true;
 }
 
-/** Cancel or correct, in one of the ways its plan offers (or one it refuses). */
+/** Cancel, in one of the ways its plan offers (or one it refuses). */
 function cancelOrCorrect(run: Run) {
   const posted = run.docs.filter((doc) => docStatus(doc).s === "posted");
   const doc = chance(0.95) && posted.length ? pick(posted) : pick(run.docs); if (!doc) return false;
@@ -550,7 +569,7 @@ function editNote(run: Run) {
   run.log.push(`editNote(src#${run.sources.indexOf(source)}, ${amount}) [was ${state.totalMinor}]`);
   const lines = [{ description: "Changed", quantity: "1", unitPrice: amount, salesAccountId: settings.sales, expenseAccountId: settings.expense, taxCodeId: "tax-out-of-scope" }];
   const { date } = state;
-  if (source.side === "customer") saveCreditNote(businessId, adminId, { customerId: source.partyId, sourceInvoiceId: source.sourceDocId!, date, reason: "Property test", lines } as never, "post", source.id);
+  if (source.side === "customer") saveCreditNote(businessId, adminId, { customerId: source.partyId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: source.sourceDocId!, date, reason: "Property test", lines } as never, "post", source.id);
   else saveDebitNote(businessId, adminId, { supplierId: source.partyId, purchaseInvoiceId: source.sourceDocId!, date, currencyCode: source.currency, lines } as never, "post", source.id);
   return true;
 }
@@ -574,6 +593,7 @@ const operations: Array<[string, number, (run: Run) => unknown]> = [
   ["createDoc", 18, (run) => createDoc(run, randomSide())],
   ["createPayment", 16, (run) => createPayment(run, randomSide())],
   ["applyCredit", 14, applyCredit],
+  ["applyAll", 7, applyAll],
   ["refund", 9, refund],
   ["editRefund", 5, editRefund],
   ["editPayment", 6, editPayment],

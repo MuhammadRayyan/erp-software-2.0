@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { approvalTest } from "../support/approvals";
+import { asOldDraft } from "../support/draft-money";
 
 // Editing a receipt or payment: the ledger ends up as if it had been recorded
 // that way, the old entry is reversed on its own date, and what a refund, a
@@ -24,9 +24,9 @@ const { getBankTransactionHistory } = await import("../../src/modules/banking/ba
 const { journalSourceHref, journalSourceLabel } = await import("../../src/modules/accounting/journal-source");
 const { createCustomFieldDefinition } = await import("../../src/modules/custom-fields/custom-field-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
+const { importBankStatement } = await import("../../src/modules/banking/statement-service");
 const { getReconciliationSnapshot, startReconciliation } = await import("../../src/modules/banking/reconciliation-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
-const { saveApprovalRules } = await import("../../src/modules/approvals/approval-policy");
 const { getReceiptFormData, receiptToInput } = await import("../../src/modules/receipts/receipt-form-data");
 const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 const { listActivityLogs } = await import("../../src/modules/activity-log/activity-log-service");
@@ -79,12 +79,6 @@ function insertRow(table: string, values: Record<string, unknown>) {
   sqlite.pragma("foreign_keys = ON");
   return id;
 }
-/** As left by a rejected approval: a draft with planned allocations and nothing in the ledger. */
-const toDraft = (id: string) => {
-  sqlite.prepare("DELETE FROM journal_lines WHERE journal_entry_id IN (SELECT id FROM journal_entries WHERE source_id = ?)").run(id);
-  sqlite.prepare("DELETE FROM journal_entries WHERE source_id = ?").run(id);
-  sqlite.prepare("UPDATE receipts SET document_status = 'draft', posted_at = NULL WHERE id = ?").run(id);
-};
 /** Every entry balances, and the control accounts agree with the open documents and credit. */
 const sound = () => {
   assert.deepEqual(sqlite.prepare("SELECT journal_entry_id FROM journal_lines GROUP BY journal_entry_id HAVING SUM(debit_minor) <> SUM(credit_minor)").all(), []);
@@ -108,18 +102,18 @@ test("amount, date, bank and customer of a posted receipt: the ledger ends as if
   assert.deepEqual([balance(bank) - start[0], balance(otherBank) - start[1]], [0, 55_000]);
   assert.deepEqual([party("customer_id", wrong, ar), party("customer_id", right, ar)], [100_000, -5_000], "50 stays as credit");
   assert.deepEqual(entries(id), [
-    { source_type: "receipt_superseded", date: DAY }, { source_type: "receipt_amendment", date: DAY }, { source_type: "receipt", date: "2026-11-12" },
+    { source_type: "receipt", date: "2026-11-12" },
   ]);
   const record = receipts.getReceipt(b, u, id)!;
-  assert.deepEqual([record.receipt.reference, record.receipt.amount_minor, record.amendmentJournals.map((row) => row.kind)], ["TT-2", 55_000, ["superseded", "reversal"]]);
+  assert.deepEqual([record.receipt.reference, record.receipt.amount_minor, record.edits], ["TT-2", 55_000, 1]);
   const log = listActivityLogs(b, u, { entityType: "receipt", search: paymentNumber }).logs[0];
-  assert.match(log.summary, /from AED 700\.00 to AED 550\.00; journal .+ reversed by .+ and posted again/);
+  assert.match(log.summary, /from AED 700\.00 to AED 550\.00; journal entry JE-\d+ updated/);
 
   // A second edit, then void: nothing is left of it.
   receipts.updateReceipt(b, u, id, terms(right, { amount: "500.00", allocations: [{ invoiceId: second, amount: "500.00" }] }));
   receipts.voidReceipt(b, u, id);
   assert.deepEqual([balance(bank) - start[0], balance(otherBank) - start[1], party("customer_id", right, ar), open(second)], [0, 0, 50_000, 50_000]);
-  assert.throws(() => receipts.updateReceipt(b, u, id, terms(right, { amount: "1.00" })), /void receipt cannot be edited/);
+  assert.throws(() => receipts.updateReceipt(b, u, id, terms(right, { amount: "1.00" })), /cancelled receipt cannot be edited/);
   sound();
 });
 
@@ -133,7 +127,7 @@ test("wording, or what it settles in one currency, changes without touching the 
   receipts.updateReceipt(b, u, id, terms(who, { amount: "300", allocations: [{ invoiceId: one, amount: "100" }, { invoiceId: two, amount: "150.00" }] }));
   assert.deepEqual([open(one), open(two)], [20_000, 15_000]);
   assert.deepEqual(entries(id).map((row) => row.source_type), ["receipt"]);
-  assert.throws(() => receipts.updateReceipt(b, u, id, terms(who, { amount: "300.00", allocations: [{ invoiceId: one, amount: "300.01" }] })), /exceed/);
+  assert.throws(() => receipts.updateReceipt(b, u, id, terms(who, { amount: "300.00", allocations: [{ invoiceId: one, amount: "300.01" }] })), /Only AED 300\.00 is still due on INV-\d+/);
   assert.deepEqual([open(one), open(two)], [20_000, 15_000], "a refused edit changes nothing");
   sound();
 });
@@ -148,8 +142,10 @@ test("foreign currency: an edited receipt equals one recorded right the first ti
   credit.applyPartyCredit(b, u, "customer", { sourceKind: "payment", sourceId: id, documentId: e2, amount: "200.00" } as never);
   const firstAllocation = pluck<string>("SELECT id FROM receipt_allocations WHERE receipt_id = ? AND sales_invoice_id = ?", id, e1);
   credit.removeCreditAllocation(b, u, "customer", "payment", firstAllocation);
-  assert.throws(() => receipts.updateReceipt(b, u, id, terms(edited, { ...usd("3.700000"), amount: "900.00" })), /exchange rate of a posted receipt can't be changed/);
-  assert.throws(() => receipts.updateReceipt(b, u, id, terms(edited, { amount: "900.00" })), /currency and exchange rate/);
+  // Its rate can be put right too, and what counts at the end is the last one.
+  receipts.updateReceipt(b, u, id, terms(edited, { ...usd("3.700000"), amount: "900.00" }));
+  assert.equal(party("customer_id", edited, ar), 367_250 + 148_000 - 333_000);
+  assert.throws(() => receipts.updateReceipt(b, u, id, terms(edited, { amount: "900.00" })), /currency of a posted receipt/);
   receipts.updateReceipt(b, u, id, terms(edited, { ...usd("3.650000"), amount: "1200.00", allocations: [{ invoiceId: e1, amount: "1000.00" }, { invoiceId: e2, amount: "150.00" }] }));
   const editedFx = fxBalance() - before;
 
@@ -181,10 +177,10 @@ test("payments mirror receipts", () => {
   const { id } = payments.createSupplierPayment(b, u, payTerms(who, { amount: "800.00", allocations: [{ invoiceId: one, amount: "800.00" }] }));
   payments.updateSupplierPayment(b, u, id, payTerms(who, { amount: "1000.00", allocations: [{ invoiceId: one, amount: "800.00" }, { invoiceId: two, amount: "200.00" }] }));
   assert.deepEqual([balance(bank) - start, party("supplier_id", who, ap)], [-100_000, 0]);
-  assert.deepEqual(entries(id).map((row) => row.source_type), ["supplier_payment_superseded", "supplier_payment_amendment", "supplier_payment"]);
+  assert.deepEqual(entries(id).map((row) => row.source_type), ["supplier_payment"]);
   assert.equal(journalSourceHref(b, "supplier_payment_superseded", `${id}:1`), `/b/${b}/purchases/payments/${id}`);
   assert.equal(journalSourceLabel("supplier_payment_amendment"), "Payment amendment reversal");
-  assert.equal(journalSourceLabel("sales_invoice_superseded"), "Sales invoice (superseded version)");
+  assert.equal(journalSourceLabel("sales_invoice_superseded"), "Sales invoice (earlier version)");
   assert.equal(journalSourceHref(b, "receipt_credit_allocation_amendment", "x:1"), null);
   sound();
 });
@@ -195,7 +191,7 @@ test("the bank register lists what stands now, with the right balance", () => {
   const { id, paymentNumber } = receipts.createReceipt(b, u, terms(who, { amount: "75.00" }));
   receipts.updateReceipt(b, u, id, terms(who, { amount: "80.00", date: "2026-11-15" }));
   const rows = getBankTransactionHistory(b, u, bankAccountId);
-  assert.deepEqual(rows.filter((row) => row.reference === paymentNumber).map((row) => [row.date, row.money_in_minor]), [["2026-11-15", 8_000]]);
+  assert.deepEqual(rows.filter((row) => row.number === paymentNumber).map((row) => [row.date, row.money_in_minor]), [["2026-11-15", 8_000]]);
   assert.equal(rows.at(-1)!.balance_minor, balance(bank));
   assert.equal(getBankTransactionHistory(b, u, bankAccountId, { dateFrom: "2026-11-11" }).at(-1)!.balance_minor, balance(bank), "the opening balance too");
 });
@@ -211,7 +207,7 @@ test("a form opened before something else changed the receipt is refused, and wh
   };
   const stale = opened();
   credit.applyPartyCredit(b, u, "customer", { sourceKind: "payment", sourceId: id, documentId: two, amount: "50.00" } as never);
-  assert.throws(() => receipts.updateReceipt(b, u, id, { ...stale, description: "Typo" }), /changed after you opened it\. Reload/);
+  assert.throws(() => receipts.updateReceipt(b, u, id, { ...stale, description: "Typo" }), /changed this receipt .*after you opened it/);
   assert.equal(open(two), 0, "the credit applied meanwhile stays");
   assert.equal(pluck("SELECT description FROM receipts WHERE id = ?", id), null);
 
@@ -230,6 +226,8 @@ test("a form opened before something else changed the receipt is refused, and wh
 test("a reconciliation lists an edited receipt once, as it stands", () => {
   const account = sqlite.prepare("SELECT id, ledger_account_id AS ledger FROM bank_accounts WHERE is_cash_account = 0 AND is_active = 1 AND currency_code = 'AED'").get() as { id: string; ledger: string };
   const { id } = receipts.createReceipt(b, u, terms(customer("Statement"), { amount: "75.00", bankAccountId: account.ledger }));
+  // The bank's statement begins before it.
+  importBankStatement(b, u, account.id, "statement.csv", "Date,Description,Amount\n2026-01-01,FIRST,1.00", { date: "Date", description: "Description", amount: "Amount" });
   const reconciliation = startReconciliation(b, u, account.id, { statementDate: "2026-12-31", statementEndingBalance: "0" } as never);
   const waiting = () => getReconciliationSnapshot(b, u, reconciliation)!;
   const difference = waiting().differenceMinor;
@@ -249,7 +247,7 @@ test("a dollar account, and payments with exchange differences", () => {
   const receipt = receipts.createReceipt(b, u, terms(who, { ...usd("3.650000"), bankAccountId: dollars, amount: "300.00", allocations: [{ invoiceId: owed, amount: "300.00" }] }));
   receipts.updateReceipt(b, u, receipt.id, terms(who, { ...usd("3.650000"), bankAccountId: dollars, amount: "500.00", date: "2026-11-12", allocations: [{ invoiceId: owed, amount: "500.00" }] }));
   assert.deepEqual([inDollars(), balance(dollars), open(owed), party("customer_id", who, ar)], [50_000, 182_500, 0, 0]);
-  assert.throws(() => receipts.updateReceipt(b, u, receipt.id, terms(who, { ...usd("3.650000"), bankAccountId: dollars, amount: "500.00", currencyCode: "AED" })), /currency and exchange rate/);
+  assert.throws(() => receipts.updateReceipt(b, u, receipt.id, terms(who, { ...usd("3.650000"), bankAccountId: dollars, amount: "500.00", currencyCode: "AED" })), /currency of a posted receipt/);
 
   const [edited, direct] = [supplier("Edited USD"), supplier("Direct USD")];
   const settle = (whom: string) => [bill(whom, "1000.00", usd("3.700000")), bill(whom, "400.00", usd("3.600000"))];
@@ -267,7 +265,7 @@ test("a dollar account, and payments with exchange differences", () => {
   sound();
 });
 
-approvalTest("a posted one needs the right to post, and an approver where the rule says so", () => {
+test("a posted one needs the right to post", () => {
   const who = customer("Rights");
   const { id } = receipts.createReceipt(b, u, terms(who, { amount: "100.00" }));
   const member = (sales: string[]) => {
@@ -280,14 +278,7 @@ approvalTest("a posted one needs the right to post, and an approver where the ru
   const poster = member(["view", "create", "edit", "post"]);
   assert.throws(() => receipts.updateReceipt(b, editor, id, terms(who, { amount: "100.00", description: "x" })), /PERMISSION|permission|access/i);
   receipts.updateReceipt(b, poster, id, terms(who, { amount: "110.00" }));
-  saveApprovalRules(b, u, [{ entityType: "receipt", isEnabled: true, thresholdMinor: 10_500, requireCheckerSeparation: true }]);
-  assert.throws(() => receipts.updateReceipt(b, poster, id, terms(who, { amount: "90.00" })), /needs approval/, "110 was above the limit, whatever it becomes");
-  receipts.updateReceipt(b, poster, id, terms(who, { amount: "110.00", description: "Wording needs no approval" }));
-  receipts.updateReceipt(b, u, id, terms(who, { amount: "90.00" }));
-  receipts.updateReceipt(b, poster, id, terms(who, { amount: "95.00" }));
-  assert.throws(() => receipts.updateReceipt(b, poster, id, terms(who, { amount: "105.01" })), /needs approval/);
-  assert.equal(pluck("SELECT amount_minor FROM receipts WHERE id = ?", id), 9_500);
-  saveApprovalRules(b, u, [{ entityType: "receipt", isEnabled: false, thresholdMinor: 0, requireCheckerSeparation: true }]);
+  assert.equal(pluck("SELECT amount_minor FROM receipts WHERE id = ?", id), 11_000);
   sound();
 });
 
@@ -313,11 +304,9 @@ test("drafts, rights and other businesses", () => {
   const who = customer("Draft");
   const target = invoice(who, "100.00");
   const { id, paymentNumber } = receipts.createReceipt(b, u, terms(who, { amount: "100.00", allocations: [{ invoiceId: target, amount: "100.00" }] }));
-  toDraft(id);
+  asOldDraft(sqlite, "receipts", id);
   receipts.updateReceipt(b, u, id, terms(who, { amount: "80.00", allocations: [{ invoiceId: target, amount: "80.00" }] }));
   assert.deepEqual([open(target), entries(id).length, pluck("SELECT document_status FROM receipts WHERE id = ?", id)], [10_000, 0, "draft"]);
-  sqlite.prepare("UPDATE receipts SET document_status = 'pending_approval' WHERE id = ?").run(id);
-  assert.throws(() => receipts.updateReceipt(b, u, id, terms(who, { amount: "70.00" })), /waiting for approval/);
 
   const viewer = `edit-${randomUUID().slice(0, 8)}`;
   getSystemDb().insert(users).values({ id: viewer, name: viewer, email: `${viewer}@example.test`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() }).run();
@@ -334,11 +323,21 @@ test("refunds, cheques, reconciliations and lock dates", () => {
   const target = invoice(who, "100.00");
   const refunded = receipts.createReceipt(b, u, terms(who, { amount: "90.00" }));
   credit.createCustomerRefund(b, u, { sourceKind: "payment", sourceId: refunded.id, amount: "40.00", date: DAY, bankAccountId: bank } as never);
-  assert.throws(() => receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "95.00" })), /refunded\. Void the refund first/);
-  receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "90.00", reference: "ok" }));
-  // Not even the 50 that is left can go on an invoice here, so money paid back is never used twice.
-  for (const amount of ["90.00", "50.01", "50.00"]) {
-    assert.throws(() => receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "90.00", allocations: [{ invoiceId: target, amount }] })), /refunded\. Void the refund first/, amount);
+  // What fits beside the 40 that was paid back can change; what doesn't names the refund, with a link.
+  receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "95.00", date: "2026-11-05" }));
+  receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "90.00", reference: "ok", allocations: [{ invoiceId: target, amount: "50.00" }] }));
+  assert.equal(open(target), 5_000);
+  receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "40.00" }));
+  receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "90.00" }));
+  const refused: [Partial<Terms>, string][] = [
+    [{ allocations: [{ invoiceId: target, amount: "50.01" }] }, "only AED 50\\.00 is left for invoices"],
+    [{ amount: "39.99" }, "the amount can't be lower than that"],
+    [{ date: "2026-11-11" }, "the receipt can't be dated after PAY-\\d+, 10 Nov 2026"],
+    [{ customerId: customer("Somebody else") } as Partial<Terms>, "the customer stays"],
+  ];
+  for (const [change, why] of refused) {
+    assert.throws(() => receipts.updateReceipt(b, u, refunded.id, terms(who, { amount: "90.00", ...change })), (error: Error & { links?: { number: string; path: string }[] }) =>
+      new RegExp(`^AED 40\\.00 of REC-\\d+ was paid back with PAY-\\d+, so ${why}\\.$`).test(error.message) && /^sales\/refunds\//.test(error.links![0].path), why);
   }
   assert.throws(() => credit.applyPartyCredit(b, u, "customer", { sourceKind: "payment", sourceId: refunded.id, documentId: target, amount: "50.01" }), /50\.00|credit/i);
   assert.equal(open(target), 10_000);
@@ -347,13 +346,16 @@ test("refunds, cheques, reconciliations and lock dates", () => {
   const paid = payments.createSupplierPayment(b, u, payTerms(vendor, { amount: "90.00" }));
   credit.createSupplierRefund(b, u, { sourceKind: "payment", sourceId: paid.id, amount: "40.00", date: DAY, bankAccountId: bank } as never);
   for (const amount of ["90.00", "50.01"]) {
-    assert.throws(() => payments.updateSupplierPayment(b, u, paid.id, payTerms(vendor, { amount: "90.00", allocations: [{ invoiceId: owed, amount }] })), /refunded\. Void the refund first/, amount);
+    assert.throws(() => payments.updateSupplierPayment(b, u, paid.id, payTerms(vendor, { amount: "90.00", allocations: [{ invoiceId: owed, amount }] })), /was paid back with REC-\d+, so only AED 50\.00 is left for invoices/, amount);
   }
   assert.equal(bills.getPurchaseInvoice(b, u, owed)!.balanceMinor, 10_000);
 
   const cheque = receipts.createReceipt(b, u, terms(who, { amount: "60.00" }));
   insertRow("post_dated_cheques", { pdc_number: "PDC-77", status: "cleared", receipt_id: cheque.id, direction: "receivable" });
-  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "61.00" })), /when cheque PDC-77 cleared/);
+  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "61.00" })), /^LinkedError: This receipt was made when the money of cheque PDC-77 arrived, which fixes its customer, date, account and amount\. Delete it, then record the cheque again\.$/);
+  const byCheque = payments.createSupplierPayment(b, u, payTerms(vendor, { amount: "20.00" }));
+  insertRow("post_dated_cheques", { pdc_number: "PDC-78", status: "cleared", supplier_payment_id: byCheque.id, direction: "payable" });
+  assert.throws(() => payments.updateSupplierPayment(b, u, byCheque.id, payTerms(vendor, { amount: "21.00" })), /made when the bank paid cheque PDC-78, .*Delete it, then record the cheque again/);
   receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "60.00", allocations: [{ invoiceId: target, amount: "60.00" }] }));
   assert.equal(open(target), 4_000, "what it settles can still change");
 
@@ -378,17 +380,24 @@ test("refunds, cheques, reconciliations and lock dates", () => {
   const reconciliation = insertRow("bank_reconciliations", { status: "completed" });
   insertRow("bank_reconciliation_items", { reconciliation_id: reconciliation, statement_line_id: match() });
   for (const change of [{ amount: "35.00" }, { amount: "34.00", date: DAY }, { amount: "34.00", bankAccountId: otherBank }]) {
-    assert.throws(() => receipts.updateReceipt(b, u, banked.id, terms(who, { date: "2026-11-11", ...change })), /completed bank reconciliation/);
+    assert.throws(() => receipts.updateReceipt(b, u, banked.id, terms(who, { date: "2026-11-11", ...change })), /can't be changed\. It is in the reconciliation of .* Undo that first/);
   }
   receipts.updateReceipt(b, u, banked.id, terms(who, { amount: "34.00", date: "2026-11-11", allocations: [{ invoiceId: target, amount: "34.00" }] }));
   assert.equal(open(target), 600);
 
   const old = receipts.createReceipt(b, u, terms(who, { amount: "10.00", date: "2026-01-05" }));
   setFinancialLockDate(b, u, "2026-01-31");
-  assert.throws(() => receipts.updateReceipt(b, u, old.id, terms(who, { amount: "11.00" })), /is closed/);
-  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "60.00", date: "2026-01-10" })), /is closed/);
+  assert.throws(() => receipts.updateReceipt(b, u, old.id, terms(who, { amount: "11.00" })), /Books are closed/);
+  assert.throws(() => receipts.updateReceipt(b, u, cheque.id, terms(who, { amount: "60.00", date: "2026-01-10" })), /Books are closed/);
   assert.equal(pluck("SELECT amount_minor FROM receipts WHERE id = ?", old.id), 1_000);
-  toDraft(old.id);
+  // Its words change all the same, and not a row of the ledger is written.
+  const ledger = () => JSON.stringify([sqlite.prepare("SELECT * FROM journal_entries ORDER BY id").all(), sqlite.prepare("SELECT * FROM journal_lines ORDER BY id").all()]);
+  const before = ledger();
+  receipts.updateReceipt(b, u, old.id, terms(who, { amount: "10.00", date: "2026-01-05", reference: "TRF-1", description: "January" }));
+  assert.equal(pluck("SELECT reference || '/' || description FROM receipts WHERE id = ?", old.id), "TRF-1/January");
+  assert.equal(ledger(), before);
+  assert.throws(() => receipts.updateReceipt(b, u, old.id, terms(who, { amount: "10.00", date: "2026-01-05", allocations: [{ invoiceId: target, amount: "1.00" }] })), /Books are closed up to 31 Jan 2026\. Only the reference and description can be changed\./);
+  asOldDraft(sqlite, "receipts", old.id);
   receipts.updateReceipt(b, u, old.id, terms(who, { amount: "10.00" }));
   assert.equal(pluck("SELECT date FROM receipts WHERE id = ?", old.id), DAY, "a draft can leave a closed period");
 });

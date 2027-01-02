@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-inline-credit-")),
@@ -116,7 +117,7 @@ test("Inline Customer Credit & Supplier Prepayment Drawdown on Document Creation
       {
         customerId,
         invoiceDate: "2026-10-06",
-        dueDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+        dueDate: businessDay(30),
         reference: "INV-INLINE-02",
         applyAvailableCredit: true,
         lines: [

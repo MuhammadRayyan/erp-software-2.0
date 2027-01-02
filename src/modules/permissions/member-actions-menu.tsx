@@ -22,6 +22,7 @@ import {
   sendPasswordResetAction,
   toggleUserSuspensionAction,
 } from "./actions";
+import { saveAnswer } from "@/lib/action-result";
 
 export type MemberRef = {
   membershipId: string;
@@ -87,7 +88,7 @@ export function MemberActionsMenu({
                     (r) => {
                       const delivery = r.data?.emailDelivery;
                       if (delivery && !delivery.success) {
-                        toast.warning(`Email not sent: ${delivery.error || "email isn't set up"}.`);
+                        toast.warning("The email couldn't be sent", { description: delivery.error });
                         if (r.data?.inviteUrl) void copyLink(r.data.inviteUrl, "Setup link");
                       } else toast.success(`Invite resent to ${member.email}`);
                       router.refresh();
@@ -119,7 +120,7 @@ export function MemberActionsMenu({
                     (r) => {
                       const delivery = r.data?.emailDelivery;
                       if (delivery && !delivery.success) {
-                        toast.warning(`Email not sent: ${delivery.error || "email isn't set up"}.`);
+                        toast.warning("The email couldn't be sent", { description: delivery.error });
                         if (r.data?.resetUrl) void copyLink(r.data.resetUrl, "Reset link");
                       } else toast.success(`Reset link sent to ${member.email}`);
                     },
@@ -167,7 +168,7 @@ export function MemberActionsMenu({
                 confirmLabel: "Remove",
                 tone: "danger",
                 onConfirm: async () => {
-                  const result = await removeBusinessUserAction(businessId, member.membershipId);
+                  const result = await saveAnswer(removeBusinessUserAction(businessId, member.membershipId));
                   if (result.error) throw new Error(result.error);
                   toast.success(`${member.name} removed`);
                   onRemoved?.();

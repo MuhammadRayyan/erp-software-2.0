@@ -1,5 +1,6 @@
 "use server";
 
+import { closeBooksAgain, getFinancialLockDate, openBooks, setFinancialLockDate } from "./services/financial-lock-service";
 import { revalidatePath } from "next/cache";
 import { isDateOnly } from "@/core/dates";
 import { z } from "zod";
@@ -14,7 +15,7 @@ import {
 } from "./services/account-service";
 import { createAccountGroup, deleteAccountGroup, renameAccountGroup, reorderChart } from "./services/account-group-service";
 import { updateInvoiceNumbering } from "./services/accounting-settings-service";
-import { createTaxCode, updateTaxCode } from "./services/tax-code-service";
+import { createTaxCode, deleteTaxCode, updateTaxCode } from "./services/tax-code-service";
 import { taxCodeInputSchema } from "./tax-code-input";
 
 
@@ -32,6 +33,8 @@ export async function saveAccountAction(
     if (accountId) updateAccount(businessId, user.id, accountId, parsed.data);
     else createAccount(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/accounting/chart-of-accounts`);
+    // A bank or cash account goes by the same name.
+    revalidatePath(`/b/${businessId}/banking/accounts`, "layout");
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The account could not be saved.") };
@@ -125,6 +128,17 @@ export async function saveTaxCodeAction(
   }
 }
 
+export async function deleteTaxCodeAction(businessId: string, taxCodeId: string): Promise<ActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "settings", "edit");
+    deleteTaxCode(businessId, user.id, String(taxCodeId));
+    revalidatePath(`/b/${businessId}/settings/tax`);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The tax code could not be deleted.") };
+  }
+}
+
 export async function updateInvoiceNumberingAction(
   businessId: string,
   input: unknown,
@@ -136,27 +150,39 @@ export async function updateInvoiceNumberingAction(
       return { error: "Check the numbering fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     }
     updateInvoiceNumbering(businessId, user.id, parsed.data);
-    revalidatePath(`/b/${businessId}/settings/form-defaults`);
+    revalidatePath(`/b/${businessId}/settings/numbering`);
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "Numbering could not be updated.") };
   }
 }
 
-export async function updateFinancialLockDateAction(
-  businessId: string,
-  lockDate: string | null,
-): Promise<ActionResult> {
+/** `reason` is asked for when months open for good: the lock date moves back or goes. */
+export async function updateFinancialLockDateAction(businessId: string, lockDate: string | null, reason = ""): Promise<ActionResult> {
+  return changeLock(businessId, "Financial lock date could not be updated.", (userId) => {
+    const current = getFinancialLockDate(businessId, userId);
+    if (current && (!lockDate || lockDate < current) && !reason.trim()) throw new Error("Enter a reason.");
+    setFinancialLockDate(businessId, userId, lockDate, reason);
+  });
+}
+
+export async function openBooksAction(businessId: string, input: { from: string; reason: string; onlyMe: boolean; days: number }): Promise<ActionResult> {
+  return changeLock(businessId, "The books could not be opened.", (userId) => openBooks(businessId, userId, input));
+}
+
+export async function closeBooksAgainAction(businessId: string): Promise<ActionResult> {
+  return changeLock(businessId, "The books could not be closed.", (userId) => closeBooksAgain(businessId, userId));
+}
+
+/** Each of these asserts that the caller is a business administrator. */
+async function changeLock(businessId: string, failed: string, run: (userId: string) => void): Promise<ActionResult> {
   try {
     const { user } = await requirePermission(businessId, "accounting", "post");
-    // setFinancialLockDate asserts the caller is a business Administrator.
-    const { setFinancialLockDate } = await import("./services/financial-lock-service");
-    setFinancialLockDate(businessId, user.id, lockDate);
-    revalidatePath(`/b/${businessId}/settings/opening-balances`);
-    revalidatePath(`/b/${businessId}/settings`);
+    run(user.id);
+    revalidatePath(`/b/${businessId}/settings`, "layout");
     return {};
   } catch (error) {
-    return { error: actionErrorMessage(error, "Financial lock date could not be updated.") };
+    return { error: actionErrorMessage(error, failed) };
   }
 }
 
@@ -171,7 +197,7 @@ export async function saveOpeningBalancesAction(
       return { error: "Please choose a valid opening balance date (YYYY-MM-DD)." };
     }
     const { saveOpeningBalances } = await import("./services/opening-balances-service");
-    saveOpeningBalances(businessId, user.id, date, balances);
+    saveOpeningBalances(businessId, user.id, date, balances.map(({ accountId, debitMinor, creditMinor }) => ({ accountId, debitMinor, creditMinor })));
     revalidatePath(`/b/${businessId}/settings/opening-balances`);
     revalidatePath(`/b/${businessId}/accounting/chart-of-accounts`);
     revalidatePath(`/b/${businessId}/reports`);

@@ -1,4 +1,5 @@
 import type { BaseStoredLine } from "@/modules/documents/document-types";
+import { linePartOf, type LinePart } from "@/modules/documents/line-part";
 
 import { addMinor, multiplyMoneyByQuantity, parseQuantityToMicros, calculateDiscount } from "@/modules/accounting/calculations/money";
 import { markDocumentImagesUsed } from "@/modules/document-images/document-image-service";
@@ -8,6 +9,7 @@ import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { isSelfAssessedVatCategory, selfAssessedOnSalesLineError } from "@/modules/tax/uae-vat-config";
 import { FieldInputError } from "@/lib/action-result";
 import { randomUUID } from "node:crypto";
+import { purchaseLineAccounts } from "@/modules/accounting/services/account-use-service";
 import { allocateCategoryVat, type VatGroupInfo } from "@/modules/accounting/calculations/category-vat";
 
 export type StoredLine = BaseStoredLine & {
@@ -33,6 +35,8 @@ export type StoredLine = BaseStoredLine & {
   documentDiscountGrossMinor: number;
   lineIndex: number;
   customFields?: Record<string, string>;
+  /** Invoices: what part of the agreement it is (line-part.ts). */
+  linePart?: LinePart;
   /** It comes from a posted document (`postedLines`, `takesBack`), so what it uses may be inactive since. */
   kept?: boolean;
 };
@@ -88,13 +92,15 @@ type Config = {
    * although they were made inactive since: the books have it there.
    */
   postedLines?: readonly PostedLine[];
+  /** Items whose account is not the one of their type (`billItemAccounts`). */
+  itemAccounts?: ReadonlyMap<string, string>;
   /** The lines a credit or debit note takes back, in full or in part: on their accounts, and at the VAT rate they were posted with. */
   takesBack?: readonly PostedLine[];
 };
 
 /** Version to use when saving a document: drafts move to the current version; issued documents keep theirs. */
 export function calculationVersionFor(current: { documentStatus: string; calculationVersion?: number | null } | null | undefined): CalculationVersion {
-  if (!current || current.documentStatus === "draft" || current.documentStatus === "pending_approval") return CURRENT_CALCULATION_VERSION;
+  if (!current || current.documentStatus === "draft") return CURRENT_CALCULATION_VERSION;
   return current.calculationVersion === 1 ? 1 : 2;
 }
 
@@ -108,7 +114,7 @@ export function calculationVersionForNote(
   current: { documentStatus: string; calculationVersion?: number | null } | null | undefined,
   source: { calculationVersion?: number | null } | null | undefined,
 ): CalculationVersion {
-  if (current && current.documentStatus !== "draft" && current.documentStatus !== "pending_approval") return calculationVersionFor(current);
+  if (current && current.documentStatus !== "draft") return calculationVersionFor(current);
   if (source) return source.calculationVersion === 1 ? 1 : 2;
   return CURRENT_CALCULATION_VERSION;
 }
@@ -135,16 +141,19 @@ export function reallocateCategoryVat<T extends { id: string; taxCodeId: string;
   return lines;
 }
 
+/** Where buying an item goes: into inventory when its stock is tracked, else straight into its cost. */
+export const ITEM_PURCHASE_ACCOUNT_SQL = "CASE WHEN track_stock = 1 THEN inventory_asset_account_id ELSE cost_of_sales_account_id END";
+
 export function calculateLines(
   sqlite: any,
   lines: any[],
   minorUnit: number,
   config: Config
 ): StoredLine[] {
-  const accounts = sqlite
-    .prepare(`SELECT id, name, is_active FROM accounts WHERE type = ?`)
-    .all(config.accountTypeFilter) as { id: string; name: string; is_active: number }[];
-  const accountById = new Map(accounts.map((account) => [account.id, account]));
+  // On the purchase side also assets: a van or a laptop is bought to keep (account-use-service.ts).
+  const accountById: ReadonlyMap<string, { name: string; isActive: boolean | number }> = config.requireAccount !== false && config.accountTypeFilter === "expense"
+    ? purchaseLineAccounts(sqlite)
+    : new Map((sqlite.prepare("SELECT id, name, is_active AS isActive FROM accounts WHERE type = ?").all(config.accountTypeFilter) as { id: string; name: string; isActive: number }[]).map((account) => [account.id, account]));
 
   const taxCodeRows = sqlite
     .prepare("SELECT id, name, rate_basis_points, direction, vat_category, is_active FROM tax_codes")
@@ -152,7 +161,7 @@ export function calculateLines(
   const taxCodeById = new Map(taxCodeRows.map((taxCode) => [taxCode.id, taxCode]));
 
   const itemRows = config.supportItems
-    ? (sqlite.prepare(`SELECT id, ${config.accountFieldOnLine === "salesAccountId" ? "sales_account_id" : "inventory_asset_account_id"} AS account_id, name, is_active FROM inventory_items`).all() as { id: string; account_id: string; name: string; is_active: number }[])
+    ? (sqlite.prepare(`SELECT id, ${config.accountFieldOnLine === "salesAccountId" ? "sales_account_id" : ITEM_PURCHASE_ACCOUNT_SQL} AS account_id, name, is_active FROM inventory_items`).all() as { id: string; account_id: string; name: string; is_active: number }[])
     : [];
   const itemById = new Map(itemRows.map((item) => [item.id, item]));
   const pricing: PricingLine[] = [];
@@ -177,17 +186,17 @@ export function calculateLines(
     const item = config.supportItems && line.itemId ? itemById.get(line.itemId) : null;
     if (config.supportItems && line.itemId && !item) throw new Error("Cannot save document because an inventory item is missing.");
     if (item && !item.is_active && !kept.items.has(item.id)) throw inactive(position, "itemId", `item ${item.name}`);
-    const accountId = posted?.accountId ?? item?.account_id ?? line[config.accountFieldOnLine];
+    const accountId = posted?.accountId ?? (item && config.itemAccounts?.get(item.id)) ?? item?.account_id ?? line[config.accountFieldOnLine];
     const account = accountById.get(accountId);
     if (config.requireAccount !== false && !account && !(config.supportItems && item)) {
       // A debit note's stock line arrives on the bill's inventory account: debit notes
-      // don't return stock, so that line needs an expense account.
+      // don't return stock, so that line needs another account.
       throw new FieldInputError(
         `lines.${position}.${config.accountFieldOnLine}`,
-        `Line ${position + 1}: choose an ${config.accountTypeFilter === "income" ? "income" : "expense"} account.`,
+        `Line ${position + 1}: choose an ${config.accountTypeFilter === "income" ? "income " : ""}account.`,
       );
     }
-    if (config.requireAccount !== false && !item && account && !account.is_active && !kept.accounts.has(accountId)) throw inactive(position, config.accountFieldOnLine, `account ${account.name}`);
+    if (config.requireAccount !== false && !item && account && !account.isActive && !kept.accounts.has(accountId)) throw inactive(position, config.accountFieldOnLine, `account ${account.name}`);
     const taxCode = taxCodeById.get(line.taxCodeId);
     if (!taxCode) throw new Error("Cannot save document because a line has no tax code.");
     if (!taxCode.is_active && !kept.taxCodes.has(taxCode.id)) throw inactive(position, "taxCodeId", `tax code ${taxCode.name}`);
@@ -230,6 +239,7 @@ export function calculateLines(
       documentDiscountGrossMinor: 0,
       lineIndex: position,
       customFields: line.customFields,
+      linePart: linePartOf(line, minorUnit),
       ...(posted || kept.accounts.has(accountId) || kept.taxCodes.has(taxCode.id) ? { kept: true } : {}),
     };
   });

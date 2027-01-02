@@ -3,7 +3,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { withApprovals } from "../support/approvals";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-einv-lifecycle-")),
@@ -18,7 +17,6 @@ const { createInvoice, updateInvoice, getInvoice, batchVoidInvoices } = await im
 const { saveCreditNote, getCreditNote, cancelInvoiceWithCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
-const { saveApprovalRules } = await import("../../src/modules/approvals/approval-policy");
 const { updateInvoiceNumbering, getAccountingSettings } = await import("../../src/modules/accounting/services/accounting-settings-service");
 const { postInvoice, deleteInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
@@ -88,39 +86,36 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     assert.equal(getInvoice(businessId, adminId, draft)?.invoice.documentStatus, "draft");
   });
 
-  await t.test("D6: changing the total of a posted invoice follows the approval policy", () => withApprovals(() => {
+  await t.test("changing the total of a posted invoice", () => {
     const id = invoice([{ unitPrice: "200.00" }]);
-    saveApprovalRules(businessId, adminId, [{ entityType: "sales_invoice", isEnabled: true, thresholdMinor: 0, requireCheckerSeparation: true }]);
     const record = getInvoice(businessId, adminId, id)!;
     const edit = (unitPrice: string, notes = "") => ({
       customerId, invoiceDate: record.invoice.invoiceDate, dueDate: record.invoice.dueDate, currencyCode: "AED", exchangeRateToBase: "1",
       exchangeRateDate: record.invoice.exchangeRateDate, exchangeRateSource: "Base", amountsIncludeTax: false, notes,
       lines: [{ description: "Service", quantity: "1", unitPrice, salesAccountId: salesAccount, taxCodeId: vat5 }],
     }) as never;
-    assert.throws(() => updateInvoice(businessId, seeded.standard.id, id, edit("250.00"), "post"), /needs approval/);
     updateInvoice(businessId, seeded.standard.id, id, edit("200.00", "notes only"), "post");
     updateInvoice(businessId, adminId, id, edit("250.00"), "post");
     assert.equal(header(id).total_minor, 26250);
-    saveApprovalRules(businessId, adminId, [{ entityType: "sales_invoice", isEnabled: false, thresholdMinor: 0, requireCheckerSeparation: true }]);
-  }));
+  });
 
-  await t.test("An amended credit note supersedes its journal instead of rewriting it", () => {
+  await t.test("An amended credit note keeps one entry, and what it was in its history", () => {
     const id = invoice([{ unitPrice: "300.00" }]);
     const input = (unitPrice: string) => ({
-      customerId, sourceInvoiceId: id, date: "2026-11-05", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
+      customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: id, date: "2026-11-05", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
       lines: [{ description: "Refund", quantity: "1", unitPrice, salesAccountId: salesAccount, taxCodeId: vat5 }],
     }) as never;
     const noteId = saveCreditNote(businessId, adminId, input("100.00"), "post");
     const original = sqlite.prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'sales_credit_note' AND source_id = ?").get(noteId) as { id: string; entry_number: string };
     saveCreditNote(businessId, adminId, input("120.00"), "post", noteId);
     const journals = sqlite.prepare("SELECT id, source_type FROM journal_entries WHERE source_id IN (?, ?) ORDER BY posted_at").all(noteId, `${noteId}:1`) as { id: string; source_type: string }[];
-    assert.deepEqual(journals.map((j) => j.source_type).sort(), ["sales_credit_note", "sales_credit_note_amendment", "sales_credit_note_superseded"]);
-    assert.equal(journals.find((j) => j.source_type === "sales_credit_note_superseded")?.id, original.id, "the original entry is kept, relabelled");
+    assert.deepEqual(journals.map((j) => j.source_type).sort(), ["sales_credit_note"]);
+    assert.equal(journals[0].id, original.id, "the same entry, with the new amounts");
     const vat = sqlite.prepare("SELECT COALESCE(SUM(vat_amount_minor), 0) AS vat FROM tax_entries WHERE source_id IN (?, ?)").get(noteId, `${noteId}:1`) as { vat: number };
     assert.equal(vat.vat, -600, "VAT nets to the amended credit (120.00 at 5%)");
     // An edit that does not change the posting adds no amendment.
     saveCreditNote(businessId, adminId, { ...(input("120.00") as object), notes: "memo" } as never, "post", noteId);
-    assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM journal_entries WHERE source_type = 'sales_credit_note_superseded' AND source_id LIKE ?").get(`${noteId}:%`) as { n: number }).n, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id LIKE ?").pluck().get(`${noteId}%`), 1);
   });
 
   await t.test("Cancel with credit note issues a full credit note with reason DL8.61.1.A", () => {
@@ -131,7 +126,7 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     assert.equal(note.note.totalMinor, header(id).total_minor);
     assert.equal(note.note.eInvoiceReasonCode, "DL8.61.1.A");
     assert.equal(getInvoice(businessId, adminId, id)?.balanceMinor, 0);
-    assert.throws(() => cancelInvoiceWithCreditNote(businessId, adminId, id), /already has credit notes/);
+    assert.throws(() => cancelInvoiceWithCreditNote(businessId, adminId, id), /is credited in full already/);
   });
 
   await t.test("D1: drafts carry a draft reference; the fiscal number is allocated at posting", () => {
@@ -146,7 +141,7 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     assert.match(String(draftA.invoice_number), /^DRAFT-INV-\d+$/);
     assert.equal(draftA.draft_number, draftA.invoice_number);
     deleteInvoice(businessId, adminId, b);
-    postInvoice(businessId, adminId, a, "post");
+    postInvoice(businessId, adminId, a);
     const postedA = header(a);
     const settings = getAccountingSettings(businessId, adminId);
     assert.equal(postedA.invoice_number, `${settings.invoicePrefix}${String(fiscalBefore).padStart(settings.invoicePadding, "0")}`, "a deleted draft leaves no gap in the fiscal series");
@@ -161,7 +156,7 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     // Legacy drafts created before D1 keep the fiscal number they already hold.
     const legacy = createInvoice(businessId, adminId, draftInput("Legacy"), "draft");
     sqlite.prepare("UPDATE sales_invoices SET invoice_number = 'LEGACY-0001', draft_number = NULL WHERE id = ?").run(legacy);
-    postInvoice(businessId, adminId, legacy, "post");
+    postInvoice(businessId, adminId, legacy);
     assert.equal(header(legacy).invoice_number, "LEGACY-0001");
   });
 
@@ -172,13 +167,13 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
       prefix: settings.invoicePrefix, nextNumber: 1, padding: settings.invoicePadding,
     } as never;
     assert.throws(() => updateInvoiceNumbering(businessId, adminId, input), /must be above/);
-    assert.throws(() => updateInvoiceNumbering(businessId, adminId, { ...(input as object), nextNumber: settings.invoiceNextNumber, invoiceDraftPrefix: settings.invoicePrefix } as never), /draft prefix must differ/);
+    assert.throws(() => updateInvoiceNumbering(businessId, adminId, { ...(input as object), nextNumber: settings.invoiceNextNumber, prefix: "DRAFT-X-" } as never), /is kept for drafts/);
   });
 
   await t.test("D1: credit notes follow the same draft series rule", () => {
     const id = invoice([{ unitPrice: "50.00" }]);
     const input = {
-      customerId, sourceInvoiceId: id, date: "2026-11-11", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
+      customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: id, date: "2026-11-11", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
       lines: [{ description: "Partial", quantity: "1", unitPrice: "10.00", salesAccountId: salesAccount, taxCodeId: vat5 }],
     } as never;
     const noteId = saveCreditNote(businessId, adminId, input, "draft");

@@ -39,8 +39,9 @@ const payslip = (employeeId: string, period: string, autoPost: boolean, advanceI
 });
 
 test("paid from: the only account, then none until one was used, then the one used last", () => {
-  for (const id of bankIds().slice(1)) sqlite.prepare("UPDATE bank_accounts SET is_active = 0 WHERE id = ?").run(id);
-  if (!bankIds().length) saveBankAccount(businessId, userId, { name: "First", currencyCode: "AED", isActive: true } as never);
+  // It takes the place of the ready-made Bank; without the ready-made Cash it is the only one.
+  saveBankAccount(businessId, userId, { name: "First", currencyCode: "AED", isActive: true } as never);
+  sqlite.prepare("UPDATE bank_accounts SET is_active = 0 WHERE name = 'Cash'").run();
   const [first] = bankIds();
   assert.equal(form().initial.bankAccountId, first);
 

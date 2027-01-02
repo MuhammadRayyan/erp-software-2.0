@@ -8,6 +8,7 @@ import {
   type TradeDocumentProject,
   type TradeDocumentTaxCode,
 } from "@/components/documents/trade-document-form";
+import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
@@ -40,12 +41,12 @@ export function SalesProformaForm({
 }: {
   businessId: string;
   proformaId?: string;
-  isPrefilled?: boolean;
   status?: SalesProformaStatus;
   customers: TradeDocumentParty[];
   orders: ProformaLinkOption[];
   quotes: ProformaLinkOption[];
   taxCodes: TradeDocumentTaxCode[];
+  taxDefaults?: TaxDefaults;
   projects: TradeDocumentProject[];
   items: TradeDocumentItem[];
   currency: string;

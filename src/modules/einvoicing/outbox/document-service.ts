@@ -2,15 +2,19 @@ import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { cancelJobs, enqueueOrExpediteJob } from "@/core/jobs/job-queue";
 import { formatDate } from "@/core/format";
+import { getBusinessName } from "@/core/db/access-rows";
+import { hasActionPermission } from "@/core/permissions/permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { bringBuyerUpToDate, buyerDiffers, logBuyerDetails } from "@/modules/documents/engine/buyer-details";
 import { parseCanonical, type CanonicalDocument } from "@/modules/einvoicing/domain/canonical";
 import { reportingDueDate } from "@/modules/einvoicing/domain/deadline";
 import { displayStatus, isRebuildableStatus, type EInvoiceStatus, type NotApplicableCode } from "@/modules/einvoicing/domain/status";
 import { EINVOICE_STATUS_WORDS } from "@/modules/einvoicing/domain/status-words";
 import { notApplicable, type NotApplicable } from "@/modules/einvoicing/mapping/applicability";
 import { buildCanonicalDocument, type EInvoiceSourceType } from "@/modules/einvoicing/mapping/build-canonical";
+import { isPrintedAddress, printedAddress, readBuyerParty } from "@/modules/einvoicing/mapping/parties";
 import { CURRENT_PINT_AE_VERSION, generateXml } from "@/modules/einvoicing/pint-ae/registry";
-import { documentIssues, hasBlockingIssues, type ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
+import { documentIssues, hasBlockingIssues, isExportDocument, withChangedCustomer, type ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
 import { eInvoicingActive, readEInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { JOB_POLL, JOB_SUBMIT, JOB_VALIDATE } from "./job-kinds";
 import { pendingSchematron, type SchematronRecord } from "./validation";
@@ -164,9 +168,31 @@ function store(
   return id;
 }
 
+/**
+ * The customer the document prints, when that isn't how he is now; null when
+ * both are the same. "Check again" takes his present details onto the document,
+ * when that person may edit it; otherwise only what is missing there is filled
+ * in. `held`: its period keeps him as he was.
+ */
+function paperBuyer(
+  sqlite: Database.Database,
+  input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason: RecordReason; background?: boolean },
+  existing: EInvoiceDocumentRow | undefined,
+) {
+  const ask = input.reason === "recheck" && !input.background && (["edit", "post"] as const).every((right) => hasActionPermission(input.businessId, input.userId, "sales", right));
+  const taken = bringBuyerUpToDate(sqlite, input.sourceType, input.sourceId, ask);
+  if (!taken) return null;
+  if (taken.changed) logBuyerDetails(sqlite, input.businessId, input.background ? SYSTEM_ACTOR : { userId: input.userId }, input.sourceType, input.sourceId, sourceNumber(sqlite, input.sourceType, input.sourceId)!.number);
+  if (!buyerDiffers(sqlite, input.sourceType, input.sourceId)) return null;
+  const { buyer, held } = taken;
+  // Its parts are known only from an e-invoice made while he still had it.
+  const earlier = existing?.canonical_json ? parseCanonical(existing.canonical_json)?.buyer.address : undefined;
+  return { legalName: buyer.legalName, trn: buyer.trn, held, address: taken.presentAddress ? null : earlier && isPrintedAddress(earlier, buyer.address) ? earlier : printedAddress(buyer.address) };
+}
+
 function buildAndStore(
   sqlite: Database.Database,
-  input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason: RecordReason; now: Date },
+  input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason: RecordReason; background?: boolean; now: Date },
 ): RecordResult {
   const settings = readEInvoiceSettings(sqlite);
   const existing = getEInvoiceDocumentBySource(sqlite, input.sourceType, input.sourceId);
@@ -176,7 +202,7 @@ function buildAndStore(
     // A voided invoice, or a voided credit note of one, changes which earlier invoices later part invoices name.
     if (eInvoicingActive(settings) && source?.document_status === "void") rebuildLaterInvoicesOfOrder(sqlite, input, invoiceOf(sqlite, input.sourceType, input.sourceId));
     if (!existing || !isRebuildable(existing) || existing.status === "NotApplicable") return existing ? { documentId: existing.id, status: existing.status, changed: false } : null;
-    const why: NotApplicable = source?.document_status === "void" ? { code: "voided", reason: "Document voided." } : { code: "off", reason: "E-invoicing is turned off." };
+    const why: NotApplicable = source?.document_status === "void" ? { code: "voided", reason: "Document cancelled." } : { code: "off", reason: "E-invoicing is turned off." };
     sqlite.prepare(`
       UPDATE einvoice_documents SET status = 'NotApplicable', not_applicable_reason = ?, not_applicable_code = ?, rejection_stage = NULL, updated_at = ? WHERE id = ?
     `).run(why.reason, why.code, nowIso, existing.id);
@@ -188,12 +214,14 @@ function buildAndStore(
   if (existing && !isRebuildable(existing)) return { documentId: existing.id, status: existing.status, changed: false };
 
   const uuid = existing?.uuid ?? randomUUID();
-  const { document, context } = buildCanonicalDocument(sqlite, { sourceType: input.sourceType, sourceId: input.sourceId, uuid, settings, now: input.now });
+  const paper = paperBuyer(sqlite, input, existing);
+  const { document, context } = buildCanonicalDocument(sqlite, { sourceType: input.sourceType, sourceId: input.sourceId, uuid, settings, now: input.now, paper, businessName: getBusinessName(input.businessId) });
   const why: NotApplicable | null = settings.startDate && document.issueDate < settings.startDate
     ? { code: "before_start", reason: `Dated before e-invoicing started (${formatDate(settings.startDate)}).` }
     : notApplicable(document, context);
   const reason = why?.reason ?? null;
-  const readiness = reason ? [] : documentIssues(document, context);
+  const issues = reason ? [] : documentIssues(document, context);
+  const readiness = paper ? withChangedCustomer(document, issues, readBuyerParty(sqlite, document.buyer.customerId, { export: isExportDocument(document) })!, paper.held) : issues;
   let status: EInvoiceStatus;
   let xml: string | null = null;
   let hash: string | null = null;
@@ -274,14 +302,28 @@ function rebuildLaterInvoicesOfOrder(
     WHERE changed.id = ? AND changed.sales_order_id IS NOT NULL AND d.status IN ('NeedsData', 'Ready') AND d.attempt_count = 0
       AND NOT EXISTS (SELECT 1 FROM einvoice_submissions e WHERE e.document_id = d.id)
   `).all(invoiceId) as { source_id: string }[];
-  for (const sibling of siblings) {
-    // In its own savepoint: a sibling that cannot be rebuilt keeps its snapshot and never fails this document.
+  rebuildInBackground(sqlite, input, siblings.map((sibling) => sibling.source_id));
+}
+
+function rebuildInBackground(sqlite: Database.Database, input: { businessId: string; userId: string; now: Date }, invoiceIds: readonly string[]) {
+  for (const sourceId of invoiceIds) {
+    // In its own savepoint: one that cannot be rebuilt keeps its snapshot and never fails the document that was changed.
     try {
-      sqlite.transaction(() => buildAndStore(sqlite, { businessId: input.businessId, userId: input.userId, sourceType: "sales_invoice", sourceId: sibling.source_id, reason: "recheck", now: input.now }))();
+      sqlite.transaction(() => buildAndStore(sqlite, { businessId: input.businessId, userId: input.userId, sourceType: "sales_invoice", sourceId, reason: "recheck", background: true, now: input.now }))();
     } catch (error) {
-      console.error(`[einvoicing] could not rebuild the e-invoice of sales_invoice ${sibling.source_id}:`, error);
+      console.error(`[einvoicing] could not rebuild the e-invoice of sales_invoice ${sourceId}:`, error);
     }
   }
+}
+
+/** Invoices that were put on a sales order or taken off it: their waiting e-invoices, and those of the order's other invoices, name its earlier invoices again. */
+export function rebuildInvoicesMovedToOrder(sqlite: Database.Database, actor: { businessId: string; userId: string }, invoiceIds: readonly string[], orderId: string | null) {
+  const waiting = sqlite.prepare(`
+    SELECT d.source_id FROM sales_invoices i JOIN einvoice_documents d ON d.source_type = 'sales_invoice' AND d.source_id = i.id
+    WHERE i.document_status = 'posted' AND (i.id IN (SELECT value FROM json_each(?)) OR i.sales_order_id = ?) AND d.status IN ('NeedsData', 'Ready') AND d.attempt_count = 0
+      AND NOT EXISTS (SELECT 1 FROM einvoice_submissions e WHERE e.document_id = d.id)
+  `).pluck().all(JSON.stringify(invoiceIds), orderId) as string[];
+  rebuildInBackground(sqlite, { ...actor, now: new Date() }, waiting);
 }
 
 /**
@@ -293,7 +335,7 @@ function rebuildLaterInvoicesOfOrder(
  */
 export function recordEInvoiceAtPosting(
   sqlite: Database.Database,
-  input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason?: RecordReason; now?: Date },
+  input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason?: RecordReason; /** Nobody asked for it: the customer the document prints stays. */ background?: boolean; now?: Date },
 ): RecordResult {
   const now = input.now ?? new Date();
   try {

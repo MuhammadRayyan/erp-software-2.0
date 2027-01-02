@@ -1,9 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Download, FileText, Paperclip, Pencil, Trash2 } from "lucide-react";
 import { FormError } from "@/components/form-error";
+import { Callout } from "@/components/ui/callout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -12,10 +13,11 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
 import { formatBytes, formatDate } from "@/core/format";
-import { uploadFile } from "@/lib/upload-file";
 import { removeDocumentAttachmentAction, renameDocumentAttachmentAction } from "./actions";
-import { ATTACHMENT_LIMITS, attachmentDocument, attachmentUrlType, type AttachmentDocumentType } from "./attachment-documents";
+import { ATTACHMENT_LIMITS, attachmentDocument, type AttachmentDocumentType } from "./attachment-documents";
+import { attachmentsUrl, NOT_ATTACHED, uploadAttachment } from "./files-to-attach";
 import type { DocumentAttachment } from "./document-attachment-service";
+import { saveAnswer } from "@/lib/action-result";
 
 /**
  * A document's files (for a purchase invoice, its uploaded bill first; a
@@ -38,7 +40,8 @@ export function DocumentAttachmentsPanel({
   accept: string;
   canAttach?: boolean;
 }) {
-  const { module, label } = attachmentDocument(documentType);
+  const { label } = attachmentDocument(documentType);
+  const scope = documentType === "bank_transaction" ? "expenses" : attachmentDocument(documentType).module;
   const limit = ATTACHMENT_LIMITS.perDocument;
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -50,7 +53,8 @@ export function DocumentAttachmentsPanel({
   const [newName, setNewName] = useState("");
   const [renamePending, setRenamePending] = useState(false);
   const [renameError, setRenameError] = useState("");
-  const base = `/api/businesses/${businessId}/documents/${attachmentUrlType(documentType)}/${documentId}/attachments`;
+  const base = attachmentsUrl(businessId, documentType, documentId);
+  const missing = (useSearchParams().get(NOT_ATTACHED) ?? "").split("/").filter((name) => name && !attachments.some((attachment) => attachment.name === name));
   const full = attachments.length >= limit;
 
   /** One file after another, so the limit and each refusal apply in order; stops at the first refusal. */
@@ -59,7 +63,7 @@ export function DocumentAttachmentsPanel({
     let attached = 0;
     try {
       for (const file of files) {
-        await uploadFile(base, file, { maxBytes: ATTACHMENT_LIMITS.maxBytes, tooLarge: "Files must be 10 MB or smaller.", fallbackError: "The file couldn't be attached." });
+        await uploadAttachment(base, file);
         attached += 1;
       }
       toast.success(attached > 1 ? "Files attached" : "File attached");
@@ -76,7 +80,7 @@ export function DocumentAttachmentsPanel({
     event.preventDefault();
     if (!renaming || !newName.trim() || renamePending) return;
     setRenamePending(true);
-    const result = await renameDocumentAttachmentAction(businessId, documentType, documentId, renaming.id, newName);
+    const result = await saveAnswer(renameDocumentAttachmentAction(businessId, documentType, documentId, renaming.id, newName));
     setRenamePending(false);
     if (result.error) {
       setRenameError(result.error);
@@ -107,12 +111,13 @@ export function DocumentAttachmentsPanel({
                 if (files.length) void upload(files);
               }}
             />
-            <Button size="sm" variant="secondary" permission="edit" permissionModule={module} loading={uploading} disabled={full} onClick={() => inputRef.current?.click()}>
+            <Button size="sm" variant="secondary" permission="edit" permissionModule={scope} loading={uploading} disabled={full} onClick={() => inputRef.current?.click()}>
               <Paperclip className="size-4" /> Attach file
             </Button>
           </>
         )}
       </div>
+      {canAttach && missing.length > 0 && <Callout tone="warning" role="alert" className="mt-3">{missing.join(", ")} {missing.length > 1 ? "were" : "was"} not attached. Attach {missing.length > 1 ? "them" : "it"} again.</Callout>}
       {canAttach && full && <p className="mt-2 text-xs text-muted-foreground">Up to {limit} files. Remove one to attach another.</p>}
       {attachments.length === 0 ? (
         <p className="mt-3 text-sm text-muted-foreground">No attachments.</p>
@@ -130,13 +135,13 @@ export function DocumentAttachmentsPanel({
                 </p>
               </div>
               {attachment.kind === "bill" && <Badge tone="neutral">Uploaded bill</Badge>}
-              <Button variant="ghost" size="icon" permission="edit" permissionModule={module} aria-label={`Rename ${attachment.name}`} onClick={() => { setRenameError(""); setNewName(attachment.name); setRenaming(attachment); }}>
+              <Button variant="ghost" size="icon" permission="edit" permissionModule={scope} aria-label={`Rename ${attachment.name}`} onClick={() => { setRenameError(""); setNewName(attachment.name); setRenaming(attachment); }}>
                 <Pencil className="size-4" />
               </Button>
               <Button variant="ghost" size="icon" asChild aria-label={`Download ${attachment.name}`}>
                 <a href={`${base}/${attachment.id}?download=1`}><Download className="size-4" /></a>
               </Button>
-              <Button variant="ghost" size="icon" permission="edit" permissionModule={module} aria-label={`Remove ${attachment.name}`} onClick={() => { setRemoveError(""); setRemoving(attachment); }}>
+              <Button variant="ghost" size="icon" permission="edit" permissionModule={scope} aria-label={`Remove ${attachment.name}`} onClick={() => { setRemoveError(""); setRemoving(attachment); }}>
                 <Trash2 className="size-4" />
               </Button>
             </li>
@@ -175,7 +180,7 @@ export function DocumentAttachmentsPanel({
         onConfirm={async () => {
           if (!removing) return;
           setRemovePending(true);
-          const result = await removeDocumentAttachmentAction(businessId, documentType, documentId, removing.id);
+          const result = await saveAnswer(removeDocumentAttachmentAction(businessId, documentType, documentId, removing.id));
           setRemovePending(false);
           if (result.error) {
             setRemoveError(result.error);

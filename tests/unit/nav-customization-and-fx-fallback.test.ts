@@ -17,7 +17,9 @@ import {
   pickAutoExchangeRate,
   type DocumentRateOption,
 } from "../../src/modules/currency/document-currency-fields";
+import { farFromLastRate } from "../../src/modules/currency/rates";
 import { resolveRateSnapshot } from "../../src/modules/currency/validation";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 test("nav customization normalizes hidden items and resolves landing fallback safely", () => {
   const allPaths = getAllConfigurableNavPaths();
@@ -44,7 +46,7 @@ test("nav customization normalizes hidden items and resolves landing fallback sa
   assert.equal(isNavPathVisible("/customers", ["/payroll/end-of-service"]), true);
   assert.equal(isNavPathVisible("/payroll/end-of-service", ["/payroll/end-of-service"]), false);
 
-  assert.equal(resolveDefaultLandingPath(["/overview"]), "/approvals");
+  assert.equal(resolveDefaultLandingPath(["/overview"]), "/customers");
   assert.equal(resolveDefaultLandingPath([...allPaths]), "/settings");
 });
 
@@ -121,16 +123,73 @@ test("pickAutoExchangeRate selects exact/latest rate on or before relevantDate a
   ];
 
   // Exact tax date matches CBUAE over Manual on the same date
-  assert.equal(pickAutoExchangeRate(rates, "USD", "2026-08-27")?.id, "r3");
-  // Earlier date resolves latest rate <= relevantDate instead of future r4
-  assert.equal(pickAutoExchangeRate(rates, "USD", "2026-08-26")?.id, "r1");
+  const pick = (currencyCode: string, date: string, bankRate = false) => pickAutoExchangeRate(rates, currencyCode, date, { baseCurrencyCode: "AED", bankRate });
+  assert.equal(pick("USD", "2026-08-27")?.id, "r3");
+  // Before the Central Bank's first: the dollar's fixed rate, not another one; money received or paid takes the newest
+  assert.deepEqual(pick("USD", "2026-08-26"), { rateToBase: "3.6725", rateDate: "2026-08-26", source: "CBUAE" });
+  assert.equal(pick("USD", "2026-08-26", true)?.id, "r1");
+  // Without a fixed rate another one counts, unless it was typed on a receipt or payment
+  rates.push({ id: "e1", currencyCode: "GBP", rateDate: "2026-08-01", rateToBase: "4.90", source: "Manual", sourceReference: null }, { id: "e2", currencyCode: "GBP", rateDate: "2026-08-20", rateToBase: "4.60", source: "Manual", sourceReference: "Receipt or payment" });
+  assert.deepEqual([pick("GBP", "2026-08-27")?.id, pick("GBP", "2026-08-27", true)?.id, pick("GBP", "2026-07-01")], ["e1", "e2", undefined]);
   // Missing currency returns undefined
-  assert.equal(pickAutoExchangeRate(rates, "EUR", "2026-08-27"), undefined);
+  assert.equal(pick("EUR", "2026-08-27"), undefined);
 });
 
-test("resolveRateSnapshot auto-resolves backend rates when rate inputs are omitted while enforcing VAT CBUAE rules", () => {
+test("the server gives a document the very rate its form shows, for any list, date, VAT and money moved", () => {
+  const sqlite = new Database(":memory:");
+  migrateBusinessDatabase(sqlite, "fx-same-rate");
+  setOtherCurrencies(sqlite);
+  sqlite.prepare("UPDATE business_tax_settings SET vat_registered = 1, default_supply_emirate = 'dubai' WHERE id = 'default'").run();
+  const taxCode = (category: string) => sqlite.prepare("SELECT id FROM tax_codes WHERE vat_category = ? LIMIT 1").pluck().get(category) as string;
+  const add = sqlite.prepare("INSERT INTO exchange_rates (id, currency_code, rate_date, rate_to_base, source, source_reference, created_at) VALUES (?, ?, ?, ?, ?, ?, '2026-12-29T00:00:00.000Z')");
+  const seen = new Set<string>();
+  sqlite.prepare("INSERT OR IGNORE INTO currencies (code, name, symbol, minor_unit, is_active, is_base, created_at, updated_at) VALUES ('EUR', 'Euro', '', 2, 1, 0, '2026-12-29', '2026-12-29')").run();
+  sqlite.prepare("UPDATE currencies SET is_active = 1 WHERE code IN ('EUR', 'USD')").run();
+  const possible = [
+    { rateDate: "2026-12-10", source: "CBUAE", sourceReference: null },
+    { rateDate: "2026-12-12", source: "Manual", sourceReference: null },
+    { rateDate: "2026-12-14", source: "Manual", sourceReference: "Receipt or payment" },
+    { rateDate: "2026-12-16", source: "CBUAE", sourceReference: null },
+    { rateDate: "2026-12-16", source: "Manual", sourceReference: null },
+  ] as const;
+  for (let mask = 0; mask < 2 ** possible.length; mask++) {
+    for (const currencyCode of ["EUR", "USD"]) {
+      sqlite.prepare("DELETE FROM exchange_rates").run();
+      const rates: DocumentRateOption[] = possible.flatMap((rate, index) => (mask & (1 << index) ? [{ ...rate, id: `r${index}`, currencyCode, rateToBase: `4.${index + 1}` }] : []));
+      for (const rate of rates) add.run(rate.id, currencyCode, rate.rateDate, rate.rateToBase, rate.source, rate.sourceReference);
+      for (const relevantDate of ["2026-12-09", "2026-12-13", "2026-12-15", "2026-12-16", "2026-12-20"]) {
+        for (const kind of ["standard", "out_of_scope", "bank"]) {
+          const bankRate = kind === "bank";
+          const shown = pickAutoExchangeRate(rates, currencyCode, relevantDate, { baseCurrencyCode: "AED", bankRate });
+          const given = resolveRateSnapshot(sqlite, { currencyCode, relevantDate, bankRate, draft: true, enforceVatPolicy: true, taxCodeIds: [taxCode(bankRate ? "out_of_scope" : kind)] });
+          assert.deepEqual(
+            [given.exchangeRateToBase, given.exchangeRateDate, given.exchangeRateSource],
+            shown ? [shown.rateToBase, shown.rateDate, shown.source] : ["0", relevantDate, "Manual"],
+            `${currencyCode} ${kind} ${relevantDate} ${JSON.stringify(rates)}`,
+          );
+          seen.add(shown?.id ?? (shown ? "fixed" : "none"));
+        }
+      }
+    }
+  }
+  assert.deepEqual([...seen].sort(), ["fixed", "none", "r0", "r1", "r2", "r3", "r4"]);
+  sqlite.close();
+});
+
+test("a typed rate is asked about when it is more than 2% from the last one", () => {
+  const asked = (rate: string, last = "4.30") => farFromLastRate(rate, last);
+  assert.deepEqual(["43.0", "0.43", "4.39", "4.21"].map((rate) => asked(rate)), [true, true, true, true]);
+  // 2% itself is 4.386 and 4.214.
+  assert.deepEqual(["4.31", "4.30", "4.3", "4.386", "4.214"].map((rate) => asked(rate)), [false, false, false, false, false]);
+  assert.deepEqual([asked("3.68", "3.6725"), asked("0.02460", "0.0245"), asked("0.0251", "0.0245")], [false, false, true]);
+  // Nothing to compare, or no number: the form says that by itself.
+  assert.deepEqual([asked("4.3", "0"), asked(""), asked("4,3"), asked("-4.3")], [false, false, false, false]);
+});
+
+test("resolveRateSnapshot auto-resolves backend rates when rate inputs are omitted the Central Bank first with VAT", () => {
   const sqlite = new Database(":memory:");
   migrateBusinessDatabase(sqlite, "fx-auto-test");
+  setOtherCurrencies(sqlite);
   const now = new Date().toISOString();
 
   // Seed VAT settings (vat_registered = 1), standard VAT tax code, and exchange rates
@@ -162,43 +221,27 @@ test("resolveRateSnapshot auto-resolves backend rates when rate inputs are omitt
   assert.equal(vatAuto.exchangeRateSource, "CBUAE");
   assert.equal(vatAuto.exchangeRateDate, "2026-08-27");
 
-  // 2. VAT-relevant foreign invoice on date without CBUAE rate still rejects with CBUAE rule
-  assert.throws(
-    () =>
-      resolveRateSnapshot(sqlite, {
-        currencyCode: "USD",
-        relevantDate: "2026-08-26",
-        taxCodeIds: [stdTax.id],
-        enforceVatPolicy: true,
-      }),
-    /CBUAE rate for its tax date/i,
-  );
+  // 2. With VAT and no rate of the Central Bank up to that date, the dollar's fixed one counts
+  const vat = { currencyCode: "USD", taxCodeIds: [stdTax.id], enforceVatPolicy: true };
+  assert.equal(resolveRateSnapshot(sqlite, { ...vat, relevantDate: "2026-08-26" }).exchangeRateToBase, "3.6725");
+  // Later the last published one, with its own date
+  assert.deepEqual([resolveRateSnapshot(sqlite, { ...vat, relevantDate: "2026-08-30" })].map((rate) => [rate.exchangeRateToBase, rate.exchangeRateDate]), [["3.672500", "2026-08-27"]]);
 
-  // 3. Non-VAT document on 2026-08-26 auto-resolves Manual rate on <= relevantDate
+  // 3. The same without VAT: the fixed one before one by hand, as the form shows it
   const nonVatAuto = resolveRateSnapshot(sqlite, {
     currencyCode: "USD",
     relevantDate: "2026-08-26",
     taxCodeIds: [oosTax.id],
     enforceVatPolicy: true,
   });
-  assert.equal(nonVatAuto.exchangeRateToBase, "3.671000");
-  assert.equal(nonVatAuto.exchangeRateSource, "Manual");
+  assert.equal(nonVatAuto.exchangeRateToBase, "3.6725");
+  assert.equal(nonVatAuto.exchangeRateSource, "CBUAE");
   assert.equal(nonVatAuto.exchangeRateDate, "2026-08-26");
 
-  // 4. Explicit conflicting rate rejected cleanly when VAT-relevant uses Manual
-  assert.throws(
-    () =>
-      resolveRateSnapshot(sqlite, {
-        currencyCode: "USD",
-        exchangeRateToBase: "3.671000",
-        exchangeRateDate: "2026-08-26",
-        exchangeRateSource: "Manual",
-        relevantDate: "2026-08-26",
-        taxCodeIds: [stdTax.id],
-        enforceVatPolicy: true,
-      }),
-    /CBUAE rate for its tax date/i,
-  );
+  // 4. The rate a document has stays; a newer one of the Central Bank replaces it
+  const own = { ...vat, exchangeRateToBase: "3.671000", exchangeRateDate: "2026-08-26", exchangeRateSource: "Manual" };
+  assert.equal(resolveRateSnapshot(sqlite, { ...own, relevantDate: "2026-08-26" }).exchangeRateToBase, "3.671000");
+  assert.equal(resolveRateSnapshot(sqlite, { ...own, relevantDate: "2026-08-28" }).exchangeRateToBase, "3.672500");
 
   sqlite.close();
 });

@@ -1,149 +1,103 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { BookOpenText, CheckCircle2 } from "lucide-react";
-import Link from "@/components/ui/link";
-import { Button } from "@/components/ui/button";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { cameBackTitle } from "@/lib/undo-words";
+import { VoidDayText } from "@/modules/history/void-day-text";
+import { useRef, useState } from "react";
+import { BookOpenText } from "lucide-react";
 import { DocumentViewActions } from "@/components/document-view-actions";
-import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { useActionPermission, useMayEditDocument, useSubmitsForApproval } from "@/components/permissions-provider";
-import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { toast } from "@/lib/toast";
-import type { SettlementViewConfig } from "./settlement-document-config";
-import { actionErrorMessage } from "@/lib/action-result";
-
-const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
+import { MONEY_DOCUMENTS, type MoneyDocumentKind } from "@/components/documents/settlement-document-config";
+import { PostDocumentButton } from "@/components/documents/post-document-button";
+import { useDocumentSteps } from "@/components/documents/use-document-steps";
+import { useActionPermission } from "@/components/permissions-provider";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import Link from "@/components/ui/link";
+import type { DocumentLink } from "@/lib/document-links";
+import type { StepName } from "@/modules/documents/document-steps";
+import { DELETE_VOID_TEXT } from "@/modules/history/deletable";
+import { DocumentEmailDialog } from "@/modules/email/email-compose-lazy";
+import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 
 /**
- * Header actions of a receipt, supplier payment or refund: submit for approval or
- * post a draft, delete a draft, void a posted one, open its journal.
+ * Header actions of a receipt, supplier payment or refund: the steps of its
+ * status (`document-steps.ts`), as in its row of the list, and its journal
+ * entry. What stands in the way of deleting it is said before one clicks.
  */
 export function SettlementDocumentViewActions({
-  config,
-  businessId,
-  documentId,
-  documentNumber,
-  status,
-  journalEntryId,
-  listHref = `/b/${businessId}${config.basePath}`,
-  reopensDocuments = [],
-  emailDefaults,
-  submitOrPost,
-  deleteDraft,
-  reverse,
+  kind, businessId, documentId, documentNumber, status, journalEntryId, listHref, reopensDocuments = [], bankNote, deleteLock, cameBackLock = null, emailDefaults,
 }: {
-  config: SettlementViewConfig;
+  kind: MoneyDocumentKind;
   businessId: string;
   documentId: string;
   documentNumber: string;
-  status: "draft" | "pending_approval" | "posted" | "void";
+  status: "draft" | "posted" | "void";
   journalEntryId?: string | null;
-  /** Where a deleted draft leads back to. */
-  listHref?: string;
-  /** Documents this one settles or pays back; voiding it opens them again. */
+  /** Where a deleted one leads back to. */
+  listHref: string;
+  /** Documents this one settles or pays back; deleting it opens them again. */
   reopensDocuments?: string[];
+  /** What deleting it does to the bank line it is matched with (`voidMatchText`). */
+  bankNote?: string;
+  /** Why it can't be deleted (`moneyDeleteLock`). */
+  deleteLock: { text: string; links?: readonly DocumentLink[] } | null;
+  /** Why it can't be taken out on the day the bank took it back. */
+  cameBackLock?: { text: string; links?: readonly DocumentLink[] } | null;
   /** Without defaults (not posted) there is no email action. */
   emailDefaults?: DocumentEmailDefaults;
-  submitOrPost: (intent: "submit_approval" | "post") => Promise<{ error?: string; documentStatus?: string }>;
-  deleteDraft: () => Promise<{ error?: string }>;
-  reverse: () => Promise<{ error?: string }>;
 }) {
-  const router = useRouter();
-  const canPost = useActionPermission("post");
-  const mayEdit = useMayEditDocument();
-  const canEdit = useActionPermission("edit");
+  const { offered, stepOf, hintOf, run, page } = useDocumentSteps(businessId, kind);
   const canViewAccounting = useActionPermission("view", "accounting");
-  const mustSubmitForApproval = useSubmitsForApproval(canPost);
-  const showSubmitOrPost = status === "draft" && (mustSubmitForApproval ? canEdit : canPost);
-  const [submitting, setSubmitting] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
-
-  const handleSubmitOrPost = async () => {
-    setSubmitting(true);
-    try {
-      const result = await submitOrPost(mustSubmitForApproval ? "submit_approval" : "post");
-      if (result.error) throw new Error(result.error);
-      broadcastLiveRefresh();
-      toast.success(result.documentStatus === "pending_approval" ? `${config.documentType} submitted for approval` : config.postedMessage);
-      router.refresh();
-    } catch (err: unknown) {
-      toast.error(actionErrorMessage(err, `Could not submit the ${config.noun}. Try again.`));
-    } finally {
-      setSubmitting(false);
-    }
+  const has = (name: StepName) => offered(name, status);
+  const day = useRef<string | undefined>(undefined);
+  const reopens = reopensDocuments.length > 0 && `${MONEY_DOCUMENTS[kind].deleteEffect}: ${reopensDocuments.join(", ")}.`;
+  const remove = (name: "delete" | "deleteDraft") => {
+    const description = status === "void" ? DELETE_VOID_TEXT : [name === "delete" && reopens, bankNote, stepOf(name).asks!.description].filter(Boolean).join(" ");
+    return {
+      label: stepOf(name).label,
+      description,
+      content: name === "delete" && status === "posted" && <VoidDayText businessId={businessId} id={documentId} text={description} dayRef={day} {...stepOf(name).asks!.day!} />,
+      action: async () => run(name, documentId, { quiet: true, after: listHref, day: day.current }),
+    };
+  };
+  const cameBack = () => {
+    const description = [reopens, reopens ? "It stays in the list as cancelled." : stepOf("cameBack").asks!.description].filter(Boolean).join(" ");
+    return {
+      label: stepOf("cameBack").label, title: cameBackTitle(documentNumber), description, tone: "primary" as const, confirmLabel: "Save",
+      content: <VoidDayText businessId={businessId} id={documentId} text={description} dayRef={day} {...stepOf("cameBack").asks!.day!} />,
+      action: async () => run("cameBack", documentId, { quiet: true, day: day.current }),
+    };
   };
 
   return (
     <>
-    <DocumentViewActions
-      documentNumber={documentNumber}
-      documentType={config.documentType}
-      editHref={(status === "draft" || status === "posted") && mayEdit(status) ? `/b/${businessId}${config.basePath}/${documentId}/edit` : undefined}
-      pdfHref={`/api/businesses/${businessId}/documents/${config.pdfType}/${documentId}/pdf`}
-      onEmail={emailDefaults ? () => { setEmailOpen(true); } : undefined}
-      extraPrimaryActions={
-        showSubmitOrPost ? (
-          <Button permission={mustSubmitForApproval ? "edit" : "post"} loading={submitting} onClick={handleSubmitOrPost}>
-            <CheckCircle2 className="size-4" />
-            {mustSubmitForApproval ? "Submit for approval" : `Post ${config.noun}`}
-          </Button>
-        ) : undefined
-      }
-      onDelete={
-        status === "draft"
-          ? {
-              label: "Delete draft",
-              description: `This draft ${config.noun} will be permanently removed.`,
-              action: async () => {
-                const res = await deleteDraft();
-                if (res.error) throw new Error(res.error);
-                broadcastLiveRefresh();
-                toast.success(`Draft ${config.noun} deleted`);
-                router.push(listHref);
-              },
-            }
-          : undefined
-      }
-      extraActions={
-        journalEntryId && canViewAccounting ? (
-          <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
-            <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}>
-              <BookOpenText className="size-4" /> View journal entry
-            </Link>
-          </DropdownMenuItem>
-        ) : undefined
-      }
-      onVoid={
-        status === "posted"
-          ? {
-              label: "Void",
-              description: reopensDocuments.length
-                ? `Records an opposite entry dated today. ${config.voidEffect}: ${reopensDocuments.join(", ")}.`
-                : "Records an opposite entry dated today.",
-              action: async () => {
-                const res = await reverse();
-                if (res.error) throw new Error(res.error);
-                broadcastLiveRefresh();
-                toast.success(`${cap(config.noun)} voided`);
-                router.refresh();
-              },
-            }
-          : undefined
-      }
-    />
-    {emailDefaults && (
-      <DocumentEmailDialog
-        open={emailOpen}
-        onOpenChange={setEmailOpen}
-        businessId={businessId}
-        documentType={config.pdfType}
-        documentId={documentId}
+      <DocumentViewActions
         documentNumber={documentNumber}
-        defaults={emailDefaults}
+        editHref={has("edit") ? `${page(documentId)}/edit` : undefined}
+        pdfHref={`/api/businesses/${businessId}/documents/${kind}/${documentId}/pdf`}
+        onEmail={emailDefaults && has("email") ? () => setEmailOpen(true) : undefined}
+        hint={hintOf(status)}
+        extraPrimaryActions={has("issue") ? <PostDocumentButton label={stepOf("issue").label} action={() => run("issue", documentId, { quiet: true })} /> : undefined}
+        onCameBack={has("cameBack") ? (cameBackLock ? { label: stepOf("cameBack").label, description: cameBackLock.text, links: cameBackLock.links, action: null } : cameBack()) : undefined}
+        onDelete={has("delete") ? (deleteLock ? { label: stepOf("delete").label, description: deleteLock.text, links: deleteLock.links, action: null } : remove("delete")) : has("deleteDraft") ? remove("deleteDraft") : undefined}
+        extraActions={
+          journalEntryId && canViewAccounting ? (
+            <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
+              <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View journal entry</Link>
+            </DropdownMenuItem>
+          ) : undefined
+        }
       />
-    )}
+      {emailDefaults && (
+        <DocumentEmailDialog
+          open={emailOpen}
+          onOpenChange={setEmailOpen}
+          businessId={businessId}
+          documentType={kind}
+          documentId={documentId}
+          documentNumber={documentNumber}
+          defaults={emailDefaults}
+        />
+      )}
     </>
   );
 }

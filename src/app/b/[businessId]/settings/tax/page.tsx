@@ -1,23 +1,25 @@
+import { VatQuestion } from "@/modules/tax/vat-question";
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
 import { SettingsShell } from "@/components/settings-shell";
+import { settingsWayBack } from "@/modules/shared/page-title";
 import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
+import { formatDate } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
-import { hasActionPermission } from "@/core/permissions/permissions";
 import { TaxCodeManager } from "@/modules/accounting/components/tax-code-manager";
-import { listAccounts } from "@/modules/accounting/services/account-service";
-import { listTaxCodes } from "@/modules/accounting/services/tax-code-service";
+import { getTaxCodeAccounts, listTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { TaxSettingsForm } from "@/modules/tax/tax-settings-form";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
-import { EInvoicingSettingsSection, eInvoicingActive } from "../_sections/einvoicing-settings";
+import { eInvoicingOn } from "@/modules/einvoicing/settings-service";
+import { redirectMovedTab } from "../_lib/redirect-to-tab";
 
-export const metadata = { title: "Tax" };
+export const metadata = { title: "VAT" };
 
-export default async function TaxSettingsPage({ params }: { params: Promise<{ businessId: string }> }) {
+export default async function TaxSettingsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await redirectMovedTab(params, searchParams, { einvoicing: "einvoicing" });
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "settings");
   const settings = getTaxSettings(businessId, user.id);
-  const accounts = listAccounts(businessId, user.id).filter((account) => account.isActive);
 
   const tabs: SettingsTab[] = [
     {
@@ -27,9 +29,10 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
         <div className="space-y-5">
           {settings.taxLockDate && (
             <Callout tone="warning">
-              VAT transactions are locked up to <strong>{settings.taxLockDate}</strong>.
+              VAT transactions are locked up to <strong>{formatDate(settings.taxLockDate)}</strong>.
             </Callout>
           )}
+          <VatQuestion businessId={businessId} userId={user.id} onTaxPage />
           <TaxSettingsForm
             businessId={businessId}
             isAdmin={access.membership.role === "administrator"}
@@ -58,41 +61,28 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
       content: (
         <TaxCodeManager
           businessId={businessId}
+          eInvoicing={eInvoicingOn(businessId, user.id)}
           taxCodes={listTaxCodes(businessId, user.id)}
-          liabilityAccounts={accounts.filter((account) => account.type === "liability")}
-          assetAccounts={accounts.filter((account) => account.type === "asset")}
+          accounts={getTaxCodeAccounts(businessId, user.id)}
         />
       ),
     },
   ];
 
-  if (hasActionPermission(businessId, user.id, "einvoicing", "view")) {
-    const { active } = eInvoicingActive(businessId, user.id);
-    tabs.push({
-      value: "einvoicing",
-      label: (
-        <>
-          E-invoicing
-          <span className={active ? "size-1.5 rounded-full bg-success" : "size-1.5 rounded-full bg-muted-foreground/40"} aria-label={active ? "On" : "Off"} />
-        </>
-      ),
-      content: <EInvoicingSettingsSection businessId={businessId} userId={user.id} />,
-    });
-  }
-
   return (
     <SettingsShell
       businessId={businessId}
+      {...await settingsWayBack(businessId)}
       title={
         <div className="flex items-center gap-3">
-          <span>Tax</span>
+          <span>VAT</span>
           <Badge tone={settings.vatRegistered ? "success" : "neutral"} className="text-xs">
             {settings.vatRegistered ? "VAT registered" : "Not VAT registered"}
           </Badge>
         </div>
       }
     >
-      <SettingsTabs ariaLabel="Tax sections" tabs={tabs} />
+      <SettingsTabs ariaLabel="VAT sections" tabs={tabs} />
     </SettingsShell>
   );
 }

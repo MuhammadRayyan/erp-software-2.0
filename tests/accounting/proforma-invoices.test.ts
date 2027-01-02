@@ -31,7 +31,6 @@ const ppf = await import("../../src/modules/purchase-proformas/proforma-service"
 const { proformaRequestAmounts } = await import("../../src/modules/proformas/proforma-math");
 const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { getBusinessTodayIso } = await import("../../src/core/format");
-const { businessMigrations } = await import("../../src/core/db/business-migrations");
 const { listDocuments } = await import("../../src/modules/documents/lists/document-list-sources");
 
 const seeded = await seedDemoData();
@@ -86,10 +85,11 @@ test("the amount asked for: the owner's three examples", () => {
 test("a sales pro forma never posts and is numbered in its own series", () => {
   const journals = journalCount();
   const draft = salesProforma({ requestMode: "percentage", requestValue: "40" }, undefined, "draft");
-  assert.match(sP(draft).proforma.proformaNumber, /^DRAFT-PF-/);
+  const { proformaNumber } = sP(draft).proforma;
+  assert.match(proformaNumber, /^PF-\d{4}$/);
   spf.issueSalesProforma(b, u, draft);
   const record = sP(draft);
-  assert.match(record.proforma.proformaNumber, /^PF-\d{4}$/);
+  assert.equal(record.proforma.proformaNumber, proformaNumber, "its number is final from the first save");
   assert.equal(record.proforma.documentStatus, "sent");
   assert.deepEqual([record.proforma.requestSubtotalMinor, record.proforma.requestTaxMinor, record.proforma.requestTotalMinor], [2_473_600, 123_680, 2_597_280]);
   assert.equal(journalCount(), journals, "nothing is posted");
@@ -155,7 +155,7 @@ test("60%, 40% and 10% pro formas on an order, advances received, then one tax i
   // The tax invoice prints the whole 63,000, less the advances received, and the balance.
   const invoicePdf = buildDocumentTemplateData(b, u, "Test", "AED", "sales-invoice", invoiceId).data;
   assert.equal(invoicePdf.total.replace(/[^\d.]/g, ""), "63000.00");
-  assert.deepEqual(invoicePdf.extraTotals?.map((row) => [row.label, row.value.replace(/[^\d.-]/g, "")]), [["Less: amount received", "-50400.00"], ["Balance due", "12600.00"]]);
+  assert.deepEqual(invoicePdf.extraTotals?.map((row) => [row.label, row.value.replace(/[^\d.-]/g, "")]), [["Received", "50400.00"], ["Balance due", "12600.00"]]);
   assert.equal(ledgerTotal(), 0, "ledger balanced");
 
   // Voiding the invoice is refused while advances are applied.
@@ -233,7 +233,7 @@ test("what is refused and what is allowed", () => {
   spf.cancelSalesProforma(b, u, withReceipt);
   assert.deepEqual(snapshot(), beforeCancel, "cancelling changes nothing else");
   // A cancelled pro forma is not edited.
-  assert.throws(() => salesProforma({}, undefined, "issue", withReceipt), /cannot be edited/);
+  assert.throws(() => salesProforma({}, undefined, "issue", withReceipt), /is cancelled\. Reopen it to change it/);
   const stray = id(rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "10", salesProformaId: withReceipt } as never));
   assert.equal(taggedPayments(), 0, "no receipt names a pro forma");
   rc.voidReceipt(b, u, stray);
@@ -304,7 +304,7 @@ test("supplier pro forma: advance paid as a plain payment, then the supplier's i
   assert.equal(po.getPurchaseOrder(b, u, orderId)!.order.status, "closed");
   // PDF: the supplier's number and our PO.
   const pdf = buildDocumentTemplateData(b, u, "Test", "AED", "purchase-proforma", proformaId).data;
-  assert.deepEqual(pdf.references?.map((row) => row.label), ["Supplier pro forma no.", "Our PO no."]);
+  assert.deepEqual(pdf.references?.map((row) => row.label), ["Our no.", "Our PO no."]);
   // Voiding the bill leaves the pro forma as it is.
   pi.voidPurchaseInvoice(b, u, billId);
   assert.deepEqual([ppf.getPurchaseProforma(b, u, proformaId)!.proforma.documentStatus, ppf.getPurchaseProforma(b, u, proformaId)!.proforma.purchaseInvoiceId], ["sent", billId]);
@@ -358,23 +358,6 @@ test("crediting the invoice in full, or voiding that credit note, leaves its pro
   const note = (sqlite.prepare("SELECT id FROM sales_credit_notes WHERE source_invoice_id = ? AND document_status = 'posted'").get(invoiceId) as { id: string }).id;
   creditNotes.voidCreditNote(b, u, note);
   assert.deepEqual(state(), ["sent", invoiceId]);
-});
-
-test("v80: invoiced pro formas are issued again and keep their invoice link", () => {
-  const pf = salesProforma({});
-  const invoiceId = spf.createInvoiceFromSalesProforma(b, u, pf, { mode: "remaining" });
-  const ppfId = id(ppf.savePurchaseProforma(b, u, { supplierId, date: today, lines: [pLine("Deposit", "1000")] } as never, "issue"));
-  const draft = salesProforma({}, undefined, "draft");
-  const cancelled = salesProforma({});
-  spf.cancelSalesProforma(b, u, cancelled);
-  // As an older release left them.
-  sqlite.prepare("UPDATE sales_proformas SET document_status = 'invoiced' WHERE id = ?").run(pf);
-  sqlite.prepare("UPDATE purchase_proformas SET document_status = 'invoiced' WHERE id = ?").run(ppfId);
-  businessMigrations.find((migration) => migration.version === 80)!.up(sqlite);
-  assert.deepEqual([sP(pf).proforma.documentStatus, sP(pf).proforma.salesInvoiceId], ["sent", invoiceId]);
-  assert.equal(ppf.getPurchaseProforma(b, u, ppfId)!.proforma.documentStatus, "sent");
-  assert.deepEqual([sP(draft).proforma.documentStatus, sP(cancelled).proforma.documentStatus], ["draft", "cancelled"]);
-  assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM sales_proformas WHERE document_status = 'invoiced'").get() as { n: number }).n, 0);
 });
 
 test("a copied pro forma moved to another customer forgets the first customer's invoice", () => {

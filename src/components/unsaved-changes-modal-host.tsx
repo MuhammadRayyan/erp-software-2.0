@@ -3,8 +3,11 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { connectionFailure } from "@/lib/save-failure";
+import { toast } from "@/lib/toast";
 import {
   CONFIRM_LEAVE_EVENT,
+  LEAVE_QUESTION,
   GUARD_RELEASED_EVENT,
   markBypassBeforeUnload,
   type ConfirmLeaveDetail,
@@ -31,6 +34,16 @@ export function UnsavedChangesModalHost() {
     };
   }, []);
 
+  // The last net under every button: without a connection or a session nothing fails without a word.
+  useEffect(() => {
+    const onRejection = (event: PromiseRejectionEvent) => {
+      const failure = connectionFailure(event.reason);
+      if (failure) toast.error(failure);
+    };
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => window.removeEventListener("unhandledrejection", onRejection);
+  }, []);
+
   function handleConfirm() {
     if (!pendingLeave) return;
     const next = pendingLeave;
@@ -43,7 +56,8 @@ export function UnsavedChangesModalHost() {
     }
 
     if (next.isSameOrigin) {
-      router.push(next.href);
+      if (next.replace) router.replace(next.href);
+      else router.push(next.href);
     } else {
       window.location.assign(next.href);
     }
@@ -56,14 +70,10 @@ export function UnsavedChangesModalHost() {
         if (!open) setPendingLeave(null);
       }}
       tone="warning"
-      title={pendingLeave?.draftKept ? "Leave this page?" : "Leave with unsaved changes?"}
-      description={
-        pendingLeave?.draftKept
-          ? "Your changes aren't saved yet. Open this form again in this tab to restore them."
-          : "You have unsaved changes on this page. Leaving now will discard them."
-      }
-      confirmLabel="Leave page"
-      cancelLabel="Stay"
+      title={LEAVE_QUESTION.title}
+      description={pendingLeave && !pendingLeave.textKept ? LEAVE_QUESTION.lost : LEAVE_QUESTION.kept}
+      confirmLabel={LEAVE_QUESTION.leave}
+      cancelLabel={LEAVE_QUESTION.stay}
       contentClassName="z-[80]"
       overlayClassName="z-[80]"
       onConfirm={handleConfirm}

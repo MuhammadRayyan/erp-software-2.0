@@ -1,13 +1,17 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
+import { documentLines } from "@/modules/documents/document-lines";
 import { DOCUMENT_TERMS_MAX } from "@/modules/document-sections/sections";
 import { PAYMENT_MEANS_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
 import { emirates } from "@/modules/tax/uae-vat-config";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import { lineDescriptionShape } from "@/modules/documents/line-description";
+import { knownDocumentsShape } from "@/modules/documents/made-meanwhile";
+import { linePartShape } from "@/modules/documents/line-part";
 import {
   itemIdField,
-  moneySchema,
+  unitPriceSchema,
   projectIdField,
   quantitySchema,
 amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
@@ -15,11 +19,11 @@ amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValu
 const invoiceLineSchema = z.object({
   itemId: itemIdField,
   ...lineDescriptionShape,
-  description: lineDescriptionShape.description.min(1, "Enter a description"),
   quantity: quantitySchema,
+  ...linePartShape,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
-  unitPrice: moneySchema,
+  unitPrice: unitPriceSchema,
   salesAccountId: z.string().min(1, "Choose a sales account"),
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,
@@ -27,6 +31,8 @@ const invoiceLineSchema = z.object({
 });
 
 export const invoiceInputSchema = z.object({
+  version: versionInput,
+  ...knownDocumentsShape,
   ...exchangeRateInputShape,
   customerId: z.string().uuid("Choose a customer"),
   projectId: projectIdField,
@@ -47,14 +53,17 @@ export const invoiceInputSchema = z.object({
   terms: z.string().trim().max(DOCUMENT_TERMS_MAX).optional().default(""),
   salesOrderId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   quoteId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
+  /** The pro forma this invoice was made from (it shows the invoice as "copied to"; nothing else changes). */
+  salesProformaId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   /** The delivery note this invoice was made from: saving the new invoice links the two, line by line. */
   deliveryNoteId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   applyAvailableCredit: z.boolean().optional().default(false),
   applyCreditReceiptId: z.string().optional().default(""),
   applyCreditAmount: z.string().optional().default(""),
-  lines: z.array(invoiceLineSchema).min(1, "Add at least one line").max(100),
+  lines: documentLines(invoiceLineSchema, (line) => Boolean(line.description)),
 });
 
 export type InvoiceInput = z.input<typeof invoiceInputSchema>;
+export type SavedInvoiceInput = z.output<typeof invoiceInputSchema>;
 
 

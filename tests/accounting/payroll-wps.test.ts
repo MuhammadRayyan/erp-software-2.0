@@ -12,12 +12,14 @@ Object.assign(process.env, {
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { updateBusinessProfile } = await import("../../src/modules/business-profile/business-profile-service");
+const { createBusiness } = await import("../../src/core/businesses/business-service");
+const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
+const { getBusinessProfile, updateBusinessProfile } = await import("../../src/modules/business-profile/business-profile-service");
 const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
 const { savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { saveAdvance } = await import("../../src/modules/payroll/services/advance-service");
 const { saveSalaryPayment, voidSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
-const { generateWpsSifFile, logWpsFile } = await import("../../src/modules/payroll/services/wps-service");
+const { generateWpsSifFile, logWpsFile, saveWpsCompany } = await import("../../src/modules/payroll/services/wps-service");
 
 const seeded = await seedDemoData();
 const businessId = seeded.business.id;
@@ -45,15 +47,40 @@ const company = { legalName: "Emberline Technical LLC", tradingName: "Emberline"
 const ali = saveEmployee(businessId, userId, { name: "Ali Khan", ...details(1) });
 const sara = saveEmployee(businessId, userId, { name: "Sara Ahmed", ...details(2) });
 
+test("the company's two numbers are typed where the file is made, by whoever may post payroll", async () => {
+  const b = createBusiness({ name: "Fresh WPS LLC", country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 4 }, userId).id;
+  const member = async (name: string, actions: string[]) => (await createAndAddBusinessUser(b, userId, { name, email: `${name}@wps.test`, password: "password123", capabilities: { payroll: actions } as never })).userId;
+  const [poster, viewer] = [await member("poster", ["view", "create", "edit", "post", "export"]), await member("viewer", ["view", "create", "export"])];
+  const before = getBusinessProfile(b, userId);
+  assert.throws(() => saveWpsCompany(b, viewer, { establishmentId: "123456" }), /PERMISSION_DENIED/);
+  assert.throws(() => saveWpsCompany(b, poster, {}), /Enter the number/);
+  assert.throws(() => saveWpsCompany(b, poster, { establishmentId: "12-34567890123456" }), /up to 13 digits/);
+  assert.throws(() => saveWpsCompany(b, poster, { establishmentId: "123456", routingCode: "12345" }), /9-digit routing code/);
+  const read = () => { const { molEstablishmentId, wpsBankRoutingCode } = getBusinessProfile(b, userId); return [molEstablishmentId, wpsBankRoutingCode]; };
+  assert.deepEqual(read(), ["", ""], "none of it when one is wrong");
+  saveWpsCompany(b, poster, { establishmentId: "123 456" });
+  assert.deepEqual(read(), ["123456", ""]);
+  saveWpsCompany(b, poster, { routingCode: "203320101" });
+  assert.deepEqual(read(), ["123456", "203320101"]);
+  // Right already: an administrator's to change.
+  assert.throws(() => saveWpsCompany(b, poster, { routingCode: "203320102" }), /administrator/);
+  saveWpsCompany(b, poster, { routingCode: "203320101" });
+  // Nothing else of the profile moved.
+  const after = getBusinessProfile(b, userId);
+  assert.deepEqual({ ...after, molEstablishmentId: "", wpsBankRoutingCode: "", createdAt: "", updatedAt: "" }, { ...before, createdAt: "", updatedAt: "" });
+  assert.equal(getBusinessDb(b, userId).sqlite.prepare("SELECT COUNT(*) FROM activity_logs WHERE summary = 'Entered the company''s numbers for the WPS file'").pluck().get(), 3);
+});
+
 test("the company's own numbers are asked for first", () => {
   const id = pay([{ payslipId: slip(ali, "2032-01", [line("item-basic-salary", 100_000)]), amountMinor: 100_000 }]);
   const before = file(id);
   assert.equal(before.valid, false);
   assert.deepEqual(before.errors.map((issue) => /establishment ID|routing code/.test(issue.message)), [true, true]);
+  assert.deepEqual(before.errors.map((issue) => issue.company), ["establishmentId", "routingCode"]);
   updateBusinessProfile(businessId, userId, { ...company, molEstablishmentId: "123456", wpsBankRoutingCode: "203320101" } as never);
   assert.deepEqual(file(id).errors, []);
   voidSalaryPayment(businessId, userId, id);
-  assert.throws(() => file(id), /void/);
+  assert.throws(() => file(id), /cancel/);
   assert.throws(() => file("nope"), /not found/);
 });
 
@@ -73,6 +100,13 @@ test("fixed and variable pay, unpaid days and the total, record by record", () =
   assert.deepEqual([scr[0], scr[1], scr[2], scr[5], scr[6], scr[7], scr[8], scr[9]], ["SCR", "0000000123456", "203320101", "022032", "1", "2870.00", "AED", "FEB 2032"]);
   assert.match(scr[3], /^\d{4}-\d\d-\d\d$/);
   assert.match(sif.filename, /^0000000123456\d{12}\.SIF$/);
+});
+
+test("overtime of every kind is overtime in the file, and its hours are no days of leave", () => {
+  const hours = (count: number) => ({ quantityMicros: count * 1_000_000 });
+  const payslip = slip(ali, "2035-01", [line("item-basic-salary", 500_000), line("item-overtime-pay", 15_625, hours(6)), line("item-overtime-night", 12_500, hours(4)), line("item-overtime-rest-day", 25_000, hours(8))]);
+  const [edr, evp] = records(file(pay([{ payslipId: payslip, amountMinor: 553_125 }])).content);
+  assert.deepEqual([edr.slice(7), evp.slice(7)], [["5000.00", "531.25", "0"], ["531.25", "0.00", "0.00"]]);
 });
 
 test("only what this payment pays goes in: a part payment is not sent in full", () => {

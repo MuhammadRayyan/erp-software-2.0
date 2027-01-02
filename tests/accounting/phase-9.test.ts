@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-phase-9-")),
@@ -94,13 +95,18 @@ test("Phase 9 foreign Sales posting, VAT snapshot, settlement, and immutability"
 });
 
 test("Phase 9 VAT policy and exact partial carrying residual", async (suite) => {
-  await suite.test("a VAT-relevant foreign document requires an exact-date CBUAE-labelled rate", () => {
-    saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: "2031-01-10", rateToBase: "3.700000", source: "Manual", sourceReference: "Manual-only VAT rejection fixture" });
-    assert.throws(() => createInvoice(businessId, adminId, {
-      currencyCode: "USD", exchangeRateToBase: "3.700000", exchangeRateDate: "2031-01-10", exchangeRateSource: "Manual",
-      customerId: foreignCustomer.id, invoiceDate: "2031-01-10", taxDate: "2031-01-10", dueDate: "2031-02-10", reference: "PHASE9-VAT-RATE-FAIL",
-      lines: [{ description: "VAT rate rejection", quantity: "1", unitPrice: "100.00", salesAccountId: accounting.default_sales_account_id, taxCodeId: taxCodes.salesVat }],
-    }, "post"), /CBUAE.*rate.*tax date/i);
+  await suite.test("a rate typed on a foreign document with VAT stays; any other gives way to the last published one up to its date", () => {
+    const invoiceAt = (day: string, exchangeRateToBase: string, exchangeRateDate: string, exchangeRateSource: "Manual" | "Typed" = "Manual") => {
+      const id = createInvoice(businessId, adminId, {
+        currencyCode: "USD", exchangeRateToBase, exchangeRateDate, exchangeRateSource,
+        customerId: foreignCustomer.id, invoiceDate: day, taxDate: day, dueDate: "2031-02-10",
+        lines: [{ description: "VAT rate", quantity: "1", unitPrice: "100.00", salesAccountId: accounting.default_sales_account_id, taxCodeId: taxCodes.salesVat }],
+      }, "post");
+      return sqlite.prepare("SELECT exchange_rate_to_base AS rate, exchange_rate_date AS day, exchange_rate_source AS source, base_tax_minor AS vat FROM sales_invoices WHERE id = ?").get(id);
+    };
+    assert.deepEqual(invoiceAt("2031-01-10", "3.700000", "2031-01-10", "Typed"), { rate: "3.700000", day: "2031-01-10", source: "Typed", vat: 1_850 });
+    saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: "2031-01-12", rateToBase: "3.680000", source: "CBUAE" });
+    assert.deepEqual(invoiceAt("2031-01-14", "3.700000", "2031-01-10"), { rate: "3.680000", day: "2031-01-12", source: "CBUAE", vat: 1_840 }, "the last published rate, with its own date");
   });
 
   await suite.test("partial allocations are proportional and the final allocation clears the exact carrying residual", () => {
@@ -137,7 +143,7 @@ test("Phase 9 VAT policy and exact partial carrying residual", async (suite) => 
     }, "post");
     const noteId = saveCreditNote(businessId, adminId, {
       currencyCode: "USD", exchangeRateToBase: "9.999999", exchangeRateDate: "2031-04-02", exchangeRateSource: "Manual",
-      customerId: foreignCustomer.id, sourceInvoiceId: invoiceId, date: "2031-04-02", taxDate: "2031-04-01", reference: "PHASE9-CREDIT-CORRECTION",
+      customerId: foreignCustomer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2031-04-02", taxDate: "2031-04-01", reference: "PHASE9-CREDIT-CORRECTION",
       lines: [{ description: "Correct 40 percent", quantity: "1", unitPrice: "40.00", salesAccountId: accounting.default_sales_account_id, taxCodeId: taxCodes.salesVat }],
     }, "post");
     const invoice = sqlite.prepare("SELECT exchange_rate_to_base, base_total_minor FROM sales_invoices WHERE id = ?").get(invoiceId) as { exchange_rate_to_base: string; base_total_minor: number };
@@ -205,7 +211,7 @@ test("Phase 9 settlement loss, gain, reversal, and currency guardrails", async (
       currencyCode: "EUR", exchangeRateToBase: "4.000000", exchangeRateDate: "2033-01-03", exchangeRateSource: "Manual",
       customerId: foreignCustomer.id, invoiceId: openInvoice.id, date: "2033-01-03", bankAccountId: accounting.default_bank_account_id,
       amount: "1.00", reference: "PHASE9-CROSS-CURRENCY", description: "Must fail",
-    }), /EUR Receipt can only allocate EUR invoices|An exchange rate is required for EUR/);
+    }), /EUR receipt can only pay EUR invoices/);
   });
 });
 
@@ -280,6 +286,7 @@ test("Phase 9 Purchases, inventory valuation, reports, and isolation", async (su
 test("Phase 9 backup v2 preserves fiscal/base currency configuration and excludes provider execution secrets", async () => {
   const portable = createBusiness({ name: "Phase 9 Portable Business", country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 7 }, adminId);
   changeBaseCurrency(portable.id, adminId, "USD");
+  setOtherCurrencies(getBusinessDb(portable.id, adminId).sqlite);
   saveCurrency(portable.id, adminId, { code: "KWD", name: "Kuwaiti Dinar", symbol: "KD", minorUnit: 3, isActive: true });
   saveExchangeRate(portable.id, adminId, { currencyCode: "EUR", rateDate: "2036-01-01", rateToBase: "1.090000", source: "Manual", sourceReference: "Portable backup fixture" });
   const backup = await exportBusinessBackup(portable.id, adminId);

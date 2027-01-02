@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
+import { freshIban } from "./helpers/iban";
 import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
 import { documentPaper } from "./helpers/paper";
 
@@ -35,7 +36,7 @@ async function expectNoClippedCells(page: Page) {
 async function showAllColumns(page: Page) {
   await page.getByRole("button", { name: "Line columns" }).click();
   for (const name of ["Line number", "Description", "Discount", "Tax code", "Project"]) {
-    const box = page.getByRole("checkbox", { name: `Column ${name}` });
+    const box = page.getByRole("checkbox", { name, exact: true });
     if ((await box.count()) && !(await box.isChecked())) await box.click();
   }
   await page.keyboard.press("Escape");
@@ -143,7 +144,7 @@ test.describe("Manager-style UI", () => {
     // Saved multi-line descriptions keep their line breaks on the document.
     await page.getByLabel("Line 1 unit price").fill("100");
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^SQ-\d+$/);
     const sheet = documentPaper(page);
     await expect(sheet).toContainText("Second line: labour");
     // Each line of the description starts on its own line on the paper.
@@ -176,9 +177,9 @@ test.describe("Manager-style UI", () => {
     await page.getByRole("textbox", { name: "Bank name" }).fill("Emirates NBD");
     const accountName = `Reveal Bank ${Date.now()}`;
     await page.getByLabel("Account name").fill(accountName);
-    await page.getByLabel("IBAN").fill("AE070331234567890123456");
+    await page.getByLabel("IBAN").fill(freshIban());
     await shot(page, "04-bank-form");
-    await page.getByRole("button", { name: "Create bank account" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("heading", { name: accountName })).toBeVisible();
 
     // Editing it: the filled detail opens ticked; the empty ones stay closed.
@@ -187,20 +188,20 @@ test.describe("Manager-style UI", () => {
     await expect(page.getByRole("textbox", { name: "Bank name" })).toHaveValue("Emirates NBD");
     await expect(page.getByRole("checkbox", { name: "SWIFT/BIC" })).not.toBeChecked();
 
-    // Customer: credit limit and payment terms behind boxes; 0 days counts as not set.
+    // Customer: credit limit behind a box; payment terms from the list, the default until one is chosen.
     await page.goto(`/b/${businessId}/customers/new`);
-    await expect(page.getByRole("checkbox", { name: "Payment terms" })).not.toBeChecked();
+    await expect(page.getByRole("combobox", { name: "Payment terms" })).toHaveText("Net 30 (default)");
     await expect(page.getByRole("checkbox", { name: "Credit limit" })).not.toBeChecked();
     await page.getByRole("checkbox", { name: "Credit limit" }).click();
-    await page.getByRole("spinbutton", { name: "Credit limit" }).fill("5000");
-    await page.getByRole("checkbox", { name: "Payment terms" }).click();
-    await page.getByRole("spinbutton", { name: "Payment terms in days" }).fill("30");
+    await page.getByRole("textbox", { name: "Credit limit" }).fill("5000");
+    await page.getByRole("combobox", { name: "Payment terms" }).click();
+    await page.getByRole("option", { name: "Net 45" }).click();
     const customerName = `Reveal Customer ${Date.now()}`;
     await page.getByLabel("Customer name").fill(customerName);
     await shot(page, "05-customer-form");
-    await page.getByRole("button", { name: "Save customer" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("heading", { name: customerName })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Details" }).getByText("30 days", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Details" }).getByText("Net 45", { exact: true })).toBeVisible();
 
     // No "(optional)" tags left on these forms.
     for (const path of ["/customers/new", "/banking/accounts/new", "/inventory/items/new", "/sales/invoices/new"]) {
@@ -208,19 +209,20 @@ test.describe("Manager-style UI", () => {
       await expect(page.locator("form")).not.toContainText("(optional)");
     }
 
-    // Settings: every page's sections are listed under it, one click away.
+    // Settings: every page under its own name.
     await page.goto(`/b/${businessId}/settings`);
-    for (const name of ["Payment terms", "Units of measure", "Document numbering", "Lock date", "Tax codes"]) {
+    for (const name of ["Payment terms", "Units", "Numbering", "Close the books", "E-invoicing"]) {
       await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
     }
-    await page.getByRole("link", { name: "Units of measure", exact: true }).click();
-    await expect(page).toHaveURL(/tab=units/);
+    await page.getByRole("link", { name: "Units", exact: true }).click();
+    await expect(page).toHaveURL(/units-of-measure$/);
 
-    // Inventory item: HS code only for goods, the service code only for services.
+    // Inventory item: the codes of e-invoices are not there while e-invoicing is off.
     await page.goto(`/b/${businessId}/inventory/items/new`);
-    await expect(page.getByRole("textbox", { name: "Sales price" })).toHaveCount(0);
-    await page.getByRole("checkbox", { name: "Sales price" }).click();
-    await expect(page.getByRole("textbox", { name: "Sales price" })).toBeFocused();
+    await expect(page.getByRole("textbox", { name: "Sales price" })).toBeVisible();
+    await expect(page.getByText("HS code")).toHaveCount(0);
+    await selectComboboxOption(page, page.getByRole("combobox", { name: "Item type" }), "Services");
+    await expect(page.getByRole("checkbox", { name: "Opening stock" })).toHaveCount(0);
   });
 
   test("every converted form: each tick box starts unticked on a new record and reveals a focused field", async ({ page }) => {
@@ -232,11 +234,11 @@ test.describe("Manager-style UI", () => {
       ["/inventory/items/new", ["Opening stock"]],
       ["/inventory/adjustments/new", ["Account", "Project"]],
       ["/inventory/locations/new", ["Address"]],
-      ["/sales/credit-notes/new", ["Reference", "Reason"]],
-      ["/purchases/debit-notes/new", ["Reference"]],
+      ["/sales/credit-notes/new", ["Reference"]],
+      ["/purchases/debit-notes/new", ["Project"]],
       ["/banking/transfers/new", ["Reference", "Description"]],
-      ["/banking/transactions/new", ["Name", "Reference"]],
-      ["/banking/pdcs/new", ["Invoice", "Drawn on bank", "Notes"]],
+      ["/purchases/payments/new?to=other", ["Reference"]],
+      ["/banking/pdcs/new", ["Invoice", "Notes"]],
       ["/sales/quotes/new", ["Subject"]],
       ["/sales/orders/new", ["Expected date", "Subject"]],
       ["/purchases/orders/new", ["Expected date", "Subject"]],
@@ -249,11 +251,12 @@ test.describe("Manager-style UI", () => {
     for (const path of ["/sales/quotes/new", "/purchases/quotes/new"]) {
       await page.goto(`/b/${businessId}${path}`);
       await expect(page.locator("main").getByRole("checkbox", { name: "Valid until" })).toHaveCount(0);
-      await expect(page.locator("main input[type=date]").nth(1)).toBeVisible();
+      await expect(page.locator("main input[data-date]").nth(1)).toBeVisible();
       await expect(page.locator("main").getByText("Valid until", { exact: true })).toBeVisible();
     }
     for (const [path, boxes] of forms) {
       await page.goto(`/b/${businessId}${path}`);
+      if (path === "/inventory/items/new") await page.getByRole("checkbox", { name: "Track stock", exact: true }).click();
       for (const name of boxes) {
         const box = page.locator("main").getByRole("checkbox", { name, exact: true });
         await expect(box, `${path}: ${name}`).toBeVisible();
@@ -271,11 +274,11 @@ test.describe("Manager-style UI", () => {
     }
   });
 
-  test("Form defaults switch: optional fields always shown when tick boxes are off", async ({ page }) => {
+  test("Defaults switch: optional fields always shown when tick boxes are off", async ({ page }) => {
     test.setTimeout(120_000);
     const businessId = demoBusinessId();
     const toggle = async (on: boolean) => {
-      await page.goto(`/b/${businessId}/settings/form-defaults?tab=forms`);
+      await page.goto(`/b/${businessId}/settings/form-defaults`);
       const sw = page.getByRole("switch", { name: "Optional fields as tick boxes" });
       await expect(sw).toBeVisible();
       if ((await sw.isChecked()) !== on) await sw.click();
@@ -286,7 +289,7 @@ test.describe("Manager-style UI", () => {
     try {
       await page.goto(`/b/${businessId}/customers/new`);
       await expect(page.getByRole("checkbox", { name: "Credit limit" })).toHaveCount(0);
-      await expect(page.getByRole("spinbutton", { name: "Credit limit" })).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Credit limit" })).toBeVisible();
       await page.goto(`/b/${businessId}/banking/accounts/new`);
       await expect(page.getByRole("textbox", { name: "SWIFT/BIC" })).toBeVisible();
       await page.goto(`/b/${businessId}/sales/invoices/new`);

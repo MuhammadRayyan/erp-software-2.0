@@ -174,8 +174,8 @@ function seedEInvoices(sqlite: Database.Database) {
   `).run(stamp);
   sqlite.pragma("foreign_keys = OFF");
   const insert = sqlite.prepare(`
-    INSERT INTO einvoice_documents (id, source_type, source_id, document_type, uuid, specification_version, status, next_attempt_at, lease_until, last_error, created_at, updated_at)
-    VALUES (?, 'sales_invoice', ?, 'invoice', ?, '1.0.4', ?, ?, ?, ?, ?, ?)
+    INSERT INTO einvoice_documents (id, source_type, source_id, document_type, uuid, specification_version, environment, status, next_attempt_at, lease_until, last_error, created_at, updated_at)
+    VALUES (?, 'sales_invoice', ?, 'invoice', ?, '1.0.4', 'production', ?, ?, ?, ?, ?, ?)
   `);
   const statuses = ["Queued", "Submitting", "Failed", "Submitted", "Accepted", "Rejected", "Ready", "NeedsData", "Held", "NotApplicable"];
   for (const status of statuses) {

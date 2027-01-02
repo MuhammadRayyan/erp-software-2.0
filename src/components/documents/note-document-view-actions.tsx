@@ -1,52 +1,28 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { VoidDayText } from "@/modules/history/void-day-text";
+import type { DocumentLink } from "@/lib/document-links";
+import { useRef, useState } from "react";
 import { BookOpenText } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
-import { AskApprover } from "@/components/documents/ask-approver";
 import { PostDocumentButton } from "@/components/documents/post-document-button";
-import { useActionPermission, useMayEditDocument } from "@/components/permissions-provider";
-import { toast } from "@/lib/toast";
-import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-
-type Result = { error?: string };
-
-/** Wording and routes that differ between sales credit notes and purchase debit notes. */
-export type NoteDocumentViewConfig = {
-  /** Document kind used by the PDF route and the email dialog. */
-  kind: "sales-credit-note" | "debit-note";
-  /** List path inside the business, e.g. "/sales/credit-notes". */
-  basePath: string;
-  /** "Credit Note": header type, "Post Credit Note". */
-  documentType: string;
-  /** "Credit note": sentence-case noun for toasts. */
-  noun: string;
-  voidDescription: string;
-};
+import { useDocumentSteps } from "@/components/documents/use-document-steps";
+import { useActionPermission } from "@/components/permissions-provider";
+import type { StepName } from "@/modules/documents/document-steps";
+import { DocumentEmailDialog } from "@/modules/email/email-compose-lazy";
+import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 
 /**
- * Header actions of a credit or debit note: post a draft, edit, PDF, email,
- * duplicate, void a posted note, delete a draft and the journal link.
+ * Header actions of a credit or debit note: the steps of its status
+ * (`document-steps.ts`), less what its e-invoice or its used credit holds, and
+ * the journal link.
  */
 export function NoteDocumentViewActions({
-  config,
-  businessId,
-  noteId,
-  noteNumber,
-  documentStatus,
-  journalEntryId,
-  emailDefaults,
-  locked = false,
-  needsApproval,
-  post,
-  duplicate,
-  voidNote,
-  deleteDraft,
+  kind, businessId, noteId, noteNumber, documentStatus, journalEntryId, emailDefaults, locked = false, voidLock,
 }: {
-  config: NoteDocumentViewConfig;
+  kind: "sales-credit-note" | "debit-note";
   businessId: string;
   noteId: string;
   noteNumber: string;
@@ -56,54 +32,32 @@ export function NoteDocumentViewActions({
   emailDefaults?: DocumentEmailDefaults;
   /** Editing and voiding are blocked (credit notes: the e-invoice is queued with the module on, sent or accepted). */
   locked?: boolean;
-  /** A draft this person can't post alone (`draftNoteNeedsApprover`). */
-  needsApproval: boolean;
-  post: () => Promise<Result>;
-  duplicate: () => Promise<Result | undefined>;
-  voidNote: () => Promise<Result>;
-  deleteDraft: () => Promise<Result>;
+  /** What stands in the way of voiding it (`noteVoidLock`). */
+  voidLock: { text: string; links?: readonly DocumentLink[] } | null;
 }) {
-  const router = useRouter();
+  const { offered, stepOf, hintOf, run, page, listHref } = useDocumentSteps(businessId, kind);
   const canViewAccounting = useActionPermission("view", "accounting");
-  const mayEdit = useMayEditDocument();
   const [emailOpen, setEmailOpen] = useState(false);
-  const listHref = `/b/${businessId}${config.basePath}`;
-  const lowerNoun = config.noun.toLowerCase();
+  const day = useRef<string | undefined>(undefined);
+  const has = (name: StepName) => offered(name, documentStatus);
+  const ask = (name: "void" | "deleteDraft" | "delete", after?: string) => ({
+    label: stepOf(name).label,
+    description: stepOf(name).asks!.description,
+    content: name === "void" && <VoidDayText businessId={businessId} id={noteId} text={stepOf(name).asks!.description} dayRef={day} {...stepOf(name).asks!.day!} />,
+    action: async () => run(name, noteId, { quiet: true, after, day: day.current }),
+  });
 
   return (
     <>
-      {needsApproval && <AskApprover />}
       <DocumentViewActions
-        extraPrimaryActions={documentStatus === "draft" && !needsApproval ? <PostDocumentButton label={`Post ${config.documentType.charAt(0).toLowerCase()}${config.documentType.slice(1)}`} success={`${config.noun} posted.`} action={post} /> : undefined}
+        extraPrimaryActions={has("issue") ? <PostDocumentButton label={stepOf("issue").label} action={() => run("issue", noteId, { quiet: true })} editHref={has("edit") ? `${page(noteId)}/edit` : undefined} /> : undefined}
+        hint={hintOf(documentStatus)}
         documentNumber={noteNumber}
-        documentType={config.documentType}
-        editHref={documentStatus !== "void" && !locked && mayEdit(documentStatus) ? `${listHref}/${noteId}/edit` : undefined}
-        pdfHref={`/api/businesses/${businessId}/documents/${config.kind}/${noteId}/pdf`}
-        onEmail={emailDefaults ? () => { setEmailOpen(true); } : undefined}
-        onDuplicate={async () => {
-          const result = await duplicate();
-          if (result?.error) throw new Error(result.error);
-        }}
-        onVoid={documentStatus === "posted" && !locked ? {
-          label: "Void",
-          description: config.voidDescription,
-          action: async () => {
-            const result = await voidNote();
-            if (result.error) throw new Error(result.error);
-            toast.success(`${config.noun} voided`);
-            router.refresh();
-          }
-        } : undefined}
-        onDelete={documentStatus === "draft" ? {
-          label: "Delete draft",
-          description: "This permanently removes the draft.",
-          action: async () => {
-            const result = await deleteDraft();
-            if (result.error) throw new Error(result.error);
-            toast.success(`Draft ${lowerNoun} deleted`);
-            router.push(listHref);
-          }
-        } : undefined}
+        editHref={has("edit") && !locked ? `${page(noteId)}/edit` : undefined}
+        pdfHref={`/api/businesses/${businessId}/documents/${kind}/${noteId}/pdf`}
+        onEmail={emailDefaults && has("email") ? () => setEmailOpen(true) : undefined}
+        onVoid={has("void") && !locked ? (voidLock ? { label: stepOf("void").label, description: voidLock.text, links: voidLock.links, action: null } : ask("void")) : undefined}
+        onDelete={has("deleteDraft") ? ask("deleteDraft", listHref) : has("delete") ? ask("delete", listHref) : undefined}
         extraActions={
           journalEntryId && canViewAccounting ? (
             <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
@@ -117,7 +71,7 @@ export function NoteDocumentViewActions({
           open={emailOpen}
           onOpenChange={setEmailOpen}
           businessId={businessId}
-          documentType={config.kind}
+          documentType={kind}
           documentId={noteId}
           documentNumber={noteNumber}
           defaults={emailDefaults}

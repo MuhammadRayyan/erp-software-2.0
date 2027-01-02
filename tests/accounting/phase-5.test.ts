@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-phase-5-")),
@@ -89,7 +90,7 @@ test("Phase 5 banking invariants", async (suite) => {
   await suite.test("unmatched lines create balanced expense and income Bank Transactions", () => {
     const expenseLine = sqlite.prepare("SELECT id FROM bank_statement_lines WHERE external_id = 'DEMO-STMT-003'").get() as { id: string };
     const expenseId = saveBankTransaction(businessId, adminId, {
-      bankAccountId: bank.id, date: new Date().toISOString().slice(0, 10), type: "money_out",
+      bankAccountId: bank.id, date: businessDay(), type: "money_out",
       reference: "STMT-EXPENSE", description: "Office supplies", statementLineId: expenseLine.id,
       lines: [{ accountId: settings.default_purchase_expense_account_id, taxCodeId: vat.id,
         projectId: "", description: "Office supplies", amount: "105.00" }],
@@ -160,7 +161,7 @@ test("Phase 5 banking invariants", async (suite) => {
   await suite.test("Banking permissions and business isolation remain enforced", () => {
     assert.equal(canAccessModule(businessId, standardId, "banking"), false);
     const other = createBusiness({ name: "Phase 5 Isolated Business", country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 }, adminId);
-    assert.equal((getBusinessDb(other.id, adminId).sqlite.prepare("SELECT COUNT(*) AS count FROM bank_accounts").get() as { count: number }).count, 0);
+    assert.deepEqual(getBusinessDb(other.id, adminId).sqlite.prepare("SELECT name FROM bank_accounts WHERE is_owner = 0 ORDER BY name").pluck().all(), ["Bank", "Cash"], "only what every business starts with");
   });
 
   await suite.test("business backup preserves Banking and completed reconciliation state", async () => {

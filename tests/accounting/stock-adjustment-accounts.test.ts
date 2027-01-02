@@ -192,7 +192,7 @@ test("opening stock is entered once: on the items or on the opening balances pag
   const second = { inventoryAssetAccountId: "acct-second-stock", openingQuantity: "1", openingUnitCost: "40", openingDate: yesterday };
   assert.throws(() => newItem(second), /would count twice/);
   assert.equal(one<{ n: number }>("SELECT COUNT(*) AS n FROM inventory_items").n, items, "the item is not saved either");
-  page([]);
+  page([{ accountId: "acct-second-stock", debitMinor: 0, creditMinor: 0 }]);
   newItem(second);
   assert.equal(balance("acct-second-stock"), 4000);
 });

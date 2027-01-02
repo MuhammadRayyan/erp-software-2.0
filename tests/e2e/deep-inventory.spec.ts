@@ -19,24 +19,23 @@ test.describe('Deep Inventory Testing', () => {
     await page.getByRole('link', { name: 'Suppliers', exact: true }).click();
     await page.getByRole('link', { name: 'New Supplier' }).first().click();
     await page.getByLabel(/supplier name/i).first().fill(supplier);
-    await page.getByRole('button', { name: /save supplier/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create supplier)$/i }).click();
     await expect(page.getByRole('heading', { name: supplier })).toBeVisible();
 
     await page.getByRole('link', { name: 'Customers', exact: true }).click();
     await page.getByRole('link', { name: 'New Customer' }).first().click();
     await page.getByLabel(/customer name/i).first().fill(customer);
-    await page.getByRole('button', { name: /save customer/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create customer)$/i }).click();
     await expect(page.getByRole('heading', { name: customer })).toBeVisible();
 
     // 2. Create an Item
     await page.getByRole('link', { name: 'Inventory items', exact: true }).click();
     await page.getByRole('link', { name: 'New Item' }).first().click();
     await page.getByLabel(/item name/i).first().fill(item);
-    await page.getByRole('checkbox', { name: 'Sales price' }).click();
+    await page.getByRole('checkbox', { name: 'Track stock' }).click();
     await page.getByRole('textbox', { name: 'Sales price' }).fill('100.00');
-    await page.getByRole('checkbox', { name: 'Purchase price' }).click();
     await page.getByRole('textbox', { name: 'Purchase price' }).fill('50.00');
-    await page.getByRole('button', { name: /create item/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create item)$/i }).click();
     await expect(page.getByRole('heading', { name: item })).toBeVisible();
 
     // 3. Goods Receipt (without PO/Invoice)
@@ -46,14 +45,14 @@ test.describe('Deep Inventory Testing', () => {
     await selectComboboxOption(page, page.getByLabel(/supplier/i).first(), supplier);
     await selectComboboxOption(page, page.getByLabel('Line 1 inventory item'), item);
     await page.getByLabel(/Line 1 quantity/i).fill('10');
-    await page.getByRole('button', { name: /post receipt/i }).click();
+    await page.getByRole('button', { name: /post goods receipt/i }).click();
     await expect(page.getByText('POSTED').first()).toBeVisible();
 
     // 4. Stock Adjustment
     await page.getByRole('link', { name: 'Inventory items', exact: true }).click();
     await page.getByRole('link', { name: 'Adjust Stock' }).first().click();
     await selectComboboxOption(page, page.getByLabel(/inventory item/i), item);
-    await page.getByRole('textbox', { name: /quantity change/i }).fill('-2');
+    await page.locator('#quantityChange').fill('-2');
     await selectComboboxOption(page, page.getByLabel(/reason/i), 'Damaged');
     await page.getByRole('button', { name: /post adjustment/i }).click();
     await expect(page.getByText('POSTED').first()).toBeVisible();
@@ -78,11 +77,12 @@ test.describe('Deep Inventory Testing', () => {
 
     await page.goto(`${base}/suppliers/new`);
     await page.getByLabel(/supplier name/i).first().fill(supplier);
-    await page.getByRole('button', { name: /save supplier/i }).click();
+    await page.getByRole('button', { name: /^(Save|Create supplier)$/i }).click();
     await expect(page.getByRole('heading', { name: supplier })).toBeVisible();
     await page.goto(`${base}/inventory/items/new`);
     await page.getByLabel(/item name/i).first().fill(item);
-    await page.getByRole('button', { name: /create item/i }).click();
+    await page.getByRole('checkbox', { name: 'Track stock' }).click();
+    await page.getByRole('button', { name: /^(Save|Create item)$/i }).click();
     await expect(page.getByRole('heading', { name: item })).toBeVisible();
 
     // Order 10 at 25.00, receive 6.
@@ -100,15 +100,15 @@ test.describe('Deep Inventory Testing', () => {
     await expect(async () => {
       await page.getByLabel('Line 1 quantity').fill('6');
       await expect(page.getByLabel('Line 1 quantity')).toHaveValue('6', { timeout: 300 });
-      await expect(page.getByRole('button', { name: /post receipt/i })).toBeEnabled();
+      await expect(page.getByRole('button', { name: /post goods receipt/i })).toBeEnabled();
     }).toPass();
-    await page.getByRole('button', { name: /post receipt/i }).click();
+    await page.getByRole('button', { name: /post goods receipt/i }).click();
     await expect(page.getByText('POSTED').first()).toBeVisible();
     const receiptUrl = page.url().split('?')[0];
     const receiptNumber = (await page.locator('h1.page-title').textContent())!.trim();
 
     // The list's row menu offers it too.
-    const newBill = { name: 'New purchase invoice', exact: true };
+    const newBill = { name: 'Convert to purchase invoice', exact: true };
     await page.goto(`${base}/purchases/goods-receipts?q=${receiptNumber}`);
     await page.getByRole('button', { name: `Actions for ${receiptNumber}` }).click();
     await expect(page.getByRole('menuitem', newBill)).toBeVisible();
@@ -129,8 +129,9 @@ test.describe('Deep Inventory Testing', () => {
     await page.getByRole('tab', { name: 'Details' }).click();
     await expect(page.getByRole('region', { name: 'Goods receipts', exact: true })).toContainText(receiptNumber);
     await page.getByRole('button', { name: 'More actions' }).click();
-    await expect(page.getByRole('menuitem', { name: 'New debit note' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'New goods receipt' })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'Cancel', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Convert', exact: true })).toHaveCount(0);
     await page.goto(receiptUrl);
     await expect(page.getByRole('link', { name: 'Edit', exact: true })).toBeVisible();
     await expect(page.getByRole('link', newBill)).toHaveCount(0);

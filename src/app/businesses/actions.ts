@@ -4,9 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/core/auth/session";
-import { newBusinessInputSchema } from "./new/new-business-input";
-import { updateBusinessProfile } from "@/modules/business-profile/business-profile-service";
-import { updateTaxSettings } from "@/modules/tax/tax-settings-service";
+import { businessInputSchema } from "@/core/businesses/business-input";
+import { logger } from "@/core/logger";
+import { setUpNewBusiness } from "@/modules/onboarding/new-business-starter";
 import {
   archiveBusiness,
   createBusiness,
@@ -21,32 +21,15 @@ import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 
 export async function createBusinessAction(input: unknown): Promise<ActionResult> {
   const user = await requireUser();
-  const parsed = newBusinessInputSchema.safeParse(input);
+  const parsed = businessInputSchema.safeParse(input);
   if (!parsed.success) return { error: "Check the highlighted fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
-  const { addressLine1, city, emirate, vatStatus, trn, vatEffectiveDate, ...basics } = parsed.data;
   try {
-    const business = createBusiness(basics, user.id);
-    // Optional details from the form: saved straight away so the setup checklist starts ahead.
-    // The business exists either way; a failure here only means filling these in Settings later.
+    const business = createBusiness(parsed.data, user.id);
     try {
-      if (addressLine1 || city || emirate) {
-        updateBusinessProfile(business.id, user.id, {
-          legalName: basics.name,
-          addressLine1,
-          city,
-          ...(emirate ? { stateOrEmirate: emirate } : {}),
-        });
-      }
-      if (vatStatus !== "later") {
-        updateTaxSettings(business.id, user.id, {
-          vatRegistered: vatStatus === "yes",
-          trn: vatStatus === "yes" ? trn : "",
-          vatRegistrationEffectiveDate: vatStatus === "yes" ? vatEffectiveDate : "",
-          defaultSupplyEmirate: emirate,
-        });
-      }
-    } catch (detailsError) {
-      console.error("[createBusiness] optional details not saved:", detailsError);
+      setUpNewBusiness(business.id, user.id);
+    } catch (setupError) {
+      // It works without: it only starts with the longer menu and fewer accounts.
+      logger.error("A new business could not be given its starting setup", setupError instanceof Error ? setupError : new Error(String(setupError)), { businessId: business.id });
     }
     redirect(`/b/${business.id}/overview?notice=Business created`);
   } catch (err) {

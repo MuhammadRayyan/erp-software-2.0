@@ -8,11 +8,12 @@ import type { ReactNode } from "react";
 // invoice, corrected copy. It is invoiced once, and every page and PDF says the
 // same about it. Most rules hold on both sides, so those tests run twice.
 
-// Pages read the session through next/headers (as note-approval does).
+// Pages read the session through next/headers.
 (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage = AsyncLocalStorage;
 const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external.js");
 const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external.js");
 const { auth } = await import("../../src/core/auth/auth");
+const { getTrustedOrigins } = await import("../../src/core/config/app-url");
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { reconcileBusinessDatabase } = await import("../../src/core/db/reconciliation");
@@ -43,6 +44,7 @@ const { applyPartyCredit } = await import("../../src/modules/settlement/party-cr
 const { getCustomerStatement } = await import("../../src/modules/reports/customer-statement-service");
 const { cancelOrCorrectInvoice } = await import("../../src/modules/documents/engine/cancel-or-correct");
 const { saveEmailTemplate } = await import("../../src/modules/email/email-template-service");
+const { createCustomFieldDefinition, customFieldValuesForEntitiesInDb } = await import("../../src/modules/custom-fields/custom-field-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const PAGES = {
   newInvoice: (await import("../../src/app/b/[businessId]/sales/invoices/new/page")).default,
@@ -52,6 +54,9 @@ const PAGES = {
   newProforma: (await import("../../src/app/b/[businessId]/sales/proformas/new/page")).default,
   newSupplierProforma: (await import("../../src/app/b/[businessId]/purchases/proformas/new/page")).default,
   newCreditNote: (await import("../../src/app/b/[businessId]/sales/credit-notes/new/page")).default,
+  newDebitNote: (await import("../../src/app/b/[businessId]/purchases/debit-notes/new/page")).default,
+  newDelivery: (await import("../../src/app/b/[businessId]/sales/delivery-notes/new/page")).default,
+  newGoodsReceipt: (await import("../../src/app/b/[businessId]/purchases/goods-receipts/new/page")).default,
   invoice: (await import("../../src/app/b/[businessId]/sales/invoices/[invoiceId]/page")).default,
   order: (await import("../../src/app/b/[businessId]/sales/orders/[orderId]/page")).default,
   purchaseOrder: (await import("../../src/app/b/[businessId]/purchases/orders/[orderId]/page")).default,
@@ -120,7 +125,7 @@ const books = {
     row: (id: string) => sqlite.prepare("SELECT currency_code AS currency, exchange_rate_to_base AS rate, exchange_rate_date AS rateDate, invoice_date AS date, due_date AS due FROM sales_invoices WHERE id = ?").get(id) as { currency: string; rate: string; rateDate: string; date: string; due: string },
     pay: (partyId: string, id: string, amount: string) => { createReceipt(b, u, { customerId: partyId, date: today, bankAccountId: BANK, amount, allocations: [{ invoiceId: id, amount }] } as never); },
     credit: (noteId: string, documentId: string, amount: string) => { applyPartyCredit(b, u, "customer", { sourceKind: "note", sourceId: noteId, documentId, amount }); },
-    partNote: (partyId: string, invoiceId: string, unitPrice: string) => { creditNotes.saveCreditNote(b, u, { customerId: partyId, sourceInvoiceId: invoiceId, date: today, reason: "Returned", lines: [sell({ unitPrice })] } as never, "post"); },
+    partNote: (partyId: string, invoiceId: string, unitPrice: string) => { creditNotes.saveCreditNote(b, u, { customerId: partyId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, reason: "Returned", lines: [sell({ unitPrice })] } as never, "post"); },
     related: (orderId: string) => orders.getSalesOrder(b, u, orderId)!.relatedInvoices.map((row) => row.payment_status),
     orderPage: () => PAGES.order, quotePage: () => PAGES.quote, cancelled: "credited",
     reviseOrder: (orderId: string) => orders.createSalesOrderRevision(b, u, orderId),
@@ -186,6 +191,12 @@ const open = (page: unknown, params: Extra, query: Extra = {}): Promise<ReactNod
     workUnitAsyncStorage.run({ type: "request", phase: "render", headers: new Headers(), cookies: new Map(), implicitTags: { tags: [] } } as never, () =>
       (page as (props: unknown) => Promise<ReactNode>)({ params: Promise.resolve({ businessId: b, ...params }), searchParams: Promise.resolve(query) })));
 };
+/** A server action as the administrator calls it. */
+const act = <T>(work: () => Promise<T>): Promise<T> => {
+  (auth.api as unknown as { getSession: () => Promise<unknown> }).getSession = async () => ({ user: { id: u, name: "x", email: "x@chain.test", status: "active" }, session: { id: "s", userId: u } });
+  return workAsyncStorage.run({ route: "/test", incrementalCache: {}, forceStatic: false, dynamicShouldError: false, pendingRevalidatedTags: [] } as never, () =>
+    workUnitAsyncStorage.run({ type: "request", phase: "action", headers: new Headers({ origin: getTrustedOrigins()[0] ?? "http://localhost:3000" }) } as never, work));
+};
 /** What the page passes on under this name (the first of them). */
 const passed = <T>(node: ReactNode, name: string): T => {
   let found: unknown;
@@ -208,7 +219,7 @@ const shows = (node: ReactNode, text: string) => {
   };
   return walk(node);
 };
-type Step = { key: string; statusLabel?: string; documentNumber?: string; documentsTotal?: string; documents?: { number: string; status: string; amount: string }[] };
+type Step = { key: string; statusLabel?: string; documentNumber?: string; documents?: { number: string; status: string; amount: string }[] };
 
 test.afterEach(() => {
   reconcileBusinessDatabase(sqlite);
@@ -240,8 +251,10 @@ test("without a live order a pro forma keeps to its own lines; with several, or 
     const alone = s.fromProforma(proformaId, "10");
     assert.deepEqual([alone.orderId, alone.net, alone.noun, alone.notice], [null, 10_000, "pro forma", ""], side);
 
+    // Its only order takes a pro forma along; one asked for once there are two is on neither.
     const two = [s.order(partyId, quoteId), s.order(partyId, quoteId)];
-    const unsure = s.fromProforma(proformaId, "10");
+    assert.equal(s.fromProforma(proformaId, "10").orderId, two[0]);
+    const unsure = s.fromProforma(s.proforma(partyId, quoteId), "10");
     assert.deepEqual([unsure.orderId, unsure.net, unsure.noun], [null, 10_000, "pro forma"]);
     assert.equal(unsure.notice, `This quote has several orders: ${two.map((id) => orderNumber(side, id)).join(", ")}. Choose the one this invoice is for.`);
 
@@ -313,7 +326,7 @@ test("what the order has invoiced already comes off the invoice of a note that n
 });
 
 test("an item at two prices: notes of the quote are priced the same whichever is invoiced first", () => {
-  const itemId = idOf(saveInventoryItem(b, u, { sku: `CH-${randomUUID().slice(0, 6)}`, name: "Valve", unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "8", salesAccountId: INCOME, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
+  const itemId = idOf(saveInventoryItem(b, u, { trackStock: true, sku: `CH-${randomUUID().slice(0, 6)}`, name: "Valve", unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "8", salesAccountId: INCOME, inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
   const lines = [sell({ itemId, description: "Valve", quantity: "5", unitPrice: "10" }), sell({ itemId, description: "Valve", quantity: "5", unitPrice: "8" })];
   const partyId = customer();
   const quoteId = books.sales.quote(partyId, { lines });
@@ -333,8 +346,8 @@ test("a note of a quote with several orders goes on none, and the notice names t
     const s = books[side];
     const partyId = s.party();
     const quoteId = s.quote(partyId);
-    const note = s.deliver(quoteId);
     const [first, second] = [s.order(partyId, quoteId), s.order(partyId, quoteId)];
+    const note = s.deliver(quoteId);
     assert.deepEqual([s.fromDelivery(note).orderId, s.fromDelivery(note).notice], ["", `This quote has several orders: ${orderNumber(side, first)}, ${orderNumber(side, second)}. Choose the one this invoice is for.`]);
     if (side === "sales") orders.cancelSalesOrder(b, u, first);
     else purchaseOrders.cancelPurchaseOrder(b, u, first);
@@ -355,21 +368,19 @@ test("\"Convert to invoice\" in the quote list goes through the quote's order to
 });
 
 test("the corrected copy of a paid invoice: page, PDF, email, statement and order agree on what was paid and what is due", async () => {
-  saveEmailTemplate(b, u, "sales-invoice", { subject: "Invoice {{document_number}}", body: "Balance due: {{balance_due}}" });
+  saveEmailTemplate(b, u, "sales-invoice", { subject: "Invoice {{document_number}}", body: "Left: {{balance_due}}" });
   for (const [paid, due] of [["1050.00", "0.00"], ["400.00", "650.00"]]) {
     const partyId = customer({ email: "paid@chain.test" });
     const orderId = books.sales.order(partyId, "");
     const original = books.sales.invoiceOrder(orderId);
     books.sales.pay(partyId, original, paid);
-    const { noteId, copyId } = cancelOrCorrectInvoice(b, u, "sales", original, { choice: "copy", way: "note", reason: "Address" });
+    const { copyId } = cancelOrCorrectInvoice(b, u, "sales", original, { choice: "copy", way: "note", reason: "Address" });
     const totals = () => getDocumentViewData(b, u, "Chain", "AED", "sales-invoice", copyId!).data.extraTotals?.map((row) => [row.label, row.value.replace(/[^\d.-]/g, "")]);
     invoices.postInvoice(b, u, copyId!);
-    assert.equal(totals(), undefined, "until the credit is used on it, the whole amount is due");
-    books.sales.credit(noteId!, copyId!, paid);
-
-    assert.deepEqual(totals(), [["Less: amount received", `-${paid}`], ["Balance due", due]]);
+    // Posting it put the money of the original on it.
+    assert.deepEqual(totals(), [["Credited", paid], ["Balance due", due]]);
     const page = await open(PAGES.invoice, { invoiceId: copyId });
-    assert.match(plain(passed<{ messageHtml: string }>(page, "emailDefaults").messageHtml), new RegExp(`Balance due: AED ${due.replace(".", "\\.")}`));
+    assert.match(plain(passed<{ messageHtml: string }>(page, "emailDefaults").messageHtml), new RegExp(`Left: AED ${due.replace(".", "\\.")}`));
     const statement = getCustomerStatement(b, u, partyId);
     assert.equal(statement.at(-1)!.balanceMinor, Math.round(Number(due) * 100));
 
@@ -405,9 +416,8 @@ test("Credited on an order is what its own credit or debit notes took off; credi
   books.purchases.pay(partyId, original, "1050.00");
   setFinancialLockDate(b, u, earlier);
   try {
-    const { noteId, copyId } = cancelOrCorrectInvoice(b, u, "purchases", original, { choice: "copy", way: "note", reason: "Wrong account" });
+    const { copyId } = cancelOrCorrectInvoice(b, u, "purchases", original, { choice: "copy", way: "note", reason: "Wrong account" });
     books.purchases.post(copyId!);
-    books.purchases.credit(noteId!, copyId!, "1050.00");
     const payments = passed<{ receivedMinor: number; creditedMinor: number; dueMinor: number }>(await open(PAGES.purchaseOrder, { orderId }), "payments");
     assert.deepEqual([payments.receivedMinor, payments.creditedMinor, payments.dueMinor], [105_000, 0, 0]);
   } finally {
@@ -415,7 +425,7 @@ test("Credited on an order is what its own credit or debit notes took off; credi
   }
 });
 
-test("the flow strip of an order and its quote leaves a cancelled invoice out of the total, and shows it as cancelled", async () => {
+test("the flow strip of an order and its quote shows a cancelled invoice as cancelled, and says how the others are", async () => {
   for (const side of SIDES) {
     const s = books[side];
     const partyId = s.party();
@@ -431,9 +441,8 @@ test("the flow strip of an order and its quote leaves a cancelled invoice out of
     }
     assert.deepEqual(s.related(orderId).sort(), [s.cancelled, "unpaid"].sort());
     for (const [page, params] of [[s.orderPage(), { orderId }], [s.quotePage(), { quoteId }]] as const) {
-      const step = passed<Step[]>(await open(page, params), "flow").find((entry) => entry.key === "invoice")!;
-      assert.equal(plain(step.documentsTotal ?? ""), "AED 1,050.00", side);
-      assert.deepEqual([step.statusLabel, step.documents!.map((entry) => entry.status)], ["posted", [s.cancelled, "posted"]]);
+      const step = passed<(Step | null)[]>(await open(page, params), "flow").find((entry) => entry?.key === "invoice")!;
+      assert.deepEqual([step.statusLabel, step.documents!.map((entry) => entry.status)], ["unpaid", [s.cancelled, "unpaid"]], side);
     }
   }
 });
@@ -509,13 +518,14 @@ test("a note keeps the quote it was made from, whatever became of the quote; a n
     const partyId = s.party();
     for (const change of ["revise", "cancelQuote"] as const) {
       const quoteId = s.quote(partyId);
-      const [posted, draft] = [s.deliver(quoteId), s.deliver(quoteId)];
+      // The first took half of it: the second is offered the rest.
+      const [posted, draft] = [s.deliver(quoteId, { lines: [{ description: "Work", quantity: "0.5", unitCost: "1" }] }), s.deliver(quoteId)];
       sqlite.prepare(`UPDATE ${side === "sales" ? "delivery_notes" : "goods_receipts"} SET document_status = 'draft' WHERE id = ?`).run(draft);
       s[change](quoteId);
       s.saveNote(posted, { reference: "Gate 4" });
       s.saveNote(draft);
       assert.deepEqual([s.quoteOfNote(posted), s.quoteOfNote(draft)], [quoteId, quoteId], `${side} ${change}`);
-      assert.throws(() => s.deliver(quoteId), /can't be linked/, "not for a new note");
+      assert.throws(() => s.deliver(quoteId, { lines: [{ description: "Work", quantity: "1", unitCost: "1" }] }), /can't be linked/, "not for a new note");
       const other = s.deliver(s.quote(partyId));
       assert.throws(() => s.saveNote(other, { [s.quoteField]: quoteId }), /can't be linked/, "nor for another one");
       assert.throws(() => s.saveNote(posted, side === "sales" ? { customerId: customer() } : { supplierId: supplier() }), /for the selected/, "the quote stays with its own customer or supplier");
@@ -527,18 +537,174 @@ test("New revision is not offered on an order with a delivery note or goods rece
   for (const side of SIDES) {
     const s = books[side];
     const orderId = s.order(s.party(), "");
-    const revisable = async () => passed<{ revisable: boolean }>(await open(s.orderPage(), { orderId }), "invoicing").revisable;
+    const state = async () => passed<{ revisable: boolean; revisionWaiting: boolean }>(await open(s.orderPage(), { orderId }), "state");
+    const revisable = async () => (await state()).revisable;
     assert.equal(await revisable(), true, side);
     const note = s.deliverOrder(orderId);
     assert.equal(await revisable(), false);
+    assert.equal((await state()).revisionWaiting, false, "Edit doesn't send you to a revision for another currency");
     assert.throws(() => s.reviseOrder(orderId), /is linked to (delivery note|goods receipt) \S+\. Edit the order instead\.$/);
     s.voidNote(note);
     assert.equal(await revisable(), true);
     s.reviseOrder(orderId);
+    // Another currency goes into the draft that waits, until something is made from the order: then that draft can't replace it.
+    assert.deepEqual([await revisable(), (await state()).revisionWaiting], [false, true]);
+    s.deliverOrder(orderId);
+    assert.equal((await state()).revisionWaiting, false);
   }
 });
 
 test("a quote's validity is not the order's delivery date", async () => {
   const quoteId = books.sales.quote(customer(), { expectedDate: addDaysIso(today, 30) });
   assert.equal(passed<Extra>(await open(PAGES.newOrder, {}, { quoteId }), "initial").expectedDate, "");
+});
+
+test("custom fields go into the field of the same name and type of the next document, on both sides", async () => {
+  // "Site contact" stands on every document, "Room" on every line; the invoice spells them its own way.
+  const field = (entityType: string, name: string, extra: Extra = {}) => createCustomFieldDefinition(b, u, { entityType, name, fieldType: "text", ...extra } as never);
+  const KINDS = {
+    sales: { quote: "sales_quote", order: "sales_order", proforma: "sales_proforma", delivery: "delivery_note", invoice: "sales_invoice", note: "sales_credit_note" },
+    purchases: { quote: "purchase_quote", order: "purchase_order", proforma: "purchase_proforma", delivery: "goods_receipt", invoice: "purchase_invoice", note: "debit_note" },
+  };
+  const NEW = {
+    sales: { order: PAGES.newOrder, proforma: PAGES.newProforma, delivery: PAGES.newDelivery, invoice: PAGES.newInvoice, note: PAGES.newCreditNote },
+    purchases: { order: PAGES.newPurchaseOrder, proforma: PAGES.newSupplierProforma, delivery: PAGES.newGoodsReceipt, invoice: PAGES.newBill, note: PAGES.newDebitNote },
+  };
+  for (const side of SIDES) {
+    const s = books[side];
+    const kinds = KINDS[side];
+    const ids = Object.fromEntries(Object.entries(kinds).map(([kind, entity]) => [kind, {
+      head: field(entity, kind === "invoice" ? "  site CONTACT" : "Site contact"), line: field(`${entity}_line`, kind === "invoice" ? "room" : "Room"),
+      // Same name, another type; a choice only the quote's list has; and a field of the quote alone.
+      type: field(entity, "Floor", { fieldType: kind === "quote" ? "number" : "text" }),
+      choice: field(entity, "Shift", { fieldType: "select", selectOptions: kind === "quote" ? ["Day", "Night"] : ["Day"] }),
+      ...(kind === "quote" ? { alone: field(entity, "Only here") } : {}),
+    }])) as Record<keyof typeof kinds, { head: string; line: string; type: string; choice: string; alone?: string }>;
+    /** The two fields as they stand on a saved document and its first line. */
+    const saved = (kind: keyof typeof kinds, id: string) => {
+      const [table, parent] = { sales: { quote: ["sales_quote_lines", "quote_id"], order: ["sales_order_lines", "order_id"], proforma: ["", ""], delivery: ["", ""], invoice: ["sales_invoice_lines", "invoice_id"], note: ["sales_credit_note_lines", "credit_note_id"] }, purchases: { quote: ["", ""], order: ["purchase_order_lines", "purchase_order_id"], proforma: ["", ""], delivery: ["", ""], invoice: ["", ""], note: ["debit_note_lines", "debit_note_id"] } }[side][kind];
+      const lineId = pluck<string>(`SELECT id FROM ${table} WHERE ${parent} = ? ORDER BY position LIMIT 1`, id);
+      const head = customFieldValuesForEntitiesInDb(sqlite, kinds[kind] as never, [id]).get(id) ?? {};
+      return [head[ids[kind].head] || "", customFieldValuesForEntitiesInDb(sqlite, `${kinds[kind]}_line` as never, [lineId]).get(lineId)?.[ids[kind].line] || "", head[ids[kind].type] || "", head[ids[kind].choice] || ""];
+    };
+    /** The same in a form that was not saved yet. */
+    const inForm = async (kind: "order" | "proforma" | "delivery" | "invoice" | "note", query: Extra) => {
+      const page = await open(NEW[side][kind], {}, query);
+      const head = passed<{ customFieldValues: Extra } | undefined>(page, "formExtras")?.customFieldValues ?? passed<Extra>(page, "customFieldValues");
+      const lines = passed<{ lines: { customFields?: Extra }[] }>(page, "initial").lines;
+      return [head[ids[kind].head] ?? "", lines[0].customFields?.[ids[kind].line] ?? "", head[ids[kind].type] ?? "", head[ids[kind].choice] ?? ""];
+    };
+    const values = (kind: keyof typeof kinds, who: string, room: string) => ({
+      customFields: { [ids[kind].head]: who, ...(kind === "quote" ? { [ids.quote.type]: "3", [ids.quote.choice]: "Night", [ids.quote.alone!]: "x" } : {}) },
+      lines: [s.line({ customFields: { [ids[kind].line]: room } })],
+    });
+    const party = s.party();
+    const quote = s.quote(party, values("quote", "Eng. Hassan", "Majlis"));
+    const expected = ["Eng. Hassan", "Majlis", "", ""];
+
+    for (const kind of ["order", "proforma", "delivery"] as const) assert.deepEqual(await inForm(kind, { quoteId: quote }), expected, `${side}: quote to ${kind}, form`);
+    if (side === "sales") {
+      assert.deepEqual(await inForm("invoice", { quoteId: quote }), expected, "quote to invoice, form");
+      const asked = books.sales.proforma(party, quote, values("proforma", "Pro", "Forma"));
+      const copied = proformas.createInvoiceFromSalesProforma(b, u, asked, { mode: "percentage", value: "10" });
+      assert.deepEqual(saved("invoice", copied), ["Pro", "Forma", "", ""], "pro forma to invoice");
+      invoices.deleteInvoice(b, u, copied);
+    } else {
+      assert.deepEqual(await inForm("invoice", { proformaId: books.purchases.proforma(party, quote, values("proforma", "Pro", "Forma")) }), ["Pro", "Forma", "", ""], "pro forma to bill, form");
+    }
+
+    // On from what the order says now.
+    const own = s.order(party, "", values("order", "Eng. Omar", "Kitchen"));
+    for (const kind of ["proforma", "delivery", "invoice"] as const) assert.deepEqual(await inForm(kind, { orderId: own }), ["Eng. Omar", "Kitchen", "", ""], `${side}: order to ${kind}, form`);
+
+    // A delivery that says something else, or nothing: its own words count on the invoice, else the order's.
+    const receipt = side === "sales" ? { deliveryId: s.deliverOrder(own) } : { receiptId: s.deliverOrder(own) };
+    const invoiceForm = await inForm("invoice", receipt);
+    assert.equal(invoiceForm[1], "Kitchen", `${side}: delivery to invoice, form`);
+
+    const invoice = side === "sales" ? orders.createInvoiceFromSalesOrder(b, u, own) : s.invoice(party, values("invoice", "Eng. Omar", "Kitchen"));
+    if (side === "sales") {
+      assert.deepEqual(saved("invoice", invoice), ["Eng. Omar", "Kitchen", "", ""], "order to invoice");
+      invoices.postInvoice(b, u, invoice);
+    }
+    assert.deepEqual(await inForm("note", side === "sales" ? { invoiceId: invoice } : { billId: invoice, invoiceId: invoice, purchaseInvoiceId: invoice }), ["Eng. Omar", "Kitchen", "", ""], `${side}: invoice to note, form`);
+    const noteId = side === "sales" ? creditNotes.cancelInvoiceWithCreditNote(b, u, invoice) : debitNotes.cancelPurchaseInvoiceWithDebitNote(b, u, invoice);
+    assert.deepEqual(saved("note", noteId), ["Eng. Omar", "Kitchen", "", ""], `${side}: cancelled with a note`);
+  }
+  sqlite.prepare("DELETE FROM custom_field_definitions").run();
+});
+
+test("an order's form takes the quote's sections, terms and notes from before there were sections; nothing is stored yet", async () => {
+  for (const side of SIDES) {
+    const s = books[side];
+    const termsSections = [{ id: "t1", title: "Payment", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "50% upfront" }] }] } }];
+    const quoteId = s.quote(s.party(), { termsSections });
+    sqlite.prepare(`UPDATE ${side === "sales" ? "sales" : "purchase"}_quotes SET notes = 'Deliver after 5pm' WHERE id = ?`).run(quoteId);
+    const count = () => pluck<number>(`SELECT COUNT(*) FROM ${side === "sales" ? "sales" : "purchase"}_orders`);
+    const before = count();
+    const initial = passed<Extra & { termsSections: unknown[] }>(await open(side === "sales" ? PAGES.newOrder : PAGES.newPurchaseOrder, {}, { quoteId }), "initial");
+    assert.deepEqual([initial.notes, initial.termsSections.length, JSON.stringify(initial.termsSections).includes("50% upfront"), count() - before], ["Deliver after 5pm", 1, true, 0], side);
+  }
+});
+
+const { documentFacts } = await import("../../src/modules/documents/document-facts");
+const { listQuoteDeliveries } = await import("../../src/modules/documents/quote-deliveries");
+const { deleteSalesQuoteAction } = await import("../../src/modules/sales-quotes/actions");
+const { customerOwesAction } = await import("../../src/modules/customers/credit-actions");
+const { createProject } = await import("../../src/modules/projects/project-service");
+
+test("every kind of document says its reference and its project", async () => {
+  const kinds = ["sales-quote", "sales-order", "sales-proforma", "sales-invoice", "sales-credit-note", "delivery-note", "sales-receipt", "customer-refund", "purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt", "supplier-payment", "supplier-refund"] as const;
+  for (const kind of kinds) assert.deepEqual(documentFacts(b, u, kind, "nobody"), { reference: null, ourNumber: null, projects: [] }, kind);
+  const name = `Tower ${randomUUID().slice(0, 6)}`;
+  const projectId = idOf(createProject(b, u, { code: name.slice(-6), name, status: "active", customerId: "" } as never));
+  for (const side of SIDES) {
+    const s = books[side];
+    const partyId = s.party();
+    const quoteId = s.quote(partyId, { reference: " LPO-7781 ", projectId });
+    const facts = documentFacts(b, u, side === "sales" ? "sales-quote" : "purchase-quote", quoteId);
+    // The number of a supplier's quote is its title; ours stands in the line instead.
+    assert.deepEqual([facts.reference, facts.ourNumber?.slice(0, 3) ?? null, facts.projects.map((project) => project.name)], [side === "sales" ? "LPO-7781" : null, side === "sales" ? null : "PQ-", [name]], side);
+    assert.deepEqual(documentFacts(b, u, side === "sales" ? "sales-quote" : "purchase-quote", s.quote(partyId)).projects, []);
+  }
+});
+
+test("a quote lists the goods delivered on it and on its orders, in any version of it", () => {
+  for (const side of SIDES) {
+    const s = books[side];
+    const partyId = s.party();
+    const quoteId = s.quote(partyId, { lines: [s.line({ quantity: "10", unitPrice: "100" })] });
+    assert.deepEqual(listQuoteDeliveries(b, u, side, quoteId), []);
+    const note = s.deliver(quoteId);
+    const revised = s.revise(quoteId);
+    for (const id of [quoteId, revised]) assert.deepEqual(listQuoteDeliveries(b, u, side, id).map((row) => [row.id, row.status]), [[note, "posted"]], side);
+    assert.deepEqual(listQuoteDeliveries(b, u, side, s.quote(partyId)), [], "another quote of the same party has none");
+  }
+  const partyId = books.sales.party();
+  const quoteId = books.sales.quote(partyId, { lines: [sell({ quantity: "2" })] });
+  const orderId = books.sales.order(partyId, quoteId, { lines: [sell({ quantity: "2" })] });
+  const { id } = idOfDelivery(orderId);
+  assert.deepEqual(listQuoteDeliveries(b, u, "sales", quoteId).map((row) => row.id), [id]);
+});
+
+/** A posted delivery note of everything on a sales order. */
+function idOfDelivery(orderId: string) {
+  const input = formData.newDeliveryNoteInput(b, u, { orderId });
+  return { id: idOf(deliveries.saveDeliveryNote(b, u, input, "post")) };
+}
+
+test("deleting a draft revision leads to the version in force; deleting a draft leads nowhere", async () => {
+  const partyId = books.sales.party();
+  const quoteId = books.sales.quote(partyId);
+  const draftId = quotes.createSalesQuoteRevision(b, u, quoteId);
+  assert.deepEqual(await act(() => deleteSalesQuoteAction(b, draftId)), { currentId: quoteId });
+  const alone = quotes.saveSalesQuote(b, u, { customerId: partyId, date: today, lines: [sell()] } as never, "draft");
+  assert.deepEqual(await act(() => deleteSalesQuoteAction(b, idOf(alone))), { currentId: undefined });
+});
+
+test("what a customer owes for the credit limit is the figure of their page, drafts left out", async () => {
+  const partyId = customer();
+  assert.equal(await act(() => customerOwesAction(b, partyId)), 0);
+  books.sales.invoice(partyId);
+  assert.equal(await act(() => customerOwesAction(b, partyId)), 105_000);
 });

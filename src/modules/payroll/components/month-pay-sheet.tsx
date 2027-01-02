@@ -8,22 +8,24 @@ import { useActionPermission } from "@/components/permissions-provider";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
 import Link from "@/components/ui/link";
 import { Select } from "@/components/ui/select";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetRoot, SheetTitle } from "@/components/ui/sheet";
-import { formatDate, formatMoney } from "@/core/format";
-import { useGuardedClose } from "@/hooks/use-guarded-close";
-import { actionErrorMessage } from "@/lib/action-result";
+import { formatAmount, formatDate, formatMoney } from "@/core/format";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { toast } from "@/lib/toast";
 import { deleteDraftPayslipAction, getMonthPayAction, saveEntriesAction } from "../actions/payroll-actions";
 import { unpaidLeaveMinor } from "../payroll-rules";
 import { periodLabel } from "../payroll-periods";
+import { NO_BASIC, overtimeEntry, overtimeHelp, overtimeMinor, overtimeSum } from "../overtime";
 import type { MonthItem, MonthPayBox, MonthPayDetail } from "../services/payroll-month-service";
-import { amountOf, amountText, daysOf, readAmount } from "./money-text";
+import { amountOf, amountText, daysOf, readAmount, readDays } from "./money-text";
+import { PaidTooMuchNotice } from "./paid-too-much";
 
-type Typed = { amount: string; note: string };
+type Typed = { amount: string; note: string; /** Of overtime: they fill in the amount, which can be typed over. */ hours: string };
 
 /**
  * One person's pay for a month: the salary as it is, and boxes for what is
@@ -65,8 +67,12 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
     return () => { left = true; };
   }, [businessId, employeeId, period]);
 
-  const boxes = useMemo<MonthPayBox[]>(() => [...pay?.boxes ?? [], ...added.map((item) => ({ ...item, amountMinor: 0, note: null }))], [added, pay]);
-  const valueOf = (box: MonthPayBox): Typed => typed[box.id] ?? { amount: amountText(box.amountMinor, minorUnit), note: box.note ?? "" };
+  const boxes = useMemo<MonthPayBox[]>(() => [...pay?.boxes ?? [], ...added.map((item) => ({ ...item, amountMinor: 0, hoursMicros: 0, note: null }))], [added, pay]);
+  const valueOf = (box: MonthPayBox): Typed => typed[box.id] ?? { amount: amountText(box.amountMinor, minorUnit), note: box.note ?? "", hours: box.hoursMicros ? String(box.hoursMicros / 1_000_000) : "" };
+  const basic = pay?.row.basicMinor ?? 0;
+  /** What hours are worth; an emptied amount is worth that again. */
+  const worthOf = (box: MonthPayBox, hours: string) => (box.rateBasisPoints ? overtimeMinor(basic, daysOf(hours), box.rateBasisPoints) : 0);
+  const amountIn = (box: MonthPayBox) => amountOf(valueOf(box).amount, minorUnit) || worthOf(box, valueOf(box).hours);
   const daysValue = days ?? (pay?.unpaidDaysMicros ? String(pay.unpaidDaysMicros / 1_000_000) : "");
   const advanceValue = (id: string, minor: number) => advances[id] ?? amountText(minor, minorUnit);
   const body = useRef<HTMLFormElement>(null);
@@ -78,10 +84,13 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
 
   const unpaidMinor = pay ? unpaidLeaveMinor(pay.leave, daysOf(daysValue) / 1_000_000) : 0;
   const net = !pay ? 0 : !pay.row.payslip ? pay.lines.reduce((sum, line) => sum + (line.type === "earnings" ? line.amountMinor : -line.amountMinor), 0)
-    + boxes.reduce((sum, box) => (box.unit === "days" ? sum - unpaidMinor : sum + (box.type === "earnings" ? 1 : -1) * amountOf(valueOf(box).amount, minorUnit)), 0)
+    + boxes.reduce((sum, box) => (box.unit === "days" ? sum - unpaidMinor : sum + (box.type === "earnings" ? 1 : -1) * amountIn(box)), 0)
     - pay.advances.reduce((sum, advance) => sum + amountOf(advanceValue(advance.id, advance.deductionMinor), minorUnit), 0) : pay.row.netMinor;
 
-  const { close, dialog: discardDialog } = useGuardedClose(dirty && !saving, onClose);
+  const entryOf = (box: MonthPayBox, { amount, hours }: Typed) => {
+    const amountMinor = readAmount(amount, minorUnit, box.name);
+    return box.unit === "hours" && basic ? overtimeEntry(basic, readDays(hours, box.name), box.rateBasisPoints!, amountMinor) : { amountMinor };
+  };
   const place = order.indexOf(employeeId);
   const [before, after] = [order[place - 1], place >= 0 ? order[place + 1] : undefined];
 
@@ -93,7 +102,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
       if (days?.trim() && !daysOf(days) && Number(days) !== 0) throw new Error("Enter the days of unpaid leave as a number, like 2 or 1.5.");
       row = {
         employeeId,
-        items: Object.fromEntries(boxes.filter((box) => typed[box.id]).map((box) => [box.id, { amountMinor: readAmount(typed[box.id].amount, minorUnit, box.name), note: typed[box.id].note }])),
+        items: Object.fromEntries(boxes.filter((box) => typed[box.id]).map((box) => [box.id, { ...entryOf(box, typed[box.id]), note: typed[box.id].note }])),
         unpaidDaysMicros: days === null ? null : daysOf(days),
         advances: Object.fromEntries(pay.advances.filter((advance) => advances[advance.id] !== undefined).map((advance) => [advance.id, readAmount(advances[advance.id], minorUnit, `Advance ${advance.advanceNumber}`)])),
       };
@@ -102,7 +111,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
       return false;
     }
     setSaving(true);
-    const result = await saveEntriesAction(businessId, { period, rows: [row] });
+    const result = await saveAnswer(saveEntriesAction(businessId, { period, rows: [row] }));
     setSaving(false);
     if (result.error) {
       setError(result.error);
@@ -119,7 +128,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
     confirmLabel: "Delete draft",
     tone: "danger",
     onConfirm: async () => {
-      const result = await deleteDraftPayslipAction(businessId, pay!.row.payslip!.id);
+      const result = await saveAnswer(deleteDraftPayslipAction(businessId, pay!.row.payslip!.id));
       if (result.error) throw new Error(result.error);
       toast.success("Draft deleted");
       router.refresh();
@@ -128,25 +137,38 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
   });
 
   const editable = Boolean(pay && !pay.row.payslip && canType);
-  const type = (id: string, change: Partial<Typed>, now: Typed) => setTyped((current) => ({ ...current, [id]: { ...now, ...change } }));
+  /** What was wrong is said again on Save, if it still is. */
+  const typing = () => { if (error) setError(""); };
+  const type = (id: string, change: Partial<Typed>, now: Typed) => { typing(); setTyped((current) => ({ ...current, [id]: { ...now, ...change } })); };
   const boxRow = (box: MonthPayBox) => {
     const value = valueOf(box);
     const inputId = `month-${box.id}`;
     const isDays = box.unit === "days";
+    const hours = box.unit === "hours" && basic ? daysOf(value.hours) : 0;
     const showNote = !isDays && (notes.has(box.id) || Boolean(value.note));
     return (
       <div key={box.id} className="py-1.5">
         <div className="flex items-center justify-between gap-3">
-          <label htmlFor={inputId} className="min-w-0 text-sm">
-            {box.name}{isDays && " (days)"}
-            {isDays && unpaidMinor > 0 && <span className="money block text-xs text-muted-foreground">-{money(unpaidMinor)}</span>}
-          </label>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <label htmlFor={inputId} className="min-w-0 text-sm">
+              {box.name}{isDays && " (days)"}
+              {hours > 0 && <span className="tabular block text-xs text-muted-foreground">{overtimeSum(basic, hours, box.rateBasisPoints!, amountIn(box), (minor) => formatAmount(minor, currency, minorUnit))}</span>}
+              {box.unit === "hours" && !basic && <span className="block text-xs text-muted-foreground">{NO_BASIC}</span>}
+              {isDays && unpaidMinor > 0 && <span className="money block text-xs text-muted-foreground">-{money(unpaidMinor)}</span>}
+            </label>
+            {box.unit === "hours" && <InfoTip label={`About ${box.name}`}>{overtimeHelp(box.id, box.rateBasisPoints!)}</InfoTip>}
+          </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {!isDays && editable && !showNote && value.amount.trim() && (
               <Button type="button" variant="ghost" size="icon" className="size-7 text-muted-foreground" aria-label={`Note for ${box.name}`} title="Add a note" onClick={() => setNotes((current) => new Set(current).add(box.id))}><NotebookPen className="size-3.5" /></Button>
             )}
+            {box.unit === "hours" && basic > 0 && (
+              <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                <Input aria-label={`Hours, ${box.name}`} inputMode="decimal" className="tabular h-8 w-14 text-right" disabled={!editable} value={value.hours} onChange={(event) => type(box.id, { hours: event.target.value, amount: amountText(worthOf(box, event.target.value), minorUnit) }, value)} /> h
+              </label>
+            )}
             <Input id={inputId} inputMode="decimal" className="money h-8 w-28 text-right" disabled={!editable} value={isDays ? daysValue : value.amount}
-              onChange={(event) => (isDays ? setDays(event.target.value) : type(box.id, { amount: event.target.value }, value))} />
+              onChange={(event) => (isDays ? (typing(), setDays(event.target.value)) : type(box.id, { amount: event.target.value }, value))} />
           </div>
         </div>
         {showNote && <Input aria-label={`Note for ${box.name}`} className="mt-1.5 h-8" maxLength={120} disabled={!editable} value={value.note} onChange={(event) => type(box.id, { note: event.target.value }, value)} />}
@@ -172,7 +194,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
               Advance {advance.advanceNumber}
               <span className="block text-xs text-muted-foreground">{formatDate(advance.date)} · {money(advance.balanceMinor)} left</span>
             </label>
-            <Input id={`month-${advance.id}`} inputMode="decimal" className="money h-8 w-28 shrink-0 text-right" disabled={!editable} value={advanceValue(advance.id, advance.deductionMinor)} onChange={(event) => setAdvances((current) => ({ ...current, [advance.id]: event.target.value }))} />
+            <Input id={`month-${advance.id}`} inputMode="decimal" className="money h-8 w-28 shrink-0 text-right" disabled={!editable} value={advanceValue(advance.id, advance.deductionMinor)} onChange={(event) => { typing(); setAdvances((current) => ({ ...current, [advance.id]: event.target.value })); }} />
           </div>
         ))}
       </section>
@@ -181,7 +203,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
 
   return (
     <>
-    <SheetRoot open onOpenChange={(open) => !open && close()}>
+    <SheetRoot unsaved={dirty && !saving} open onOpenChange={(open) => !open && onClose()}>
       <SheetContent aria-describedby={undefined} onOpenAutoFocus={(event) => event.preventDefault()} onCloseAutoFocus={(event) => event.preventDefault()}>
         <form ref={body} className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={async (event) => { event.preventDefault(); if (editable && dirty && await save()) onClose(); }}>
         <SheetHeader>
@@ -191,7 +213,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
         <SheetBody>
           {!pay && !error && <div className="grid place-items-center py-16"><LoaderCircle className="size-5 animate-spin text-muted-foreground" aria-label="Loading" /></div>}
           <FormError message={error} />
-          {pay?.row.note && <Callout tone="warning">{pay.row.note}</Callout>}
+          {pay?.row.tooMuch ? <PaidTooMuchNotice businessId={businessId} currency={currency} entries={[pay.row.tooMuch]} onVoided={onClose} /> : pay?.row.note && <Callout tone="warning">{pay.row.note}</Callout>}
           {pay && side("earnings")}
           {pay && side("deduction")}
           {editable && pay!.more.length > added.length && (
@@ -222,7 +244,7 @@ export function MonthPaySheet({ businessId, employeeId, period, currency, minorU
         </form>
       </SheetContent>
     </SheetRoot>
-    {discardDialog}
+    
     {confirmDialog}
     </>
   );

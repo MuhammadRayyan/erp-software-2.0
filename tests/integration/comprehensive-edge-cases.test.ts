@@ -296,13 +296,13 @@ test("Top-Down Rigorous Edge Cases & Stress Invariants Suite", async (suite) => 
     // Date on lock date must throw
     assert.throws(
       () => assertDateNotLocked(sqlite, "2026-06-30", "Posting"),
-      /period on or before 30 Jun 2026 is closed/
+      /Books are closed up to 30 Jun 2026/
     );
 
     // Date before lock date must throw
     assert.throws(
       () => assertDateNotLocked(sqlite, "2026-06-29", "Posting"),
-      /period on or before 30 Jun 2026 is closed/
+      /Books are closed up to 30 Jun 2026/
     );
 
     // Date after lock date must succeed without throwing
@@ -320,7 +320,7 @@ test("Top-Down Rigorous Edge Cases & Stress Invariants Suite", async (suite) => 
   // =========================================================================
   await suite.test("7. Account Relational Invariants & Atomic Delete Guard", () => {
     // 1. System account deletion rejection
-    const systemAcct = sqlite.prepare("SELECT id FROM accounts WHERE is_system = 1 LIMIT 1").get() as { id: string };
+    const systemAcct = sqlite.prepare("SELECT id FROM accounts WHERE is_system = 1 AND subtype <> 'bank' LIMIT 1").get() as { id: string };
     assert.throws(
       () => deleteAccount(businessId, adminId, systemAcct.id),
       /is built into the app, so it cannot be deleted/
@@ -341,7 +341,7 @@ test("Top-Down Rigorous Edge Cases & Stress Invariants Suite", async (suite) => 
 
     assert.throws(
       () => deleteAccount(businessId, adminId, customAcctId),
-      /Cannot delete this account because a tax code uses it/
+      /can't be deleted: a tax code uses it/
     );
 
     // Clean up
@@ -548,7 +548,7 @@ test("Top-Down Rigorous Edge Cases & Stress Invariants Suite", async (suite) => 
     const rev1 = getSalesQuote(businessId, adminId, rev1Id);
     assert.ok(rev1);
     assert.equal(rev1.quote.revisionNumber, 1);
-    assert.equal(Boolean(rev1.quote.isLatestRevision), true);
+    assert.equal(Boolean(rev1.quote.isLatestRevision), false, "a draft beside the quote in force");
     assert.equal(rev1.quote.documentStatus, "draft");
 
     // Creating another draft when one is active must throw
@@ -567,10 +567,10 @@ test("Top-Down Rigorous Edge Cases & Stress Invariants Suite", async (suite) => 
           adminId,
           quoteId
         ),
-      /A draft revision already exists/
+      /-R1 is already a draft of this document/
     );
 
-    // Delete draft Rev 1: should safely restore Rev 0 as the latest revision!
+    // Delete draft Rev 1: leaves Rev 0 in force
     deleteDraftRevision(
       sqlite,
       {
@@ -586,6 +586,6 @@ test("Top-Down Rigorous Edge Cases & Stress Invariants Suite", async (suite) => 
 
     const rev0Restored = getSalesQuote(businessId, adminId, quoteId);
     assert.ok(rev0Restored);
-    assert.equal(Boolean(rev0Restored.quote.isLatestRevision), true, "Rev 0 must be restored as latest revision");
+    assert.equal(Boolean(rev0Restored.quote.isLatestRevision), true, "Rev 0 is the revision in force");
   });
 });

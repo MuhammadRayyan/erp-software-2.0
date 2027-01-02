@@ -9,9 +9,7 @@ export function validateProjectReferences(
   input: {
     headerProjectId?: string | null;
     lineProjectIds?: (string | null | undefined)[];
-    customerId?: string | null;
-    customerFacing?: boolean;
-    /** Projects the posted document has already: they may be cancelled since. */
+    /** Projects the document, or the one it is made from, has already: they may be cancelled since (`keptRecords`). */
     keptProjectIds?: readonly (string | null | undefined)[];
   },
 ) {
@@ -23,29 +21,16 @@ export function validateProjectReferences(
 
   const placeholders = ids.map(() => "?").join(", ");
   const rows = sqlite
-    .prepare(`SELECT id, customer_id, status, is_active FROM projects WHERE id IN (${placeholders})`)
+    .prepare(`SELECT id, code, name, status, is_active FROM projects WHERE id IN (${placeholders})`)
     .all(...ids) as {
       id: string;
-      customer_id: string | null;
+      code: string;
+      name: string;
       status: string;
       is_active: number;
     }[];
   if (rows.length !== ids.length) throw new Error("Selected project could not be found.");
   for (const project of rows) {
-    if ((!project.is_active || project.status === "cancelled") && !input.keptProjectIds?.includes(project.id)) throw new Error("Project is cancelled.");
-    if (input.customerFacing && input.customerId) {
-      const hasCustomerConstraint = Boolean(project.customer_id) || Boolean(
-        sqlite.prepare("SELECT 1 FROM project_customers WHERE project_id = ? LIMIT 1").get(project.id)
-      );
-      if (hasCustomerConstraint) {
-        if (project.customer_id === input.customerId) continue;
-        const isAssociated = sqlite.prepare(
-          "SELECT 1 FROM project_customers WHERE project_id = ? AND customer_id = ? LIMIT 1"
-        ).get(project.id, input.customerId);
-        if (!isAssociated) {
-          throw new Error("Selected project belongs to a different customer.");
-        }
-      }
-    }
+    if ((!project.is_active || project.status === "cancelled") && !input.keptProjectIds?.includes(project.id)) throw new Error(`Project ${project.code} ${project.name} is cancelled. Choose another project, or set it to active first.`);
   }
 }

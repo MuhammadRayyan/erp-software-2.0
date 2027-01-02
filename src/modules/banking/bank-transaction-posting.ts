@@ -1,8 +1,12 @@
+import { keepVersion } from "@/modules/history/history-service";
 import type Database from "better-sqlite3";
 import { postTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import { storedRateSnapshot, type RateSnapshot } from "@/modules/currency/validation";
 import { getBaseCurrency } from "@/modules/currency/currency";
+import { takeBackPosting } from "@/modules/accounting/services/posting-amendment-service";
+import { afterOldEntryVoided } from "@/modules/payroll/services/payroll-control-accounts";
+import { keepSupplyEmirate, replaceTaxEntries } from "@/modules/tax/tax-entry-service";
 
 type PostingLine = {
   accountId: string;
@@ -41,7 +45,7 @@ function bankTransactionRate(sqlite: Database.Database, transactionId: string): 
  * rate, the bank line carries the base total plus the bank-currency amount,
  * and the transaction's base_total_minor is kept in step with the journal.
  */
-export function postBankTransaction(
+function postBankTransaction(
   sqlite: Database.Database,
   transaction: {
     id: string;
@@ -53,7 +57,6 @@ export function postBankTransaction(
     description: string;
   },
   lines: PostingLine[],
-  replace = false,
 ) {
   const taxRows = sqlite.prepare(`
     SELECT id, sales_tax_account_id, purchase_tax_account_id, is_recoverable
@@ -143,6 +146,81 @@ export function postBankTransaction(
     date: transaction.date,
     description: `Bank Transaction ${transaction.transactionNumber}`,
     lines: journalLines,
-    replace,
+    // The save checked them; a posted one may keep an account made inactive since.
+    keptAccountIds: [transaction.bankLedgerAccountId, ...lines.map((line) => line.accountId)],
   });
+}
+
+type StoredTransaction = {
+  id: string; transaction_number: string; date: string; tax_date: string; type: "money_in" | "money_out"; total_minor: number;
+  description: string; contact_name: string | null; supply_emirate: string | null; ledger_account_id: string;
+};
+
+/**
+ * What the VAT return and the FTA audit file list are sales and purchases:
+ * lines on an income or cost account, and whatever has a real VAT code. The
+ * owner's money, a loan, a deposit or paying the VAT itself are neither.
+ */
+function vatLines(sqlite: Database.Database, transactionId: string) {
+  return (sqlite.prepare(`
+    SELECT l.id, l.tax_code_id AS taxCodeId, l.project_id AS projectId, l.net_amount_minor AS netAmountMinor, l.tax_amount_minor AS taxAmountMinor
+    FROM bank_transaction_lines l INNER JOIN accounts a ON a.id = l.account_id INNER JOIN tax_codes tc ON tc.id = l.tax_code_id
+    WHERE l.bank_transaction_id = ? AND (a.type IN ('income', 'expense') OR tc.vat_category IS NOT 'out_of_scope') ORDER BY l.position
+  `).all(transactionId) as { id: string; taxCodeId: string; projectId: string | null; netAmountMinor: number; taxAmountMinor: number }[])
+    .map((line) => ({ ...line, kept: true }));
+}
+
+/** Writes the VAT rows of a posted transaction from what is stored of it. */
+function recordBankTransactionTax(sqlite: Database.Database, transactionId: string, row: StoredTransaction) {
+  const rate = bankTransactionRate(sqlite, transactionId);
+  replaceTaxEntries(sqlite, {
+    sourceType: "bank_transaction", sourceId: transactionId, sourceNumber: row.transaction_number, partyName: row.contact_name,
+    taxDate: row.tax_date, direction: row.type === "money_in" ? "sales" : "purchases", supplyEmirate: row.supply_emirate,
+    ...(rate ? { rate } : {}),
+  }, vatLines(sqlite, transactionId));
+}
+
+/**
+ * Posts a transaction as it is stored: its ledger entry and its VAT rows.
+ * `keepTaxEntries`: only the ledger, for a change that leaves the VAT of a
+ * finalized return alone.
+ */
+export function postStoredBankTransaction(sqlite: Database.Database, transactionId: string, { keepTaxEntries = false } = {}) {
+  const row = sqlite.prepare(`
+    SELECT bt.*, ba.ledger_account_id FROM bank_transactions bt INNER JOIN bank_accounts ba ON ba.id = bt.bank_account_id WHERE bt.id = ?
+  `).get(transactionId) as StoredTransaction;
+  const lines = sqlite.prepare(`
+    SELECT account_id AS accountId, tax_code_id AS taxCodeId, project_id AS projectId, description, net_amount_minor AS netAmountMinor, tax_amount_minor AS taxAmountMinor
+    FROM bank_transaction_lines WHERE bank_transaction_id = ? ORDER BY position
+  `).all(transactionId) as PostingLine[];
+  const posted = postBankTransaction(sqlite, {
+    id: transactionId, transactionNumber: row.transaction_number, bankLedgerAccountId: row.ledger_account_id,
+    date: row.date, type: row.type, totalMinor: row.total_minor, description: row.description,
+  }, lines);
+  if (!keepTaxEntries) recordBankTransactionTax(sqlite, transactionId, row);
+  return posted;
+}
+
+/**
+ * Changes a posted transaction, in an edit or by Find & recode: `change` writes
+ * the new header and lines, and its entry and VAT rows are overwritten.
+ */
+export function repostBankTransaction(
+  sqlite: Database.Database,
+  transaction: { id: string; number: string; type: "money_in" | "money_out" },
+  change: () => void,
+  options: { keepTaxEntries?: boolean } = {},
+) {
+  keepVersion(sqlite, { type: "bank_transaction", id: transaction.id, action: "edited" });
+  // One posted before the emirate was written on it: the new VAT rows keep it, unless `change` writes another.
+  keepSupplyEmirate(sqlite, "bank_transaction", transaction.id);
+  const taken = takeBackPosting(sqlite, {
+    sourceType: "bank_transaction", documentId: transaction.id, documentLabel: transaction.type === "money_in" ? "receipt" : "payment",
+    documentNumber: transaction.number,
+  });
+  change();
+  postStoredBankTransaction(sqlite, transaction.id, options);
+  // Taken off an account payroll keeps: after the new entry, so what stays on it counts.
+  afterOldEntryVoided(sqlite, taken.lines);
+  return taken;
 }

@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { Plus, ShoppingCart } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -44,9 +44,8 @@ export default async function PurchaseOrdersPage({
         <PurchaseOrderTable businessId={businessId} list={list} serverSnapshot={columnSnapshots["purchase-orders"]} />
       ) : (
         <EmptyState
-          icon={<ShoppingCart className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/purchases/orders"
           title="No purchase orders yet"
-          description="Create your first purchase order."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/orders/new`}>

@@ -23,7 +23,7 @@ const { createInvoice } = await import("../../src/modules/sales-invoices/invoice
 const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const { createReceipt, voidReceipt } = await import("../../src/modules/receipts/receipt-service");
 const { createSupplierPayment } = await import("../../src/modules/supplier-payments/supplier-payment-service");
-const { createCustomerRefund, getPartyCreditOverview } = await import("../../src/modules/settlement/party-credit-service");
+const { createCustomerRefund, getCreditActivity } = await import("../../src/modules/settlement/party-credit-service");
 const refunds = await import("../../src/modules/settlement/refund-service");
 const { getSettlementEmailDefaults } = await import("../../src/modules/settlement/settlement-email");
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
@@ -94,7 +94,7 @@ test("a receipt prints what it settled, the refund and the credit left, as amoun
   const lines = amounts("sales-receipt", settled);
   assert.equal(lines[0], `Invoice ${number} AED 600.00`);
   assert.match(lines[1], /^Refunded .* AED 150\.00$/);
-  assert.equal(lines[2], "Customer credit AED 250.00");
+  assert.equal(lines[2], "Unused AED 250.00");
   assert.deepEqual(headers(html), ["#", "Description", "Amount"], "no quantity, unit price or VAT");
   const printed = text(html);
   for (const expected of ["RECEIPT", "RECEIVED FROM", "Fit-out works", "Account :", "Reference : TT-1", "Total received AED 1,000.00", "Part payment", "ar@sons.example"]) assert.ok(printed.includes(expected), expected);
@@ -114,10 +114,10 @@ test("a receipt with nothing settled, in a foreign currency, and voided", async 
   const printed = text(page("sales-receipt", dollars));
   assert.match(printed, /Total received USD 100\.00/);
   assert.match(printed, /Rate: 1 USD = 3\.672500 AED/);
-  assert.match(printed, /AED 367\.25/);
+  assert.ok(!printed.includes("367.25") && !/gain|FX/i.test(printed), "what it is worth in our books is ours to know");
 
   voidReceipt(businessId, userId, described);
-  assert.match(page("sales-receipt", described), /data-watermark[^>]*>.*VOID/s);
+  assert.match(page("sales-receipt", described), /data-watermark[^>]*>.*CANCELLED/s);
   await print("sales-receipt", dollars, "receipt-usd");
 });
 
@@ -144,7 +144,7 @@ test("a refund to a customer prints as a payment, one line per credit it pays ba
   const advance = receipt({ amount: "80.00" });
   const cancelled = sale("200.00");
   receipt({ amount: "200.00", allocations: [{ invoiceId: cancelled, amount: "200.00" }] });
-  const noteId = id(saveCreditNote(businessId, userId, { customerId, sourceInvoiceId: cancelled, date: DATE, reason: "Cancelled", lines: [{ description: "Work", quantity: "1", unitPrice: "200.00", salesAccountId: "acct-sales-4000", taxCodeId: "tax-out-of-scope" }] } as never, "post"));
+  const noteId = id(saveCreditNote(businessId, userId, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: cancelled, date: DATE, reason: "Cancelled", lines: [{ description: "Work", quantity: "1", unitPrice: "200.00", salesAccountId: "acct-sales-4000", taxCodeId: "tax-out-of-scope" }] } as never, "post"));
   const refundId = refunds.createRefund(businessId, userId, "customer", {
     date: DATE, bankAccountId: BANK, reference: "TT-R1", description: "Order cancelled",
     lines: [{ sourceKind: "payment", sourceId: advance, amount: "80.00" }, { sourceKind: "note", sourceId: noteId, amount: "20.50" }],
@@ -175,15 +175,15 @@ test("a refund to a customer prints as a payment, one line per credit it pays ba
   templates.deleteDocumentTemplate(businessId, userId, payments);
   assert.equal(view("customer-refund", refundId).templatePicker.selectedId, templates.BUILTIN_TEMPLATE_ID);
 
-  // The credit names the refund that took from it.
-  assert.deepEqual(getPartyCreditOverview(businessId, userId, "customer", customerId).sources.find((source) => source.sourceId === noteId)?.refunds, [{ id: refundId, refundNumber: view("customer-refund", refundId).number }]);
+  // The credit note names the refund that took from it.
+  assert.deepEqual(getCreditActivity(businessId, userId, "customer", "note", noteId).refunds.map(({ id, refundNumber }) => ({ id, refundNumber })), [{ id: refundId, refundNumber: view("customer-refund", refundId).number }]);
 
   const email = getSettlementEmailDefaults(businessId, userId, "Biz", "customer-refund", { number: "CRF-1", date: DATE, status: "posted", amountMinor: 10_050, currencyCode: "AED", partyId: customerId, partyName: "Sons", partyEmail: "ar@sons.example" })!;
   assert.deepEqual([email.to, email.subject], ["ar@sons.example", "Payment CRF-1 from Biz"]);
   assert.match(email.messageHtml.replace(/&nbsp;|\u00a0/g, " "), /We have paid you AED 100\.50/);
 
   refunds.voidRefund(businessId, userId, "customer", refundId);
-  assert.match(page("customer-refund", refundId), /data-watermark[^>]*>.*VOID/s);
+  assert.match(page("customer-refund", refundId), /data-watermark[^>]*>.*CANCELLED/s);
   assert.equal(amounts("customer-refund", refundId).length, 2, "a void refund still says what it paid back");
   // One side's refund is not found on the other.
   assert.throws(() => view("supplier-refund", refundId), /Refund not found/);
@@ -194,7 +194,7 @@ test("a refund from a supplier prints as a receipt, in its own currency", async 
   const refundId = refunds.createRefund(businessId, userId, "supplier", { date: DATE, bankAccountId: BANK, ...usd, lines: [{ sourceKind: "payment", sourceId: advance, amount: "40.00" }] } as never).id;
   assert.deepEqual(amounts("supplier-refund", refundId), [`Overpayment on ${view("supplier-payment", advance).number} USD 40.00`]);
   const printed = text(page("supplier-refund", refundId));
-  for (const expected of ["RECEIPT", "RECEIVED FROM", "Gulf Supplies LLC", "Account :", "Total received USD 40.00", "Rate: 1 USD = 3.672500 AED", "AED 146.90", "+971 4 111 2222"]) assert.ok(printed.includes(expected), expected);
+  for (const expected of ["RECEIPT", "RECEIVED FROM", "Gulf Supplies LLC", "Account :", "Total received USD 40.00", "Rate: 1 USD = 3.672500 AED", "+971 4 111 2222"]) assert.ok(printed.includes(expected), expected);
   assert.equal(recordedTemplate("sales-receipt", refundId), templates.BUILTIN_TEMPLATE_ID);
   assert.equal(getSettlementEmailDefaults(businessId, userId, "Biz", "supplier-refund", { number: "SRF-1", date: DATE, status: "posted", amountMinor: 4_000, currencyCode: "USD", partyId: supplierId, partyName: "Gulf", partyEmail: null })!.subject, "Receipt SRF-1 from Biz");
   await print("supplier-refund", refundId, "supplier-refund");
@@ -226,7 +226,7 @@ test("money in prints as a receipt and money out as a payment, with the name whe
   assert.throws(() => view("money-out", received), /Bank transaction not found/, "money in is no payment");
   await print("money-in", received, "money-in");
   voidBankTransaction(businessId, userId, paid);
-  assert.match(page("money-out", paid), /data-watermark[^>]*>.*VOID/s);
+  assert.match(page("money-out", paid), /data-watermark[^>]*>.*CANCELLED/s);
 
   // Nothing is chosen for one of them: the look is the Payment and Receipt default.
   assert.throws(() => templates.changeDocumentTemplate(businessId, userId, "money-out", paid, templates.BUILTIN_TEMPLATE_ID), /default template/);

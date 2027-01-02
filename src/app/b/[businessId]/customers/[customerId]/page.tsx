@@ -1,17 +1,20 @@
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
+import { getPaymentTermRules } from "@/modules/payment-terms/payment-terms-service";
+import { termLabel } from "@/modules/payment-terms/terms";
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { Pencil } from "lucide-react";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { TabNav } from "@/components/ui/tab-indicator";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { formatDate, formatMoney, getBusinessTodayIso, getBusinessDateIso } from "@/core/format";
+import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getPartyCreditOverview } from "@/modules/settlement/party-credit-service";
-import { PartyCreditOverview } from "@/modules/settlement/party-credit-overview";
+import { PartyCredits } from "@/modules/settlement/unused-money";
 import { PartyRefunds } from "@/modules/settlement/party-refunds";
 import { listRefundsForParty } from "@/modules/settlement/refund-service";
 import { formatCustomFieldValue } from "@/modules/custom-fields/custom-field-display";
@@ -26,22 +29,23 @@ import { listCreditNotes } from "@/modules/sales-credit-notes/credit-note-servic
 import { listInvoicesForCustomer } from "@/modules/sales-invoices/invoice-service";
 import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoices/invoice-status";
 import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
+import { quoteStatus } from "@/modules/documents/quote-status";
 import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
-import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
+import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, owedFigure, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
 import { partyAddressLines } from "@/modules/shared/party-identity";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { BUYER_DELIVERY_OPTIONS } from "@/modules/einvoicing/domain/codelists/buyer-delivery";
 
-const TABS = ["overview", "transactions", "statement", "credit", "projects"] as const;
+const TABS = ["overview", "transactions", "statement", "credits", "projects"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABELS: Record<Tab, string> = { overview: "Overview", transactions: "Transactions", statement: "Statement", credit: "Credit", projects: "Projects" };
+const TAB_LABELS: Record<Tab, string> = { overview: "Overview", transactions: "Transactions", statement: "Statement", credits: "Credits", projects: "Projects" };
 
 const DOCUMENT_VIEWS = ["invoices", "receipts", "credit-notes", "refunds", "orders", "quotes"] as const;
 type DocumentView = (typeof DOCUMENT_VIEWS)[number];
 
 export default async function CustomerPage({ params, searchParams }: {
   params: Promise<{ businessId: string; customerId: string }>;
-  searchParams: Promise<{ notice?: string; tab?: string; view?: string; from?: string; to?: string; currency?: string }>;
+  searchParams: Promise<{ tab?: string; view?: string; from?: string; to?: string; currency?: string }>;
 }) {
   const { businessId, customerId } = await params;
   const query = await searchParams;
@@ -54,28 +58,26 @@ export default async function CustomerPage({ params, searchParams }: {
   const credit = getPartyCreditOverview(businessId, user.id, "customer", customerId);
   const canViewProjects = access.modules.includes("projects");
 
-  const visibleTabs = TABS.filter((tab) => (tab === "credit" ? credit.sources.length > 0 : tab === "projects" ? canViewProjects : true));
+  const visibleTabs = TABS.filter((tab) => (tab === "credits" ? credit.credits.length > 0 : tab !== "projects" || canViewProjects));
   const tab: Tab = (visibleTabs as readonly string[]).includes(query.tab ?? "") ? (query.tab as Tab) : "overview";
   const tabHref = (key: Tab) => (key === "overview" ? pageHref : `${pageHref}?tab=${key}`);
 
   return <div className="page-container">
-    <NoticeToast message={query.notice} />
     <Breadcrumbs businessId={businessId} items={[{ label: "Customers", href: `/b/${businessId}/customers` }, { label: customer.name }]} />
     <PageHeader
       title={customer.name}
       badges={!customer.isActive && <Badge tone="neutral">Inactive</Badge>}
       description={`Added ${formatDate(getBusinessDateIso(customer.createdAt))}`}
     >
-      <Button press permission="edit" asChild variant="secondary"><Link href={`${pageHref}/edit`}><Pencil className="size-4" /> Edit</Link></Button>
+      <Button press permission="edit" asChild variant="secondary"><DetourLink back="pass" href={`${pageHref}/edit`}><Pencil className="size-4" /> Edit</DetourLink></Button>
     </PageHeader>
     <PartyFigures
       label="Customer accounting summary"
       figures={[
-        { label: "Outstanding", value: formatMoney(summary.outstandingMinor, currency), href: summary.outstandingMinor ? tabHref("statement") : undefined },
+        owedFigure(DOCUMENT_WORDS.owesYou, { balanceMinor: summary.outstandingMinor, unusedMinor: credit.totalBaseMinor, currency, owedHref: tabHref("statement") }),
         { label: "Total invoiced", value: formatMoney(summary.totalInvoicedMinor, currency), href: tabHref("transactions") },
         { label: "Total received", value: formatMoney(summary.totalReceivedMinor - summary.totalRefundedMinor, currency), href: `${pageHref}?tab=transactions&view=receipts` },
         { label: "Credit notes", value: formatMoney(summary.totalCreditedMinor, currency), href: `${pageHref}?tab=transactions&view=credit-notes` },
-        { label: "Unused credit", value: formatMoney(credit.totalBaseMinor, currency), href: credit.sources.length ? tabHref("credit") : undefined },
       ]}
     />
     <TabNav className="mb-5" ariaLabel="Customer sections" active={tab} items={visibleTabs.map((key) => ({ key, label: TAB_LABELS[key], href: tabHref(key) }))} />
@@ -85,9 +87,7 @@ export default async function CustomerPage({ params, searchParams }: {
     {tab === "statement" && (
       <PartyStatementPanel business={access.business} userId={user.id} side="customer" partyId={customerId} filters={query} />
     )}
-    {tab === "credit" && (
-      <PartyCreditOverview businessId={businessId} side="customer" baseCurrencyCode={currency} today={getBusinessTodayIso()} totalBaseMinor={credit.totalBaseMinor} sources={credit.sources.map((source) => ({ kind: source.kind, sourceId: source.sourceId, number: source.number, date: source.date, currencyCode: source.currencyCode, minorUnit: source.minorUnit, totalMinor: source.totalMinor, allocatedMinor: source.allocatedMinor, refundedMinor: source.refundedMinor, refunds: source.refunds, unallocatedMinor: source.unallocatedMinor, openDocuments: source.openDocuments, bankAccounts: source.bankAccounts }))} />
-    )}
+    {tab === "credits" && <PartyCredits businessId={businessId} side="customer" partyId={customerId} baseCurrency={currency} totalBaseMinor={credit.totalBaseMinor} credits={credit.credits} />}
     {tab === "projects" && <CustomerProjects businessId={businessId} userId={user.id} customerId={customerId} currency={currency} />}
   </div>;
 }
@@ -109,7 +109,7 @@ function CustomerOverview({ businessId, userId, customer, currency }: { business
         ...(customer.einvoiceDelivery !== "network" ? [{ label: "E-invoice delivery", value: BUYER_DELIVERY_OPTIONS.find((option) => option.value === customer.einvoiceDelivery)?.label }] : []),
         ...(customer.einvoiceSameTaxGroup ? [{ label: "E-invoice", value: "Same tax group (no e-invoice)" }] : []),
         ...(customer.electronicAddress ? [{ label: "Peppol ID", value: <span className="tabular">{customer.electronicAddressScheme ? `${customer.electronicAddressScheme}:` : ""}{customer.electronicAddress}</span> }] : []),
-        { label: "Payment terms", value: customer.paymentTermsDays ? `${customer.paymentTermsDays} days` : "Immediate" },
+        { label: "Payment terms", value: termLabel(customer, getPaymentTermRules(businessId, userId, "sales")) },
         { label: "Credit limit", value: customer.creditLimitMinor ? <span className="money">{formatMoney(customer.creditLimitMinor, currency)}</span> : "No limit" },
         { label: "Address", value: partyAddressLines(customer).join("\n") },
         { label: "Delivery address", value: customer.deliveryAddress || (partyAddressLines(customer).length ? "Same as address" : "") },
@@ -199,7 +199,7 @@ function CustomerTransactions({ businessId, userId, customerId, customerName, pa
         { header: "Date", cell: (row) => formatDate(row.date) },
         { header: "Valid until", cell: (row) => (row.expected_date ? formatDate(row.expected_date) : "—") },
         { header: "Total", align: "right", cell: (row) => formatMoney(row.total_minor, row.currency_code, row.currency_minor_unit) },
-        { header: "Status", cell: (row) => <StatusBadge status={row.documentStatus} /> },
+        { header: "Status", cell: (row) => <StatusBadge status={quoteStatus(row.documentStatus, row.expected_date)} /> },
       ]}
     />}
   </>;

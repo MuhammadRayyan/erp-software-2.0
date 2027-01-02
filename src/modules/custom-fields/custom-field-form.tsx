@@ -1,5 +1,6 @@
 "use client";
 
+import { recordNotice } from "@/lib/saved-notice";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
@@ -23,41 +24,10 @@ import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 import type { CustomFieldDefinitionRow } from "./custom-field-service";
 import { createCustomFieldAction, deleteCustomFieldAction, moveCustomFieldAction, updateCustomFieldAction } from "./actions";
-import type { CustomFieldEntityType, CustomFieldFieldType } from "./custom-field-input";
+import { customFieldEntityLabels, type CustomFieldEntityType, type CustomFieldFieldType } from "./custom-field-input";
 import { fieldErrorProps } from "@/lib/form-errors";
 import { InfoTip } from "@/components/ui/info-tip";
-
-const entityTypeLabels: Record<CustomFieldEntityType, string> = {
-  customer: "Customers",
-  supplier: "Suppliers",
-  sales_invoice: "Sales invoices",
-  sales_quote: "Sales quotes",
-  sales_order: "Sales orders",
-  sales_credit_note: "Credit notes",
-  purchase_quote: "Purchase quotes",
-  purchase_order: "Purchase orders",
-  purchase_invoice: "Purchase invoices",
-  debit_note: "Debit notes",
-  sales_invoice_line: "Sales invoice lines",
-  sales_quote_line: "Sales quote lines",
-  sales_order_line: "Sales order lines",
-  sales_credit_note_line: "Credit note lines",
-  purchase_quote_line: "Purchase quote lines",
-  purchase_order_line: "Purchase order lines",
-  purchase_invoice_line: "Purchase invoice lines",
-  debit_note_line: "Debit note lines",
-  sales_proforma: "Pro forma invoices",
-  purchase_proforma: "Supplier pro formas",
-  sales_proforma_line: "Pro forma invoice lines",
-  purchase_proforma_line: "Supplier pro forma lines",
-  delivery_note: "Delivery notes",
-  goods_receipt: "Goods receipts",
-  delivery_note_line: "Delivery note lines",
-  goods_receipt_line: "Goods receipt lines",
-  receipt: "Receipts",
-  supplier_payment: "Payments",
-  employee: "Employees",
-};
+import { saveAnswer } from "@/lib/action-result";
 
 const fieldTypeLabels: Record<CustomFieldFieldType, string> = {
   text: "Text",
@@ -123,8 +93,8 @@ const lineGroups: CustomFieldEntityType[] = [
 ];
 
 const ENTITY_TYPE_OPTIONS = [
-  ...headerGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Customers, suppliers, employees and documents" })),
-  ...lineGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Document lines" })),
+  ...headerGroups.map((et) => ({ value: et, label: customFieldEntityLabels[et], group: "Main fields" })),
+  ...lineGroups.map((et) => ({ value: et, label: customFieldEntityLabels[et], group: "Line fields" })),
 ];
 
 const FIELD_TYPE_OPTIONS = [
@@ -183,20 +153,20 @@ export function CustomFieldsManager({
       selectOptions: values.selectOptions.map((option) => option.trim()).filter((option) => option !== ""),
     };
     const result = editing
-      ? await updateCustomFieldAction(businessId, editing.id, payload)
-      : await createCustomFieldAction(businessId, payload);
+      ? await saveAnswer(updateCustomFieldAction(businessId, editing.id, payload))
+      : await saveAnswer(createCustomFieldAction(businessId, payload));
     setPending(false);
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setEditing(undefined);
-    toast.success(editing ? "Custom field updated" : "Custom field created");
+    toast.success(recordNotice("Custom field", !editing));
     router.refresh();
   }
 
   async function remove() {
     if (!deleting) return;
     setDeletePending(true);
-    const result = await deleteCustomFieldAction(businessId, deleting.id);
+    const result = await saveAnswer(deleteCustomFieldAction(businessId, deleting.id));
     setDeletePending(false);
     if (result.error) return toast.error(result.error);
     setDeleting(null);
@@ -204,7 +174,7 @@ export function CustomFieldsManager({
     router.refresh();
   }
 
-  const groups = scopeTab === "line" ? lineGroups : headerGroups;
+  const groups = (scopeTab === "line" ? lineGroups : headerGroups).filter((entityType) => definitions.some((definition) => definition.entityType === entityType));
   const headerCount = definitions.filter((d) => !d.entityType.endsWith("_line")).length;
   const lineCount = definitions.filter((d) => d.entityType.endsWith("_line")).length;
 
@@ -226,6 +196,7 @@ export function CustomFieldsManager({
         </Button>
       </div>
 
+      {groups.length === 0 && <div className="data-panel p-8 text-center text-sm text-muted-foreground">{scopeTab === "line" ? "No line fields yet." : "No custom fields yet."}</div>}
       <div className="space-y-8">
         {groups.map((entityType) => {
           const group = definitions.filter((definition) => definition.entityType === entityType);
@@ -233,22 +204,12 @@ export function CustomFieldsManager({
             <section key={entityType}>
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
-                  {entityTypeLabels[entityType]} <span className="font-normal">({group.length})</span>
+                  {customFieldEntityLabels[entityType]} <span className="font-normal">({group.length})</span>
                 </h2>
-                {group.length > 0 && (
-                  <Button permission="edit" variant="ghost" size="sm" onClick={() => open(undefined, entityType)}>
-                    <Plus className="size-3.5" /> Add
-                  </Button>
-                )}
+                <Button permission="edit" variant="ghost" size="sm" onClick={() => open(undefined, entityType)}>
+                  <Plus className="size-3.5" /> Add
+                </Button>
               </div>
-              {group.length === 0 ? (
-                <div className="flex items-center justify-between rounded-lg border border-dashed border-border bg-surface px-4 py-3 text-xs text-muted-foreground">
-                  <span>No custom fields configured for {entityTypeLabels[entityType].toLowerCase()}.</span>
-                  <Button permission="edit" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => open(undefined, entityType)}>
-                    <Plus className="size-3.5" /> Add field
-                  </Button>
-                </div>
-              ) : (
                 <CustomFieldTable
                   businessId={businessId}
                   definitions={group}
@@ -256,7 +217,6 @@ export function CustomFieldsManager({
                   onOpen={open}
                   onDelete={setDeleting}
                 />
-              )}
             </section>
           );
         })}
@@ -319,7 +279,7 @@ export function CustomFieldsManager({
           {serverError && <FormError message={serverError} />}
           <div className="mt-5 flex justify-end gap-2">
             <Button press variant="ghost" onClick={() => setEditing(undefined)}>Cancel</Button>
-            <Button permission={"save"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Create field"}</Button>
+            <Button permission={"save"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Save"}</Button>
           </div>
         </DialogContent>
       </DialogRoot>
@@ -327,7 +287,7 @@ export function CustomFieldsManager({
       <DialogRoot open={deleting !== null} onOpenChange={(isOpen) => !isOpen && setDeleting(null)}>
         <DialogContent>
           <DialogTitle>Delete {deleting?.name}?</DialogTitle>
-          <DialogDescription>This removes the field and every value stored on {deleting ? entityTypeLabels[deleting.entityType].toLowerCase() : "records"}. This cannot be undone.</DialogDescription>
+          <DialogDescription>This removes the field and every value stored on {deleting ? customFieldEntityLabels[deleting.entityType].toLowerCase() : "records"}. This cannot be undone.</DialogDescription>
           <div className="mt-5 flex justify-end gap-2">
             <Button press variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
             <Button permission={"delete"} variant="danger" onClick={remove} disabled={deletePending}><Trash2 className="size-4" /> Delete field</Button>

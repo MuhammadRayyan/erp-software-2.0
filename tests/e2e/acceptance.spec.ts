@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { reconcileBusinessDatabase } from "../../src/core/db/reconciliation";
 import { login } from "./helpers/session";
 import { selectComboboxOption } from "./helpers/combobox";
+import { convertTo } from "./helpers/convert";
 
 type Fixture = { businessId: string; foreignBusinessId: string; databasePath: string; payrollDatabasePath: string; customerId: string; supplierId: string; bankAccountId: string; taxCodeId: string; incomeAccountId: string; expenseAccountId: string; payslipId: string };
 function fixture(): Fixture { return JSON.parse(readFileSync(process.env.ERP_BROWSER_META!, "utf8")); }
@@ -38,7 +39,7 @@ test("assigned business/module routes and export boundaries reject another busin
   await expect(page.getByRole("heading", { name: "Overview", exact: true })).toHaveCount(0);
   expect((await page.request.get(`/api/businesses/${f.foreignBusinessId}/documents/sales-invoice/unknown/pdf`)).status()).toBe(403);
   await page.goto(`/b/${f.businessId}/sales/invoices`);
-  await expect(page.getByRole("heading", { name: /module access required|access denied/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /you can't open this page/i })).toBeVisible();
 });
 
 for (const purchase of [false, true]) {
@@ -50,21 +51,16 @@ for (const purchase of [false, true]) {
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/quotes/[a-f0-9-]{36}(?:\\?.*)?$`));
     const quoteId = new URL(page.url()).pathname.split("/").pop()!;
-    await page.getByRole("button", { name: "Issue quote", exact: true }).click();
-    await page.getByRole("button", { name: /convert to order/i }).click();
+    await page.getByRole("button", { name: purchase ? "Record quote" : "Issue quote", exact: true }).click();
+    await convertTo(page, "order");
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/orders/[a-f0-9-]{36}(?:\\?.*)?$`));
     const orderId = new URL(page.url()).pathname.split("/").pop()!;
     await page.getByRole("button", { name: /issue order|activate order/i }).click();
-    await page.getByRole("button", { name: /convert to invoice|create invoice|create bill/i }).click();
-    // An order asks how much to invoice; the whole order ("Full") is the default. A sales order makes a
-    // draft invoice; a purchase order continues to the bill form, filled in.
-    await page.getByRole("dialog").getByRole("button", { name: purchase ? "Continue" : "Create draft invoice" }).click();
-    if (purchase) {
-      // A bill opens prefilled from the order; the supplier's invoice number must be typed in.
-      await expect(page).toHaveURL(/\/purchases\/invoices\/new\?orderId=/);
-      await page.getByLabel(/^Supplier invoice no\./).fill(`SUP-ACC-${Date.now()}`);
-      await page.getByRole("button", { name: "Save draft", exact: true }).click();
-    }
+    // The form opens with everything that is left; the supplier's number is his own.
+    await convertTo(page, purchase ? "purchase invoice" : "invoice");
+    if (purchase) await page.getByLabel(/^Supplier invoice no\./).fill(`SUP-ACC-${Date.now()}`);
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/invoices/[a-f0-9-]{36}(?:\\?.*)?$`));
     const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
     await page.getByRole("button", { name: /post (purchase )?invoice/i }).click();
@@ -85,6 +81,9 @@ for (const purchase of [false, true]) {
     await selectComboboxOption(page, page.getByRole("combobox", { name: purchase ? "Paid from" : "Paid into", exact: true }), f.bankAccountId);
     await page.getByLabel(/^Amount (paid|received)/).fill("200.00");
     await page.getByRole("button", { name: purchase ? "Post payment" : "Post receipt", exact: true }).click();
+    // Opened from the invoice, it goes back there; the message leads on to the receipt or payment.
+    await expect(page).toHaveURL(new RegExp(`/${area}/invoices/${invoiceId}(?:\\?.*)?$`));
+    await page.getByRole("button", { name: "View", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/${purchase ? "payments" : "receipts"}/[a-f0-9-]{36}(?:\\?.*)?$`));
     const settlementId = new URL(page.url()).pathname.split("/").pop()!;
     const allocations = query<{ paid: number }>(`SELECT SUM(amount_minor) paid FROM ${purchase ? "supplier_payment_allocations" : "receipt_allocations"} WHERE ${purchase ? "purchase_invoice_id" : "sales_invoice_id"}=?`, invoiceId);
@@ -101,12 +100,12 @@ test("payroll draft → posted → void renders correctly and reconciles", async
   await expect(page.getByRole("button", { name: "Post payslip", exact: true })).toHaveCount(0);
   expect(queryIn<{ n: number }>(f.payrollDatabasePath, "SELECT COUNT(*) n FROM journal_entries WHERE source_id=? AND source_type='payslip'", f.payslipId).n).toBe(1);
   await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Void", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Cancel payslip", exact: true }).click();
   const confirmDialog = page.getByRole("alertdialog");
   await expect(confirmDialog).toBeVisible();
-  await confirmDialog.getByRole("button", { name: "Void", exact: true }).click();
+  await confirmDialog.getByRole("button", { name: "Cancel payslip", exact: true }).click();
   await expect(confirmDialog).toHaveCount(0);
-  await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
   await expect.poll(() => queryIn<{ document_status: string }>(f.payrollDatabasePath, "SELECT document_status FROM payslips WHERE id=?", f.payslipId).document_status).toBe("void");
   const db = new Database(f.payrollDatabasePath, { readonly: true });
   try { expect(Object.values(reconcileBusinessDatabase(db)).every(n => n === 0)).toBe(true); } finally { db.close(); }

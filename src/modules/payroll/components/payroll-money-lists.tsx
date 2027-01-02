@@ -17,18 +17,17 @@ const moneyColumn = (key: string, header: string, currency: string, { empty = "â
 });
 
 export function AdvanceList(props: ListProps<AdvanceListRow>) {
-  const { businessId, currency, employeeId } = props;
+  const { currency, employeeId } = props;
   const columns = useMemo(() => [
-    ...(employeeId ? [] : [{ accessorKey: "employeeName", header: "Employee", cell: ({ row }: any) => <Link href={`/b/${businessId}/payroll/employees/${row.original.employeeId}`} className="hover:text-primary hover:underline">{row.original.employeeName}</Link> }]),
     { accessorKey: "account", header: "Paid from", meta: { className: "text-muted-foreground", defaultHidden: true }, cell: ({ row }: any) => row.original.account ?? "Given earlier" },
     moneyColumn("amountMinor", "Amount", currency),
     moneyColumn("monthlyMinor", "Deducted each month", currency, { empty: "All at once", defaultHidden: true }),
     moneyColumn("recoveredMinor", "Repaid", currency, { defaultHidden: true }),
     moneyColumn("balanceMinor", "Left", currency),
-  ], [businessId, currency, employeeId]);
+  ], [currency]);
   return (
     <PayrollMoneyTable
-      {...props} kind="employee-advance" storageKey={employeeId ? "employee-advances" : "payroll-advances"} noun="advances" path="advances" statuses={["draft", "open", "settled", "void"]} columns={columns}
+      {...props} lead={employeeId ? undefined : BY_EMPLOYEE} kind="employee-advance" storageKey={employeeId ? "employee-advances" : "payroll-advances"} noun="advances" path="advances" statuses={["draft", "open", "settled", "void"]} columns={columns}
       csv={[
         { header: "Employee", accessorKey: "employeeName" },
         { header: "Paid from", accessorFn: (row) => row.account ?? "Given earlier" },
@@ -42,20 +41,22 @@ export function AdvanceList(props: ListProps<AdvanceListRow>) {
   );
 }
 
+const BY_EMPLOYEE = { accessorKey: "employeeName", header: "Employee", meta: { name: true }, text: (row: AdvanceListRow) => row.employeeName };
 const months = (row: SalaryPaymentListRow) => row.periods.split(",").sort().map(periodLabel).join(", ");
+
+const BY_MONTH = { accessorKey: "periods", header: "Month", enableSorting: false, text: (row: SalaryPaymentListRow) => months(row) || "Salaries" };
 
 export function SalaryPaymentList(props: ListProps<SalaryPaymentListRow>) {
   const { currency } = props;
   const columns = useMemo(() => [
-    { accessorKey: "employeeCount", header: "Employees", cell: ({ row }: any) => row.original.employeeName ?? countLabel(row.original.employeeCount, "employee") },
-    { accessorKey: "periods", header: "Month", enableSorting: false, cell: ({ row }: any) => months(row.original) },
+    { accessorKey: "employeeCount", header: "Employees", meta: { name: true }, cell: ({ row }: any) => row.original.employeeName ?? countLabel(row.original.employeeCount, "employee") },
     { accessorKey: "account", header: "Paid from", meta: { className: "text-muted-foreground" } },
     { accessorKey: "reference", header: "Reference", meta: { className: "text-muted-foreground" }, cell: ({ row }: any) => row.original.reference || "â€”" },
     moneyColumn("totalMinor", "Amount", currency),
   ], [currency]);
   return (
     <PayrollMoneyTable
-      {...props} kind="salary-payment" storageKey="payroll-payments" noun="salary payments" path="payments" statuses={["draft", "posted", "void"]} columns={columns}
+      {...props} lead={BY_MONTH} kind="salary-payment" storageKey="payroll-payments" noun="salary payments" path="payments" statuses={["draft", "posted", "void"]} columns={columns}
       csv={[
         { header: "Employees", accessorFn: (row) => row.employeeName ?? String(row.employeeCount) },
         { header: "Month", accessorFn: (row) => row.periods },

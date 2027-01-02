@@ -1,9 +1,15 @@
+import { startCurrency } from "@/modules/currency/rates";
+import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
+import { carryLineFields } from "@/modules/custom-fields/carry-custom-fields";
+import { withMade } from "@/lib/way-back";
+import { getBusinessDb } from "@/core/db/business";
+import { VatQuestion } from "@/modules/tax/vat-question";
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
 import { PageHeader } from "@/components/page-header";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessTodayIso } from "@/core/format";
-import { newRateInput } from "@/modules/documents/engine/document-input-helpers";
+import { rateInputFrom } from "@/modules/documents/engine/document-input-helpers";
 import { orderLinesFromQuote } from "@/modules/documents/engine/document-prefill";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { defaultTermsSections } from "@/modules/document-sections/terms-options";
@@ -19,38 +25,39 @@ export default async function NewSalesProformaPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ customerId?: string; projectId?: string; orderId?: string; quoteId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ made?: string; customerId?: string; projectId?: string; orderId?: string; quoteId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const query = withMade(await searchParams);
   const { user, access } = await requireModule(businessId, "sales");
   // Made from an order (its lines and customer PO no.) or a quote (its lines).
   const order = query.orderId ? getSalesOrder(businessId, user.id, query.orderId) : null;
   const quote = !order && query.quoteId ? getSalesQuote(businessId, user.id, query.quoteId) : null;
   const source = order ? order.order : quote ? quote.quote : null;
   const sourceLines = order?.lines ?? quote?.lines ?? [];
-  const options = salesProformaFormOptions(businessId, user.id, { orderId: order?.order.id, quoteId: quote?.quote.id ?? order?.order.salesQuoteId });
-  const { form, defaultTax, formDefaults, currencySettings } = options;
+  const options = salesProformaFormOptions(businessId, user.id, { orderId: order?.order.id, quoteId: quote?.quote.id ?? order?.order.salesQuoteId, projectIds: [source?.projectId ?? null, ...sourceLines.map((line) => line.projectId ?? null)] });
+  const { form, taxDefaults, formDefaults, currencySettings } = options;
   const today = getBusinessTodayIso();
-  const customerId = source?.customerId ?? (form.customers.some((customer) => customer.id === query.customerId) ? query.customerId! : "");
+  const customerId = source?.customerId ?? (form.customers.some((customer) => customer.isActive && customer.id === query.customerId) ? query.customerId! : "");
+  const defaultTax = defaultTaxCodeId(taxDefaults, today);
   const projectId = source?.projectId ?? (form.projects.some((project) => project.id === query.projectId) ? query.projectId! : "");
-  const currencyCode = source?.currencyCode ?? form.customers.find((customer) => customer.id === customerId)?.defaultCurrencyCode ?? access.business.currency;
+  const currencyCode = source?.currencyCode ?? startCurrency(currencySettings.currencies, form.customers.find((customer) => customer.id === customerId)?.defaultCurrencyCode, access.business.currency);
   const minorUnit = currencySettings.currencies.find((currency) => currency.code === currencyCode)?.minor_unit ?? 2;
 
   return (
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: "Pro forma invoices", href: `/b/${businessId}/sales/proformas` }, { label: "New pro forma invoice" }]} />
-      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New pro forma invoice" />
+      <VatQuestion businessId={businessId} userId={user.id} />
       <SalesProformaForm
-        key={query.fresh ?? "new"}
-        formExtras={getDocumentFormExtras(businessId, user.id, "sales-proforma", null)}
+        key={[query.fresh, query.orderId, query.quoteId].join("|")}
+        formExtras={getDocumentFormExtras(businessId, user.id, "sales-proforma", null, [order ? { documentType: "sales-order", documentId: order.order.id } : { documentType: "sales-quote", documentId: quote?.quote.id }])}
         businessId={businessId}
-        isPrefilled={Boolean(source || query.customerId || query.projectId)}
         {...form}
+        taxDefaults={taxDefaults}
         currency={access.business.currency}
         initial={{
-          ...newRateInput(currencyCode, access.business.currency),
+          ...rateInputFrom(getBusinessDb(businessId, user.id).sqlite, source, currencyCode, access.business.currency),
           customerId,
           projectId,
           salesOrderId: order?.order.id ?? "",
@@ -64,11 +71,11 @@ export default async function NewSalesProformaPage({
           requestValue: "",
           requestIncludesVat: false,
           showFullValue: true,
-          amountsIncludeTax: source ? Boolean(source.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
+          amountsIncludeTax: source ? Boolean(source.amountsIncludeTax) : pricesIncludeVatByDefault(businessId, user.id, formDefaults),
           ...documentDiscountInputOf(source ?? undefined),
           ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: defaultTermsSections(form.termsOptions) }),
           lines: sourceLines.length
-            ? orderLinesFromQuote(sourceLines, currencyCode, minorUnit, defaultTax)
+            ? carryLineFields(businessId, user.id, "sales_proforma_line", orderLinesFromQuote(sourceLines, currencyCode, minorUnit, defaultTax))
             : [{ itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none", discountValue: "0", taxCodeId: defaultTax, projectId: "" }],
         }}
       />

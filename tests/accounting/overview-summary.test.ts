@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setOtherCurrencies } from "../support/other-currencies";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-overview-summary-")),
@@ -13,6 +14,7 @@ Object.assign(process.env, {
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { createBusiness } = await import("../../src/core/businesses/business-service");
 const { getBusinessDb } = await import("../../src/core/db/business");
+const { getBusinessTodayIso } = await import("../../src/core/format");
 const { getOverviewSummary, getComparativeBalanceSheet, getProfitAndLoss } = await import("../../src/modules/reports/report-service");
 const { createAccount, updateAccount } = await import("../../src/modules/accounting/services/account-service");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
@@ -34,13 +36,14 @@ const businessId = createBusiness(
   userId,
 ).id;
 const { sqlite } = getBusinessDb(businessId, userId);
+setOtherCurrencies(sqlite);
 const settings = sqlite.prepare(`
   SELECT accounts_receivable_account_id AS ar, accounts_payable_account_id AS ap, vat_output_account_id AS vat,
     input_vat_account_id AS input_vat, default_sales_account_id AS sales, default_purchase_expense_account_id AS purchases,
     default_bank_account_id AS bank
   FROM business_accounting_settings WHERE id = 'default'
 `).get() as { ar: string; ap: string; vat: string; input_vat: string; sales: string; purchases: string; bank: string };
-const operatingExpenses = (sqlite.prepare("SELECT id FROM accounts WHERE name = 'Operating Expenses'").get() as { id: string }).id;
+const operatingExpenses = (sqlite.prepare("SELECT id FROM accounts WHERE name = 'General expenses'").get() as { id: string }).id;
 
 const lines = (section: Section | null) => section?.groups.flatMap((group) => group.lines) ?? [];
 const names = (section: Section | null) => lines(section).map((line) => line.name);
@@ -61,15 +64,15 @@ const assertSectionTotals = (summary: Summary) => {
 
 test("a fresh business shows its whole chart at zero, feature accounts hidden, and balances", () => {
   const summary = getOverviewSummary(businessId, userId, {});
-  assert.deepEqual(names(summary.assets), ["Bank", "Cash", "Accounts Receivable", "Other Current Assets", "VAT Recoverable / Input VAT", "Fixed Assets"]);
+  assert.deepEqual(names(summary.assets), ["Bank", "Cash", "Accounts Receivable", "Other Current Assets", "VAT paid on purchases", "Fixed Assets"]);
   assert.deepEqual(summary.assets.groups.map((group) => group.label), ["Bank & cash", "Accounts receivable", "Current assets", "Fixed assets"]);
-  assert.deepEqual(names(summary.liabilities), ["Accounts Payable", "VAT Payable"]);
-  assert.deepEqual(names(summary.equity), ["Owner's Equity / Retained Earnings", "Retained earnings"], "Retained earnings always shows, last");
-  assert.deepEqual(summary.equity.groups.map((group) => [group.label, Boolean(group.standalone)]), [["Equity", false], ["Retained earnings", true]],
-    "Retained earnings is a line of its own after the equity groups");
+  assert.deepEqual(names(summary.liabilities), ["Accounts Payable", "VAT charged on sales"]);
+  assert.deepEqual(names(summary.equity), ["Owner's money", "Profit this year"], "the profit always shows, last");
+  assert.deepEqual(summary.equity.groups.map((group) => [group.label, Boolean(group.standalone)]), [["Equity", false], ["Profit this year", true]],
+    "the profit is a line of its own after the equity groups; earlier years only when there is any");
   assert.deepEqual(names(summary.income), ["Sales", "Other Income"]);
   assert.deepEqual(names(summary.costOfSales), ["Cost of Sales"]);
-  assert.deepEqual(names(summary.expenses), ["General Purchases / Expenses", "Operating Expenses"]);
+  assert.deepEqual(names(summary.expenses), ["Purchases", "General expenses"]);
 
   // Payroll, post-dated cheques, foreign exchange and inventory wait for their feature.
   const shown = allLines(summary).map((line) => line.name).join("|");
@@ -91,7 +94,8 @@ test("a fresh business shows its whole chart at zero, feature accounts hidden, a
   assert.deepEqual(link(settings.vat), { kind: "vat" });
   assert.deepEqual(link(settings.input_vat), { kind: "account", accountId: settings.input_vat, scope: "balance" });
   assert.deepEqual(link(settings.sales), { kind: "account", accountId: settings.sales, scope: "period" });
-  assert.deepEqual(link("retained-earnings"), { kind: "retained_earnings" });
+  const today = getBusinessTodayIso();
+  assert.deepEqual(link("profit-this-year"), { kind: "profit", dateFrom: `${today.slice(0, 4)}-01-01`, dateTo: today });
 });
 
 test("inactive accounts at zero drop out; new active accounts show at zero", () => {
@@ -134,7 +138,7 @@ test("after an invoice, receipt, bill and expense the summary matches the ledger
     lines: [{ accountId: operatingExpenses, taxCodeId: "tax-out-of-scope", description: "Charges", amount: "50.00" }],
   }, "post");
 
-  const all = getOverviewSummary(businessId, userId, {});
+  const all = getOverviewSummary(businessId, userId, { to: "2026-12-31" });
   assert.equal(amountOf(all.assets, bankLedger), 550_00);
   assert.equal(amountOf(all.assets, settings.ar), 450_00);
   assert.equal(amountOf(all.assets, settings.input_vat), 15_00);
@@ -142,12 +146,12 @@ test("after an invoice, receipt, bill and expense the summary matches the ledger
   assert.equal(amountOf(all.liabilities, settings.ap), 315_00);
   assert.equal(amountOf(all.liabilities, settings.vat), 50_00);
   assert.equal(all.liabilities.totalMinor, 365_00);
-  assert.equal(amountOf(all.equity, "retained-earnings"), 650_00);
+  assert.equal(amountOf(all.equity, "profit-this-year"), 650_00);
   assert.equal(all.income.totalMinor, 1000_00);
   assert.equal(all.grossProfitMinor, 1000_00);
   assert.equal(amountOf(all.expenses, settings.purchases), 300_00);
   assert.equal(amountOf(all.expenses, operatingExpenses), 50_00);
-  assert.equal(all.netProfitMinor, 650_00, "all time: net profit equals retained earnings");
+  assert.equal(all.netProfitMinor, 650_00, "all time: net profit equals the profit to date");
   assertBalances(all);
   assertSectionTotals(all);
 
@@ -156,7 +160,7 @@ test("after an invoice, receipt, bill and expense the summary matches the ledger
   assert.equal(february.income.totalMinor, 0);
   assert.equal(february.expenses.totalMinor, 350_00);
   assert.equal(february.netProfitMinor, -350_00);
-  assert.equal(amountOf(february.equity, "retained-earnings"), 650_00, "retained earnings is profit to date, not the period's");
+  assert.equal(amountOf(february.equity, "profit-this-year"), 650_00, "the profit to date, not the period's");
   assert.equal(february.assets.totalMinor, 1015_00);
   assertBalances(february);
   const pnl = getProfitAndLoss(businessId, userId, "2026-02-01", "2026-02-28", "accrual");
@@ -166,7 +170,7 @@ test("after an invoice, receipt, bill and expense the summary matches the ledger
   const january = getOverviewSummary(businessId, userId, { to: "2026-01-31" });
   assert.equal(amountOf(january.assets, bankLedger), 600_00);
   assert.equal(amountOf(january.liabilities, settings.ap), 0);
-  assert.equal(amountOf(january.equity, "retained-earnings"), 1000_00);
+  assert.equal(amountOf(january.equity, "profit-this-year"), 1000_00);
   assert.equal(january.netProfitMinor, 1000_00);
   assertBalances(january);
 
@@ -197,15 +201,15 @@ test("a customer's unapplied payment shows as Customer credits, as on the Balanc
   assert.equal(amountOf(summary.assets, settings.ar), 450_00);
   assert.equal(amountOf(summary.assets, settings.ar), reportAmount(settings.ar));
   assert.equal(amountOf(summary.assets, bankLedger), reportAmount(bankLedger));
-  assert.equal(amountOf(summary.equity, "retained-earnings"), report.retainedEarningsMinor[0]);
+  assert.equal(amountOf(summary.equity, "profit-this-year"), report.retainedEarningsMinor[0]);
   assertBalances(summary);
   assertSectionTotals(summary);
 });
 
 test("feature accounts appear once the feature is set up", () => {
   const before = allLines(getOverviewSummary(businessId, userId, {})).map((line) => line.name);
-  assert.ok(!before.some((name) => name.includes("Payroll Payable")));
-  assert.ok(!before.some((name) => name.includes("Realized FX")));
+  assert.ok(!before.some((name) => name.includes("Salaries to pay")));
+  assert.ok(!before.some((name) => name.includes("Exchange ")));
 
   saveEmployee(businessId, userId, { name: "Overview Employee", isActive: true } as never);
   // A customer's currency follows their documents; a bank account's is set directly.
@@ -216,7 +220,7 @@ test("feature accounts appear once the feature is set up", () => {
 
   const after = getOverviewSummary(businessId, userId, {});
   const shown = allLines(after).map((line) => line.name);
-  for (const name of ["Payroll Payable", "Salaries & Wages Expense", "Employee Advances & Loans", "Realized FX Gain", "Realized FX Loss"]) {
+  for (const name of ["Salaries to pay", "Salaries", "Employee Advances & Loans", "Exchange gain", "Exchange loss"]) {
     assert.ok(shown.includes(name), `${name} shows once its feature is in use`);
   }
   assert.ok(!shown.some((name) => name.startsWith("Post-Dated")), "no cheques yet, so PDC accounts stay hidden");

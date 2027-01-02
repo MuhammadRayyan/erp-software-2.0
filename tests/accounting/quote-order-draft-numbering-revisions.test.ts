@@ -3,7 +3,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { approvalTest } from "../support/approvals";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-quote-revisions-")),
@@ -33,26 +32,44 @@ const quoteInput = (price = "100") => ({ customerId, date: "2026-12-01", lines: 
 const quote = (id: string) => quotes.getSalesQuote(businessId, userId, id)!.quote;
 const nextQuoteNumber = () => (sqlite.prepare("SELECT sales_quote_prefix AS p, sales_quote_next_number AS n FROM business_accounting_settings").get() as { p: string; n: number });
 
-test("a draft quote carries a draft reference; its number is given when issued, so deleted drafts leave no gap", () => {
+test("a quote has its final number from the first save; issuing in another order changes none", () => {
   const before = nextQuoteNumber();
+  const at = (offset: number) => `${before.p}${String(before.n + offset).padStart(4, "0")}`;
   const thrownAway = quotes.saveSalesQuote(businessId, userId, quoteInput(), "draft");
-  assert.match(quote(thrownAway).quoteNumber, /^DRAFT-SQ-/);
+  assert.equal(quote(thrownAway).quoteNumber, at(0));
   quotes.deleteSalesQuote(businessId, userId, thrownAway);
 
-  const kept = quotes.saveSalesQuote(businessId, userId, quoteInput(), "draft");
-  assert.match(quote(kept).quoteNumber, /^DRAFT-SQ-/);
-  assert.deepEqual(nextQuoteNumber(), before, "drafts do not use the quote series");
+  // Two drafts, the later one issued first. The deleted one leaves a gap, which only tax invoices may not have.
+  const [first, second] = [quotes.saveSalesQuote(businessId, userId, quoteInput(), "draft"), quotes.saveSalesQuote(businessId, userId, quoteInput(), "draft")];
+  quotes.issueSalesQuote(businessId, userId, second);
+  quotes.issueSalesQuote(businessId, userId, first);
+  assert.deepEqual([first, second].map((id) => quote(id).quoteNumber), [at(1), at(2)]);
+  assert.deepEqual([first, second].map((id) => [quote(id).baseQuoteNumber, quote(id).draftNumber]), [[at(1), null], [at(2), null]]);
+  assert.equal(quote(quotes.createSalesQuoteRevision(businessId, userId, first)).quoteNumber, `${at(1)}-R1`);
 
-  quotes.issueSalesQuote(businessId, userId, kept);
-  const issued = quote(kept);
-  assert.equal(issued.quoteNumber, `${before.p}${String(before.n).padStart(4, "0")}`);
-  assert.equal(issued.baseQuoteNumber, issued.quoteNumber, "the revision family takes the issued number");
-  assert.match(issued.draftNumber ?? "", /^DRAFT-SQ-/, "the draft reference is kept for traceability");
+  // Cancelled before it was issued, it comes back as a draft; afterwards as issued. Its number stays.
+  const drafted = quotes.saveSalesQuote(businessId, userId, quoteInput(), "draft");
+  quotes.cancelSalesQuote(businessId, userId, drafted);
+  quotes.reopenSalesQuote(businessId, userId, drafted);
+  assert.deepEqual([quote(drafted).documentStatus, quote(drafted).quoteNumber], ["draft", at(3)]);
+  quotes.issueSalesQuote(businessId, userId, drafted);
+  quotes.cancelSalesQuote(businessId, userId, drafted);
+  quotes.reopenSalesQuote(businessId, userId, drafted);
+  assert.deepEqual([quote(drafted).documentStatus, quote(drafted).quoteNumber], ["sent", at(3)]);
+  assert.equal(quote(quotes.saveSalesQuote(businessId, userId, quoteInput(), "issue")).draftNumber, null);
+});
 
-  // Issuing straight away takes the next number, with no draft reference.
-  const direct = quotes.saveSalesQuote(businessId, userId, quoteInput(), "issue");
-  assert.equal(quote(direct).quoteNumber, `${before.p}${String(before.n + 1).padStart(4, "0")}`);
-  assert.equal(quote(direct).draftNumber, null);
+test("a draft from before, under any draft prefix, still gets its number when it is issued", () => {
+  for (const reference of ["DRAFT-SQ-0777", "OLD-7"]) {
+    const id = quotes.saveSalesQuote(businessId, userId, quoteInput(), "draft");
+    sqlite.prepare("UPDATE business_accounting_settings SET sales_quote_draft_prefix = ?").run(reference.replace(/\d+$/, ""));
+    sqlite.prepare("UPDATE sales_quotes SET quote_number = ?, base_quote_number = ?, draft_number = ? WHERE id = ?").run(reference, reference, reference, id);
+    const next = nextQuoteNumber();
+    quotes.issueSalesQuote(businessId, userId, id);
+    const issued = quote(id);
+    assert.equal(issued.quoteNumber, `${next.p}${String(next.n).padStart(4, "0")}`);
+    assert.deepEqual([issued.baseQuoteNumber, issued.draftNumber], [issued.quoteNumber, reference]);
+  }
 });
 
 test("revisions: delete a draft revision, go back to an earlier one, and keep numbering forward", () => {
@@ -63,10 +80,11 @@ test("revisions: delete a draft revision, go back to an earlier one, and keep nu
   const draft = quotes.saveSalesQuote(businessId, userId, quoteInput(), "draft");
   assert.throws(() => quotes.createSalesQuoteRevision(businessId, userId, draft), /draft can be edited directly/);
 
-  // R1 drafted then deleted: the original is current and sent again, and R1 is free.
+  // R1 drafted then deleted: the original was in force all along, and R1 is free.
   const discardedR1 = quotes.createSalesQuoteRevision(businessId, userId, root);
   assert.equal(quote(discardedR1).quoteNumber, `${base}-R1`);
-  assert.equal(quote(root).documentStatus, "superseded");
+  assert.equal(quote(root).documentStatus, "sent");
+  assert.throws(() => quotes.createSalesQuoteRevision(businessId, userId, root), new RegExp(`${base}-R1 is already a draft`), "one draft at a time");
   quotes.deleteSalesQuote(businessId, userId, discardedR1);
   assert.equal(quote(root).documentStatus, "sent");
   assert.equal(quote(root).isLatestRevision, true);
@@ -93,9 +111,8 @@ test("revisions: delete a draft revision, go back to an earlier one, and keep nu
   // More changes after going back: R3, because the customer already holds R2.
   const r3 = quotes.createSalesQuoteRevision(businessId, userId, r1);
   assert.equal(quote(r3).quoteNumber, `${base}-R3`);
-  assert.throws(() => quotes.makeSalesQuoteRevisionCurrent(businessId, userId, r2), /Delete the draft revision/);
 
-  // Deleting R3 brings back R1 (the revision it replaced), not R2.
+  // Deleting R3 leaves R1, the revision in force.
   quotes.deleteSalesQuote(businessId, userId, r3);
   assert.equal(quote(r1).documentStatus, "sent");
   assert.equal(quote(r1).isLatestRevision, true);
@@ -113,16 +130,18 @@ test("a revision comes back with its real status, and a quote with a live order 
   quotes.deleteSalesQuote(businessId, userId, revision);
   assert.equal(quote(accepted).documentStatus, "accepted");
 
-  // Converted to an order: no new revision while the order is live.
+  // Converted to an order: a draft binds nobody, an issued order does.
   const sent = quotes.saveSalesQuote(businessId, userId, quoteInput(), "issue");
   const orderId = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", salesQuoteId: sent, lines: [line("100")] } as never, "draft");
   assert.equal(quote(sent).documentStatus, "accepted");
-  assert.match(orders.getSalesOrder(businessId, userId, orderId)!.order.orderNumber, /^DRAFT-SO-/);
-  assert.throws(() => quotes.createSalesQuoteRevision(businessId, userId, sent), /linked to order DRAFT-SO-/);
+  const orderNumber = orders.getSalesOrder(businessId, userId, orderId)!.order.orderNumber;
+  assert.match(orderNumber, /^SO-/);
+  quotes.deleteSalesQuote(businessId, userId, quotes.createSalesQuoteRevision(businessId, userId, sent));
 
   // Cancelling the order (not only deleting it) frees the quote again.
   orders.issueSalesOrder(businessId, userId, orderId);
-  assert.match(orders.getSalesOrder(businessId, userId, orderId)!.order.orderNumber, /^SO-/);
+  assert.throws(() => quotes.createSalesQuoteRevision(businessId, userId, sent), /linked to order SO-.* Changes are made there/);
+  assert.equal(orders.getSalesOrder(businessId, userId, orderId)!.order.orderNumber, orderNumber);
   orders.cancelSalesOrder(businessId, userId, orderId);
   assert.equal(quote(sent).documentStatus, "sent");
   assert.equal(quotes.getSalesQuote(businessId, userId, sent)!.linkedOrders.length, 0, "a cancelled order is no longer linked");
@@ -130,33 +149,34 @@ test("a revision comes back with its real status, and a quote with a live order 
 
   // Make current is refused while the current revision has a live order.
   quotes.issueSalesQuote(businessId, userId, r1);
-  const r1Order = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", salesQuoteId: r1, lines: [line("100")] } as never, "draft");
+  const r1Order = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", salesQuoteId: r1, lines: [line("100")] } as never, "issue");
   assert.throws(() => quotes.makeSalesQuoteRevisionCurrent(businessId, userId, sent), /linked to order/);
-  orders.deleteSalesOrder(businessId, userId, r1Order);
+  orders.cancelSalesOrder(businessId, userId, r1Order);
   assert.equal(quotes.makeSalesQuoteRevisionCurrent(businessId, userId, sent), "sent");
 });
 
-approvalTest("purchase orders: draft reference until issued, including through approval", () => {
+test("purchase orders: the number of the draft stays", () => {
   const input = { supplierId, date: "2026-12-01", lines: [line("100", purchaseTax)] } as never;
   const before = sqlite.prepare("SELECT purchase_order_prefix AS p, purchase_order_next_number AS n FROM business_accounting_settings").get() as { p: string; n: number };
   const draft = purchaseOrders.savePurchaseOrder(businessId, userId, input, "draft");
   const draftNumber = purchaseOrders.getPurchaseOrder(businessId, userId, draft)!.order.orderNumber;
-  assert.match(draftNumber, /^DRAFT-PO-/);
-  purchaseOrders.issuePendingPurchaseOrder(businessId, userId, draft);
+  purchaseOrders.issuePurchaseOrder(businessId, userId, draft);
   const issued = purchaseOrders.getPurchaseOrder(businessId, userId, draft)!.order;
   assert.equal(issued.status, "issued");
   assert.equal(issued.orderNumber, `${before.p}${String(before.n).padStart(4, "0")}`);
-  assert.equal(issued.draftNumber, draftNumber);
+  assert.equal(issued.orderNumber, draftNumber);
 });
 
 test("audit fixes: completed orders supersede, Make current re-takes the quote, a typed quote reference links nothing", () => {
-  // A completed order that is revised becomes superseded (not left "completed").
+  // A completed order stays completed while its revision is a draft, and is replaced when that is issued.
   const completed = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", lines: [line("100")] } as never, "issue");
   orders.closeSalesOrder(businessId, userId, completed);
   const completedR1 = orders.createSalesOrderRevision(businessId, userId, completed);
+  assert.equal(orders.getSalesOrder(businessId, userId, completed)!.order.documentStatus, "completed");
+  orders.issueSalesOrder(businessId, userId, completedR1);
   assert.equal(orders.getSalesOrder(businessId, userId, completed)!.order.documentStatus, "superseded");
-  orders.deleteSalesOrder(businessId, userId, completedR1);
-  assert.equal(orders.getSalesOrder(businessId, userId, completed)!.order.documentStatus, "completed", "deleting the draft brings back the completed order");
+  orders.makeSalesOrderRevisionCurrent(businessId, userId, completed);
+  assert.equal(orders.getSalesOrder(businessId, userId, completed)!.order.documentStatus, "completed", "it comes back with the status it had");
 
   // Order R0 from a quote, revised to R1, R1 cancelled (quote freed), then R0 made current: the quote is taken again.
   const quoteId = quotes.saveSalesQuote(businessId, userId, quoteInput(), "issue");
@@ -178,18 +198,14 @@ test("audit fixes: completed orders supersede, Make current re-takes the quote, 
   assert.equal(orders.getSalesOrder(businessId, userId, unrelated)!.order.salesQuoteId, null);
 });
 
-test("audit fixes: a customer's currency follows the latest document, not the last one saved", async () => {
-  const usd = sqlite.prepare("SELECT code FROM currencies WHERE code = 'USD'").get();
-  if (!usd) return;
+test("a customer's currency stays what it is, whatever the documents are in", async () => {
   sqlite.prepare("UPDATE currencies SET is_active = 1 WHERE code = 'USD'").run();
   const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
-  saveExchangeRate(businessId, userId, { currencyCode: "USD", rateDate: "2026-12-01", rateToBase: "3.672500", source: "Manual", sourceReference: "audit" });
-  const partyCurrency = () => (sqlite.prepare("SELECT default_currency_code AS c FROM customers WHERE id = ?").get(customerId) as { c: string }).c;
-  const older = quotes.saveSalesQuote(businessId, userId, { ...(quoteInput() as object), currencyCode: seeded.business.currency } as never, "draft");
-  const newer = quotes.saveSalesQuote(businessId, userId, { ...(quoteInput() as object), currencyCode: "USD" } as never, "draft");
-  assert.equal(partyCurrency(), "USD");
-  quotes.saveSalesQuote(businessId, userId, { ...(quoteInput("120") as object), currencyCode: seeded.business.currency } as never, "draft", older);
-  assert.equal(partyCurrency(), "USD", "re-saving an older document keeps the latest document's currency");
-  quotes.deleteSalesQuote(businessId, userId, newer);
-  assert.notEqual(partyCurrency(), "USD", "deleting the latest document falls back to the one before");
+  saveExchangeRate(businessId, userId, { currencyCode: "USD", rateDate: "2026-12-01", rateToBase: "3.672500", source: "Manual", sourceReference: "test" });
+  const partyCurrency = () => sqlite.prepare("SELECT default_currency_code FROM customers WHERE id = ?").pluck().get(customerId);
+  const before = partyCurrency();
+  const quote = quotes.saveSalesQuote(businessId, userId, { ...(quoteInput() as object), currencyCode: "USD" } as never, "draft");
+  assert.equal(partyCurrency(), before);
+  quotes.deleteSalesQuote(businessId, userId, quote);
+  assert.equal(partyCurrency(), before);
 });

@@ -1,4 +1,5 @@
-import { formatMoney } from "@/core/format";
+import { removePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { formatDate, formatMoney } from "@/core/format";
 import { randomUUID } from "node:crypto";
 import { insertAccountRow } from "./account-group-service";
 import { addDaysIso } from "@/core/dates";
@@ -18,10 +19,11 @@ import { postTransaction, reverseTransaction, type JournalLineInput } from "./po
  *
  * At a period end every open foreign-currency monetary balance is restated at
  * the closing rate: open sales and purchase invoices, what is left on receipts,
- * payments and notes, and foreign-currency bank balances. One journal posts the differences against Unrealized FX Gain/Loss on the
- * revaluation date, and an automatic reversal posts on the next day.
+ * payments and notes, and foreign-currency bank balances. The differences are posted against Unrealized FX Gain/Loss on the
+ * revaluation date. Those of documents are taken back by an automatic reversal on the next day. Those of bank accounts have an entry of their own
+ * and stay: nothing later settles a bank balance, it starts from its new value (emptied-account-service.ts closes what is left at zero).
  *
- * Because the revaluation is reversed, document carrying amounts (the AR/AP
+ * Because the revaluation of documents is reversed, document carrying amounts (the AR/AP
  * subledger) are never touched: realized FX at settlement is still measured
  * against the original booking rate, so revaluation + reversal + realized FX
  * add up to the total economic FX of each document.
@@ -112,9 +114,10 @@ type Exposure = Omit<FxRevaluationLine, "rateToBase" | "revaluedBaseMinor" | "ad
 /**
  * Open foreign-currency balances as of `date`. Documents and credits are those
  * of the ageing reports, which agree with the ledger on every date: what notes
- * settled is off, and what notes still hold is in.
+ * settled is off, and what notes still hold is in. `without`: a run whose own
+ * entry is left out, to see what it would come to now.
  */
-function openExposures(businessId: string, userId: string, sqlite: Sqlite, date: string): Exposure[] {
+function openExposures(businessId: string, userId: string, sqlite: Sqlite, date: string, without = ""): Exposure[] {
   const base = getBaseCurrency(sqlite).code;
   const { ar, ap } = controlAccounts(sqlite);
   const documents = (rows: AgingRow[], accountId: string, invoiceType: string, invoiceKind: FxRevaluationKind, creditKind: FxRevaluationKind): Exposure[] =>
@@ -136,10 +139,11 @@ function openExposures(businessId: string, userId: string, sqlite: Sqlite, date:
           WHERE jl.account_id = ba.ledger_account_id AND je.date <= @date), 0) AS foreign_open,
         COALESCE((SELECT SUM(jl.debit_minor - jl.credit_minor) FROM journal_lines jl
           INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted'
+            AND NOT (je.source_type GLOB 'fx_revaluation*' AND je.source_id = @without)
           WHERE jl.account_id = ba.ledger_account_id AND je.date <= @date), 0) AS carrying
       FROM bank_accounts ba WHERE ba.currency_code <> @base
     ) WHERE foreign_open <> 0 OR carrying <> 0 ORDER BY currency_code, name
-  `).all({ date, base }) as { id: string; name: string; currency_code: string; ledger_account_id: string; foreign_open: number; carrying: number }[];
+  `).all({ date, base, without }) as { id: string; name: string; currency_code: string; ledger_account_id: string; foreign_open: number; carrying: number }[];
 
   return [
     ...documents(getReceivablesAging(businessId, userId, date, { foreignOnly: true }).rows, ar, "sales_invoice", "receivable", "customer_credit"),
@@ -178,7 +182,7 @@ function normalizeRates(rates: Record<string, string>) {
   return normalized;
 }
 
-function computeFxRevaluation(businessId: string, userId: string, sqlite: Sqlite, date: string, inputRates: Record<string, string>): FxRevaluationPreview {
+function computeFxRevaluation(businessId: string, userId: string, sqlite: Sqlite, date: string, inputRates: Record<string, string>, without?: string): FxRevaluationPreview {
   const revaluationDate = isoDate.parse(date);
   const rates = normalizeRates(inputRates);
   const base = getBaseCurrency(sqlite);
@@ -188,7 +192,7 @@ function computeFxRevaluation(businessId: string, userId: string, sqlite: Sqlite
     .map((row) => [row.id, row.name]));
   const missing = new Set<string>();
   const lines: FxRevaluationLine[] = [];
-  for (const exposure of openExposures(businessId, userId, sqlite, revaluationDate)) {
+  for (const exposure of openExposures(businessId, userId, sqlite, revaluationDate, without)) {
     const minorUnit = currencies.get(exposure.currencyCode) ?? 2;
     const rate = rates[exposure.currencyCode];
     if (!rate) {
@@ -265,21 +269,20 @@ export function postFxRevaluation(businessId: string, userId: string, input: FxR
   sqlite.transaction(() => {
     preview = computeFxRevaluation(businessId, userId, sqlite, data.date, data.rates);
     assertDateNotLocked(sqlite, preview.date, "FX revaluation");
-    assertDateNotLocked(sqlite, preview.reversalDate, "FX revaluation reversal");
     if (preview.missingRates.length) {
       throw new Error(`Enter a closing rate for ${preview.missingRates.join(", ")}.`);
     }
     const active = sqlite.prepare("SELECT revaluation_number FROM fx_revaluations WHERE date = ? AND status = 'posted'")
       .get(preview.date) as { revaluation_number: string } | undefined;
-    if (active) throw new Error(`${active.revaluation_number} already revalues ${preview.date}. Void it before posting a new run.`);
+    if (active) throw new Error(`${active.revaluation_number} already revalues ${formatDate(preview.date)}. Cancel it before posting a new run.`);
     const adjusted = preview.lines.filter((line) => line.adjustmentMinor !== 0);
     if (adjusted.length === 0) throw new Error("Nothing to revalue: every open balance is already at these rates.");
 
     const unrealized = unrealizedFxAccount(sqlite, true);
     const count = (sqlite.prepare("SELECT COUNT(*) AS count FROM fx_revaluations").get() as { count: number }).count;
     revaluationNumber = `FXR-${String(count + 1).padStart(4, "0")}`;
-    const description = `Unrealized FX revaluation ${revaluationNumber} at ${preview.date}`;
-    const journalLines: JournalLineInput[] = adjusted.map((line) => {
+    const description = `Unrealized FX revaluation ${revaluationNumber} at ${formatDate(preview.date)}`;
+    const linesOf = (rows: typeof adjusted): JournalLineInput[] => rows.map((line) => {
       const amount = Math.abs(line.adjustmentMinor);
       return {
         accountId: line.accountId,
@@ -292,15 +295,18 @@ export function postFxRevaluation(businessId: string, userId: string, input: FxR
         currencyAmountMinor: line.kind === "bank" ? 0 : null,
       };
     });
-    if (preview.netAdjustmentMinor !== 0) {
-      const amount = Math.abs(preview.netAdjustmentMinor);
-      journalLines.push({
+    const entryOf = (rows: typeof adjusted): JournalLineInput[] => {
+      const net = rows.reduce((sum, line) => sum + line.adjustmentMinor, 0);
+      const amount = Math.abs(net);
+      return net === 0 ? linesOf(rows) : [...linesOf(rows), {
         accountId: unrealized.id,
-        description: `${preview.netAdjustmentMinor > 0 ? "Unrealized FX gain" : "Unrealized FX loss"} ${revaluationNumber}`,
-        ...(preview.netAdjustmentMinor > 0 ? { creditMinor: amount } : { debitMinor: amount }),
+        description: `${net > 0 ? "Unrealized FX gain" : "Unrealized FX loss"} ${revaluationNumber}`,
+        ...(net > 0 ? { creditMinor: amount } : { debitMinor: amount }),
         reference: revaluationNumber,
-      });
-    }
+      }];
+    };
+    const documents = adjusted.filter((line) => line.kind !== "bank");
+    const banks = adjusted.filter((line) => line.kind === "bank");
     const now = new Date().toISOString();
     sqlite.prepare(`
       INSERT INTO fx_revaluations (
@@ -321,12 +327,16 @@ export function postFxRevaluation(businessId: string, userId: string, input: FxR
       line.accountId, line.currencyCode, line.foreignOpenMinor, line.carryingBaseMinor, line.rateToBase,
       line.revaluedBaseMinor, line.adjustmentMinor, position,
     ));
-    postTransaction(sqlite, { sourceType: "fx_revaluation", sourceId: id, date: preview.date, description, lines: journalLines });
-    reverseTransaction(sqlite, {
-      originalSourceType: "fx_revaluation", originalSourceId: id,
-      reversalSourceType: "fx_revaluation_reversal", reversalSourceId: id,
-      date: preview.reversalDate, description: `Reverse ${description}`,
-    });
+    if (banks.length) postTransaction(sqlite, { sourceType: "fx_revaluation_bank", sourceId: id, date: preview.date, description: `${description}, bank accounts`, lines: entryOf(banks) });
+    if (documents.length) {
+      assertDateNotLocked(sqlite, preview.reversalDate, "FX revaluation reversal");
+      postTransaction(sqlite, { sourceType: "fx_revaluation", sourceId: id, date: preview.date, description, lines: entryOf(documents) });
+      reverseTransaction(sqlite, {
+        originalSourceType: "fx_revaluation", originalSourceId: id,
+        reversalSourceType: "fx_revaluation_reversal", reversalSourceId: id,
+        date: preview.reversalDate, description: `Reverse ${description}`,
+      });
+    }
   }).immediate();
 
   recordActivity(businessId, {
@@ -351,20 +361,12 @@ export function voidFxRevaluation(businessId: string, userId: string, revaluatio
   const run = sqlite.prepare("SELECT id, revaluation_number, date, reversal_date, status FROM fx_revaluations WHERE id = ?")
     .get(revaluationId) as { id: string; revaluation_number: string; date: string; reversal_date: string; status: string } | undefined;
   if (!run) throw new Error("FX revaluation not found.");
-  if (run.status !== "posted") throw new Error("Only a posted FX revaluation can be voided.");
+  if (run.status !== "posted") throw new Error("Only a posted FX revaluation can be cancelled.");
   sqlite.transaction(() => {
-    assertDateNotLocked(sqlite, run.date, "FX revaluation void");
-    assertDateNotLocked(sqlite, run.reversal_date, "FX revaluation void");
-    reverseTransaction(sqlite, {
-      originalSourceType: "fx_revaluation", originalSourceId: run.id,
-      reversalSourceType: "fx_revaluation_void", reversalSourceId: run.id,
-      date: run.date, description: `Void FX revaluation ${run.revaluation_number}`,
-    });
-    reverseTransaction(sqlite, {
-      originalSourceType: "fx_revaluation_reversal", originalSourceId: run.id,
-      reversalSourceType: "fx_revaluation_reversal_void", reversalSourceId: run.id,
-      date: run.reversal_date, description: `Void reversal of FX revaluation ${run.revaluation_number}`,
-    });
+    assertDateNotLocked(sqlite, run.date, "FX revaluation cancelled");
+    removePosting(sqlite, "fx_revaluation", run.id);
+    removePosting(sqlite, "fx_revaluation_bank", run.id);
+    removePosting(sqlite, "fx_revaluation_reversal", run.id);
     const now = new Date().toISOString();
     sqlite.prepare("UPDATE fx_revaluations SET status = 'void', voided_by = ?, voided_at = ? WHERE id = ?")
       .run(userId, now, run.id);
@@ -375,15 +377,55 @@ export function voidFxRevaluation(businessId: string, userId: string, revaluatio
     entityType: "fx_revaluation",
     entityId: run.id,
     entityNumber: run.revaluation_number,
-    summary: `Voided FX revaluation ${run.revaluation_number} at ${run.date}`,
+    summary: `Cancelled FX revaluation ${run.revaluation_number} at ${formatDate(run.date)}`,
   });
+}
+
+const postedRun = (sqlite: Sqlite, revaluationId: string) =>
+  sqlite.prepare("SELECT id, revaluation_number, date, rates_json, net_adjustment_minor FROM fx_revaluations WHERE id = ? AND status = 'posted'")
+    .get(revaluationId) as { id: string; revaluation_number: string; date: string; rates_json: string; net_adjustment_minor: number } | undefined;
+
+/**
+ * What a posted revaluation would come to today, when an invoice, a payment or
+ * a transfer dated up to its day was entered, changed or taken back since; null
+ * while it still stands. A currency that was not open then has no rate yet.
+ */
+export function getFxRevaluationChange(businessId: string, userId: string, revaluationId: string) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const run = postedRun(sqlite, revaluationId);
+  if (!run) return null;
+  const now = computeFxRevaluation(businessId, userId, sqlite, run.date, JSON.parse(run.rates_json) as Record<string, string>, run.id);
+  const adjustments = new Map((sqlite.prepare("SELECT kind || ':' || source_id AS line, adjustment_minor FROM fx_revaluation_lines WHERE revaluation_id = ? AND adjustment_minor <> 0").all(run.id) as { line: string; adjustment_minor: number }[])
+    .map((row) => [row.line, row.adjustment_minor]));
+  const current = now.lines.filter((line) => line.adjustmentMinor !== 0);
+  const same = !now.missingRates.length && current.length === adjustments.size && current.every((line) => adjustments.get(`${line.kind}:${line.sourceId}`) === line.adjustmentMinor);
+  return same ? null : { netAdjustmentMinor: now.netAdjustmentMinor, missingRates: now.missingRates };
+}
+
+/** Takes a posted revaluation back and posts it again with today's balances of its day, at the same rates. Nothing is posted when nothing is left to revalue. */
+export function redoFxRevaluation(businessId: string, userId: string, revaluationId: string): { id: string; revaluationNumber: string | null } {
+  assertMutationPermission(businessId, userId, "accounting", "create", "post");
+  assertMutationPermission(businessId, userId, "accounting", "delete");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  return sqlite.transaction(() => {
+    const run = postedRun(sqlite, revaluationId);
+    if (!run) throw new Error("Only a posted FX revaluation can be done again.");
+    const rates = JSON.parse(run.rates_json) as Record<string, string>;
+    // A currency that had nothing open then: the latest rate saved up to that day.
+    for (const latest of getFxRevaluationRateDefaults(businessId, userId, run.date)) if (!rates[latest.code] && latest.rateToBase) rates[latest.code] = latest.rateToBase;
+    const now = computeFxRevaluation(businessId, userId, sqlite, run.date, rates, run.id);
+    if (now.missingRates.length) throw new Error(`There is no rate for ${now.missingRates.join(", ")} up to ${formatDate(run.date)}. Cancel ${run.revaluation_number} and post a new one with a closing rate.`);
+    voidFxRevaluation(businessId, userId, run.id);
+    if (!now.lines.some((line) => line.adjustmentMinor !== 0)) return { id: run.id, revaluationNumber: null };
+    return postFxRevaluation(businessId, userId, { date: run.date, rates });
+  }).immediate();
 }
 
 type FxRevaluationRun = {
   id: string; revaluation_number: string; date: string; reversal_date: string; rates_json: string;
   net_adjustment_minor: number; status: "posted" | "void"; notes: string | null;
   created_at: string; voided_at: string | null; line_count: number;
-  journal_entry_id: string | null; reversal_journal_entry_id: string | null;
+  journal_entry_id: string | null; bank_journal_entry_id: string | null; reversal_journal_entry_id: string | null;
 };
 
 export function listFxRevaluations(businessId: string, userId: string) {
@@ -391,6 +433,7 @@ export function listFxRevaluations(businessId: string, userId: string) {
   return sqlite.prepare(`
     SELECT fr.*, (SELECT COUNT(*) FROM fx_revaluation_lines frl WHERE frl.revaluation_id = fr.id AND frl.adjustment_minor <> 0) AS line_count,
       (SELECT je.id FROM journal_entries je WHERE je.source_type = 'fx_revaluation' AND je.source_id = fr.id) AS journal_entry_id,
+      (SELECT je.id FROM journal_entries je WHERE je.source_type = 'fx_revaluation_bank' AND je.source_id = fr.id) AS bank_journal_entry_id,
       (SELECT je.id FROM journal_entries je WHERE je.source_type = 'fx_revaluation_reversal' AND je.source_id = fr.id) AS reversal_journal_entry_id
     FROM fx_revaluations fr ORDER BY fr.date DESC, fr.created_at DESC, fr.rowid DESC
   `).all() as FxRevaluationRun[];

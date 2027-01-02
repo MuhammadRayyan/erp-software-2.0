@@ -1,56 +1,33 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Building2, Mail, MapPin, Image as ImageIcon } from "lucide-react";
-import { toast } from "@/lib/toast";
 import { SaveBar } from "@/components/ui/save-bar";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
-import { RevealField } from "@/components/ui/reveal-field";
 import { Callout } from "@/components/ui/callout";
 import { FormError } from "@/components/form-error";
 import { SettingsTabs } from "@/components/settings-tabs";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useUnfinished } from "@/hooks/use-unfinished";
+import { useAskedField } from "@/hooks/use-asked-field";
+import { trnWarning } from "@/modules/tax/trn-validation";
+import { useSavedHere } from "@/hooks/use-way-back";
 import { updateBusinessProfileAction } from "./actions";
 import { LogoField } from "./logo-field";
 import type { BusinessProfileInput } from "./business-profile-input";
 import type { ResolvedBusinessProfile } from "./business-profile-service";
 import { Select } from "@/components/ui/select";
 import { COUNTRY_OPTIONS, EMIRATE_OPTIONS, countries, parseEmirate } from "@/modules/einvoicing/domain/codelists";
+import { saveAnswer } from "@/lib/action-result";
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 
 const EMIRATE_SELECT_OPTIONS = [{ value: "", label: "Choose emirate" }, ...EMIRATE_OPTIONS.map((e) => ({ value: e.value, label: e.label }))];
 
 type ProfileKey = keyof BusinessProfileInput;
 
-/** The fields each tab owns. A tab saves only its own fields. */
-const DETAILS_KEYS: ProfileKey[] = [
-  "tradingName",
-  "legalName",
-  "taxId",
-  "companyRegistrationNumber",
-  "molEstablishmentId",
-  "wpsBankRoutingCode",
-];
-const CONTACT_KEYS: ProfileKey[] = [
-  "email",
-  "phone",
-  "website",
-  "addressLine1",
-  "addressLine2",
-  "city",
-  "stateOrEmirate",
-  "postalCode",
-  "country",
-  "countryCode",
-];
-const BRANDING_KEYS: ProfileKey[] = ["logoUrl"];
-
-function pick(values: BusinessProfileInput, keys: ProfileKey[]): Partial<BusinessProfileInput> {
-  return Object.fromEntries(keys.map((key) => [key, values[key]]));
-}
-
-function changed(values: BusinessProfileInput, saved: BusinessProfileInput, keys: ProfileKey[]) {
-  return keys.some((key) => values[key] !== saved[key]);
+function differs(values: BusinessProfileInput, saved: BusinessProfileInput) {
+  return (Object.keys(saved) as ProfileKey[]).some((key) => values[key] !== saved[key]);
 }
 
 function snapshot(initial: ResolvedBusinessProfile): BusinessProfileInput {
@@ -75,150 +52,93 @@ function snapshot(initial: ResolvedBusinessProfile): BusinessProfileInput {
   };
 }
 
-/**
- * Business profile page tabs: Details, Contact & address, Branding, then the
- * regional formats tab passed in. The profile tabs share one draft and one
- * last-saved copy; each tab saves only its own fields, merged into the
- * last-saved values, so saving one tab never sends another tab's unsaved edits
- * or wipes its saved ones.
- */
-export function BusinessProfileTabs({
-  businessId,
-  initial,
-  isAdmin,
-  regional,
-}: {
-  businessId: string;
-  initial: ResolvedBusinessProfile;
-  isAdmin: boolean;
-  regional: ReactNode;
-}) {
-  const [saved, setSaved] = useState<BusinessProfileInput>(() => snapshot(initial));
+type ProfileFormProps = { businessId: string; initial: ResolvedBusinessProfile; isAdmin: boolean };
+
+/** One form for the whole profile: Save on any part of it saves everything changed. */
+function useProfileForm({ businessId, initial, isAdmin }: ProfileFormProps) {
+  const savedHere = useSavedHere();
+  useAskedField();
+  const [opened, setOpened] = useState(initial);
   const [values, setValues] = useState<BusinessProfileInput>(() => snapshot(initial));
-  const set = (patch: Partial<BusinessProfileInput>) => setValues((current) => ({ ...current, ...patch }));
-  // One save at a time across the tabs: each save sends the whole profile, so a
-  // second save started before the first returns would resend stale values.
   const [saving, setSaving] = useState(false);
+  const [serverError, setServerError] = useState("");
+  const saved = snapshot(opened);
+  const set = (patch: Partial<BusinessProfileInput>) => setValues((current) => ({ ...current, ...patch }));
+  const dirty = isAdmin && differs(values, saved);
+  const unfinished = useUnfinished({ dirty, values, restore: setValues });
+  // The page was read again (after a save here or elsewhere): what is typed stays on top of it.
+  useEffect(() => {
+    if (initial.updatedAt === opened.updatedAt) return;
+    setOpened(initial);
+    unfinished.reread(saved, snapshot(initial));
+  }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the page was read again
 
-  useUnsavedChanges(isAdmin && changed(values, saved, [...DETAILS_KEYS, ...CONTACT_KEYS, ...BRANDING_KEYS]));
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!isAdmin || saving) return;
+    setSaving(true);
+    setServerError("");
+    const result = await saveAnswer(updateBusinessProfileAction(businessId, { ...values, version: opened.updatedAt }));
+    setSaving(false);
+    // Name the field when the server says which one is wrong.
+    if (result.error) return setServerError(result.fieldErrors ? (Object.values(result.fieldErrors).flat().find(Boolean) ?? result.error) : result.error);
+    if (result.profile) {
+      setOpened(result.profile);
+      setValues(snapshot(result.profile));
+    }
+    savedHere(result.vatEmirate ? `${CHANGES_SAVED}. VAT emirate changed to ${result.vatEmirate} too` : CHANGES_SAVED);
+  }
 
-  const section = (keys: ProfileKey[], children: ReactNode) => (
-    <ProfileSection
-      businessId={businessId}
-      isAdmin={isAdmin}
-      keys={keys}
-      values={values}
-      saved={saved}
-      saving={saving}
-      setSaving={setSaving}
-      onSaved={(patch) => setSaved((current) => ({ ...current, ...patch }))}
-      onDiscard={() => set(pick(saved, keys))}
-    >
-      {children}
-    </ProfileSection>
+  const section = (fields: ReactNode) => (
+    <form onSubmit={save} className="space-y-8 max-w-4xl">
+      {!isAdmin && <Callout tone="info">Only administrators can change the business details.</Callout>}
+      <UnfinishedBanner unfinished={unfinished} />
+      {fields}
+      {serverError && <FormError message={serverError} />}
+      {isAdmin && (
+        <SaveBar
+          dirty={dirty}
+          saving={saving}
+          onDiscard={() => {
+            setValues(saved);
+            setServerError("");
+          }}
+        />
+      )}
+    </form>
   );
 
+  return { values, set, section };
+}
+
+/** Business details: Details with the logo, Contact & address (one form), then the regional formats tab passed in. */
+export function BusinessProfileTabs({ regional, ...props }: ProfileFormProps & { regional: ReactNode }) {
+  const { values, set, section } = useProfileForm(props);
+  const fields = { values, set, disabled: !props.isAdmin };
   return (
     <SettingsTabs
-      ariaLabel="Business profile sections"
+      ariaLabel="Business details sections"
       tabs={[
-        {
-          value: "details",
-          label: "Details",
-          content: section(DETAILS_KEYS, <DetailsFields values={values} set={set} disabled={!isAdmin} />),
-        },
-        {
-          value: "contact",
-          label: "Contact & address",
-          content: section(CONTACT_KEYS, <ContactFields values={values} set={set} disabled={!isAdmin} />),
-        },
-        {
-          value: "branding",
-          label: "Branding",
-          content: section(
-            BRANDING_KEYS,
-            <BrandingFields values={values} set={set} disabled={!isAdmin} />,
-          ),
-        },
+        { value: "details", label: "Details", content: section(<><LogoFields {...fields} /><DetailsFields {...fields} /></>) },
+        { value: "contact", label: "Contact & address", content: section(<ContactFields {...fields} />) },
         { value: "regional", label: "Regional formats", content: regional },
       ]}
     />
   );
 }
 
-function ProfileSection({
-  businessId,
-  isAdmin,
-  keys,
-  values,
-  saved,
-  saving,
-  setSaving,
-  onSaved,
-  onDiscard,
-  children,
-}: {
-  businessId: string;
-  isAdmin: boolean;
-  keys: ProfileKey[];
-  values: BusinessProfileInput;
-  saved: BusinessProfileInput;
-  saving: boolean;
-  setSaving: (saving: boolean) => void;
-  onSaved: (patch: Partial<BusinessProfileInput>) => void;
-  onDiscard: () => void;
-  children: ReactNode;
-}) {
-  const [serverError, setServerError] = useState("");
-  const isDirty = changed(values, saved, keys);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!isAdmin || saving) return;
-
-    const patch = pick(values, keys);
-    setSaving(true);
-    setServerError("");
-
-    // The action takes the whole profile: send this tab's fields on top of the
-    // last-saved values so the other tabs' fields stay as they are.
-    const res = await updateBusinessProfileAction(businessId, { ...saved, ...patch });
-    setSaving(false);
-
-    if (res.error) {
-      // Name the field when the server says which one is wrong.
-      const fieldMessage = res.fieldErrors ? Object.values(res.fieldErrors).flat().find(Boolean) : undefined;
-      const message = fieldMessage ?? res.error;
-      setServerError(message);
-      toast.error(message);
-    } else {
-      onSaved(patch);
-      toast.success("Business profile updated");
-    }
-  }
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-8 max-w-4xl">
-      {!isAdmin && (
-        <Callout tone="info">
-          Only administrators can change the business profile.
-        </Callout>
-      )}
-      {children}
-
-      {serverError && <FormError message={serverError} />}
-
-      {isAdmin && (
-        <SaveBar
-          dirty={isDirty}
-          saving={saving}
-          onDiscard={() => {
-            onDiscard();
-            setServerError("");
-          }}
-        />
-      )}
-    </form>
+/** Settings → Salary file (WPS): the company's own numbers in the file for the bank. */
+export function WpsDetailsForm(props: ProfileFormProps) {
+  const { values, set, section } = useProfileForm(props);
+  return section(
+    <div className="grid gap-4 sm:grid-cols-2">
+      <FormField label="MOL / MOHRE establishment ID (13 digits)" htmlFor="molEstablishmentId">
+        <Input id="molEstablishmentId" value={values.molEstablishmentId} onChange={(e) => set({ molEstablishmentId: e.target.value })} disabled={!props.isAdmin} />
+      </FormField>
+      <FormField label="WPS bank routing code (9 digits)" htmlFor="wpsBankRoutingCode">
+        <Input id="wpsBankRoutingCode" value={values.wpsBankRoutingCode} onChange={(e) => set({ wpsBankRoutingCode: e.target.value })} disabled={!props.isAdmin} />
+      </FormField>
+    </div>,
   );
 }
 
@@ -241,9 +161,6 @@ function SectionCard({ icon: Icon, title, children }: { icon: typeof Building2; 
 }
 
 function DetailsFields({ values, set, disabled }: FieldsProps) {
-  // Payroll (WPS) details only matter for salary files, so they sit behind a tick box.
-  const [wpsTicked, setWpsTicked] = useState(false);
-  const wpsOn = wpsTicked || Boolean(values.molEstablishmentId || values.wpsBankRoutingCode);
   return (
     <SectionCard icon={Building2} title="Names and registration">
       <div className="grid gap-4 sm:grid-cols-2">
@@ -256,7 +173,7 @@ function DetailsFields({ values, set, disabled }: FieldsProps) {
           />
         </FormField>
 
-        <FormField label="Legal name" htmlFor="legalName">
+        <FormField label="Legal name" htmlFor="legalName" info="Prints on tax invoices and credit notes. Other documents carry the trading name.">
           <Input
             id="legalName"
             value={values.legalName}
@@ -272,6 +189,7 @@ function DetailsFields({ values, set, disabled }: FieldsProps) {
             onChange={(e) => set({ taxId: e.target.value })}
             disabled={disabled}
           />
+          {trnWarning(values.taxId) && <p className="mt-1.5 text-xs text-warning">{trnWarning(values.taxId)}</p>}
         </FormField>
 
         <FormField label="Trade licence number" htmlFor="companyRegistrationNumber">
@@ -282,37 +200,6 @@ function DetailsFields({ values, set, disabled }: FieldsProps) {
             disabled={disabled}
           />
         </FormField>
-
-        <RevealField
-          className="sm:col-span-2"
-          label="Payroll (WPS) details"
-          checked={wpsOn}
-          disabled={disabled}
-          onCheckedChange={(next) => {
-            setWpsTicked(next);
-            if (!next) set({ molEstablishmentId: "", wpsBankRoutingCode: "" });
-          }}
-        >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="MOL / MOHRE establishment ID (13 digits)" htmlFor="molEstablishmentId">
-              <Input
-                id="molEstablishmentId"
-                value={values.molEstablishmentId}
-                onChange={(e) => set({ molEstablishmentId: e.target.value })}
-                disabled={disabled}
-              />
-            </FormField>
-
-            <FormField label="WPS bank routing code (9 digits)" htmlFor="wpsBankRoutingCode">
-              <Input
-                id="wpsBankRoutingCode"
-                value={values.wpsBankRoutingCode}
-                onChange={(e) => set({ wpsBankRoutingCode: e.target.value })}
-                disabled={disabled}
-              />
-            </FormField>
-          </div>
-        </RevealField>
       </div>
     </SectionCard>
   );
@@ -433,9 +320,10 @@ function ContactFields({ values, set, disabled }: FieldsProps) {
   );
 }
 
-function BrandingFields({ values, set, disabled }: FieldsProps) {
+/** The one place for the logo: every PDF template and the email signature take it from here. */
+function LogoFields({ values, set, disabled }: FieldsProps) {
   return (
-    <SectionCard icon={ImageIcon} title="Branding & logo">
+    <SectionCard icon={ImageIcon} title="Logo">
       <LogoField value={values.logoUrl ?? ""} onChange={(logoUrl) => set({ logoUrl })} disabled={disabled} />
     </SectionCard>
   );

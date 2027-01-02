@@ -1,7 +1,9 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import { phoneSchema } from "@/core/validation/party-schemas";
 
 export const businessProfileInputSchema = z.object({
+  version: versionInput,
   legalName: z.string().trim().max(150).optional().default(""),
   tradingName: z.string().trim().max(150).optional().default(""),
   companyRegistrationNumber: z.string().trim().max(100).optional().default(""),
@@ -32,6 +34,19 @@ export const businessProfileInputSchema = z.object({
 });
 
 export type BusinessProfileInput = z.input<typeof businessProfileInputSchema>;
+
+export const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+/** The last day of 2026 the way each choice prints it. */
+export const DATE_FORMAT_LABELS = {
+  "DD MMM YYYY": "31 Dec 2026",
+  "DD/MM/YYYY": "31/12/2026",
+  "YYYY-MM-DD": "2026-12-31",
+  "MM/DD/YYYY": "12/31/2026",
+} as const;
 
 export const localizationInputSchema = z.object({
   dateFormat: z.enum(["DD/MM/YYYY", "YYYY-MM-DD", "MM/DD/YYYY", "DD MMM YYYY"]).default("DD MMM YYYY"),

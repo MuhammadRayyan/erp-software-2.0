@@ -196,7 +196,7 @@ test("previewDocumentLine and computeDocumentTotals support exclusive, inclusive
   assert.equal(bhdTotals.totalMinor, 10500);
 });
 
-test("Settings personal vs business route mapping and approval permissions gate Save & Issue", () => {
+test("Settings personal vs business route mapping, and the right to post gates issuing", () => {
   // Personal routes under /settings bypass business-level settings module gating
   assert.equal(moduleForBusinessPath("/b/demo-biz/settings/profile"), null);
   assert.equal(moduleForBusinessPath("/b/demo-biz/settings/activity-log"), null);
@@ -318,7 +318,7 @@ test("scoreCommandItem prioritizes exact and prefix navigation matches over Crea
   assert.equal(scoreCommandItem(findAndRecodeNav, "code"), 500);
   assert.equal(scoreCommandItem(recordSupplierPayment, "payment record"), 400);
   assert.equal(scoreCommandItem(recordSupplierPayment, "disbursement"), 250);
-  assert.equal(scoreCommandItem(recordSupplierPayment, "bursement"), 150);
+  assert.equal(scoreCommandItem(recordSupplierPayment, "bursement"), 0);
   assert.equal(scoreCommandItem(recordSupplierPayment, "nonexistent-command"), 0);
 });
 
@@ -352,7 +352,7 @@ test("filterComboboxOptions matches across label, description, badge, and keywor
 test("Appearance settings omit save permission lock and the browser runs Zod in jitless mode", () => {
   // The browser is told before any page code runs, without loading zod (instrumentation-client.ts).
   const clientSrc = readFileSync(path.join(process.cwd(), "src/instrumentation-client.ts"), "utf8");
-  assert.match(clientSrc, /__zod_globalConfig = \{ \.\.\.zodGlobal\.__zod_globalConfig, jitless: true \}/);
+  assert.match(clientSrc, /configureZod\(\{ jitless: true \}\)/);
   assert.equal(
     z.config(),
     (globalThis as { __zod_globalConfig?: unknown }).__zod_globalConfig,

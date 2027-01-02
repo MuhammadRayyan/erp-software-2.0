@@ -1,8 +1,10 @@
 import { PageHeader } from "@/components/page-header";
+import { MONTH_END_RATES } from "@/modules/accounting/journal-source";
 import { BackLink } from "@/components/back-link";
 import { getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import {
+  getFxRevaluationChange,
   getFxRevaluationLines,
   getFxRevaluationRateDefaults,
   listFxRevaluations,
@@ -11,7 +13,7 @@ import { DocumentJournalEntries } from "@/modules/accounting/components/document
 import { FxRevaluationWorkspace, type FxRunSummary } from "@/modules/accounting/fx-revaluation-workspace";
 
 export const metadata = {
-  title: "FX revaluation",
+  title: MONTH_END_RATES,
 };
 
 function parseRates(json: string): Record<string, string> {
@@ -44,14 +46,21 @@ export default async function FxRevaluationPage({
     line_count: run.line_count,
     rates: parseRates(run.rates_json),
     journal_entry_id: run.journal_entry_id,
+    bank_journal_entry_id: run.bank_journal_entry_id,
     reversal_journal_entry_id: run.reversal_journal_entry_id,
   }));
   const selectedRun = runs.find((run) => run.id === search.run) ?? null;
+  // Only the newest one matters for the books of today, and the one that is open.
+  const checked = new Map([runs.find((run) => run.status === "posted"), selectedRun].flatMap((run) => (run ? [[run.id, run]] : [])));
+  const outdated = [...checked.values()].flatMap((run) => {
+    const change = getFxRevaluationChange(businessId, user.id, run.id);
+    return change ? [{ id: run.id, number: run.revaluation_number, date: run.date, wasMinor: run.net_adjustment_minor, nowMinor: change.missingRates.length ? null : change.netAdjustmentMinor }] : [];
+  });
 
   return (
     <div className="page-container space-y-6">
-      <BackLink href={`/b/${businessId}/accounting/journal`}>Journal entries</BackLink>
-      <PageHeader title="FX revaluation" />
+      <BackLink href={`/b/${businessId}/accounting/journal`}>Journal</BackLink>
+      <PageHeader title={MONTH_END_RATES} />
       <FxRevaluationWorkspace
         key={date}
         businessId={businessId}
@@ -59,6 +68,7 @@ export default async function FxRevaluationPage({
         date={date}
         rateDefaults={getFxRevaluationRateDefaults(businessId, user.id, date)}
         runs={runs}
+        outdated={outdated}
         selectedRun={selectedRun}
         selectedRunLines={selectedRun ? getFxRevaluationLines(businessId, user.id, selectedRun.id) : []}
       />

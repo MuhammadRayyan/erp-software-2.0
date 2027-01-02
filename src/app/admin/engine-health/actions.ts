@@ -8,6 +8,7 @@ import { SYSTEM_DB_PATH } from "@/core/db/paths";
 import { businesses, users } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
 import { getGlobalEmailConfigStatus, type GlobalEmailConfigStatus } from "@/modules/email/email-driver";
+import { billReaderConfigured } from "@/modules/bill-scans/bill-reader-key";
 import { getBusinessStorageBytes } from "@/core/admin/tenant-service";
 
 export type EngineDiagnostics = {
@@ -52,6 +53,8 @@ export type EngineDiagnostics = {
   /** All business databases together. */
   businessDataBytes: number;
   emailSystem: GlobalEmailConfigStatus;
+  /** Whether the server has the key of its bill reader. */
+  billReader: boolean;
 };
 
 export async function getEngineDiagnosticsAction(): Promise<EngineDiagnostics> {
@@ -141,5 +144,6 @@ export async function getEngineDiagnosticsAction(): Promise<EngineDiagnostics> {
     },
     businessDataBytes,
     emailSystem: getGlobalEmailConfigStatus(),
+    billReader: billReaderConfigured(),
   };
 }

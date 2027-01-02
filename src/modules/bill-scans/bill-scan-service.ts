@@ -8,7 +8,8 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { assertAccountFeature, hasAccountFeature } from "@/core/permissions/permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { billExtractionSchema, type BillExtraction } from "./bill-extraction";
-import { billReaderConfigured, readBillWithGemini } from "./gemini-reader";
+import { billReaderConfigured } from "./bill-reader-key";
+import { readBillWithGemini } from "./gemini-reader";
 
 /** Gemini takes inline files up to 20 MB per request; base64 adds a third. */
 export const MAX_BILL_BYTES = 10 * 1024 * 1024;
@@ -54,7 +55,7 @@ export async function uploadAndReadBill(businessId: string, userId: string, file
   assertAccountFeature(businessId, userId, "purchases.bill_scanning");
   const settings = getBillReadingSettings(businessId, userId);
   if (!settings.configured) throw new Error("Bill reading isn't set up on this server.");
-  if (!settings.enabled) throw new Error("Reading bills with AI is turned off in Settings → Document defaults.");
+  if (!settings.enabled) throw new Error("Reading bills with AI is turned off in Settings → Defaults.");
   const name = cleanFileName(file?.name ?? "");
   if (!name || file.size <= 0) throw new Error("Choose a file to upload.");
   if (file.size > MAX_BILL_BYTES) throw new Error("The file must be 10 MB or smaller.");

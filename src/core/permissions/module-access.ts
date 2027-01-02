@@ -33,15 +33,15 @@ export interface ActionDefinition {
 /** Module-specific actions outside the standard set. */
 const EXTRA_ACTION_DEFINITIONS: Record<string, { label: string; description: string }> = {
   submit: { label: "Submit", description: "Send e-invoices to the service provider and retry failed ones" },
-  backup: { label: "Back up and restore", description: "Make restore points, download backups and restore this business to an earlier one" },
+  backup: { label: "Back up and restore", description: "Make and download backups, and restore this business to an earlier one" },
   configure: { label: "Configure", description: "Change e-invoicing settings and provider credentials" },
 };
 
 export const ACTION_DEFINITIONS: Record<StandardAction, ActionDefinition> = {
   view: { key: "view", label: "View", description: "Read and browse records" },
-  create: { key: "create", label: "Create", description: "Create new records & drafts" },
+  create: { key: "create", label: "Create", description: "Create records, and change or delete your own drafts" },
   edit: { key: "edit", label: "Edit", description: "Modify existing records" },
-  delete: { key: "delete", label: "Delete", description: "Void, delete, or cancel records" },
+  delete: { key: "delete", label: "Delete", description: "Cancel or delete records" },
   post: { key: "post", label: "Post", description: "Post to general ledger or lock entries" },
   approve: { key: "approve", label: "Approve", description: "Authorize transactions & quotes" },
   export: { key: "export", label: "Export", description: "Download PDF batches, CSV & reports" },
@@ -99,7 +99,7 @@ export const MODULE_DEFINITIONS: Record<ModuleKey, ModuleDefinition> = {
   accounting: {
     key: "accounting",
     label: "General ledger & accounting",
-    description: "Chart of accounts, manual journal entries, period locks, and recoding",
+    description: "Chart of accounts, journal entries, ledger, profit, the VAT return, and recoding",
     actions: ["view", "create", "edit", "delete", "post", "export"],
   },
   reports: {
@@ -123,7 +123,7 @@ export const MODULE_DEFINITIONS: Record<ModuleKey, ModuleDefinition> = {
   settings: {
     key: "settings",
     label: "Settings & administration",
-    description: "Business profile, numbering series, custom fields, and email dispatch",
+    description: "Business details, numbering, custom fields, and email dispatch",
     actions: ["view", "edit", "export", "backup"],
   },
 };
@@ -170,14 +170,34 @@ export function getEmptyCapabilities(): ModuleCapabilities {
  * out as listed under Receipts and Payments: customers' (sales), suppliers'
  * (purchases) and other money (banking), where each person sees and records
  * what their own modules allow. "documents" is any document: what every one
- * can have, such as the pictures in its sections.
+ * can have, such as the pictures in its sections. "emails" is the page with
+ * the email settings and the sent emails. Reports open with the right of their
+ * own module: "sales-reports" with Sales, "purchase-reports" with Purchases,
+ * those on stock with Inventory, on the bank with Banking ("stock-files" and
+ * "bank-files" are their CSV and PDF), "financials" (profit, ledger, trial
+ * balance, VAT) with Accounting; the right to Financial reports opens all but
+ * those on stock and the bank. "any-report" is the page
+ * that lists them. "costs" is what goods were bought for: whoever keeps stock
+ * or sells without a right to purchases or the books sees quantities only.
+ * "expenses" is other money paid out: Banking's, and who buys may enter one
+ * and see the ones entered by oneself (`otherMoneyScope`).
  */
-export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts" | "payments" | "documents";
+export type PermissionScope = ModuleKey | "delivery-notes" | "goods-receipts" | "payments" | "documents" | "emails"
+  | "sales-reports" | "purchase-reports" | "stock-files" | "bank-files" | "financials" | "any-report" | "costs" | "expenses";
 const SHARED_SCOPES: Record<string, readonly ModuleKey[]> = {
   "delivery-notes": ["sales", "inventory"],
   "goods-receipts": ["purchases", "inventory"],
   payments: ["sales", "purchases", "banking"],
   documents: ["sales", "purchases", "inventory"],
+  emails: ["settings", "sales", "purchases"],
+  "sales-reports": ["sales", "reports"],
+  "purchase-reports": ["purchases", "reports"],
+  "stock-files": ["inventory", "reports"],
+  "bank-files": ["banking", "reports"],
+  financials: ["accounting", "reports"],
+  costs: ["purchases", "accounting", "reports"],
+  expenses: ["banking", "purchases"],
+  "any-report": ["reports", "accounting", "sales", "purchases", "banking", "inventory"],
 };
 /** The modules of a scope; a right in any one of them is enough. */
 export const scopeModules = (scope: PermissionScope): readonly ModuleKey[] => SHARED_SCOPES[scope] ?? [scope as ModuleKey];
@@ -188,12 +208,30 @@ export const scopeModules = (scope: PermissionScope): readonly ModuleKey[] => SH
  * be several modules, joined by commas as in the address of the refusal page.
  */
 export function permissionRefusal(scope: string | undefined, action: ActionKey = "view"): string {
+  const { right, where } = wordsOfRight(scope, action);
+  return `You don't have the right to ${right} ${where}. Ask an administrator.`;
+}
+
+/** The same on the page shown instead of one that may not be opened, whose title says the first half. */
+export function rightToAskFor(scope: string | undefined, action: ActionKey = "view"): string {
+  if (!scope) return "Ask an administrator.";
+  const { right, where } = wordsOfRight(scope, action);
+  return `Ask an administrator for the right to ${right} ${where}.`;
+}
+
+/** On a draft of somebody who can't finish it: "Someone with the right to post in Sales & invoicing can post this." `step`: the word on the button. */
+export function someoneElseCan(scope: PermissionScope, step: string): string {
+  const { right, where } = wordsOfRight(scope, "post");
+  return `Someone with the right to ${right} ${where} can ${step.split(" ")[0].toLowerCase()} this.`;
+}
+
+function wordsOfRight(scope: string | undefined, action: ActionKey) {
   const modules = (scope ?? "").split(",").filter(Boolean).flatMap((entry) => scopeModules(entry as PermissionScope));
   const names = [...new Set(modules.map((entry) => getModuleDefinition(entry)?.label ?? entry))];
   const where = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0] ?? "this page";
   // Approve and Post are one right, called Post in Users.
   const right = getActionDefinition(action === "approve" ? "post" : action).label.toLowerCase();
-  return `You don't have the right to ${right === "view" ? "view" : `${right} in`} ${where}. Ask an administrator.`;
+  return { right: right === "view" ? right : `${right} in`, where };
 }
 
 export function moduleForBusinessPath(pathname: string): { businessId: string; module: PermissionScope } | null {
@@ -218,18 +256,61 @@ export function moduleForBusinessPath(pathname: string): { businessId: string; m
     if (subsection === "activity-log" || subsection === "profile" || subsection === "appearance" || subsection === "preferences") return null;
     return { businessId, module: "settings" };
   }
+  // A page that leads on to the document of a ledger entry: that document's right.
+  if (section === "sources") {
+    return { businessId, module: subsection?.startsWith("employee_") ? "payroll" : /^(customer|receipt|sales)_/.test(subsection ?? "") ? "sales" : "purchases" };
+  }
   if (section === "payroll") return { businessId, module: "payroll" };
+  // Other money's own page; it says itself whose it is.
+  if (section === "banking" && subsection === "transactions" && page && page !== "new") return { businessId, module: "expenses" };
   if (
     section === "banking" ||
     section === "projects" ||
     section === "inventory" ||
-    section === "accounting" ||
-    section === "reports"
+    section === "accounting"
   ) {
     return { businessId, module: section };
   }
-  if (section === "tax") return { businessId, module: "reports" };
+  if (section === "reports") return { businessId, module: subsection ? reportScope(subsection) : "any-report" };
+  if (section === "tax") return { businessId, module: "financials" };
   return null;
+}
+
+const REPORT_SCOPES: Record<string, PermissionScope> = {
+  "sales-by-customer": "sales-reports", "sales-by-item": "sales-reports", "customer-statement": "sales-reports", "accounts-receivable": "sales-reports",
+  "purchases-by-supplier": "purchase-reports", "supplier-statement": "purchase-reports", "accounts-payable": "purchase-reports",
+  "stock-on-hand": "inventory", "inventory-movement": "inventory", "items-to-deliver": "inventory", "items-to-receive": "inventory",
+  "bank-transactions": "banking", "reconciliation-summary": "banking",
+};
+/** Whose view right opens a report, by the name of its page. */
+export const reportScope = (page: string): PermissionScope => REPORT_SCOPES[page] ?? "financials";
+/** Whose export right gives its CSV and PDF, besides the right to open it. */
+export function reportFileScope(page: string): PermissionScope {
+  const scope = reportScope(page);
+  return scope === "inventory" ? "stock-files" : scope === "banking" ? "bank-files" : scope;
+}
+
+/**
+ * What it takes to open a page of a business: each of `scopes`, with each of
+ * `actions` (a form is for who may create or edit; a transfer is posted as it
+ * is saved). Null: everybody of the business may open it, or it isn't one of
+ * its pages. The layout asks it before it shows a page, `useMayOpen` before a
+ * link or a button leads there, so the two always agree.
+ */
+export function rightsToOpen(href: string): { businessId: string; scopes: PermissionScope[]; actions: ActionKey[] } | null {
+  const pathname = href.split(/[?#]/, 1)[0];
+  const found = moduleForBusinessPath(pathname);
+  if (!found) return null;
+  const parts = pathname.split("/");
+  const [section, page] = parts.slice(3);
+  // The page itself says who sees which tab: Sent emails belongs to who sells or buys, the rest to Settings.
+  if (section === "settings" && page === "email") return { businessId: found.businessId, scopes: ["emails"], actions: ["view"] };
+  const form = parts.includes("edit") ? "edit" : parts.includes("new") ? "create" : null;
+  return {
+    businessId: found.businessId,
+    scopes: [found.module],
+    actions: !form ? ["view"] : [found.module === "settings" ? "edit" : form, ...(section === "banking" && page === "transfers" && form === "create" ? ["post"] : [])],
+  };
 }
 
 /**
@@ -387,4 +468,16 @@ export function hasPermission(
   if (action === "view" && actions.length > 0) return true;
 
   return false;
+}
+
+/** Whether an address is the page or form of one of these documents. */
+export const isPageOf = (href: string, documents: ReadonlySet<string> | undefined) => Boolean(documents?.size && href.split(/[?#]/, 1)[0].split("/").some((part) => documents.has(part)));
+
+/** Whether somebody with these rights may open the page `href` leads to. `ownDrafts`: whoever made a draft may change it with the right to create. */
+export function mayOpen(capabilities: ModuleCapabilities, href: string, ownDrafts?: ReadonlySet<string>): boolean {
+  const needed = rightsToOpen(href);
+  if (!needed) return true;
+  const own = isPageOf(href, ownDrafts);
+  return needed.scopes.every((scope) => hasPermission(capabilities, scope, "view"))
+    && needed.actions.every((action) => hasPermission(capabilities, needed.scopes[0], action) || (own && action === "edit" && hasPermission(capabilities, needed.scopes[0], "create")));
 }

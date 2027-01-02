@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { login } from "./helpers/session";
 import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
-import { saveDraftThen } from "./helpers/document-actions";
+import { saveDraftThen, showLineColumn } from "./helpers/document-actions";
 
 type Fixture = {
   businessId: string;
@@ -38,19 +38,20 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await page.getByLabel("Line 1 description", { exact: true }).fill("Sprint 3 Ergonomics Service");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("2");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("100.00");
+    await showLineColumn(page, "Account");
     await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
     await selectComboboxByIndex(page, page.getByLabel("Default tax", { exact: true }), 2);
 
     // Totals live in the totals panel; the form ends with Cancel + Save draft, no sticky bar or repeated total.
-    const totalsSummary = page.locator("dl", { hasText: "Subtotal" });
+    const totalsSummary = page.locator("dl", { hasText: "Total before VAT" });
     await expect(totalsSummary).toBeVisible();
     await expect(totalsSummary).toContainText("200.00");
     await expect(page.locator("div.sticky.bottom-0")).toHaveCount(0);
     await expect(page.getByText(/^Total:$/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeVisible();
 
-    // Toggle "Amounts are tax inclusive" Radix Checkbox and verify it stays interactive
-    const taxIncl = page.getByRole("checkbox", { name: "Amounts are tax inclusive" });
+    // Toggle "Prices include VAT" Radix Checkbox and verify it stays interactive
+    const taxIncl = page.getByRole("checkbox", { name: "Prices include VAT" });
     await expect(taxIncl).toBeVisible();
     // New documents start VAT-inclusive (built-in form default).
     await expect(taxIncl).toHaveAttribute("aria-checked", "true");
@@ -60,6 +61,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await expect(taxIncl).toHaveAttribute("aria-checked", "true");
 
     // 3. Combobox Tab inside line grid closes popover and advances focus to next column
+    await showLineColumn(page, "Account");
     const lineAccountTrigger = page.getByLabel("Line 1 sales account", { exact: true });
     await lineAccountTrigger.click();
     await expect(page.locator("[cmdk-root]:visible")).toHaveCount(1);
@@ -118,6 +120,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
       await page.getByLabel("Line 1 description", { exact: true }).fill(desc);
       await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
       await page.getByLabel("Line 1 unit price", { exact: true }).fill(rate);
+      await showLineColumn(page, "Account");
       await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
       await saveDraftThen(page, "Post Invoice");
       await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/sales/invoices/[a-f0-9-]{36}(?:\\?.*)?$`));
@@ -125,11 +128,12 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
 
     await page.goto(`/b/${f.businessId}/sales/receipts/new`);
     await selectComboboxByIndex(page, page.getByLabel(/^Customer\*?$/), 1);
-    await expect(page.getByRole("button", { name: "Pay oldest first" })).toBeVisible();
     await page.getByLabel(/^Amount received/).fill("140.00");
-    await page.getByRole("button", { name: "Pay oldest first" }).click();
+    // The amount fills the oldest invoice by itself, until a row is changed by hand.
+    await expect(page.getByLabel(/^For this invoice: /).first()).toHaveValue(/^(100|140)\.00$/);
+    await expect(page.getByRole("button", { name: "Pay oldest first" })).toHaveCount(0);
 
-    await expect(page.getByText("Allocated to Invoices")).toBeVisible();
+    await expect(page.getByText("Used on invoices")).toBeVisible();
     await expect(page.locator("text=140.00").first()).toBeVisible();
 
     // Verify purchase payment route uses unified Supplier settlement view cleanly
@@ -190,15 +194,19 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await rail.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings$`));
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
-    await expect(page.getByRole("link", { name: /Error log/i })).toBeVisible();
-    await page.getByRole("link", { name: /^My account/i }).click();
+    // Neither stands on the page any more; the search finds both.
+    await expect(page.locator("main").getByRole("link", { name: /Error log|My account/ })).toHaveCount(0);
+    await page.getByPlaceholder("Search settings", { exact: true }).fill("error log");
+    await expect(page.locator("main").getByRole("link", { name: "Error log", exact: true })).toBeVisible();
+    await page.getByPlaceholder("Search settings", { exact: true }).fill("my account");
+    await page.locator("main").getByRole("link", { name: "My account", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/profile`));
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
     await page.locator("main").getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings$`));
 
     // 4b. Customize navigation toggles via Settings Hub (hide EOSB Calculator, then hide HR group, then restore)
-    await page.getByRole("link", { name: /Customize menu/i }).click();
+    await page.locator("main").getByRole("link", { name: "Menu", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/customize`));
     await page.getByLabel("End of service", { exact: true }).uncheck();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
@@ -303,10 +311,11 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await selectComboboxOption(page, page.locator("#custom-field-entity"), "sales_invoice_line");
     await selectComboboxOption(page, page.locator("#custom-field-type"), "checkbox");
     await page.locator("#custom-field-name").fill("Tax Exempt Line");
-    await page.getByRole("button", { name: "Create field", exact: true }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Tax Exempt Line")).toBeVisible();
 
     await page.goto(`/b/${f.secondaryBusinessId}/sales/invoices/new`);
+    await showLineColumn(page, "Account");
     const virtualAccountTrigger = page.getByLabel("Line 1 sales account", { exact: true });
     await virtualAccountTrigger.click();
     const virtualOptionCount = await page.locator("[cmdk-item][data-option-value]").count();
@@ -333,12 +342,11 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     // 5. Read-only settings:view user can save personal Appearance Settings without permission="save" lock or Zod JIT errors
     await login(page, "settingsviewer");
     await page.goto(`/b/${f.businessId}/settings/appearance`);
+    const appearanceSaved = page.waitForResponse((response) => (response.request().postData() ?? "").includes("roboto") && response.ok());
     await page.getByRole("radio", { name: /^Roboto/ }).click();
-    const saveAppearanceBtn = page.getByRole("button", { name: "Save changes", exact: true });
-    await expect(saveAppearanceBtn).toBeVisible();
-    await expect(saveAppearanceBtn).toBeEnabled();
-    await saveAppearanceBtn.click();
-    await expect(page.getByText("Appearance saved")).toBeVisible();
+    await appearanceSaved;
+    await page.reload();
+    await expect(page.getByRole("radio", { name: /^Roboto/ })).toBeChecked();
 
     // 6. Template Studio blob: PDF <object> preview loads under production CSP (object-src 'self' blob:)
     await login(page, "admin");
@@ -407,9 +415,8 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
         await expect(columns.first()).toBeVisible();
         if (rowCount > 0) {
           populatedTablesVerified += 1;
-          const pager = page.getByRole("navigation", { name: "Pagination" });
-          await expect(pager).toBeVisible();
-          await expect(pager.getByLabel("Next page", { exact: true })).toBeVisible();
+          // A list that fits on one page says its count only; with more rows the pages count.
+          await expect(page.getByLabel("Table totals and summary").or(page.getByRole("navigation", { name: "Pagination" })).first()).toBeVisible();
         }
       } else {
         await expect(page.getByText(/No .+ yet/i)).toBeVisible();
@@ -440,8 +447,8 @@ test.describe("Phase 3 UX Unification", () => {
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
     await expect(page.getByText("Legal name, tax number and registration")).toHaveCount(0);
     await page.getByPlaceholder("Search settings", { exact: true }).fill("logo");
-    await page.locator("main").getByRole("link", { name: /Business profile › Branding/ }).click();
-    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/business-profile\\?tab=branding$`));
+    await page.locator("main").getByRole("link", { name: "Business details", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/business-profile$`));
     await expect(page.getByLabel("Jump to setting", { exact: true })).toHaveCount(0);
 
     expect(errors).toEqual([]);
@@ -470,6 +477,7 @@ test.describe("Phase 3 UX Unification", () => {
     await page.getByLabel("Line 1 description", { exact: true }).fill("Phase 3 Split Action Line");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("150.00");
+    await showLineColumn(page, "Account");
     await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
     await selectComboboxByIndex(page, page.getByLabel("Default tax", { exact: true }), 2);
 

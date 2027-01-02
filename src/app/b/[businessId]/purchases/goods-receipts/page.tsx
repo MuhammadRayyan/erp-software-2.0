@@ -48,12 +48,13 @@ export default async function GoodsReceiptsPage({
           serverSnapshot={columnSnapshots["goods-receipts"]}
         />
       ) : (
-        <EmptyState
+        <EmptyState page="/purchases/goods-receipts"
           title="No goods receipts yet"
-          description="Record a supplier receipt from a purchase order or directly."
           action={
             <Button permission="create" asChild>
-              <Link href={`/b/${businessId}/purchases/goods-receipts/new`}>New goods receipt</Link>
+              <Link href={`/b/${businessId}/purchases/goods-receipts/new`}>
+                <Plus className="size-4" /> New goods receipt
+              </Link>
             </Button>
           }
         />

@@ -29,6 +29,10 @@ export type DocumentCapability =
   | "supplyEmirate"
   /** The numbers of the delivery notes on it. */
   | "deliveryNotes"
+  /** The numbers of our own quote and order it was made from, beside the customer's. */
+  | "ownNumbers"
+  /** What was received and the balance due. */
+  | "paid"
   /** A revision's revised date. */
   | "revisions"
   /** The reverse-charge statement. */
@@ -54,16 +58,16 @@ const SALES_TAX = ["buyerTrn", "foreign"] as const;
 export const DOCUMENT_CAPABILITIES: Record<string, ReadonlySet<DocumentCapability>> = {
   "sales-quote": new Set([...PRICED, ...SALES_TAX, "bankAccount", "revisions"]),
   "sales-order": new Set([...PRICED, ...SALES_TAX, "bankAccount", "revisions"]),
-  "sales-proforma": new Set([...PRICED, ...SALES_TAX, "bankAccount"]),
-  "sales-invoice": new Set([...PRICED, ...SALES_TAX, "bankAccount", "supplyDate", "supplyEmirate", "deliveryNotes", "reverseCharge"]),
+  "sales-proforma": new Set([...PRICED, ...SALES_TAX, "bankAccount", "ownNumbers"]),
+  "sales-invoice": new Set([...PRICED, ...SALES_TAX, "bankAccount", "supplyDate", "supplyEmirate", "deliveryNotes", "ownNumbers", "paid", "reverseCharge"]),
   "sales-credit-note": new Set([...PRICED, ...SALES_TAX, "supplyDate", "supplyEmirate", "reverseCharge"]),
-  "delivery-note": new Set(ITEMS),
+  "delivery-note": new Set([...ITEMS, "ownNumbers"]),
   "sales-receipt": new Set(SETTLEMENT),
-  "purchase-quote": new Set([...PRICED, "foreign", "revisions"]),
-  "purchase-order": new Set([...PRICED, "foreign", "revisions"]),
-  "purchase-proforma": new Set([...PRICED, "foreign"]),
-  "purchase-invoice": new Set([...PRICED, "foreign", "supplyDate"]),
-  "debit-note": new Set([...PRICED, "foreign", "supplyDate"]),
+  "purchase-quote": new Set([...PRICED, "foreign", "revisions", "reverseCharge"]),
+  "purchase-order": new Set([...PRICED, "foreign", "revisions", "reverseCharge"]),
+  "purchase-proforma": new Set([...PRICED, "foreign", "reverseCharge"]),
+  "purchase-invoice": new Set([...PRICED, "foreign", "supplyDate", "reverseCharge"]),
+  "debit-note": new Set([...PRICED, "foreign", "supplyDate", "reverseCharge"]),
   "goods-receipt": new Set(ITEMS),
   "supplier-payment": new Set(SETTLEMENT),
   payslip: new Set(["document", "employee", "payslip", "secondDate", "amountInWords"]),
@@ -95,3 +99,7 @@ export const canPrint = (documentType: string, capability: DocumentCapability) =
 
 /** The document types with templates that can print something. */
 export const typesThatPrint = (capability: DocumentCapability): string[] => Object.keys(DOCUMENT_CAPABILITIES).filter((type) => canPrint(type, capability));
+
+const PURCHASE_TYPES = new Set(["supplier-refund", "purchase-quote", "purchase-order", "purchase-proforma", "purchase-invoice", "debit-note", "goods-receipt", "supplier-payment", "supplier-statement"]);
+/** The documents of buying: there we are the customer. */
+export const isPurchase = (documentType: string | null | undefined) => Boolean(documentType && PURCHASE_TYPES.has(documentType));

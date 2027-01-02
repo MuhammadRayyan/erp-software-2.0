@@ -1,6 +1,8 @@
 "use client";
 
-import { Controller, useWatch, type Control, type FieldValues, type Path } from "react-hook-form";
+import { useState } from "react";
+import { useController, useWatch, type Control, type FieldValues, type Path } from "react-hook-form";
+import { useVatRegistered } from "@/components/vat-registered-provider";
 import { Columns3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
@@ -16,6 +18,9 @@ export interface LineColumnsMenuProps {
   onShowLineNumberChange: (show: boolean) => void;
   showDescription: boolean;
   onShowDescriptionChange: (show: boolean) => void;
+  /** Sales documents with accounts on their lines; elsewhere the account always shows. */
+  showAccounts?: boolean;
+  onShowAccountsChange?: (show: boolean) => void;
   /** Left out on documents without discounts. */
   showDiscounts?: boolean;
   onShowDiscountsChange?: (show: boolean) => void;
@@ -34,6 +39,8 @@ export function LineColumnsMenu({
   onShowLineNumberChange,
   showDescription,
   onShowDescriptionChange,
+  showAccounts,
+  onShowAccountsChange,
   showDiscounts,
   onShowDiscountsChange,
   showPrices,
@@ -44,7 +51,7 @@ export function LineColumnsMenu({
   onShowLineTaxCodesChange,
 }: LineColumnsMenuProps) {
   const option = (label: string, checked: boolean, onChange: (show: boolean) => void) => (
-    <CheckboxField className="text-xs" checked={checked} onCheckedChange={(value) => onChange(Boolean(value))} aria-label={`Column ${label}`} label={`Column · ${label}`} />
+    <CheckboxField className="text-xs" checked={checked} onCheckedChange={(value) => onChange(Boolean(value))} label={label} />
   );
   return (
     <DropdownMenu>
@@ -60,6 +67,7 @@ export function LineColumnsMenu({
           {option("Description", showDescription, onShowDescriptionChange)}
           {onShowPricesChange && showPrices !== undefined ? option("Prices", showPrices, onShowPricesChange) : null}
           {onShowDiscountsChange && showDiscounts !== undefined ? option("Discount", showDiscounts, onShowDiscountsChange) : null}
+          {onShowAccountsChange && showAccounts !== undefined ? option("Account", showAccounts, onShowAccountsChange) : null}
           {onShowLineTaxCodesChange && showLineTaxCodes !== undefined ? option("Tax code", showLineTaxCodes, onShowLineTaxCodesChange) : null}
           {option("Project", showLineProjects, onShowLineProjectsChange)}
         </div>
@@ -102,6 +110,16 @@ function DefaultTaxSelect({ defaultTax, value, placeholder }: { defaultTax: Defa
 
 const optionLabel = "flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none";
 
+/** Not there while the business isn't registered for VAT, except on a document whose prices include it already. */
+function PricesIncludeVat({ control }: { control: Control<FieldValues> }) {
+  const registered = useVatRegistered();
+  const { field } = useController({ control, name: "amountsIncludeTax" });
+  const [used, setUsed] = useState(Boolean(field.value));
+  if (field.value && !used) setUsed(true);
+  if (!registered && !used) return null;
+  return <CheckboxField className="text-xs" checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} label="Prices include VAT" />;
+}
+
 /**
  * How the document is priced, below the line items: currency, default tax,
  * whether amounts include tax, and the discount on the total.
@@ -128,13 +146,7 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
         </div>
       ) : null}
       {formControl && showAmountsIncludeTaxToggle ? (
-        <Controller
-          control={formControl}
-          name={"amountsIncludeTax" as Path<FieldValues>}
-          render={({ field }) => (
-            <CheckboxField className="text-xs" checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} label="Amounts are tax inclusive" />
-          )}
-        />
+        <PricesIncludeVat control={formControl} />
       ) : null}
       {showDocumentDiscount && formControl ? <DocumentDiscountField control={formControl} /> : null}
       {extra}

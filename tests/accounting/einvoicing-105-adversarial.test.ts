@@ -20,7 +20,6 @@ Object.assign(process.env, {
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { migratePintAe105 } = await import("../../src/core/db/business-migrations");
 const { claimDueJobs, completeJob, failJob } = await import("../../src/core/jobs/job-queue");
 const { createCustomer, updateCustomer } = await import("../../src/modules/customers/customer-service");
 const invoices = await import("../../src/modules/sales-invoices/invoice-service");
@@ -140,6 +139,16 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     return doc(sourceId, sourceType);
   }
 
+  /** What the update to 1.0.5 left behind: a check waiting for every e-invoice built before it and not sent. */
+  function queueChecks() {
+    const now = new Date().toISOString();
+    for (const id of sqlite.prepare("SELECT id FROM einvoice_documents WHERE specification_version = '1.0.4' AND (status IN ('NeedsData', 'Ready', 'Queued') OR (status = 'Rejected' AND rejection_stage = 'provider'))").pluck().all() as string[]) {
+      if (sqlite.prepare("SELECT 1 FROM background_jobs WHERE kind = ? AND dedupe_key = ? AND status IN ('pending', 'running', 'failed')").get(docs.JOB_VALIDATE, id)) continue;
+      sqlite.prepare("INSERT INTO background_jobs (id, kind, payload_json, dedupe_key, status, run_at, max_attempts, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', ?, 8, ?, ?)")
+        .run(`check-${id}`, docs.JOB_VALIDATE, JSON.stringify({ documentId: id }), id, now, now, now);
+    }
+  }
+
   enable();
 
   // -------------------------------------------------------------------------
@@ -175,7 +184,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     // Customer renamed after the 1.0.4 build: the upgrade must not pick it up (snapshot, not live data).
     updateCustomer(businessId, adminId, customerId, { ...customerInput, name: "Renamed After Posting LLC" } as never);
     sqlite.prepare("DELETE FROM background_jobs WHERE kind LIKE 'einvoice.%'").run();
-    migratePintAe105(sqlite);
+    queueChecks();
     const jobs = (sqlite.prepare("SELECT dedupe_key FROM background_jobs WHERE kind = 'einvoice.validate' AND status = 'pending'").all() as { dedupe_key: string }[]).map((row) => row.dedupe_key).sort();
     assert.deepEqual(jobs, [before[ready].id, before[queued].id, before[needsData].id, before[rejected].id].sort(), "v70 queues exactly the unsent documents");
     await drain();
@@ -317,48 +326,6 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
   });
 
   // -------------------------------------------------------------------------
-  await t.test("v70 data migration: CL becomes TL with a log entry; lock triggers cover terms, subject and the discount on the total", async () => {
-    const clCustomer = createCustomer(businessId, adminId, { ...customerInput, name: "CL Buyer", legalRegistrationType: "TL" } as never);
-    sqlite.prepare("UPDATE customers SET legal_registration_type = ' cl ' WHERE id = ?").run(clCustomer);
-    const supplier = sqlite.prepare("SELECT id FROM suppliers LIMIT 1").get() as { id: string } | undefined;
-    if (supplier) sqlite.prepare("UPDATE suppliers SET legal_registration_type = 'CL' WHERE id = ?").run(supplier.id);
-    // Stored CL before the migration: the snapshot carries it and readiness refuses it.
-    const beforeMigration = post([{ unitPrice: "10.00" }], { customerId: clCustomer });
-    assert.ok(errors(doc(beforeMigration)).includes("BUYER_REGISTRATION_TYPE"));
-    migratePintAe105(sqlite);
-    assert.equal((sqlite.prepare("SELECT legal_registration_type AS t FROM customers WHERE id = ?").get(clCustomer) as { t: string }).t, "TL");
-    const logged = sqlite.prepare("SELECT entity_type, kept_value, dropped_value FROM data_migration_log WHERE migration_version = 70 ORDER BY entity_type").all() as { entity_type: string; kept_value: string; dropped_value: string }[];
-    assert.deepEqual(logged.find((entry) => entry.entity_type === "customer"), { entity_type: "customer", kept_value: "TL", dropped_value: " cl " });
-    if (supplier) assert.ok(logged.some((entry) => entry.entity_type === "supplier"));
-    assert.equal((sqlite.prepare("SELECT specification_version AS v FROM business_einvoice_settings").get() as { v: string }).v, "1.0.5");
-    service.recheckEInvoice(businessId, adminId, "sales_invoice", beforeMigration);
-    assert.equal(doc(beforeMigration).status, "Ready");
-    // The migration is safe to run twice.
-    migratePintAe105(sqlite);
-    assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM data_migration_log WHERE migration_version = 70 AND entity_type = 'customer'").get() as { n: number }).n, 1);
-
-    const id = post([{ unitPrice: "200.00", discountType: "percentage", discountValue: "5" }], { subject: "Locked subject", terms: "Net 30", documentDiscountType: "fixed", documentDiscountValue: "10" });
-    const ready = doc(id);
-    // While Ready (unsent) direct edits are allowed; once sent they are refused by the database.
-    sqlite.prepare("UPDATE sales_invoices SET notes = 'internal' WHERE id = ?").run(id);
-    service.submitEInvoice(businessId, adminId, ready.id);
-    await drain();
-    assert.equal(doc(id).status, "Accepted");
-    for (const [sql, label] of [
-      ["UPDATE sales_invoices SET terms = 'Net 90' WHERE id = ?", "terms (IBT-020)"],
-      ["UPDATE sales_invoices SET subject = 'Changed' WHERE id = ?", "subject (IBT-022)"],
-      ["UPDATE sales_invoices SET document_discount_minor = 0 WHERE id = ?", "discount on the total (IBG-20)"],
-      ["UPDATE sales_invoices SET document_discount_value = '0' WHERE id = ?", "discount value"],
-      ["UPDATE sales_invoice_lines SET document_discount_net_minor = 0 WHERE invoice_id = ?", "line share of the discount"],
-      ["UPDATE sales_invoices SET payment_bank_account_id = NULL WHERE id = ?", "payee account"],
-    ] as const) {
-      assert.throws(() => sqlite.prepare(sql).run(id), /submitted as an e-invoice/, label);
-    }
-    sqlite.prepare("UPDATE sales_invoices SET notes = 'internal note after sending' WHERE id = ?").run(id);
-    sqlite.prepare("UPDATE sales_invoice_lines SET project_id = NULL WHERE invoice_id = ?").run(id);
-  });
-
-  // -------------------------------------------------------------------------
   await t.test("recent fields: subject → IBT-022, terms → IBT-020; content sections, notes and custom fields are not sent", async () => {
     const headerField = createCustomFieldDefinition(businessId, adminId, { entityType: "sales_invoice", name: "Portal PO 105", fieldType: "text" });
     const lineField = createCustomFieldDefinition(businessId, adminId, { entityType: "sales_invoice_line", name: "Serial 105", fieldType: "text" });
@@ -375,7 +342,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     // Duplicate: a new draft; its own e-invoice (new UUID) only once it is posted.
     const copy = invoices.duplicateInvoice(businessId, adminId, id);
     assert.equal(docs.getEInvoiceDocumentBySource(sqlite, "sales_invoice", copy), undefined);
-    invoices.postInvoice(businessId, adminId, copy, "post");
+    invoices.postInvoice(businessId, adminId, copy);
     assert.notEqual(doc(copy).uuid, doc(id).uuid);
     const copyNumber = (sqlite.prepare("SELECT invoice_number AS n, draft_number AS d FROM sales_invoices WHERE id = ?").get(copy) as { n: string; d: string | null });
     assert.match(doc(copy).xml_payload!, new RegExp(`<cbc:ID>${copyNumber.n}</cbc:ID>`), "the fiscal number, not the draft reference");
@@ -566,7 +533,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     disable();
     const offline = post([{ unitPrice: "90.00" }]);
     enable();
-    const credit = saveCreditNote(businessId, adminId, { ...(creditInput("DL8.61.1.A") as object), sourceInvoiceId: offline } as never, "post");
+    const credit = saveCreditNote(businessId, adminId, { ...(creditInput("DL8.61.1.A") as object), einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: offline } as never, "post");
     const creditRow = doc(credit, "sales_credit_note");
     assert.equal(creditRow.status, "Ready");
     assert.ok(docs.parseValidation(creditRow.validation_json).readiness.some((issue) => issue.ruleId === "CREDIT_PRECEDING_NOT_EINVOICED" && issue.severity === "warning"));
@@ -582,7 +549,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     assert.deepEqual(reissue.getReissuePlan(businessId, adminId, ready), { method: "void" });
     const reissued = reissue.reissueInvoice(businessId, adminId, ready, "Customer portal refused the number");
     assert.equal(doc(ready).status, "NotApplicable");
-    invoices.postInvoice(businessId, adminId, reissued.newInvoiceId, "post");
+    invoices.postInvoice(businessId, adminId, reissued.newInvoiceId);
     assert.equal(doc(reissued.newInvoiceId).status, "Ready");
     assert.notEqual(doc(reissued.newInvoiceId).uuid, readyUuid);
     assertValid(doc(reissued.newInvoiceId).xml_payload!, "re-issued invoice");
@@ -735,7 +702,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     asBuiltBy104(stale);
     sqlite.prepare("UPDATE einvoice_documents SET status = 'Queued' WHERE id = ?").run(doc(stale).id);
     sqlite.prepare("UPDATE business_einvoice_settings SET asp_credentials = 'secret-token'").run();
-    migratePintAe105(sqlite); // the restore migrates first (queues upgrade jobs) …
+    queueChecks(); // the restore migrates first (queues upgrade jobs) …
     const result = sanitizeRestoredEInvoicing(sqlite, businessId, new Set()); // … then sanitises
     assert.ok(result.heldDocuments >= 2);
     assert.ok(result.cancelledJobs >= 1);

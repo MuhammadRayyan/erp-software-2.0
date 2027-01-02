@@ -150,7 +150,7 @@ test("Phase 6 UAE VAT working papers and explicit period controls", async (suite
     const creditId = saveCreditNote(businessId, adminId, {
       customerId: customer.id,
       projectId: "",
-      sourceInvoiceId: dubaiInvoiceId,
+      einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: dubaiInvoiceId,
       date: "2030-04-20",
       taxDate: "2030-04-20",
       supplyEmirate: "dubai",
@@ -196,11 +196,12 @@ test("Phase 6 UAE VAT working papers and explicit period controls", async (suite
     const zeroId = createInvoice(businessId, adminId, saleInput("PH6-ZERO", "300.00", codes.zero), "post");
     createInvoice(businessId, adminId, saleInput("PH6-EXEMPT", "400.00", codes.exempt), "post");
     createInvoice(businessId, adminId, saleInput("PH6-OUT-OF-SCOPE", "500.00", codes.outOfScope), "post");
-    // A void reverses VAT today, so it is refused for an invoice in another VAT period (a credit note is the correction)…
-    assert.throws(() => voidInvoice(businessId, adminId, zeroId), /another VAT period/);
-    // …and allowed when the invoice is dated outside any set-up period, like today here.
+    assert.ok(zeroId);
+    // A void one leaves the return it was in, whatever day it is voided on.
     const today = getBusinessTodayIso();
     const voidedId = createInvoice(businessId, adminId, { ...saleInput("PH6-VOIDED-ZERO", "50.00", codes.zero), invoiceDate: today, taxDate: today, dueDate: today }, "post");
+    const inPeriod = createInvoice(businessId, adminId, saleInput("PH6-VOIDED-IN-PERIOD", "70.00", codes.zero), "post");
+    voidInvoice(businessId, adminId, inPeriod);
     voidInvoice(businessId, adminId, voidedId);
     const voidedRows = sqlite.prepare("SELECT net_amount_minor FROM tax_entries WHERE source_id = ?").all(voidedId) as { net_amount_minor: number }[];
     assert.equal(voidedRows.reduce((sum, row) => sum + row.net_amount_minor, 0), 0);

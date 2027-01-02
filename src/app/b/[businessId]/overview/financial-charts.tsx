@@ -189,7 +189,7 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
             {/* Stacked Percentage Visual Bar */}
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
-                <span className="text-muted-foreground">Outstanding aging distribution</span>
+                <span className="text-muted-foreground">What customers owe, by age</span>
                 <span className="font-semibold tabular-nums text-foreground">
                   Total: {formatMoney(aging.totalMinor, currency)} ({aging.totalCount} {aging.totalCount === 1 ? "invoice" : "invoices"})
                 </span>

@@ -5,7 +5,7 @@ import { hasActionPermission, type BusinessAccess } from "@/core/permissions/per
 import type { DocumentViewTab } from "@/modules/document-templates/components/document-view-layout";
 import { attachmentDocument, type AttachmentDocumentType } from "./attachment-documents";
 import { DocumentAttachmentsPanel } from "./attachments-panel";
-import { ATTACHMENT_ACCEPT, listDocumentAttachments } from "./document-attachment-service";
+import { ATTACHMENT_ACCEPT, attachmentScope, listDocumentAttachments } from "./document-attachment-service";
 
 /**
  * The Attachments tab of a document page, for `extraTabs`:
@@ -23,7 +23,7 @@ export function attachmentsTab(
   documentId: string,
 ): DocumentViewTab[] {
   const target = attachmentDocument(documentType);
-  if (!hasActionPermission(businessId, userId, target.module, "view")) return [];
+  if (!hasActionPermission(businessId, userId, attachmentScope(businessId, userId, documentType, documentId), "view")) return [];
   const enabled = access.features[target.feature];
   const attachments = listDocumentAttachments(businessId, userId, documentType, documentId);
   if (!enabled && attachments.length === 0) return [];

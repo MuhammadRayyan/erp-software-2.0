@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { selectComboboxOption } from "./helpers/combobox";
 import { openDemoBusiness } from "./helpers/session";
 
@@ -22,6 +22,13 @@ async function payrollBusiness() {
   return id;
 }
 
+/** In an open month picker, which starts at the year of its value or of today. */
+async function pickMonth(page: Page, label: string) {
+  const month = page.getByRole("button", { name: label, exact: true });
+  for (let step = 0; step < 5 && !(await month.isVisible()); step += 1) await page.getByRole("button", { name: "Year before", exact: true }).click();
+  await month.click();
+}
+
 test("a month of payroll: employee, advance, payslips, payment and WPS file", async ({ page }) => {
   await openDemoBusiness(page);
   const base = `/b/${await payrollBusiness()}/payroll`;
@@ -38,7 +45,7 @@ test("a month of payroll: employee, advance, payslips, payment and WPS file", as
   await page.locator("#iban").fill("AE070331234567890123456");
   await page.locator("#bankRoutingCode").fill("303100001");
   await page.locator("#molPersonId").fill("12345678901234");
-  await page.getByRole("button", { name: "Save employee", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/payroll\/employees\/[a-f0-9-]{36}/);
   const employeeUrl = page.url().split("?")[0];
   await expect(page.getByText(/EMP-\d+/).first()).toBeVisible();
@@ -52,7 +59,7 @@ test("a month of payroll: employee, advance, payslips, payment and WPS file", as
   await page.locator("#monthly").fill("100");
   await page.getByRole("checkbox", { name: "Start in another month", exact: true }).check();
   await page.locator("#deductFrom").click();
-  await page.getByRole("button", { name: "October 2026", exact: true }).click();
+  await pickMonth(page, "October 2026");
   await expect(page.getByText("5 months, October 2026 to February 2027.")).toBeVisible();
   await page.getByRole("button", { name: "Give advance", exact: true }).click();
   await expect(page).toHaveURL(/\/payroll\/advances\/[a-f0-9-]{36}/);
@@ -72,12 +79,14 @@ test("a month of payroll: employee, advance, payslips, payment and WPS file", as
   await panel.getByRole("button", { name: "Save", exact: true }).click();
   await expect(row("Tariq Mahmood")).toContainText("4,400.00");
 
-  // Overtime for both in one go.
+  // Eight hours of overtime for both in one go: 5,000 / 240 x 1.25 x 8, and 62.50 of 1,500.
   await page.getByRole("button", { name: "Enter amounts", exact: true }).click();
-  await page.getByLabel("Same amount for all").fill("100");
+  await page.getByLabel("Same hours for all").fill("8");
   await page.getByRole("button", { name: "Fill", exact: true }).click();
+  await expect(page.getByLabel("Overtime, Tariq Mahmood", { exact: true })).toHaveValue("208.33");
+  await expect(page.getByLabel("Overtime, Cash Worker", { exact: true })).toHaveValue("62.50");
   await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
-  await expect(row("Tariq Mahmood")).toContainText("4,500.00");
+  await expect(row("Tariq Mahmood")).toContainText("4,608.33");
 
   await page.getByRole("button", { name: "Post payslips (2)", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Post", exact: true }).click();
@@ -87,9 +96,9 @@ test("a month of payroll: employee, advance, payslips, payment and WPS file", as
   await page.getByRole("button", { name: "Pay (2)", exact: true }).click();
   await page.getByLabel("Date").fill("2026-10-31");
   await page.getByRole("checkbox", { name: "Pay by Cash" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: /^Pay\s*AED 4,500\.00$/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Pay\s*AED 4,608\.33$/ }).click();
   await expect(page).toHaveURL(/\/payroll\/payments\/[a-f0-9-]{36}/);
-  await expect(page.locator("main")).toContainText("4,500.00");
+  await expect(page.locator("main")).toContainText("4,608.33");
 
   await page.getByRole("button", { name: "WPS file", exact: true }).click();
   const dialog = page.getByRole("dialog");
@@ -124,7 +133,7 @@ test("a raise from a month already posted pays the difference with the next pays
   await page.getByRole("button", { name: "Change salary", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.locator("#salary-from").click();
-  await page.getByRole("button", { name: "October 2026", exact: true }).click();
+  await pickMonth(page, "October 2026");
   await dialog.getByLabel(/^Basic salary, new amount$/i).fill("1700");
   await expect(dialog.getByText("Pay the difference of AED 200.00 for October 2026 with the next payslip")).toBeVisible();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -132,6 +141,38 @@ test("a raise from a month already posted pays the difference with the next pays
   await expect(page.getByRole("region", { name: "Bonuses and deductions" })).toContainText("Not made");
   await page.goto(`${base}/payslips?month=2026-11`);
   await expect(page.getByRole("row").filter({ hasText: "Cash Worker" })).toContainText("1,900.00");
+});
+
+test("a balance of next year counts at once with the leave booked in it, and an unknown one is asked for", async ({ page }) => {
+  await openDemoBusiness(page);
+  const base = `/b/${await payrollBusiness()}/payroll`;
+  const next = new Date().getFullYear() + 1;
+  const { getSystemSqlite } = await import("../../src/core/db/system");
+  const { saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
+  const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
+  const id = saveEmployee(base.split("/")[2], admin, { name: "Long Here", payMethod: "cash", joiningDate: "2020-01-17" } as never);
+  await page.goto(`${base}/employees/${id}?tab=leave`);
+  await expect(page.getByLabel("How many days of annual leave are left today?")).toBeVisible();
+
+  // The leave first, with the days left before it.
+  await page.getByRole("button", { name: "Add leave", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("#leave-from").fill(`${next}-02-01`);
+  await dialog.locator("#leave-to").fill(`${next}-02-16`);
+  await expect(dialog.locator("#leave-days")).toHaveValue("16");
+  await dialog.getByLabel("Days left before this leave").fill("30");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Leave saved", { exact: true })).toBeVisible();
+  const panel = page.locator("dl").filter({ hasText: "Annual leave left" });
+  await expect(panel).toContainText(`On 01 Feb ${next}30`);
+  await expect(panel).toContainText("Booked16");
+  await expect(panel).toContainText("Annual leave left14");
+
+  // Maternity leave proposes the days the law gives.
+  await page.getByRole("button", { name: "Add leave", exact: true }).click();
+  await selectComboboxOption(page, dialog.locator("#leave-type"), "Maternity leave");
+  await expect(dialog.locator("#leave-days")).toHaveValue("60");
+  await expect(dialog.getByText("60 days: 45 at full pay, 15 at half pay.")).toBeVisible();
 });
 
 test("a payslip needs an employee and keeps what was typed", async ({ page }) => {

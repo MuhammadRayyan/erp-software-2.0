@@ -5,14 +5,18 @@ import { MONEY_KINDS, MONEY_LISTS, type MoneyKind, type MoneyListName } from "@/
 import { getBusinessDb } from "@/core/db/business";
 import { requirePermission } from "@/core/permissions/require-module";
 import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
-import { deleteDraftBankTransaction, voidBankTransaction } from "@/modules/banking/bank-transaction-service";
-import { batchDeleteDraftReceiptsAction, batchVoidReceiptsAction } from "@/modules/receipts/actions";
+import { deleteDraftBankTransaction } from "@/modules/banking/bank-transaction-service";
+import { batchDeleteDraftReceiptsAction } from "@/modules/receipts/actions";
+import { batchDeletePostedAction } from "@/modules/history/actions";
+import type { DeletableType } from "@/modules/history/deletable";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
-import { batchDeleteDraftSupplierPaymentsAction, batchVoidSupplierPaymentsAction } from "@/modules/supplier-payments/actions";
-import { batchDeleteDraftRefundsAction, batchVoidRefundsAction } from "./refund-actions";
+import { batchDeleteDraftSupplierPaymentsAction } from "@/modules/supplier-payments/actions";
+import { batchDeleteDraftRefundsAction } from "./refund-actions";
 
 type Batch = (businessId: string, ids: string[]) => Promise<BatchActionResult>;
-type Command = "void" | "deleteDraft";
+type Command = "deletePosted" | "deleteDraft";
+
+const posted = (type: DeletableType): Batch => async (businessId, ids) => batchDeletePostedAction(businessId, type, ids);
 
 const bankTransactions = (run: (businessId: string, userId: string, id: string) => void): Batch => async (businessId, ids) => {
   const { user } = await requirePermission(businessId, "banking", "delete");
@@ -21,23 +25,23 @@ const bankTransactions = (run: (businessId: string, userId: string, id: string) 
   revalidatePath(`/b/${businessId}/banking`, "layout");
   return result;
 };
-const OTHER: Record<Command, Batch> = { void: bankTransactions(voidBankTransaction), deleteDraft: bankTransactions(deleteDraftBankTransaction) };
+const OTHER: Record<Command, Batch> = { deletePosted: posted("bank_transaction"), deleteDraft: bankTransactions(deleteDraftBankTransaction) };
 
 /** Each kind's own command, which checks its own permission. */
 const COMMANDS: Record<MoneyListName, Record<MoneyKind, Record<Command, Batch>>> = {
   receipts: {
-    customer: { void: batchVoidReceiptsAction, deleteDraft: batchDeleteDraftReceiptsAction },
-    supplier: { void: async (businessId, ids) => batchVoidRefundsAction(businessId, "supplier", ids), deleteDraft: async (businessId, ids) => batchDeleteDraftRefundsAction(businessId, "supplier", ids) },
+    customer: { deletePosted: posted("receipt"), deleteDraft: batchDeleteDraftReceiptsAction },
+    supplier: { deletePosted: posted("supplier_refund"), deleteDraft: async (businessId, ids) => batchDeleteDraftRefundsAction(businessId, "supplier", ids) },
     other: OTHER,
   },
   payments: {
-    customer: { void: async (businessId, ids) => batchVoidRefundsAction(businessId, "customer", ids), deleteDraft: async (businessId, ids) => batchDeleteDraftRefundsAction(businessId, "customer", ids) },
-    supplier: { void: batchVoidSupplierPaymentsAction, deleteDraft: batchDeleteDraftSupplierPaymentsAction },
+    customer: { deletePosted: posted("customer_refund"), deleteDraft: async (businessId, ids) => batchDeleteDraftRefundsAction(businessId, "customer", ids) },
+    supplier: { deletePosted: posted("supplier_payment"), deleteDraft: batchDeleteDraftSupplierPaymentsAction },
     other: OTHER,
   },
 };
 
-/** Voids posted documents or deletes drafts of the Receipts or Payments list, whatever kinds are among them. */
+/** Deletes posted documents or drafts of the Receipts or Payments list, whatever kinds are among them. */
 export async function batchMoneyDocumentsAction(
   businessId: string,
   list: MoneyListName,
@@ -45,7 +49,7 @@ export async function batchMoneyDocumentsAction(
   documents: { kind: MoneyKind; id: string }[],
 ): Promise<BatchActionResult> {
   const total: BatchActionResult = { successCount: 0, failedCount: 0, errors: [] };
-  if (!Object.hasOwn(COMMANDS, list) || !["void", "deleteDraft"].includes(command)) throw new Error("Unknown command.");
+  if (!Object.hasOwn(COMMANDS, list) || !["deletePosted", "deleteDraft"].includes(command)) throw new Error("Unknown command.");
   for (const { value: kind } of MONEY_KINDS) {
     const ids = documents.filter((document) => document.kind === kind).map((document) => document.id);
     if (!ids.length) continue;

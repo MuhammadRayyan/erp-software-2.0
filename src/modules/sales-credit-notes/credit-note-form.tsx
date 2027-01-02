@@ -1,44 +1,33 @@
 "use client";
 
-import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/documents/note-document-form";
+import { NoteDocumentForm, type NoteDocumentFormConfig, type NoteDocumentInvoice } from "@/components/documents/note-document-form";
+import { Held, holds } from "@/components/documents/held-fields";
+import { SupplyEmirateField } from "@/components/documents/supply-emirate-field";
 import { FormSelect } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { FIELD_WIDTH } from "@/components/ui/form-field";
-import { FormRevealField } from "@/components/ui/reveal-field";
+import { FieldError } from "@/components/ui/field-error";
+import { fieldErrorProps } from "@/lib/form-errors";
+import { EInvoiceDraftHint } from "@/modules/einvoicing/ui/draft-hint";
+import type { EditLock } from "@/modules/documents/engine/invoice-edit-lock";
+import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
-import { CREDIT_NOTE_REASON_CODES } from "@/modules/einvoicing/domain/codelists";
-import { saveCreditNoteAction } from "./actions";
+import { creditableInvoicesAction, saveCreditNoteAction } from "./actions";
+import { CREDIT_REASON_OPTIONS } from "./credit-reasons";
 import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input";
 import type { CreditNoteStatus } from "./credit-note-service";
 
 type Option = { id: string; name: string };
 type AccountOption = { id: string; name: string };
 type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
-type InvoiceOption = {
-  id: string;
-  invoiceNumber: string;
-  customerId: string;
-  balanceMinor: number;
-  currencyCode: string;
-  minorUnit: number;
-  exchangeRateToBase: string;
-  exchangeRateDate: string;
-  exchangeRateSource: string;
-};
 type ProjectOption = {
   id: string;
   code: string;
   name: string;
   customerId: string | null;
 };
-
-const EINVOICE_REASON_OPTIONS = [
-  { value: "", label: "Not specified" },
-  ...CREDIT_NOTE_REASON_CODES.map((reason) => ({ value: reason.code, label: `${reason.code} — ${reason.name}` })),
-];
 
 const CONFIG: NoteDocumentFormConfig = {
   basePath: "/sales/credit-notes",
@@ -50,6 +39,7 @@ const CONFIG: NoteDocumentFormConfig = {
     searchPlaceholder: "Search customer…",
   },
   invoice: {
+    side: "sales",
     field: "sourceInvoiceId",
     label: "Apply to invoice",
     required: true,
@@ -59,17 +49,12 @@ const CONFIG: NoteDocumentFormConfig = {
     noPartyText: "Select a customer first.",
     balanceWord: "creditable",
     maximumLabel: "Maximum credit",
-    maximumInfo: "Any part the invoice no longer owes (for example, already paid) becomes customer credit you can apply or refund.",
+    maximumInfo: "What the invoice no longer owes, because it was paid, stays unused: put it on another invoice or pay it back.",
   },
   dateLabel: "Credit note date",
   showTaxDate: false,
-  referencePlacement: "bottom",
-  projectMatchesParty: (project, customerId) => {
-    if (!customerId) return true;
-    const cids = project.customerIds;
-    if (cids && cids.length > 0) return cids.includes(customerId);
-    return !project.customerId || project.customerId === customerId;
-  },
+  reference: { placement: "bottom", label: "Reference" },
+  customerProjectsFirst: true,
   linesTitle: "Credited items",
   account: { field: "salesAccountId", ariaLabel: "sales account" },
 };
@@ -78,14 +63,18 @@ export function CreditNoteForm({
   businessId,
   noteId,
   documentStatus = "draft",
+  eInvoicingActive = false,
+  showSupplyEmirate = false,
   customers,
   invoices,
   salesAccounts,
+  defaultSalesAccountId,
   taxCodes,
+  taxDefaults,
   projects,
   currency,
-  approvalLimit,
   initial,
+  held,
   termsOptions = [],
   formExtras,
   lineCustomFields,
@@ -93,16 +82,21 @@ export function CreditNoteForm({
   termsOptions?: TermsSectionOption[];
   formExtras?: DocumentFormExtras;
   lineCustomFields?: CustomFieldInputDefinition[];
+  held?: EditLock["held"];
   businessId: string;
   noteId?: string;
   documentStatus?: CreditNoteStatus;
+  showSupplyEmirate?: boolean;
   customers: Option[];
-  invoices: InvoiceOption[];
+  invoices: NoteDocumentInvoice[];
   salesAccounts: AccountOption[];
+  defaultSalesAccountId: string;
   taxCodes: TaxOption[];
+  taxDefaults?: TaxDefaults;
   projects: ProjectOption[];
   currency: string;
-  approvalLimit: number | null;
+  /** E-invoicing is on and this person may see it: the form says what the e-invoice lacks. */
+  eInvoicingActive?: boolean;
   initial: CreditNoteInput;
 }) {
   return (
@@ -113,29 +107,34 @@ export function CreditNoteForm({
       noteId={noteId}
       documentStatus={documentStatus}
       parties={customers}
-      invoices={invoices.map(({ customerId, ...invoice }) => ({ ...invoice, partyId: customerId }))}
+      invoices={invoices}
+      readInvoices={(customerId) => creditableInvoicesAction(businessId, customerId, noteId)}
       accounts={salesAccounts}
+      defaultSalesAccountId={defaultSalesAccountId}
       taxCodes={taxCodes}
+      taxDefaults={taxDefaults}
       projects={projects}
       currency={currency}
-      approvalLimit={approvalLimit}
       initial={initial}
+      held={held}
       termsOptions={termsOptions}
       formExtras={formExtras}
       lineCustomFields={lineCustomFields}
-      extraBottomFields={({ register, control, setValue }) => (
+      extraHeaderFields={({ register, control, errors }) => (
         <>
-          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reason"]} label="Reason" contentClassName={FIELD_WIDTH.lg}>
-            <Input id="reason" aria-label="Reason" {...register("reason")} />
-          </FormRevealField>
           <div className="space-y-1.5">
-            <Label htmlFor="einvoiceReasonCode">
-              Credit reason code <span className="font-normal text-muted-foreground">(for e-invoices)</span>
-            </Label>
-            <FormSelect control={control} name="einvoiceReasonCode" id="einvoiceReasonCode" ariaLabel="Credit reason code (for e-invoices)" options={EINVOICE_REASON_OPTIONS} />
+            <Label htmlFor="einvoiceReasonCode" required>Reason</Label>
+            <FormSelect control={control} name="einvoiceReasonCode" id="einvoiceReasonCode" ariaLabel="Reason" options={CREDIT_REASON_OPTIONS} {...fieldErrorProps("einvoiceReasonCode", errors.einvoiceReasonCode)} />
+            <FieldError name="einvoiceReasonCode" message={errors.einvoiceReasonCode?.message as string | undefined} />
           </div>
+          <div className="space-y-1.5 md:col-span-2">
+            <Label htmlFor="reason">Reason in detail</Label>
+            <Input id="reason" {...register("reason")} />
+          </div>
+          <EInvoiceDraftHint businessId={businessId} control={control} active={eInvoicingActive} kind="credit_note" className="md:col-span-3" />
         </>
       )}
+      extraBottomFields={({ control }) => showSupplyEmirate && <Held when={holds(held, "lines")}><SupplyEmirateField control={control} /></Held>}
       onSave={(values, intent) => saveCreditNoteAction(businessId, noteId ?? null, values, intent)}
     />
   );

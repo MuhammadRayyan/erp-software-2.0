@@ -129,7 +129,6 @@ export function normalizeInvoiceStatusToken(raw: string | undefined | null): str
   if (!value || value === "all") return "";
   switch (value) {
     case "draft":
-    case "pending_approval":
     case "posted":
     case "void":
       return `document:${value}`;
@@ -141,7 +140,6 @@ export function normalizeInvoiceStatusToken(raw: string | undefined | null): str
     case "overdue":
       return `payment:${value}`;
     case "document:draft":
-    case "document:pending_approval":
     case "document:posted":
     case "document:void":
     case "payment:open":

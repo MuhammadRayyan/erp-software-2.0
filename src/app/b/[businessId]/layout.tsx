@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
 import Link from "@/components/ui/link";
@@ -14,23 +15,40 @@ import { touchBusiness } from "@/core/businesses/business-service";
 import { recordSuperAdminBusinessVisit } from "@/core/admin/tenant-service";
 import { clientIpFromHeaders } from "@/core/auth/client-ip";
 import { getBusinessAccess } from "@/core/permissions/permissions";
-import { moduleForBusinessPath, scopeModules } from "@/core/permissions/module-access";
+import { listOwnDrafts, mayChangeOwnDraft } from "@/core/permissions/own-drafts";
+import { rightsToOpen, scopeModules } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
+import { NoticeToast } from "@/components/notice-toast";
 import { PermissionsProvider } from "@/components/permissions-provider";
 import { PermissionDenied } from "@/components/permission-denied";
+import { NoLongerAccess } from "@/components/no-longer-access";
+import { getMembershipRow } from "@/core/db/access-rows";
+import { VatRegisteredProvider } from "@/components/vat-registered-provider";
+import { OtherCurrenciesProvider } from "@/components/other-currencies-provider";
+import { showsOtherCurrencies } from "@/modules/currency/exchange-rate";
+import { vatRegisteredToday } from "@/modules/tax/tax-settings-service";
+import { FinancialYearProvider } from "@/components/financial-year-provider";
 import { OptionalFieldsProvider } from "@/components/optional-fields-provider";
 import { getOptionalFieldsAsTickBoxes } from "@/modules/form-defaults/optional-fields-service";
-import { getUnreadNotificationCount } from "@/modules/notifications/notification-service";
-import { getPendingApprovalCount } from "@/modules/approvals/approval-service";
-import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
 import { countEInvoicesToDo } from "@/modules/einvoicing/einvoice-service";
-import { getNavCustomization, hiddenNavPathsOf } from "@/modules/preferences/nav-customization-service";
+import { pageTitle } from "@/modules/shared/page-title";
+import { readNavCustomization, switchedOffNavPaths } from "@/modules/preferences/nav-customization-service";
+
+/** Every page of a business has its name in the browser's tab; one with a `metadata` title of its own keeps that. */
+export async function generateMetadata({ params }: { params: Promise<{ businessId: string }> }): Promise<Metadata> {
+  const { businessId } = await params;
+  const title = await pageTitle(businessId, (await headers()).get("x-pathname") ?? "");
+  return title ? { title: { default: title, template: "%s · UAE Manager" } } : {};
+}
 
 export default async function BusinessLayout({ children, params }: { children: React.ReactNode; params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
   const user = await requireUser();
   const access = getBusinessAccess(businessId, user.id);
-  if (!access) notFound();
+  if (!access) {
+    if (getMembershipRow(businessId, user.id)?.membership.status === "suspended") return <main><NoLongerAccess /></main>;
+    notFound();
+  }
 
   const headersList = await headers();
   const pathname = headersList.get("x-pathname") || "";
@@ -55,18 +73,12 @@ export default async function BusinessLayout({ children, params }: { children: R
     redirect(`/b/${businessId}/overview`);
   }
 
-  const requirement = moduleForBusinessPath(pathname);
-  
-  if (requirement && !scopeModules(requirement.module).some((entry) => access.modules.includes(entry))) {
-    redirect(`/b/${businessId}/forbidden?module=${requirement.module}`);
-  }
-
-  const routeAction = pathname.split("/").includes("edit") ? "edit" : pathname.split("/").includes("new") ? "create" : null;
-  const isTransferNew = /\/transfers\/new(?:\/|$)/.test(pathname);
-  // What the form on this page asks for and this person may not do; a transfer is posted as it is saved.
-  const missingRight = requirement && routeAction
-    ? [requirement.module === "settings" ? "edit" : routeAction, ...(isTransferNew ? ["post"] : [])].find((action) => !hasActionPermission(businessId, user.id, requirement.module, action))
-    : undefined;
+  const needed = rightsToOpen(pathname);
+  const closed = needed?.scopes.find((scope) => !scopeModules(scope).some((entry) => access.modules.includes(entry)));
+  if (closed) redirect(`/b/${businessId}/forbidden?module=${closed}`);
+  // What the form on this page asks for and this person may not do.
+  const missingRight = needed?.actions.find((action) => action !== "view" && !hasActionPermission(businessId, user.id, needed.scopes[0], action)
+    && !(action === "edit" && pathname.split("/").some((part) => mayChangeOwnDraft(businessId, user.id, needed.scopes[0], part))));
 
   // touchBusiness has its own in-memory throttle to prevent DB thrashing
   touchBusiness(businessId, user.id);
@@ -83,10 +95,8 @@ export default async function BusinessLayout({ children, params }: { children: R
     ? { ownerId: owner?.id ?? access.business.ownerUserId ?? null, ownerName: owner?.name ?? null }
     : null;
 
-  const unreadNotificationsCount = getUnreadNotificationCount(businessId, user.id);
-  const pendingApprovalsCount = getPendingApprovalCount(businessId, user.id);
   const navCounts = { "/einvoicing": countEInvoicesToDo(businessId, user.id) };
-  const navCustomization = getNavCustomization(businessId, user.id);
+  const navCustomization = readNavCustomization(businessId, user.id);
 
   return (
     <AppShell
@@ -94,7 +104,8 @@ export default async function BusinessLayout({ children, params }: { children: R
       modules={access.modules}
       features={access.features}
       capabilities={access.capabilities}
-      hiddenNavPaths={hiddenNavPathsOf(navCustomization)}
+      hiddenNavPaths={[...navCustomization.hiddenPaths, ...switchedOffNavPaths(businessId, user.id)]}
+      waitingNavPaths={navCustomization.waiting}
       navCounts={navCounts}
       navLayout={navCustomization.groups}
       user={{
@@ -102,12 +113,9 @@ export default async function BusinessLayout({ children, params }: { children: R
         email: user.email,
         isSuperAdmin: isSuper,
         isAdministrator: access.membership.role === "administrator",
-        requiresApproval: access.requiresApproval,
       }}
-      approvalsEnabled={approvalsEnabled()}
-      unreadNotificationsCount={unreadNotificationsCount}
-      pendingApprovalsCount={pendingApprovalsCount}
     >
+      <NoticeToast />
       {adminView && (
         <div
           className={cn(
@@ -140,25 +148,29 @@ export default async function BusinessLayout({ children, params }: { children: R
       {/* Trial or read-only account: one slim line under the header (the platform admin sees it too). */}
       {!isSuspended && <AccountBanner account={access.account} />}
       <PermissionsProvider
+        ownDrafts={listOwnDrafts(businessId, user.id)}
         capabilities={access.capabilities}
         isAdministrator={access.membership.role === "administrator"}
         isSuperAdmin={isSuper}
-        approvalsEnabled={approvalsEnabled()}
-        requiresApproval={access.requiresApproval}
         readOnly={access.readOnly}
         features={access.features}
       >
+        <FinancialYearProvider startMonth={access.business.financialYearStartMonth}>
+        <VatRegisteredProvider registered={vatRegisteredToday(businessId, user.id)}>
+        <OtherCurrenciesProvider on={showsOtherCurrencies(businessId, user.id)} base={access.business.currency}>
         <OptionalFieldsProvider asTickBoxes={getOptionalFieldsAsTickBoxes(businessId, user.id)}>
         {!missingRight ? children : (
           <PermissionDenied
-            module={requirement?.module}
+            module={needed?.scopes[0]}
             action={missingRight}
             returnHref={`/b/${businessId}/overview`}
-            returnLabel="Return to overview"
             readOnlyMessage={access.readOnly ? accountReadOnlyMessage(access.account) : undefined}
           />
         )}
         </OptionalFieldsProvider>
+        </OtherCurrenciesProvider>
+        </VatRegisteredProvider>
+        </FinancialYearProvider>
       </PermissionsProvider>
     </AppShell>
   );

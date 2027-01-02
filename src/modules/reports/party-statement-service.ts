@@ -1,6 +1,10 @@
+import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
-import { resolveBaseCurrencyCode } from "./currency-fallback";
+import { liveAtSql } from "./aging-service";
+import { partyStartCurrency } from "@/modules/currency/currency";
 import { getBusinessTodayIso } from "@/core/format";
+import { partyBalancesSql } from "@/modules/shared/party-balances";
+import { BROUGHT_FORWARD } from "./report-periods";
 
 /**
  * Statement, aging and totals of one customer or supplier, shared by
@@ -83,13 +87,19 @@ function getDaysDifference(asOfDateStr: string, dueDateStr: string): number {
   return Math.floor((asOf - due) / (1000 * 60 * 60 * 24));
 }
 
+/** The currencies the invoices and payments of a customer or supplier are in. */
+export function statementCurrencies(businessId: string, userId: string, side: "customer" | "supplier", partyId: string) {
+  const [party, ...tables] = side === "customer" ? ["customer_id", "sales_invoices", "receipts"] : ["supplier_id", "purchase_invoices", "supplier_payments"];
+  return getBusinessDb(businessId, userId).sqlite.prepare(tables.map((table) => `SELECT currency_code FROM ${table} WHERE ${party} = @partyId`).join(" UNION ")).pluck().all({ partyId }) as string[];
+}
+
 function openingRow(date: string, currencyCode: string, balanceMinor: number): PartyStatementRow {
   return {
     date,
     entry_number: "OPENING",
     source_type: "opening_balance",
     source_id: "opening",
-    description: "Balance brought forward",
+    description: BROUGHT_FORWARD,
     reference: null,
     currency_code: currencyCode,
     debit_minor: 0,
@@ -98,6 +108,31 @@ function openingRow(date: string, currencyCode: string, balanceMinor: number): P
     base_credit_minor: 0,
     balanceMinor,
   };
+}
+
+type StatementRow = Omit<PartyStatementRow, "balanceMinor"> & { sort_rank: number; sort_at: string };
+/** Same-day entries: documents first, then what settles them, refunds, and what was taken back last. */
+const byDay = (a: StatementRow, b: StatementRow) =>
+  order(a.date, b.date) || a.sort_rank - b.sort_rank || order(a.sort_at, b.sort_at) || order(a.entry_number, b.entry_number);
+const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** What was taken out of the books on a later day than its own (void-day-service.ts), like a receipt that came back from the bank: it stands on both days. */
+function takenOutLater(sqlite: Database.Database, config: PartyStatementConfig, partyId: string): StatementRow[] {
+  const { documents, payments, notes, refunds, partyColumn } = config;
+  const days = new Map((sqlite.prepare(`
+    SELECT je.source_type AS type, je.source_id AS id, je.date FROM journal_entries je
+    WHERE je.source_id IN (${[documents, payments, notes, refunds].map(({ table }) => `SELECT id FROM ${table} WHERE ${partyColumn} = @partyId AND document_status = 'void'`).join(" UNION ALL ")})
+      AND je.source_type GLOB '*_void'
+  `).all({ partyId }) as { type: string; id: string; date: string }[]).map((row) => [`${row.type} ${row.id}`, row.date]));
+  if (!days.size) return [];
+  const voided = sqlite.prepare(config.statementSql.replaceAll("document_status = 'posted'", "document_status = 'void'")).all({ partyId }) as StatementRow[];
+  return voided.flatMap((row) => {
+    const date = days.get(`${row.source_type}_void ${row.source_id}`);
+    return date && date > row.date ? [row, {
+      ...row, date, sort_rank: 9, description: `${row.description} ${row.source_type === "receipt" || row.source_type === "supplier_payment" ? "taken back" : "cancelled"}`,
+      debit_minor: row.credit_minor, credit_minor: row.debit_minor, base_debit_minor: row.base_credit_minor, base_credit_minor: row.base_debit_minor,
+    }] : [];
+  });
 }
 
 /**
@@ -122,7 +157,7 @@ export function getPartyStatement(
     ? (row: { debit_minor: number; credit_minor: number }) => row.debit_minor - row.credit_minor
     : (row: { debit_minor: number; credit_minor: number }) => row.credit_minor - row.debit_minor;
 
-  const rows = sqlite.prepare(config.statementSql).all({ partyId }) as Omit<PartyStatementRow, "balanceMinor">[];
+  const rows = [...sqlite.prepare(config.statementSql).all({ partyId }) as StatementRow[], ...takenOutLater(sqlite, config, partyId)].sort(byDay);
 
   const filtered = options.currencyCode
     ? rows.filter((row) => row.currency_code === options.currencyCode!.toUpperCase())
@@ -147,7 +182,7 @@ export function getPartyStatement(
       const presentCurrencies = Array.from(new Set(filtered.map((r) => r.currency_code)));
       if (presentCurrencies.length === 0) {
         const party = sqlite.prepare(`SELECT default_currency_code FROM ${config.partyTable} WHERE id = ?`).get(partyId) as { default_currency_code?: string } | undefined;
-        openingRows.push(openingRow(fromDate, party?.default_currency_code || resolveBaseCurrencyCode(sqlite), 0));
+        openingRows.push(openingRow(fromDate, partyStartCurrency(sqlite, party?.default_currency_code), 0));
       } else {
         for (const cur of presentCurrencies) {
           openingRows.push(openingRow(fromDate, cur, openingBalances.get(cur) ?? 0));
@@ -177,6 +212,12 @@ export function getPartyStatement(
   });
 }
 
+/** The counter-entry of a document that left the books on a later day. */
+const VOID_TYPES: Record<string, string> = {
+  sales_invoices: "sales_invoice_void", receipts: "receipt_void", sales_credit_notes: "sales_credit_note_void", customer_refunds: "customer_refund_void",
+  purchase_invoices: "purchase_invoice_void", supplier_payments: "supplier_payment_void", debit_notes: "debit_note_void", supplier_refunds: "supplier_refund_void",
+};
+
 /**
  * Open documents of one currency in due-date buckets as of a date. The
  * buckets add up to the party's net balance: credit not allocated to a
@@ -190,7 +231,7 @@ export function getPartyAging(
   asOfDate?: string,
   currencyCode?: string,
 ): AgingBuckets {
-  const { sqlite, business } = getBusinessDb(businessId, userId);
+  const { sqlite } = getBusinessDb(businessId, userId);
   const targetAsOf = asOfDate || getBusinessTodayIso();
   const { partyColumn: party, documents, payments, notes, refunds } = config;
 
@@ -205,20 +246,19 @@ export function getPartyAging(
     targetCurrency = recentDocument?.currency_code;
     if (!targetCurrency) {
       const partyRow = sqlite.prepare(`SELECT default_currency_code FROM ${config.partyTable} WHERE id = ?`).get(partyId) as { default_currency_code?: string } | undefined;
-      targetCurrency = partyRow?.default_currency_code;
-    }
-    if (!targetCurrency) {
-      targetCurrency = resolveBaseCurrencyCode(sqlite, business?.currency);
+      targetCurrency = partyStartCurrency(sqlite, partyRow?.default_currency_code);
     }
   }
 
+  const at = { partyId, asOf: targetAsOf, currency: targetCurrency };
+  const live = (alias: string, table: string) => liveAtSql(alias, VOID_TYPES[table]);
   // 1. Posted documents on or before targetAsOf
   const openDocuments = sqlite.prepare(`
     SELECT id, invoice_date, due_date, total_minor
-    FROM ${documents.table}
-    WHERE ${party} = ? AND document_status = 'posted' AND invoice_date <= ? AND currency_code = ?
+    FROM ${documents.table} d
+    WHERE ${party} = @partyId AND ${live("d", documents.table)} AND invoice_date <= @asOf AND currency_code = @currency
     ORDER BY due_date ASC, invoice_date ASC
-  `).all(partyId, targetAsOf, targetCurrency) as Array<{
+  `).all(at) as Array<{
     id: string;
     invoice_date: string;
     due_date: string;
@@ -230,9 +270,9 @@ export function getPartyAging(
     SELECT a.${payments.allocationDocumentColumn} AS document_id, COALESCE(SUM(a.amount_minor), 0) AS allocated_minor
     FROM ${payments.allocationTable} a
     JOIN ${payments.table} p ON p.id = a.${payments.allocationPaymentColumn}
-    WHERE p.${party} = ? AND p.document_status = 'posted' AND p.date <= ?
+    WHERE p.${party} = @partyId AND ${live("p", payments.table)} AND p.date <= @asOf
     GROUP BY a.${payments.allocationDocumentColumn}
-  `).all(partyId, targetAsOf) as Array<{ document_id: string; allocated_minor: number }>;
+  `).all({ partyId, asOf: targetAsOf }) as Array<{ document_id: string; allocated_minor: number }>;
   const paymentAllocMap = new Map(paymentAllocs.map((a) => [a.document_id, a.allocated_minor]));
 
   // 3. Credit / debit note allocations on or before targetAsOf
@@ -240,9 +280,9 @@ export function getPartyAging(
     SELECT a.${notes.allocationDocumentColumn} AS document_id, COALESCE(SUM(a.amount_minor), 0) AS allocated_minor
     FROM ${notes.allocationTable} a
     JOIN ${notes.table} n ON n.id = a.${notes.allocationNoteColumn}
-    WHERE n.${party} = ? AND n.document_status = 'posted' AND n.${notes.dateColumn} <= ?
+    WHERE n.${party} = @partyId AND ${live("n", notes.table)} AND n.${notes.dateColumn} <= @asOf
     GROUP BY a.${notes.allocationDocumentColumn}
-  `).all(partyId, targetAsOf) as Array<{ document_id: string; allocated_minor: number }>;
+  `).all({ partyId, asOf: targetAsOf }) as Array<{ document_id: string; allocated_minor: number }>;
   const noteAllocMap = new Map(noteAllocs.map((a) => [a.document_id, a.allocated_minor]));
 
   let currentMinor = 0;
@@ -279,12 +319,12 @@ export function getPartyAging(
   const total = (table: string, column: string, dateColumn: string) =>
     (sqlite.prepare(`
       SELECT COALESCE(SUM(${column}), 0) AS total
-      FROM ${table}
-      WHERE ${party} = ? AND document_status = 'posted' AND ${dateColumn} <= ? AND currency_code = ?
-    `).get(partyId, targetAsOf, targetCurrency) as { total: number }).total;
+      FROM ${table} d
+      WHERE ${party} = @partyId AND ${live("d", table)} AND ${dateColumn} <= @asOf AND currency_code = @currency
+    `).get(at) as { total: number }).total;
 
   const totalBalance = total(documents.table, "total_minor", "invoice_date")
-    - total(payments.table, "amount_minor", "date")
+    - total(payments.table, "amount_minor + closed_minor", "date")
     - total(notes.table, "total_minor", notes.dateColumn)
     + total(refunds.table, "amount_minor", "date");
 
@@ -334,7 +374,7 @@ export function getPartyAging(
   };
 }
 
-/** All-time base-currency totals of the party's posted documents, payments, notes and refunds. */
+/** All-time base-currency totals of the party's posted documents, payments, notes and refunds, and what is owed now as the ledger has it: payments come in at the bank's rate, so the totals alone would miss exchange gains and losses. */
 export function getPartyBaseTotals(businessId: string, userId: string, config: PartyStatementConfig, partyId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const total = (table: string, column: string) =>
@@ -346,5 +386,6 @@ export function getPartyBaseTotals(businessId: string, userId: string, config: P
   const payments = total(config.payments.table, "base_amount_minor");
   const notes = total(config.notes.table, "base_total_minor");
   const refunds = total(config.refunds.table, "released_carrying_amount_minor");
-  return { documents, payments, notes, refunds, outstanding: documents - payments - notes + refunds };
+  const balance = sqlite.prepare(partyBalancesSql(config.partyColumn === "customer_id" ? "customer" : "supplier", true)).get(partyId) as { balance_minor: number } | undefined;
+  return { documents, payments, notes, refunds, outstanding: balance?.balance_minor ?? 0 };
 }

@@ -37,7 +37,7 @@ export function CommandDialog({
   children: React.ReactNode;
 }) {
   return (
-    <DialogRoot open={open} onOpenChange={onOpenChange}>
+    <DialogRoot unsaved={false} open={open} onOpenChange={onOpenChange}>
       <DialogContent className="top-[18%] max-w-xl translate-y-0 overflow-hidden p-0">
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <Command
@@ -86,7 +86,7 @@ export const CommandList = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <CommandPrimitive.List
     ref={ref}
-    className={cn("max-h-[300px] overflow-x-hidden overflow-y-auto p-1", className)}
+    className={cn("max-h-[max(6rem,min(300px,calc(var(--radix-popover-content-available-height,100dvh)-5.5rem)))] overflow-x-hidden overflow-y-auto p-1", className)}
     {...props}
   />
 ));

@@ -14,13 +14,20 @@ import {
 import { getSystemDb } from "@/core/db/system";
 import { users } from "@/core/db/system-schema";
 import { permissionRefusal } from "./module-access";
-import { assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "./mutation-permissions";
+import { assertDeleteDraftPermission, assertMutationPermission, assertPostDraftPermission, assertSavePermission } from "./mutation-permissions";
 import type { AccountFeatureKey } from "./account-features";
+import { NO_LONGER_ACCESS } from "@/lib/action-result";
+import { getMembershipRow } from "@/core/db/access-rows";
+
+/** Suspended while the business was open: its page says so (`forbidden`). Everybody else without access goes to their businesses. */
+export function withoutAccess(businessId: string, userId: string): never {
+  redirect(getMembershipRow(businessId, userId)?.membership.status === "suspended" ? `/b/${businessId}/forbidden` : "/businesses");
+}
 
 export async function requireModule(businessId: string, module: PermissionScope) {
   const user = await requireUser();
   const access = getBusinessAccess(businessId, user.id);
-  if (!access) redirect("/businesses");
+  if (!access) withoutAccess(businessId, user.id);
   if (!hasActionPermission(businessId, user.id, module, "view")) redirect(`/b/${businessId}/forbidden?module=${module}`);
   return { user, access };
 }
@@ -28,7 +35,7 @@ export async function requireModule(businessId: string, module: PermissionScope)
 export async function requireAnyModule(businessId: string, modules: readonly ModuleKey[]) {
   const user = await requireUser();
   const access = getBusinessAccess(businessId, user.id);
-  if (!access) redirect("/businesses");
+  if (!access) withoutAccess(businessId, user.id);
   const hasAny = modules.some((m) => hasActionPermission(businessId, user.id, m, "view"));
   if (!hasAny) redirect(`/b/${businessId}/forbidden?module=${modules.join(",")}`);
   return { user, access };
@@ -42,7 +49,7 @@ export async function requireAnyModule(businessId: string, modules: readonly Mod
 export async function requireAccountFeature(businessId: string, feature: AccountFeatureKey) {
   const user = await requireUser();
   const access = getBusinessAccess(businessId, user.id);
-  if (!access) redirect("/businesses");
+  if (!access) withoutAccess(businessId, user.id);
   if (!access.features[feature]) redirect(`/b/${businessId}/forbidden?feature=${feature}`);
   return { user, access };
 }
@@ -93,7 +100,7 @@ export async function requirePermission(
 
   const access = getBusinessAccess(businessId, userId);
   if (!access) {
-    throw new Error(`BUSINESS_ACCESS_DENIED: Access denied to business workspace ${businessId}`);
+    throw new Error(`BUSINESS_ACCESS_DENIED: ${NO_LONGER_ACCESS}`);
   }
 
   const allowed = hasActionPermission(businessId, userId, targetModule, action);
@@ -125,12 +132,18 @@ export async function requireSavePermission(businessId: string, module: Permissi
   return { user, access: getBusinessAccess(businessId, user.id)! };
 }
 
-/** Posting a draft from its page or a list: `assertPostDraftPermission` for the signed-in person. A rule on the amount is up to the service. */
-export async function requirePostDraftPermission(businessId: string, module: PermissionScope, intent: string) {
+/** Posting a draft from its page or a list: `assertPostDraftPermission` for the signed-in person. */
+export async function requirePostDraftPermission(businessId: string, module: PermissionScope) {
   const user = await requireUser();
-  const access = getBusinessAccess(businessId, user.id);
-  assertPostDraftPermission(businessId, user.id, module, intent === "submit_approval" || Boolean(access?.requiresApproval));
-  return { user, access: access! };
+  assertPostDraftPermission(businessId, user.id, module);
+  return { user, access: getBusinessAccess(businessId, user.id)! };
+}
+
+/** Deleting a draft: `assertDeleteDraftPermission` for the signed-in person. */
+export async function requireDeleteDraftPermission(businessId: string, module: PermissionScope, id: string) {
+  const user = await requireUser();
+  assertDeleteDraftPermission(businessId, user.id, module, id);
+  return { user, access: getBusinessAccess(businessId, user.id)! };
 }
 
 export async function requireMutationPermission(businessId: string, module: PermissionScope, ...actions: ActionKey[]) {

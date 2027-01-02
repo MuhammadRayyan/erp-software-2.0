@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 const testDataDir = mkdtempSync(path.join(tmpdir(), "phase3-audit-fixes-"));
 
@@ -22,8 +23,7 @@ const { createBusiness } = await import("../../src/core/businesses/business-serv
 const { logger, getRecentLogs } = await import("../../src/core/logger");
 const { updateMembership, removeBusinessUser } = await import("../../src/core/permissions/membership-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
-const { saveApprovalRules, listApprovalRules } = await import("../../src/modules/approvals/approval-policy");
-const { saveDebitNote, duplicateDebitNote, getDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
+const { saveDebitNote, getDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
 const { savePurchaseOrder, getPurchaseOrder } = await import("../../src/modules/purchase-orders/purchase-order-service");
 const { saveStockAdjustment, listStockAdjustments, getStockAdjustment } = await import("../../src/modules/inventory/stock-adjustment-service");
 const { saveBankAccount, getBankAccount, bankAccountToInput } = await import("../../src/modules/banking/bank-account-service");
@@ -52,7 +52,7 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
     }
   });
 
-  await suite.test("1. RBAC & tenant isolation: membership, lock date, approval rules, and system-health logs", () => {
+  await suite.test("1. RBAC & tenant isolation: membership, lock date, and system-health logs", () => {
     const sysDb = getSystemDb();
     const extraUserId = randomUUID();
     const extraMembershipId = randomUUID();
@@ -73,21 +73,13 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
       businessId,
       role: "standard",
       modulesJson: JSON.stringify(["sales"]),
-      requiresApproval: false,
       createdAt: nowIso,
     }).run();
 
-    // Standard user cannot mutate memberships, financial lock date, or approval rules
+    // Standard user cannot mutate memberships or the financial lock date
     assert.throws(() => updateMembership(businessId, standardId, extraMembershipId, "administrator", ["sales"]), /BUSINESS_ACCESS_DENIED|ADMINISTRATOR/i);
     assert.throws(() => removeBusinessUser(businessId, standardId, extraMembershipId), /BUSINESS_ACCESS_DENIED|ADMINISTRATOR/i);
     assert.throws(() => setFinancialLockDate(businessId, standardId, "2026-01-31"), /ADMINISTRATOR|DENIED|PERMISSION/i);
-    assert.throws(
-      () =>
-        saveApprovalRules(businessId, standardId, [
-          { entityType: "sales_invoice", isEnabled: true, thresholdMinor: 100000, requireCheckerSeparation: true },
-        ]),
-      /ADMINISTRATOR|DENIED|PERMISSION/i,
-    );
 
     // Admin cannot remove workspace owner even by id lookup
     const allMemberships = sysDb.select().from(memberships).all().filter((m) => m.businessId === businessId);
@@ -108,19 +100,6 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
     const logsA = getRecentLogs({ businessId, limit: 50 });
     assert.ok(logsA.some((l) => l.message === tagA));
     assert.equal(logsA.some((l) => l.message === tagB), false, "Logs from other tenant must not leak");
-
-    // Transactional saveApprovalRules saves multiple thresholds atomically
-    const updatedRules = saveApprovalRules(businessId, adminId, [
-      { entityType: "sales_invoice", isEnabled: true, thresholdMinor: 250000, requireCheckerSeparation: true },
-      { entityType: "purchase_order", isEnabled: true, thresholdMinor: 125000, requireCheckerSeparation: false },
-    ]);
-    const listed = listApprovalRules(businessId, adminId);
-    const siRule = updatedRules.find((r) => r.entityType === "sales_invoice") ?? listed.find((r) => r.entityType === "sales_invoice");
-    const poRule = listed.find((r) => r.entityType === "purchase_order");
-    assert.equal(siRule?.thresholdMinor, 250000);
-    assert.equal(siRule?.isEnabled, true);
-    assert.equal(poRule?.thresholdMinor, 125000);
-    assert.equal(poRule?.requireCheckerSeparation, false);
   });
 
   await suite.test("2. Purchases & FX: debit note empty purchaseInvoiceId, duplicate foreign exchangeRateDate, and PO amounts_include_tax", () => {
@@ -167,12 +146,6 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
     assert.ok(createdDn);
     assert.equal(createdDn.note.purchaseInvoiceId, null);
 
-    const dupDnId = duplicateDebitNote(businessId, adminId, dnId);
-    const dupDn = getDebitNote(businessId, adminId, dupDnId);
-    assert.ok(dupDn);
-    assert.equal(dupDn.note.currencyCode, "USD");
-    assert.equal(dupDn.note.exchangeRateDate, "2026-03-10", "Foreign FX duplicate must preserve exchangeRateDate");
-
     const poId = savePurchaseOrder(
       businessId,
       adminId,
@@ -206,7 +179,7 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
     const location = sqlite.prepare("SELECT id FROM inventory_locations WHERE is_active = 1 LIMIT 1").get() as { id: string };
 
     // First post an opening positive adjustment so weighted cost > 0 exists, then post a negative adjustment
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = businessDay();
     saveStockAdjustment(
       businessId,
       adminId,
@@ -339,7 +312,7 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
       }),
     );
 
-    // Valid TRN + Emirate change in profile syncs back to business_tax_settings
+    // The TRN has one owner; one emirate shown for both moves with the address
     updateBusinessProfile(businessId, adminId, {
       legalName: "Gulf Apex Trading LLC",
       taxId: "100234567890003",
@@ -350,6 +323,7 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
     const syncedTax = getTaxSettings(businessId, adminId);
     assert.equal(syncedTax.trn, "100234567890003");
     assert.equal(syncedTax.defaultSupplyEmirate, "abu_dhabi");
+    assert.equal(getBusinessProfile(businessId, adminId).stateOrEmirate, "Abu Dhabi");
 
     // Missing tax row returns safe defaults instead of crashing
     sqlite.prepare("DELETE FROM business_tax_settings WHERE id = 'default'").run();
@@ -377,11 +351,11 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
     const oldId = `log-10d-${randomUUID()}`;
     sqlite.prepare(`
       INSERT INTO activity_logs (id, business_id, user_id, user_name, user_email, action, entity_type, entity_id, entity_number, summary, created_at)
-      VALUES (?, ?, ?, 'Admin', 'admin@demo.local', 'created', 'sales_invoice', 'e1', 'INV-5D', 'Recent log', ?)
+      VALUES (?, ?, ?, 'Admin', 'admin@demo.local', 'created', 'customer', 'e1', 'INV-5D', 'Recent log', ?)
     `).run(recentId, businessId, adminId, fiveDaysAgo);
     sqlite.prepare(`
       INSERT INTO activity_logs (id, business_id, user_id, user_name, user_email, action, entity_type, entity_id, entity_number, summary, created_at)
-      VALUES (?, ?, ?, 'Admin', 'admin@demo.local', 'created', 'sales_invoice', 'e2', 'INV-10D', 'Old log', ?)
+      VALUES (?, ?, ?, 'Admin', 'admin@demo.local', 'created', 'customer', 'e2', 'INV-10D', 'Old log', ?)
     `).run(oldId, businessId, adminId, tenDaysAgo);
 
     // overrideDays = 1 must clamp up to 7 days, preserving the 5-day-old row while pruning the 10-day-old row

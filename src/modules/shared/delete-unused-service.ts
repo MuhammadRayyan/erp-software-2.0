@@ -18,7 +18,6 @@ export const USED_BY: Record<string, string> = {
   purchase_quotes: "purchase quotes", purchase_quote_lines: "purchase quotes", purchase_orders: "purchase orders", purchase_order_lines: "purchase orders",
   purchase_invoices: "purchase invoices", purchase_invoice_lines: "purchase invoices", debit_notes: "debit notes", debit_note_lines: "debit notes",
   delivery_notes: "delivery notes", delivery_note_lines: "delivery notes", goods_receipts: "goods receipts", goods_receipt_lines: "goods receipts",
-  inbound_einvoice_documents: "received e-invoices", inbound_einvoice_lines: "received e-invoices", supplier_item_mappings: "received e-invoices",
   stock_adjustments: "stock adjustments", inventory_movements: "stock movements",
   bank_transactions: "money in or out", bank_transfers: "transfers", bank_statement_imports: "bank statements", bank_statement_lines: "bank statements",
   bank_reconciliations: "reconciliations", bank_rules: "bank rules", business_einvoice_settings: "the e-invoicing settings",
@@ -53,6 +52,12 @@ function assertUnused(name: string, users: Set<string>) {
   const shown = list.length > 3 ? [...list.slice(0, 2), "more"] : list;
   const words = shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}` : shown[0];
   throw new Error(`${name} is used by ${words}, so it can't be deleted. Make it inactive instead.`);
+}
+
+/** Whether anything stands on a bank or cash account or its ledger account; the settings that point at it don't count. */
+export function isMoneyAccountUsed(sqlite: Database.Database, accountId: string, ledgerId: string) {
+  const users = (table: string, id: string) => usersOf(finders(sqlite, referencesTo(sqlite, table).filter(({ tableName }) => tableName !== "bank_accounts" && tableName !== "business_accounting_settings")), id);
+  return users("bank_accounts", accountId).size > 0 || users("accounts", ledgerId).size > 0;
 }
 
 /**

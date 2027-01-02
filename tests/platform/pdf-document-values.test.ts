@@ -76,7 +76,7 @@ const docs: Record<string, string> = {
   "purchase-proforma": id(savePurchaseProforma(businessId, userId, { ...usd, supplierId, date: DATE, reference: "SP-PF", lines: [purchaseTradeLine] } as never, "issue" as never)),
 };
 docs["sales-invoice"] = id(createInvoice(businessId, userId, { ...usd, customerId, invoiceDate: DATE, taxDate: TAX_DATE, dueDate: "2036-06-10", reference: "PO-SI", supplyEmirate: "sharjah", lines: [saleLine] } as never, "post"));
-docs["sales-credit-note"] = id(saveCreditNote(businessId, userId, { ...usd, customerId, sourceInvoiceId: docs["sales-invoice"], date: DATE, taxDate: TAX_DATE, reference: "RMA-CN", reason: "Returned", lines: [{ ...saleLine, quantity: "1" }] } as never, "post"));
+docs["sales-credit-note"] = id(saveCreditNote(businessId, userId, { ...usd, customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: docs["sales-invoice"], date: DATE, taxDate: TAX_DATE, reference: "RMA-CN", reason: "Returned", lines: [{ ...saleLine, quantity: "1" }] } as never, "post"));
 docs["purchase-invoice"] = id(savePurchaseInvoice(businessId, userId, { ...usd, supplierId, supplierInvoiceNumber: "SUP-PI-1", invoiceDate: DATE, taxDate: TAX_DATE, dueDate: "2036-06-10", reference: "REF-PI", lines: [billLine] } as never, "post"));
 docs["debit-note"] = id(saveDebitNote(businessId, userId, { ...usd, supplierId, purchaseInvoiceId: docs["purchase-invoice"], date: DATE, taxDate: TAX_DATE, reference: "REF-DN", reason: "Short delivery", lines: [{ ...billLine, quantity: "1" }] } as never, "post"));
 const receiptId = id(createReceipt(businessId, userId, { ...usd, customerId, invoiceId: docs["sales-invoice"], date: DATE, bankAccountId: BANK, amount: "50", reference: "TT-REC-1" } as never));
@@ -93,7 +93,7 @@ const html = (type: string, values: Data, settings: Settings = everything) =>
 
 /** Each optional value a document's data carries, the field that prints it, and the text it prints. */
 const VALUE_FIELDS: [keyof Data, string, (values: Data) => string][] = [
-  ["supplyDate", "details.supply-date", (values) => values.supplyDate!],
+  ["supplyDate", "details.supply-date", (values) => `${values.supplyDateLabel}</td><td class="l-colon">:</td><td>${values.supplyDate}`],
   ["supplyEmirate", "details.supply-emirate", (values) => `Place of supply</td><td class="l-colon">:</td><td>${values.supplyEmirate}`],
   ["foreignDetail", "totals.foreign", (values) => values.foreignDetail!.split(" • ")[0]],
   ["references", "details.references", (values) => values.references![0].value],
@@ -103,29 +103,27 @@ const VALUE_FIELDS: [keyof Data, string, (values: Data) => string][] = [
   ["customerTrn", "party.trn", (values) => values.customerTrn!],
 ];
 
-test("the exchange-rate line reads the same for every document type as before it was shared", () => {
+test("the exchange-rate line reads the same for every document type and names only the Central Bank as its source", () => {
   // Money prints with a no-break space after the currency code.
   const foreignCurrencyDetail = (input: Parameters<typeof shared>[0]) => shared(input)?.replace(/\u00a0/g, " ");
   const base = { currency: "USD", baseCurrency: "AED", rate: "3.6725", baseTotalMinor: 385613 };
-  const source = { source: "CBUAE", date: "2026-08-24" };
+  const source = { source: "CBUAE", date: "24 Aug 2026" };
   // Sales and purchase invoices.
-  assert.equal(foreignCurrencyDetail({ ...base, rateSource: source, baseTaxMinor: 18363 }), "Rate: 1 USD = 3.6725 AED (CBUAE, 2026-08-24) • Base Total: AED 3,856.13 • Base VAT: AED 183.63");
+  assert.equal(foreignCurrencyDetail({ ...base, rateSource: source, baseTaxMinor: 18363 }), "Rate: 1 USD = 3.6725 AED (CBUAE, 24 Aug 2026) • Total in AED: 3,856.13 • VAT in AED: 183.63");
   // Quotes, orders and pro formas (no rate source stored on the document).
-  assert.equal(foreignCurrencyDetail(base), "Rate: 1 USD = 3.6725 AED • Base Total: AED 3,856.13");
+  assert.equal(foreignCurrencyDetail(base), "Rate: 1 USD = 3.6725 AED • Total in AED: 3,856.13");
   // Credit notes (the invoice's rate).
   assert.equal(
-    foreignCurrencyDetail({ ...base, rateSource: source, baseTaxMinor: 18363, rateLabel: "Original Rate", totalLabel: "Base Carrying Reduction" }),
-    "Original Rate: 1 USD = 3.6725 AED (CBUAE, 2026-08-24) • Base Carrying Reduction: AED 3,856.13 • Base VAT: AED 183.63",
+    foreignCurrencyDetail({ ...base, rateSource: source, baseTaxMinor: 18363, rateLabel: "Rate of the invoice" }),
+    "Rate of the invoice: 1 USD = 3.6725 AED (CBUAE, 24 Aug 2026) • Total in AED: 3,856.13 • VAT in AED: 183.63",
   );
   // Debit notes.
-  assert.equal(foreignCurrencyDetail({ ...base, rateSource: source }), "Rate: 1 USD = 3.6725 AED (CBUAE, 2026-08-24) • Base Total: AED 3,856.13");
-  // Receipts and payments: the realised difference only when there is one (negative too).
-  const receipt = { currency: "USD", baseCurrency: "AED", rate: "3.67", rateSource: { source: "Manual", date: "2026-09-01" }, baseTotalMinor: 367000 };
-  assert.equal(foreignCurrencyDetail({ ...receipt, realizedFxMinor: -125 }), "Rate: 1 USD = 3.67 AED (Manual, 2026-09-01) • Base Total: AED 3,670.00 • Realized FX: -AED 1.25");
-  assert.equal(foreignCurrencyDetail({ ...receipt, realizedFxMinor: 0 }), "Rate: 1 USD = 3.67 AED (Manual, 2026-09-01) • Base Total: AED 3,670.00");
+  assert.equal(foreignCurrencyDetail({ ...base, rateSource: source }), "Rate: 1 USD = 3.6725 AED (CBUAE, 24 Aug 2026) • Total in AED: 3,856.13");
+  // Receipts and payments: the rate alone.
+  assert.equal(foreignCurrencyDetail({ currency: "USD", baseCurrency: "AED", rate: "3.67", rateSource: { source: "Manual", date: "01 Sep 2026" } }), "Rate: 1 USD = 3.67 AED");
   // A base-currency document has none; a zero base total still prints.
   assert.equal(foreignCurrencyDetail({ ...base, currency: "AED" }), undefined);
-  assert.equal(foreignCurrencyDetail({ ...base, baseTotalMinor: 0 }), "Rate: 1 USD = 3.6725 AED • Base Total: AED 0.00");
+  assert.equal(foreignCurrencyDetail({ ...base, baseTotalMinor: 0 }), "Rate: 1 USD = 3.6725 AED • Total in AED: 0.00");
 });
 
 test("real documents: every value their data carries belongs to a field offered for the type, and switching it off removes it", () => {
@@ -201,7 +199,7 @@ test("receipts and payments print their reference and exchange rate unless the t
   for (const [type, docId, reference] of [["sales-receipt", receiptId, "TT-REC-1"], ["supplier-payment", paymentId, "TT-PAY-1"]] as const) {
     const values = data(type, docId);
     assert.deepEqual(values.references, [{ label: "Reference", value: reference }], type);
-    assert.match(values.foreignDetail ?? "", /^Rate: 1 USD = 3\.672500 AED \(CBUAE, 2036-05-08\) • Base Total: AED\s/, type);
+    assert.match(values.foreignDetail ?? "", /^Rate: 1 USD = 3\.672500 AED \(CBUAE, 08 May 2036\)$/, type);
     // On by default; hidden by the template like on any other document.
     const print = (settings: Settings) => renderLayoutDocument(pageLayoutOf(settings)!, { data: values, variant: resolveDocumentVariant(type, settings, values), settings });
     const shown = print(templates.getDocumentTemplateSettings(businessId, userId, type, docId));
@@ -250,9 +248,9 @@ test("place of supply: a posted invoice keeps the emirate it reported after the 
 
   // Credit notes take the invoice's emirate when saved; drafts and posted ones print it.
   const sharjah = invoice({ supplyEmirate: "sharjah" }, "post");
-  const draftNote = id(saveCreditNote(businessId, userId, { customerId, currencyCode: "AED", exchangeRateToBase: "1", sourceInvoiceId: sharjah, date: DATE, reason: "Returned", lines: [{ ...saleLine, quantity: "1" }] } as never, "draft"));
+  const draftNote = id(saveCreditNote(businessId, userId, { customerId, currencyCode: "AED", exchangeRateToBase: "1", einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: sharjah, date: DATE, reason: "Returned", lines: [{ ...saleLine, quantity: "1" }] } as never, "draft"));
   assert.equal(emirateOf("sales-credit-note", draftNote), "Sharjah");
-  const postedNote = id(saveCreditNote(businessId, userId, { customerId, currencyCode: "AED", exchangeRateToBase: "1", sourceInvoiceId: sharjah, date: DATE, reason: "Returned", lines: [{ ...saleLine, quantity: "1" }] } as never, "post"));
+  const postedNote = id(saveCreditNote(businessId, userId, { customerId, currencyCode: "AED", exchangeRateToBase: "1", einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: sharjah, date: DATE, reason: "Returned", lines: [{ ...saleLine, quantity: "1" }] } as never, "post"));
   setDefaultEmirate("ras_al_khaimah");
   assert.equal(emirateOf("sales-credit-note", postedNote), "Sharjah");
   // Only sales invoices and credit notes print it.

@@ -1,12 +1,17 @@
 "use client";
 
+import { startCurrency } from "@/modules/currency/rates";
+import { CreditLimitNote } from "@/modules/customers/credit-limit-note";
+import { NoneYet } from "@/components/none-yet";
+import { partyOptions } from "@/components/documents/party-options";
 import { saveAnswer } from "@/lib/action-result";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useWatch, type Control, type FieldErrors, type UseFormGetValues, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
+import { useFillFrom } from "@/hooks/use-fill-from";
 import type { z } from "zod";
+import { ALREADY_MADE, AlreadyMade, type NamedDocument } from "@/components/documents/already-made";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,20 +27,24 @@ import {
   LineColumnsMenu,
   useDocumentColumnVisibility,
 } from "@/components/documents";
-import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
-import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
 import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import type { ActionResult } from "@/lib/action-result";
+import { useItemPricesInCurrency } from "@/modules/currency/use-item-prices-in-currency";
+import { projectOptions, projectsForCustomer } from "@/modules/projects/project-options";
+import { itemLineText } from "@/modules/inventory/item-line-text";
 import { itemPriceInput } from "@/modules/currency/conversion";
-import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
+import { DocumentCurrencyFields, type DocumentCurrencyFieldsHandle, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
+import { useDefaultTaxCode } from "@/modules/tax/use-default-tax-code";
+import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
+import type { TradeDocumentState } from "@/modules/documents/engine/trade-document-engine";
 
 /**
  * What differs between the sales/purchase quote and order forms. Everything
@@ -68,18 +77,22 @@ export type TradeDocumentFormConfig = {
   referenceLabel?: string;
 };
 
-export type TradeDocumentParty = { id: string; name: string; defaultCurrencyCode: string | null };
+export type TradeDocumentParty = { id: string; name: string; isActive?: boolean; defaultCurrencyCode: string | null; countryCode?: string | null; trn?: string | null; /** Customers of quotes and orders. */ creditLimitMinor?: number | null };
 export type TradeDocumentTaxCode = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
-export type TradeDocumentProject = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[] };
+export type TradeDocumentProject = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[]; customerName?: string | null };
 export type TradeDocumentItem = {
   id: string;
   sku: string | null;
   name: string;
+  description?: string | null;
   salesPriceMinor?: number | null;
   purchasePriceMinor?: number | null;
 };
 /** A quote an order can be linked to; `partyId` is its customer or supplier. */
-export type TradeDocumentSourceQuote = { id: string; quoteNumber: string; date?: string; partyId: string };
+export type TradeDocumentSourceQuote = { id: string; quoteNumber: string; date?: string; partyId: string } & QuoteUse;
+
+/** What is already made from a quote: its orders, and what it invoiced, asked for or delivered without one. */
+export type QuoteUse = { orders?: (NamedDocument & { id: string })[]; withoutOrder?: (NamedDocument & { /** The quote's only order takes it along when it is issued. */ goesAlong: boolean })[] };
 
 export type TradeDocumentSaveIntent = "draft" | "issue";
 
@@ -94,17 +107,28 @@ export type TradeDocumentFormSlot = {
   taxCodes: TradeDocumentTaxCode[];
   currencyCode: string;
   minorUnit: number;
+  /** A chosen order or quote fills in a new form without typed lines (`useFillFrom`). */
+  fillFrom: ReturnType<typeof useFillFrom>;
 };
+
+export type RevisionState = Pick<TradeDocumentState, "revisable" | "revisionWaiting">;
+
+/** Why the currency of an issued one is greyed, and what does help: a revision only while one can be made. */
+function otherCurrency(kind: TradeDocumentFormConfig["kind"], state?: RevisionState) {
+  if (state?.revisable) return "Another currency needs a new revision.";
+  if (state?.revisionWaiting) return "Another currency is chosen in the draft revision.";
+  return `An issued ${kind.endsWith("proforma") ? "pro forma" : kind.endsWith("quote") ? "quote" : "order"} keeps its currency. Duplicate it for another.`;
+}
 
 export function TradeDocumentForm({
   config,
   schema,
   businessId,
   documentId,
-  isPrefilled = false,
   status = "draft",
   parties,
   taxCodes,
+  taxDefaults,
   projects,
   items,
   sourceQuotes,
@@ -115,17 +139,21 @@ export function TradeDocumentForm({
   lineCustomFields = [],
   termsOptions = [],
   formExtras,
+  wordsOnly = false,
+  state,
   onSave,
   slots,
+  withoutPrices = false,
 }: {
   config: TradeDocumentFormConfig;
   schema: z.ZodType<any, any, any>;
   businessId: string;
   documentId?: string;
-  isPrefilled?: boolean;
   status?: string;
   parties: TradeDocumentParty[];
   taxCodes: TradeDocumentTaxCode[];
+  /** New documents only: the default tax follows the date and the supplier. */
+  taxDefaults?: TaxDefaults;
   projects: TradeDocumentProject[];
   items: TradeDocumentItem[];
   sourceQuotes?: TradeDocumentSourceQuote[];
@@ -137,8 +165,12 @@ export function TradeDocumentForm({
   termsOptions?: TermsSectionOption[];
   /** PDF template choices and header custom fields (getDocumentFormExtras). */
   formExtras?: DocumentFormExtras;
-  /** Saves and, on success, redirects (the server action does). */
-  onSave: (values: any, intent: TradeDocumentSaveIntent) => Promise<ActionResult | { error?: string; fieldErrors?: Record<string, string[]> }>;
+  /** An accepted quote: only its reference, validity and wording. */
+  wordsOnly?: boolean;
+  /** Of an issued quote or order: where another currency can be chosen. */
+  state?: RevisionState;
+  /** Saves and, on success, redirects (the server action does). `ordersKnown`: the orders its quote had when this one was started; one made since is said first (`orders`). */
+  onSave: (values: any, intent: TradeDocumentSaveIntent, ordersKnown?: string[]) => Promise<ActionResult | { error?: string; fieldErrors?: Record<string, string[]>; orders?: (NamedDocument & { id: string })[] }>;
   /**
    * The document's own fields: in the header (after the party),
    * in the pricing options box under the line items (after "Discount on total"),
@@ -149,8 +181,9 @@ export function TradeDocumentForm({
     pricing?: (slot: TradeDocumentFormSlot) => ReactNode;
     afterTotals?: (slot: TradeDocumentFormSlot) => ReactNode;
   };
+  /** A request for prices: nothing on the form speaks of money. */
+  withoutPrices?: boolean;
 }) {
-  const router = useRouter();
   const isSales = config.direction === "sales";
   const partyField = isSales ? "customerId" : "supplierId";
   const partyLabel = isSales ? "Customer" : "Supplier";
@@ -167,8 +200,9 @@ export function TradeDocumentForm({
 
   // The code last chosen in "Default tax": a new line takes it only when no line has a code.
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState<string>(
-    () => initial.lines[0]?.taxCodeId || taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id || taxCodes[0]?.id || "",
+    () => initial.lines[0]?.taxCodeId || "",
   );
+  const extras = useDocumentFormExtras(formExtras);
   const form = useSaveForm<any>({
     resolver: zodResolver(schema),
     // Validate on submit, then live as the user corrects fields. Blur validation
@@ -176,20 +210,10 @@ export function TradeDocumentForm({
     mode: "onSubmit",
     reValidateMode: "onChange",
     defaultValues: initial,
-  });
-  const { register, control, handleSubmit, reset, watch, setError, setValue, getValues, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  const extras = useDocumentFormExtras(formExtras);
-  const keepsDraft = !documentId && !isPrefilled;
-  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
-  const draftRecovery = useFormDraftRecovery({
-    storageKey: `erp-draft:${businessId}:${config.kind}:new`,
-    enabled: keepsDraft,
-    watch,
-    reset,
-    isDirty,
-    isSubmitSuccessful,
-  });
+  }, { beside: extras.beside });
+  const { register, control, handleSubmit, setError, setValue, getValues, formState: { errors, isSubmitting } } = form;
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
+  const fillFrom = useFillFrom(form, initial, !documentId);
   const sectionSlots = useDocumentSectionSlots({ control, setValue, getValues, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
 
@@ -197,36 +221,29 @@ export function TradeDocumentForm({
   const exchangeRateToBase = useWatch({ control, name: "exchangeRateToBase" }) || "";
   const exchangeRateDate = useWatch({ control, name: "exchangeRateDate" }) || "";
   const exchangeRateSource = useWatch({ control, name: "exchangeRateSource" }) || "";
+  const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
   const documentDate = useWatch({ control, name: "date" }) || "";
   const partyId: string | undefined = useWatch({ control, name: partyField });
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
   const baseMinorUnit = currencies.find((entry) => entry.code === currency)?.minorUnit ?? 2;
 
-  // Sales projects can be tied to customers; purchase documents list them all.
-  const availableProjects = useMemo(
-    () =>
-      !isSales || !partyId
-        ? projectList
-        : projectList.filter((project) => {
-            if (project.customerIds && project.customerIds.length > 0) return project.customerIds.includes(partyId);
-            return !project.customerId || project.customerId === partyId;
-          }),
-    [isSales, projectList, partyId],
-  );
+  const availableProjects = useMemo(() => projectsForCustomer(projectList, isSales ? partyId : null), [isSales, projectList, partyId]);
   const availableQuotes = useMemo(
     () => (sourceQuotes ?? []).filter((quote) => !partyId || quote.partyId === partyId),
     [sourceQuotes, partyId],
   );
 
-  const partyOptions = useMemo<ComboboxOption[]>(() => partyList.map((party) => ({ value: party.id, label: party.name })), [partyList]);
+  const partyChoices = useMemo(() => partyOptions(partyList), [partyList]);
+  const quoteId: string = useWatch({ control, name: config.sourceQuoteField ?? "salesQuoteId" }) || "";
+  // Orders of the quote that another tab, or somebody else, made since this form was opened.
+  const [ordersSince, setOrdersSince] = useState<{ quoteId: string; orders: (NamedDocument & { id: string })[] } | null>(null);
+  const linkedQuote = config.sourceQuoteField ? sourceQuotes?.find((quote) => quote.id === quoteId) : undefined;
+  const quoteOrders = (ordersSince?.quoteId === quoteId ? ordersSince.orders : linkedQuote?.orders) ?? [];
   const quoteOptions = useMemo<ComboboxOption[]>(
     () => availableQuotes.map((quote) => ({ value: quote.id, label: quote.quoteNumber, description: quote.date })),
     [availableQuotes],
   );
-  const projectOptions = useMemo<ComboboxOption[]>(
-    () => availableProjects.map((project) => ({ value: project.id, label: `${project.code} — ${project.name}`, keywords: [project.code, project.name] })),
-    [availableProjects],
-  );
+  const projectChoices = useMemo(() => projectOptions(availableProjects), [availableProjects]);
   const taxOptions = useMemo<ComboboxOption[]>(() => taxCodes.map((taxCode) => ({ value: taxCode.id, label: taxCode.name })), [taxCodes]);
 
   function duplicateLine(index: number) {
@@ -238,29 +255,50 @@ export function TradeDocumentForm({
     const currentLines: unknown[] = getValues("lines") ?? [];
     currentLines.forEach((_, i) => setValue(`lines.${i}.taxCodeId`, newTaxId, { shouldDirty: true, shouldTouch: true }));
   }
+  useDefaultTaxCode({
+    putBackCount: form.unfinished.putBackCount,
+    defaults: taxDefaults,
+    date: documentDate,
+    party: partyList.find((party) => party.id === partyId),
+    lineCodes: () => (getValues("lines") ?? []).map((line: { taxCodeId?: string }) => line.taxCodeId ?? ""),
+    apply: updateGlobalTax,
+  });
+  const itemPriceOf = (item: TradeDocumentItem | undefined) => (isSales ? item?.salesPriceMinor : item?.purchasePriceMinor);
+  const itemRate = currencyCode === currency ? "1" : exchangeRateToBase;
+  useItemPricesInCurrency({
+    putBackCount: form.unfinished.putBackCount,
+    minorUnit,
+    rateToBase: itemRate,
+    lines: () => (getValues("lines") ?? []).map((line: { itemId?: string; unitPrice: string }) => ({ itemPriceMinor: itemPriceOf(itemList.find((item) => item.id === line.itemId)), unitPrice: line.unitPrice })),
+    setPrice: (index, unitPrice) => setValue(`lines.${index}.unitPrice`, unitPrice, { shouldDirty: true }),
+  });
   function selectItem(index: number, itemId: string, sourceItems = itemList) {
     const item = sourceItems.find((entry) => entry.id === itemId);
     if (!item) return;
-    setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
-    const priceMinor = isSales ? item.salesPriceMinor : item.purchasePriceMinor;
+    setValue(`lines.${index}.description`, itemLineText(item), { shouldDirty: true, shouldTouch: true });
+    const priceMinor = itemPriceOf(item);
     if (priceMinor != null) {
-      setValue(`lines.${index}.unitPrice`, itemPriceInput(priceMinor, minorUnit), { shouldDirty: true, shouldTouch: true });
+      setValue(`lines.${index}.unitPrice`, itemPriceInput(priceMinor, minorUnit, itemRate), { shouldDirty: true, shouldTouch: true });
     }
   }
 
   async function save(values: any, intent: TradeDocumentSaveIntent) {
     setServerError("");
     if (sectionSlots.busy) return refuseSave(setError, setServerError, sectionSlots.busy);
-    const missing = extras.missingRequired();
+    const missing = wordsOnly ? null : extras.missingRequired();
     if (missing) return refuseSave(setError, setServerError, `"${missing}" is required.`);
     const discountError = documentDiscountError(values, minorUnit);
     if (discountError) {
       setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
-    draftRecovery.clearDraft();
-    const result = await saveAnswer(onSave({ ...values, ...extras.payload() }, intent));
-    if (result.fieldErrors || result.error) draftRecovery.preserveDraft(values);
+    if (await currencyFields.current?.confirmRate() === false) return;
+    const result = await saveAnswer(onSave({ ...values, ...extras.payload() }, intent, documentId || !linkedQuote ? undefined : quoteOrders.map((order) => order.id)));
+    if ("orders" in result && result.orders) {
+      setOrdersSince({ quoteId, orders: result.orders });
+      setServerError(`${result.error} Save again to make another one.`);
+      return;
+    }
     if (result.fieldErrors) {
       applyServerFieldErrors(setError, result.fieldErrors);
       const sectionError = sectionServerError(result.fieldErrors);
@@ -283,25 +321,18 @@ export function TradeDocumentForm({
   const listHref = `/b/${businessId}${config.basePath}`;
   const cancelHref = documentId ? `${listHref}/${documentId}` : listHref;
   const errorMessage = (name: string) => (errors[name]?.message as string | undefined) ?? undefined;
-  const slot: TradeDocumentFormSlot = { control, register, setValue, getValues, errors, partyId, taxCodes, currencyCode, minorUnit };
+  const slot: TradeDocumentFormSlot = { control, register, setValue, getValues, errors, partyId, taxCodes, currencyCode, minorUnit, fillFrom };
   const quoteField = config.sourceQuoteField;
   const expectedDateField = config.expectedDateField ?? "expectedDate";
 
   return (
     <DocumentWorkspaceLayout
-      banner={
-        <DraftRecoveryBanner
-          hasDraft={draftRecovery.hasDraft}
-          savedAt={draftRecovery.savedAt}
-          onRestore={draftRecovery.restoreDraft}
-          onDiscard={draftRecovery.discardDraft}
-        />
-      }
+      banner={<UnfinishedBanner unfinished={form.unfinished} />}
       serverError={serverError}
       headerTitle={config.headerTitle}
       header={
         <div className="grid gap-4 md:grid-cols-3">
-          <div className="space-y-1.5">
+          {!wordsOnly && <><div className="space-y-1.5">
             <Label htmlFor={partyField} required>{partyLabel}</Label>
             <Controller
               control={control}
@@ -313,13 +344,13 @@ export function TradeDocumentForm({
                   ariaLabel={partyLabel}
                   ariaInvalid={!!errors[partyField]}
                   ariaDescribedBy={errors[partyField] ? fieldErrorId(partyField) : undefined}
-                  options={partyOptions}
+                  options={partyChoices} noneYet={<NoneYet kind={isSales ? "customer" : "supplier"} />}
                   value={field.value ?? ""}
                   onValueChange={(next) => {
                     field.onChange(next);
                     // A draft follows the party's currency.
                     if (status === "draft" && next) {
-                      const code = partyList.find((party) => party.id === next)?.defaultCurrencyCode ?? currency;
+                      const code = startCurrency(currencies, partyList.find((party) => party.id === next)?.defaultCurrencyCode, currency);
                       setValue("currencyCode", code);
                       setValue("exchangeRateToBase", code === currency ? "1" : "");
                       setValue("exchangeRateDate", code === currency ? documentDate : "");
@@ -332,6 +363,7 @@ export function TradeDocumentForm({
               )}
             />
             <FieldError name={partyField} message={errorMessage(partyField)} />
+            {isSales && <CreditLimitNote businessId={businessId} customer={partyList.find((party) => party.id === partyId)} currency={currency} />}
           </div>
 
           {slots?.afterParty?.(slot)}
@@ -355,8 +387,9 @@ export function TradeDocumentForm({
                       if (quote) {
                         if (!getValues(partyField)) setValue(partyField, quote.partyId);
                         // A purchase order's reference may carry the quote number; a sales order's is the customer's PO.
-                        if (config.direction === "purchases" && !getValues("reference")) setValue("reference", `Quote ${quote.quoteNumber}`);
+                        if (documentId && config.direction === "purchases" && !getValues("reference")) setValue("reference", `Quote ${quote.quoteNumber}`);
                       }
+                      fillFrom("quoteId", next);
                     }}
                     allowClear
                     clearLabel="No linked quote"
@@ -372,16 +405,17 @@ export function TradeDocumentForm({
             <Label htmlFor="date" required>{config.dateLabel}</Label>
             <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date as { message?: string } | undefined)} />
             <FieldError name="date" message={errorMessage("date")} />
-          </div>
+          </div></>}
 
           {config.expectedDateOptional ? null : (
             <div className="space-y-1.5">
               <Label htmlFor={expectedDateField}>{config.expectedDateLabel}</Label>
-              <Input id={expectedDateField} type="date" {...register(expectedDateField)} />
+              <Input id={expectedDateField} type="date" {...register(expectedDateField)} {...fieldErrorProps(expectedDateField, errors[expectedDateField])} />
+              <FieldError name={expectedDateField} message={errorMessage(expectedDateField)} />
             </div>
           )}
 
-          <div className="space-y-1.5">
+          {!wordsOnly && <div className="space-y-1.5">
             <Label htmlFor="projectId">Project</Label>
             <Controller
               control={control}
@@ -391,7 +425,7 @@ export function TradeDocumentForm({
                   ref={field.ref}
                   id="projectId"
                   ariaLabel="Project"
-                  options={projectOptions}
+                  options={projectChoices}
                   value={field.value ?? ""}
                   onValueChange={field.onChange}
                   allowClear
@@ -401,33 +435,42 @@ export function TradeDocumentForm({
                 />
               )}
             />
-          </div>
+          </div>}
 
-          <div className={quoteField ? "space-y-1.5" : "space-y-1.5 md:col-span-2"}>
+          {!withoutPrices && <div className={quoteField ? "space-y-1.5" : "space-y-1.5 md:col-span-2"}>
             <Label htmlFor="reference">{config.referenceLabel ?? "Reference"}</Label>
-            <Input id="reference" {...register("reference")} />
-          </div>
+            <Input id="reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} />
+            <FieldError name="reference" message={errors.reference?.message as string | undefined} />
+          </div>}
 
           {config.expectedDateOptional && (
             <FormRevealField control={control} setValue={setValue} names={["expectedDate"]} label={config.expectedDateLabel} className="md:col-span-3" contentClassName={FIELD_WIDTH.sm}>
-              <Input id="expectedDate" aria-label={config.expectedDateLabel} type="date" {...register("expectedDate")} />
+              <Input id="expectedDate" aria-label={config.expectedDateLabel} type="date" {...register("expectedDate")} {...fieldErrorProps("expectedDate", errors.expectedDate)} />
+              <FieldError name="expectedDate" message={errorMessage("expectedDate")} />
             </FormRevealField>
           )}
-          {config.showSubject && (
+          {config.showSubject && !wordsOnly && (
             <FormRevealField control={control} setValue={setValue} names={["subject"]} label="Subject" className="md:col-span-3" contentClassName={FIELD_WIDTH.lg}>
               <Input id="subject" aria-label="Subject" {...register("subject")} {...fieldErrorProps("subject", errors.subject as { message?: string } | undefined)} />
               <FieldError name="subject" message={errorMessage("subject")} />
             </FormRevealField>
           )}
 
-          {extras.headerFields}
+          {!wordsOnly && extras.headerFields}
+          {linkedQuote && (
+            <div className="space-y-1 empty:hidden md:col-span-3">
+              {!documentId && <AlreadyMade documents={quoteOrders} rest={ALREADY_MADE.fromQuote} />}
+              {!documentId && !quoteOrders.length && <AlreadyMade documents={(linkedQuote.withoutOrder ?? []).filter((made) => made.goesAlong)} rest={ALREADY_MADE.willBeOnOrder} className="text-sm text-muted-foreground" />}
+              <AlreadyMade documents={(linkedQuote.withoutOrder ?? []).filter((made) => !made.goesAlong || quoteOrders.length > 0)} rest={ALREADY_MADE.notOnOrder} />
+            </div>
+          )}
         </div>
       }
       beforeLines={sectionSlots.beforeLines}
       afterLines={sectionSlots.afterLines}
       linesTitle="Line items"
       linesActions={<LineColumnsMenu {...colVis.togglesProps} />}
-      lines={
+      lines={wordsOnly ? undefined :
         <DocumentLineTable
           direction={config.direction}
           register={register}
@@ -461,18 +504,23 @@ export function TradeDocumentForm({
           lineCustomFields={lineCustomFields}
           currencyCode={currencyCode}
           minorUnit={minorUnit}
+          itemRate={itemRate}
+          plainPrice={withoutPrices ? { field: "unitPrice", label: "", shown: false } : undefined}
           {...colVis.tableProps}
+          {...(withoutPrices ? { showDiscounts: false, showLineTaxCodes: false } : {})}
         />
       }
-      bottomLeft={
+      bottomLeft={wordsOnly ? undefined :
         <DocumentPricingOptions
           control={control}
-          defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
-          showAmountsIncludeTaxToggle
-          showDocumentDiscount
+          defaultTax={withoutPrices ? undefined : { options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
+          showAmountsIncludeTaxToggle={!withoutPrices}
+          showDocumentDiscount={!withoutPrices}
           extra={slots?.pricing?.(slot)}
-          currency={
+          currency={<>
             <DocumentCurrencyFields
+              ref={currencyFields}
+              saved={Boolean(documentId)}
               compact
               baseCurrencyCode={currency}
               currencies={currencies}
@@ -483,12 +531,13 @@ export function TradeDocumentForm({
               exchangeRateSource={exchangeRateSource}
               relevantDate={documentDate}
               disabled={issued}
-              onChange={(field, value) => setValue(field, value)}
+              onChange={(field, value, byHand) => setValue(field, value, { shouldDirty: byHand })}
             />
-          }
+            {issued && <p className="text-xs text-muted-foreground">{otherCurrency(config.kind, state)}</p>}
+          </>}
         />
       }
-      bottomRight={
+      bottomRight={wordsOnly || withoutPrices ? undefined :
         <>
           <IsolatedDocumentTotals
             control={control}
@@ -504,13 +553,13 @@ export function TradeDocumentForm({
       }
       afterBottom={sectionSlots.termsEditor}
       footer={
-        <DocumentFormFooter onCancel={() => router.push(cancelHref)} status={status}>
+        <DocumentFormFooter cancelHref={cancelHref} status={status}>
           <DocumentSaveButton
-            issued={issued}
-            issuedPermission="approve"
+            issued={issued || wordsOnly}
+            issuedPermission={wordsOnly ? undefined : "approve"}
             isSubmitting={isSubmitting}
             onSaveDraft={handleSubmit((values) => save(values, "draft"), onInvalid)}
-            onSaveChanges={handleSubmit((values) => save(values, "issue"), onInvalid)}
+            onSaveChanges={handleSubmit((values) => save(values, wordsOnly ? "draft" : "issue"), onInvalid)}
           />
         </DocumentFormFooter>
       }

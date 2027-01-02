@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { selectComboboxOption } from "./helpers/combobox";
+import { freshIban } from "./helpers/iban";
 import type { Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 
@@ -54,10 +55,11 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     await page.goto(`/b/${businessId}/customers`);
     await expect(page.getByText("The people and companies you sell to.")).toHaveCount(0);
     await page.goto(`/b/${businessId}/customers/new`);
-    // E-invoicing starts collapsed.
-    await expect(page.locator("details", { has: page.locator("summary", { hasText: "E-invoicing" }) })).toHaveJSProperty("open", false);
+    // Nothing about e-invoicing while it is off.
+    await expect(page.locator("details", { has: page.locator("summary", { hasText: "E-invoicing" }) })).toHaveCount(0);
     await expect(page.getByLabel(/Legal name/)).toHaveCount(0);
-    await expect(page.getByLabel(/Currency/)).toHaveCount(0);
+    // The demo business has other currencies switched on: then the currency belongs to the customer.
+    await expect(page.getByLabel(/Currency/)).toHaveCount(1);
     await expect(page.getByLabel(/Electronic address scheme/)).toHaveCount(0);
     const placeholders = await page.locator("form input[placeholder]:visible, form textarea[placeholder]:visible").evaluateAll(
       (nodes) => nodes.map((node) => (node as HTMLInputElement).placeholder).filter(Boolean),
@@ -67,7 +69,11 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
 
     const name = `UX Cleanup Customer ${Date.now()}`;
     await page.getByLabel(/Customer name/).fill(name);
-    await setEInvoicingOpen(page, true);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+
+    // The section itself, as a link from an e-invoice opens it.
+    await page.goto(`${page.url().replace(/\?.*$/, "")}/edit?section=einvoicing`);
     await expect(page.getByLabel("TIN", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "About TIN" })).toBeVisible();
     await expect(page.getByLabel("TIN No.", { exact: true })).toHaveCount(0);
@@ -87,9 +93,8 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     await page.locator("[cmdk-input]:visible").fill("Ajman Free Zone Authority X");
     await page.getByRole("button", { name: 'Use: "Ajman Free Zone Authority X"' }).click();
     await expect(authority).toContainText("Ajman Free Zone Authority X");
-    // Collapse the section again: saving must still work with the TIN left empty.
-    await setEInvoicingOpen(page, false);
-    await page.getByRole("button", { name: "Save customer" }).click();
+    // Saving must still work with the TIN left empty.
+    await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("heading", { name })).toBeVisible();
 
     // Detail page: only Edit and Statement, no "· Base" labels.
@@ -100,8 +105,8 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     await expect(page.getByRole("link", { name: "Edit", exact: true }).first()).toBeVisible();
 
     // A registration type without a number opens the collapsed section to show the error.
-    await page.getByRole("link", { name: "Edit", exact: true }).first().click();
-    await setEInvoicingOpen(page, true);
+    await page.goto(`${page.url().replace(/\?.*$/, "")}/edit?section=einvoicing`);
+    await page.getByLabel("Legal registration number").fill("");
     await selectComboboxOption(page, page.getByLabel(/Registration type/), "TL");
     await setEInvoicingOpen(page, false);
     await page.getByRole("button", { name: "Save changes" }).click();
@@ -161,7 +166,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     await expect(page.getByRole("menuitem", { name: /^(Deactivate|Activate)$/ })).toHaveCount(1);
     await page.keyboard.press("Escape");
 
-    // Bank account: IBAN is required; no account code / GL / cash checkbox.
+    // Bank account: only the name is needed; no account code / GL / cash checkbox.
     await page.getByRole("button", { name: "New Account" }).click();
     await page.getByRole("menuitem", { name: "Bank account" }).click();
     await expect(page.getByRole("heading", { name: "New Bank Account" })).toBeVisible();
@@ -171,12 +176,13 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     await expect(page.getByLabel("Account number", { exact: false })).toBeVisible();
     const bankName = `UX Bank ${Date.now()}`;
     await page.getByLabel("Account name").fill(bankName);
-    await page.getByRole("button", { name: "Create bank account" }).click();
-    await expect(page.getByText("Enter the IBAN")).toBeVisible();
-    await page.getByLabel("IBAN").fill("AE070331234567890123456");
-    await page.getByRole("button", { name: "Create bank account" }).click();
+    await page.getByLabel("IBAN").fill("AE00 0000");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText(/Enter a valid IBAN/)).toBeVisible();
+    await page.getByLabel("IBAN").fill(freshIban());
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("heading", { name: bankName })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Transfer", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Transfer/ })).toBeVisible();
 
     // Cash account.
     await page.goto(`/b/${businessId}/banking/accounts/new?type=cash`);
@@ -184,7 +190,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     await expect(page.getByLabel("IBAN")).toHaveCount(0);
     const cashName = `UX Cash ${Date.now()}`;
     await page.getByLabel("Account name").fill(cashName);
-    await page.getByRole("button", { name: "Create cash account" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("heading", { name: cashName })).toBeVisible();
 
     await page.goto(`/b/${businessId}/banking/transfers/new`);

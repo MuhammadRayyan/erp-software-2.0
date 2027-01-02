@@ -16,6 +16,10 @@ export const receiptInputSchema = z
     date: z.iso.date("Enter a valid receipt date"),
     bankAccountId: z.string().min(1, "Choose a Bank or Cash account"),
     amount: positiveMoneySchema,
+    /** What arrived in the bank, or left it, in the base currency; empty: worked out from the rate. */
+    bankAmount: z.union([z.literal(""), positiveMoneySchema]).optional(),
+    /** What becomes of the rest when less was paid: still owed (empty), kept by a bank, or not worth chasing. */
+    closeAs: z.enum(["", "bank_charge", "write_off"]).optional(),
     reference: z.string().trim().max(100).optional().default(""),
     description: z.string().trim().max(300).optional().default(""),
     allocations: z.array(receiptAllocationInputSchema).optional().default([]),

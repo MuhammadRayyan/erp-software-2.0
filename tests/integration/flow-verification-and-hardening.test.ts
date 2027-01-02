@@ -435,7 +435,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
           orderId,
         );
       },
-      /Cancelled sales orders cannot be edited/,
+      /This order is cancelled\. Reopen it to change it/,
       "Must forbid editing a cancelled order",
     );
 
@@ -488,6 +488,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
             currencyCode: "AED",
             lines: [
               {
+                itemId: (sqlite.prepare("SELECT id FROM inventory_items LIMIT 1").get() as { id: string }).id,
                 description: "Altered Widget",
                 quantity: "15",
                 unitPrice: "200",
@@ -500,7 +501,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
         );
       },
       /Delivery note DN-9999 moved stock for this sales invoice/,
-      "Must forbid editing invoice after a delivery note moved its stock",
+      "Must forbid other goods on the invoice after a delivery note moved its stock",
     );
   });
 
@@ -727,20 +728,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
     assert.equal(voidedInv.invoice.documentStatus, "void");
     assert.equal(voidedInv.balanceMinor, 0);
 
-    // Verify reversing journal entry exists in GL
-    const reversalJournal = sqlite
-      .prepare("SELECT id FROM journal_entries WHERE source_type = 'sales_invoice_void' AND source_id = ?")
-      .get(invId) as { id: string } | undefined;
-    assert.ok(reversalJournal, "Reversal journal must exist in general ledger");
-
-    const reversalLines = sqlite
-      .prepare("SELECT debit_minor, credit_minor FROM journal_lines WHERE journal_entry_id = ?")
-      .all(reversalJournal.id) as { debit_minor: number; credit_minor: number }[];
-    const revDebits = reversalLines.reduce((s, l) => s + l.debit_minor, 0);
-    const revCredits = reversalLines.reduce((s, l) => s + l.credit_minor, 0);
-    assert.equal(revDebits, 1260000);
-    assert.equal(revCredits, 1260000);
-    assert.equal(revDebits, revCredits, "Reversal journal is strictly balanced");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?").pluck().get(invId), 0, "a void invoice is out of the books");
 
     // Accounts Receivable must NO LONGER list this void invoice
     const arAfter = getAccountsReceivable(businessId, userId);
@@ -839,11 +827,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
     assert.equal(voidedBill.invoice.documentStatus, "void");
     assert.equal(voidedBill.balanceMinor, 0);
 
-    // Verify reversing journal exists in GL
-    const billReversal = sqlite
-      .prepare("SELECT id FROM journal_entries WHERE source_type = 'purchase_invoice_void' AND source_id = ?")
-      .get(billId) as { id: string } | undefined;
-    assert.ok(billReversal, "Bill reversal journal must exist in general ledger");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?").pluck().get(billId), 0, "a void bill is out of the books");
 
     // Check AP after void: removed from Accounts Payable report
     const apAfter = getAccountsPayable(businessId, userId);
@@ -950,7 +934,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
     // Invariant guard: Paid invoice CANNOT be voided
     assert.throws(
       () => voidInvoice(businessId, userId, invId),
-      /applied to it\. Use Cancel or correct/,
+      /applied to it\. Cancel /,
       "Cannot void an invoice that has payment allocations"
     );
 
@@ -1014,7 +998,7 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
     // Invariant guard: Paid bill CANNOT be voided
     assert.throws(
       () => voidPurchaseInvoice(businessId, userId, billId),
-      /applied to it\. Use Cancel or correct/,
+      /applied to it\. Cancel /,
       "Cannot void a purchase invoice that has payment allocations"
     );
 

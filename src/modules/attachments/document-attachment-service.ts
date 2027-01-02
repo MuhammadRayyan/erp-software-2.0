@@ -1,3 +1,5 @@
+import type { PermissionScope } from "@/core/permissions/module-access";
+import { scopeOfOtherMoney } from "@/modules/banking/other-money-rights";
 import "server-only";
 
 import { randomUUID } from "node:crypto";
@@ -6,7 +8,7 @@ import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { ATTACHABLE_EXTENSIONS, cleanFileName, copyStoredFile, fileTypeOf, looksLikePdf, opensInBrowser, readStoredFile, removeStoredFile, writeStoredFile } from "@/core/files/stored-files";
 import { logger } from "@/core/logger";
-import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { hasAccountFeature } from "@/core/permissions/permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { ATTACHMENT_LIMITS, attachmentDocument, type AttachmentDocumentType } from "./attachment-documents";
@@ -83,7 +85,7 @@ export function documentAttachmentsEnabled(businessId: string, userId: string, d
  * Needs view on the document's module; a document of another type is empty.
  */
 export function listDocumentAttachments(businessId: string, userId: string, documentType: AttachmentDocumentType, documentId: string): DocumentAttachment[] {
-  assertMutationPermission(businessId, userId, attachmentDocument(documentType).module, "view");
+  assertMutationPermission(businessId, userId, attachmentScope(businessId, userId, documentType, documentId), "view");
   const { sqlite } = getBusinessDb(businessId, userId);
   const document = findDocument(sqlite, documentType, documentId);
   if (!document) return [];
@@ -97,7 +99,7 @@ export function listDocumentAttachments(businessId: string, userId: string, docu
  */
 export async function uploadDocumentAttachment(businessId: string, userId: string, documentType: AttachmentDocumentType, documentId: string, file: File) {
   const target = attachmentDocument(documentType);
-  assertMutationPermission(businessId, userId, target.module, "edit");
+  assertSavePermission(businessId, userId, attachmentScope(businessId, userId, documentType, documentId), documentId);
   assertAttachmentsFeature(businessId, userId, target.feature);
   const context = getBusinessDb(businessId, userId);
   const document = requireDocument(context.sqlite, documentType, documentId);
@@ -148,7 +150,7 @@ export async function uploadDocumentAttachment(businessId: string, userId: strin
  * readable). Needs view on the document's module.
  */
 export function readDocumentAttachment(businessId: string, userId: string, documentType: AttachmentDocumentType, documentId: string, attachmentId: string) {
-  assertMutationPermission(businessId, userId, attachmentDocument(documentType).module, "view");
+  assertMutationPermission(businessId, userId, attachmentScope(businessId, userId, documentType, documentId), "view");
   const context = getBusinessDb(businessId, userId);
   const document = findDocument(context.sqlite, documentType, documentId);
   if (!document) return null;
@@ -187,7 +189,7 @@ function requireAttachment(sqlite: Database.Database, documentType: AttachmentDo
  */
 export function removeDocumentAttachment(businessId: string, userId: string, documentType: AttachmentDocumentType, documentId: string, attachmentId: string) {
   const target = attachmentDocument(documentType);
-  assertMutationPermission(businessId, userId, target.module, "edit");
+  assertSavePermission(businessId, userId, attachmentScope(businessId, userId, documentType, documentId), documentId);
   const context = getBusinessDb(businessId, userId);
   const document = requireDocument(context.sqlite, documentType, documentId);
   const row = requireAttachment(context.sqlite, documentType, documentId, document.ownerId, attachmentId);
@@ -221,7 +223,7 @@ export function attachmentDisplayName(typed: string, currentName: string) {
  */
 export function renameDocumentAttachment(businessId: string, userId: string, documentType: AttachmentDocumentType, documentId: string, attachmentId: string, newName: string) {
   const target = attachmentDocument(documentType);
-  assertMutationPermission(businessId, userId, target.module, "edit");
+  assertSavePermission(businessId, userId, attachmentScope(businessId, userId, documentType, documentId), documentId);
   const context = getBusinessDb(businessId, userId);
   const document = requireDocument(context.sqlite, documentType, documentId);
   const row = requireAttachment(context.sqlite, documentType, documentId, document.ownerId, attachmentId);
@@ -302,4 +304,9 @@ export function removeStoredFiles(attachmentsRoot: string, storagePaths: string[
       logger.error("A deleted document's attachment could not be removed", { error, metadata: { storagePath } });
     }
   }
+}
+
+/** Whose right the files of a document take: its module's; on an expense, of who entered it. */
+export function attachmentScope(businessId: string, userId: string, documentType: AttachmentDocumentType, documentId: string): PermissionScope {
+  return documentType === "bank_transaction" ? scopeOfOtherMoney(businessId, userId, documentId) : attachmentDocument(documentType).module;
 }

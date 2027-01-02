@@ -49,9 +49,8 @@ test("a list: dates on one button, columns and row height behind one icon", asyn
   // Typing another year loads the list once, not for year 2, 20 and 201.
   const asked: string[] = [];
   page.on("request", (request) => { if (request.url().includes("from=")) asked.push(new URL(request.url()).searchParams.get("from")!); });
-  await page.getByLabel("Invoice date from").press("Tab");
-  await page.getByLabel("Invoice date from").press("Tab");
-  await page.keyboard.type("2019");
+  await page.getByLabel("Invoice date from").press("Control+a");
+  await page.keyboard.type("31/1/2019");
   await expect(page).toHaveURL(/from=2019-01-31/);
   expect(asked.filter((date) => date < "1000")).toEqual([]);
   await page.getByLabel("Invoice date from").fill("2020-01-31");
@@ -74,10 +73,12 @@ test("appearance: a choice applies at once and belongs to the login, not to the 
   await page.getByRole("radio", { name: "Paper" }).click();
   await page.getByRole("radiogroup", { name: "Sidebar" }).getByRole("radio", { name: "Coloured" }).click();
   await expect(html).toHaveAttribute("data-accent", "paper");
-  // The sample follows the typeface before anything is saved.
+  // The typeface and the text size too, without a Save.
   await page.getByRole("radio", { name: "Lato" }).click();
-  await expect(page.getByRole("group", { name: "Sample" })).toHaveCSS("font-family", /Lato/);
-  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(page.locator("body")).toHaveCSS("font-family", /Lato/);
+  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+  await page.getByRole("radio", { name: "Inter" }).click();
+  await expect(page.locator("body")).toHaveCSS("font-family", /Inter/i);
   // How the sidebar was left is remembered too.
   const saved = page.waitForResponse((response) => response.request().method() === "POST" && response.ok());
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
@@ -92,6 +93,9 @@ test("appearance: a choice applies at once and belongs to the login, not to the 
   await expect(elsewhere.locator("html")).toHaveAttribute("data-nav", "colour");
   await expect(elsewhere.getByRole("radio", { name: "Paper" })).toBeChecked();
   await expect(elsewhere.locator("aside[data-sidebar-collapsed]").first()).toHaveAttribute("data-sidebar-collapsed", "true");
+
+  // The page leaves the look with this browser once it runs.
+  await expect.poll(async () => (await other.cookies()).filter(({ name }) => /^ui-(accent|nav)$/.test(name)).map(({ value }) => value).sort()).toEqual(["colour", "paper"]);
 
   // Signed out, this browser keeps the last look; someone else who never chose gets the standard one.
   await elsewhere.context().clearCookies({ name: /session/ });
@@ -108,9 +112,12 @@ test("appearance: a choice applies at once and belongs to the login, not to the 
 
   await page.reload();
   await expect(html).toHaveAttribute("data-accent", "paper");
+  let saves = 0;
+  page.on("response", (response) => { if (response.request().method() === "POST" && response.request().headers()["next-action"] && response.ok()) saves++; });
   await page.getByRole("button", { name: "Expand sidebar" }).click();
   await page.getByRole("radio", { name: "Classic" }).click();
   await page.getByRole("radiogroup", { name: "Sidebar" }).getByRole("radio", { name: "Plain" }).click();
+  await expect.poll(() => saves).toBeGreaterThanOrEqual(3);
   await page.reload();
   await expect(html).toHaveAttribute("data-accent", "classic");
   await expect(html).toHaveAttribute("data-nav", "light");

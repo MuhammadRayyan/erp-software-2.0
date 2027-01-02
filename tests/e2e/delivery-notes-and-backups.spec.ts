@@ -24,9 +24,9 @@ test("a delivery note from a sales invoice: free text, its link on the page and 
   const invoiceNumber = (await invoice.textContent())!.trim();
   await invoice.click();
   await page.waitForURL(/\/sales\/invoices\/[^/]+$/);
-  await page.getByRole("button", { name: /^More/ }).first().click();
-  await shot(page, "invoice-more-menu");
-  await page.getByRole("menuitem", { name: "New delivery note" }).click();
+  await page.getByRole("button", { name: "Convert", exact: true }).click();
+  await shot(page, "invoice-convert-menu");
+  await page.getByRole("menuitem", { name: "Delivery note", exact: true }).click();
   await page.waitForURL(/\/sales\/delivery-notes\/new\?invoiceId=/);
   await expect(page.locator("main").getByRole("checkbox", { name: "Sales invoice", exact: true })).toBeChecked();
   await expect(page.locator("main")).not.toContainText("Unit price");
@@ -38,7 +38,7 @@ test("a delivery note from a sales invoice: free text, its link on the page and 
   await page.keyboard.type("Handover of keys");
   const updateStock = page.getByRole("checkbox", { name: "Update stock" });
   if (await updateStock.isVisible()) await updateStock.uncheck();
-  await page.getByRole("button", { name: "Post delivery" }).click();
+  await page.getByRole("button", { name: "Post delivery note" }).click();
   await page.waitForURL(/\/sales\/delivery-notes\/[0-9a-f-]{36}/);
   const paper = documentPaper(page);
   await expect(paper.locator(".l-title").first()).toHaveText("DELIVERY NOTE");

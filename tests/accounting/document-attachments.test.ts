@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { withApprovals } from "../support/approvals";
+import { asOldDraft } from "../support/draft-money";
 
 // Attachments on every document (2026-12-18): one service, one route pair and
 // one panel for quotes, orders, pro formas, invoices, credit notes, receipts,
@@ -54,7 +54,6 @@ const A = await import("../../src/modules/attachments/document-attachment-servic
 const { ATTACHMENT_DOCUMENTS, attachmentDocumentTypes, attachmentDocumentTypeFromUrl } = await import("../../src/modules/attachments/attachment-documents");
 const { attachmentsTab } = await import("../../src/modules/attachments/attachments-tab");
 const { removeDocumentAttachmentAction, renameDocumentAttachmentAction } = await import("../../src/modules/attachments/actions");
-const { migrateAttachmentsToRevisionFamilies } = await import("../../src/core/db/business-migrations");
 const UploadRoute = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/attachments/route");
 const FileRoute = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/attachments/[attachmentId]/route");
 const { deleteManualJournal, saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
@@ -90,11 +89,6 @@ const salesOnly = await M.createAndAddBusinessUser(b, owner, {
   name: "Sales clerk", email: "sales@attachments.test", password: "password123", role: "standard",
   capabilities: { sales: ["view", "create", "edit", "delete"] },
 });
-// Receipts and supplier payments become drafts only by way of approval: a maker's go to approval, the owner returns them.
-const maker = await M.createAndAddBusinessUser(b, owner, {
-  name: "Maker", email: "maker@attachments.test", password: "password123", role: "standard", requiresApproval: true,
-  capabilities: { sales: ["view", "create", "edit"], purchases: ["view", "create", "edit"] },
-});
 
 const setFeatures = (features: Record<string, boolean> | null) =>
   getSystemSqlite().prepare(`UPDATE "user" SET account_features_json = ? WHERE id = ?`).run(features ? JSON.stringify(features) : null, owner);
@@ -125,7 +119,7 @@ const make = {
   sales_order: (intent: "draft" | "issue" = "draft", extra: Record<string, unknown> = {}) => id(so.saveSalesOrder(b, owner, { customerId, date: today, lines: [sLine()], ...extra } as never, intent)),
   sales_proforma: (intent: "draft" | "issue" = "draft") => id(spf.saveSalesProforma(b, owner, { customerId, date: today, lines: [sLine()] } as never, intent)),
   sales_invoice: (intent: "draft" | "post" = "post") => id(si.createInvoice(b, owner, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [{ description: "Work", quantity: "1", unitPrice: "100", salesAccountId: income, taxCodeId: vat5 }] } as never, intent)),
-  sales_credit_note: () => id(cn.saveCreditNote(b, owner, { customerId, sourceInvoiceId: make.sales_invoice(), date: today, reason: "Returned", lines: [{ description: "Work", quantity: "1", unitPrice: "40", salesAccountId: income, taxCodeId: vat5 }] } as never, "draft")),
+  sales_credit_note: () => id(cn.saveCreditNote(b, owner, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: make.sales_invoice(), date: today, reason: "Returned", lines: [{ description: "Work", quantity: "1", unitPrice: "40", salesAccountId: income, taxCodeId: vat5 }] } as never, "draft")),
   receipt: (userId = owner) => rc.createReceipt(b, userId, { customerId, bankAccountId: bank, date: today, amount: "50.00", currencyCode: "AED" } as never).id,
   customer_refund: () => createCustomerRefund(b, owner, { sourceKind: "payment", sourceId: make.receipt(), bankAccountId: bank, date: today, amount: "20.00" }).id,
   supplier_refund: () => createSupplierRefund(b, owner, { sourceKind: "payment", sourceId: make.supplier_payment(), bankAccountId: bank, date: today, amount: "20.00" }).id,
@@ -166,17 +160,9 @@ const attach = (type: DocType, documentId: string, file: File = pdf(), userId = 
 const activity = (documentId: string) =>
   (sqlite.prepare("SELECT action, entity_type AS entityType, summary FROM activity_logs WHERE entity_id = ? ORDER BY created_at, rowid").all(documentId) as { action: string; entityType: string; summary: string }[]);
 
-/** A receipt or supplier payment back in draft: made by the maker (pending approval), returned by the owner. */
-function draftReceipt() {
-  const receiptId = withApprovals(() => make.receipt(maker.userId));
-  rc.revertReceiptToDraft(b, owner, receiptId);
-  return receiptId;
-}
-function draftSupplierPayment() {
-  const paymentId = withApprovals(() => make.supplier_payment(maker.userId));
-  sp.revertSupplierPaymentToDraft(b, owner, paymentId);
-  return paymentId;
-}
+/** A receipt or supplier payment that is a draft, as older businesses hold them. */
+const draftReceipt = () => asOldDraft(sqlite, "receipts", make.receipt());
+const draftSupplierPayment = () => asOldDraft(sqlite, "supplier_payments", make.supplier_payment());
 
 // ---------------------------------------------------------------- the registry
 
@@ -532,48 +518,6 @@ test("a quote's files never reach the order or invoice made from any of its revi
   assert.throws(() => A.removeDocumentAttachment(b, owner, "sales_quote", otherR1, quoteFile), /Attachment not found/);
 });
 
-test("v81 moves files attached to later revisions to the first, once, without touching the stored files", async () => {
-  const r0 = make.sales_quote("issue");
-  const r1 = sq.createSalesQuoteRevision(b, owner, r0);
-  sq.issueSalesQuote(b, owner, r1);
-  const r2 = sq.createSalesQuoteRevision(b, owner, r1);
-  const order = make.sales_order("issue");
-  const orderR1 = so.createSalesOrderRevision(b, owner, order);
-  const lone = make.purchase_order();
-  // Rows as the previous release stored them: each against its own revision.
-  const insert = (type: DocType, documentId: string, name: string) => {
-    const attachmentId = randomUUID();
-    const storagePath = `documents/${ATTACHMENT_DOCUMENTS[type].folder}/${documentId}/${attachmentId}`;
-    writeStoredFile(root, storagePath, Buffer.from(name));
-    sqlite.prepare(`INSERT INTO document_attachments (id, document_type, document_id, original_name, storage_path, mime_type, size_bytes, uploaded_by, created_at)
-      VALUES (?, ?, ?, ?, ?, 'text/plain', ?, ?, ?)`).run(attachmentId, type, documentId, name, storagePath, name.length, owner, new Date().toISOString());
-    return { attachmentId, storagePath };
-  };
-  const old = [insert("sales_quote", r0, "r0.txt"), insert("sales_quote", r1, "r1.txt"), insert("sales_quote", r2, "r2.txt")];
-  const oldOrder = insert("sales_order", orderR1, "order-r1.txt");
-  const loneFile = insert("purchase_order", lone, "lone.txt");
-  // A sales order row whose id happens to be a quote revision's is left alone (types are separate).
-  const crossType = insert("sales_order", r1, "cross.txt");
-  const before = (sqlite.prepare("SELECT COUNT(*) AS c FROM document_attachments").get() as { c: number }).c;
-
-  migrateAttachmentsToRevisionFamilies(sqlite);
-  migrateAttachmentsToRevisionFamilies(sqlite);
-
-  assert.equal((sqlite.prepare("SELECT COUNT(*) AS c FROM document_attachments").get() as { c: number }).c, before, "no row added or lost");
-  assert.deepEqual(rows("sales_quote", r0).map((row) => row.id).sort(), old.map((file) => file.attachmentId).sort());
-  assert.deepEqual(rows("sales_order", order).map((row) => row.id), [oldOrder.attachmentId]);
-  assert.deepEqual(rows("purchase_order", lone).map((row) => row.id), [loneFile.attachmentId]);
-  assert.deepEqual(rows("sales_order", r1).map((row) => row.id), [crossType.attachmentId]);
-  for (const file of [...old, oldOrder, loneFile]) {
-    const row = sqlite.prepare("SELECT storage_path AS storagePath FROM document_attachments WHERE id = ?").get(file.attachmentId) as { storagePath: string };
-    assert.equal(row.storagePath, file.storagePath, "the stored path is kept");
-    assert.ok(onDisk(file.storagePath));
-  }
-  for (const revision of [r0, r1, r2]) assert.deepEqual(names("sales_quote", revision), ["r0.txt", "r1.txt", "r2.txt"]);
-  assert.ok(A.readDocumentAttachment(b, owner, "sales_quote", r2, old[1]!.attachmentId), "a moved file still opens from its old folder");
-  sqlite.prepare("DELETE FROM document_attachments WHERE id = ?").run(crossType.attachmentId);
-});
-
 // ---------------------------------------------------------------- rename
 
 test("rename: the name only, the extension kept, empty and long names refused, the module's edit right", async () => {
@@ -646,12 +590,6 @@ test("convert, copy and duplicate start without files; void keeps them", async (
   await attach("sales_proforma", proformaId);
   const fromProforma = spf.createInvoiceFromSalesProforma(b, owner, proformaId, { mode: "remaining" });
   assert.equal(rows("sales_invoice", fromProforma).length, 0, "pro forma → invoice");
-
-  const debitId = make.debit_note();
-  await attach("debit_note", debitId);
-  const copy = id(dn.duplicateDebitNote(b, owner, debitId));
-  assert.notEqual(copy, debitId);
-  assert.equal(rows("debit_note", copy).length, 0, "duplicate");
 
   const billId = make.purchase_invoice();
   await attach("purchase_invoice", billId);

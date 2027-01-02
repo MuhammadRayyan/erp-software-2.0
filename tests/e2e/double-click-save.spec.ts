@@ -3,10 +3,11 @@ import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
 import { login } from "./helpers/session";
+import { businessDay } from "../support/business-day";
 
 // A save answers in about 100 ms, but the next page takes a moment longer, and a dialog fades
 // out. A second click in between must not save again (src/hooks/use-save-form.ts and the
-// `closingGuard` of src/components/ui/dialog.tsx).
+// `usePanelGuard` of src/components/ui/dialog.tsx).
 
 // The specs of a run share the demo business, and some count what is in it: these records go in a business of their own.
 let own: { businessId: string; databasePath: string; customerId: string; supplierId: string; bankAccountId: string; taxCodeId: string; employeeId: string; employeeName: string };
@@ -19,7 +20,7 @@ test.beforeAll(async () => {
   const { createBusiness } = await import("../../src/core/businesses/business-service");
   const { getBusinessDb } = await import("../../src/core/db/business");
   const { getSystemSqlite } = await import("../../src/core/db/system");
-  const { getBankAccountOptions } = await import("../../src/modules/accounting/services/account-service");
+  const { settlementAccounts } = await import("../../src/modules/banking/money-accounts");
   const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
   const { createCustomer } = await import("../../src/modules/customers/customer-service");
   const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
@@ -33,7 +34,7 @@ test.beforeAll(async () => {
   saveBankAccount(businessId, admin, { name: "Current account", currencyCode: "AED" } as never);
   saveBankAccount(businessId, admin, { name: "Petty cash", currencyCode: "AED", isCashAccount: true } as never);
   const { sqlite, paths } = getBusinessDb(businessId, admin);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessDay();
   const BASIC = "item-basic-salary";
   const employeeName = "Double click employee";
   const savedEmployee = saveEmployee(businessId, admin, { name: employeeName, joiningDate: "2024-01-01", payItems: [{ itemId: BASIC, amountMinor: 900_000 }] } as never) as unknown;
@@ -45,7 +46,7 @@ test.beforeAll(async () => {
     databasePath: paths.database,
     customerId: createCustomer(businessId, admin, { name: "Double click customer", isActive: true }),
     supplierId: createSupplier(businessId, admin, { name: "Double click supplier", isActive: true }),
-    bankAccountId: getBankAccountOptions(businessId, admin)[0].id,
+    bankAccountId: settlementAccounts(getBusinessDb(businessId, admin).sqlite)[0].id,
     taxCodeId: "tax-out-of-scope",
   };
   // Money to pay back, a payslip to pay and an advance to hand back, each enough for a second time.
@@ -119,7 +120,7 @@ const CUSTOMER: Form = {
   name: "customer",
   path: "/customers/new",
   fill: (page, mark) => page.getByLabel("Customer name").fill(mark),
-  button: "Save customer",
+  button: "Save",
   saved: "SELECT count(*) AS n FROM customers WHERE name = ?",
 };
 const OTHERS: Form[] = [
@@ -134,7 +135,7 @@ const OTHERS: Form[] = [
     name: "supplier",
     path: "/suppliers/new",
     fill: (page, mark) => page.getByLabel("Supplier name").fill(mark),
-    button: "Save supplier",
+    button: "Save",
     saved: "SELECT count(*) AS n FROM suppliers WHERE name = ?",
   },
   {
@@ -152,14 +153,14 @@ const OTHERS: Form[] = [
     name: "project",
     path: "/projects/new",
     fill: (page, mark) => page.getByLabel("Project name").fill(mark),
-    button: "Create project",
+    button: "Save",
     saved: "SELECT count(*) AS n FROM projects WHERE name = ?",
   },
   {
     name: "cash account",
     path: "/banking/accounts/new?type=cash",
     fill: (page, mark) => page.getByLabel("Account name").fill(mark),
-    button: "Create cash account",
+    button: "Save",
     saved: "SELECT count(*) AS n FROM bank_accounts WHERE name = ?",
   },
   {
@@ -175,13 +176,12 @@ const OTHERS: Form[] = [
     saved: "SELECT count(DISTINCT purchase_invoice_id) AS n FROM purchase_invoice_lines WHERE description = ?",
   },
   {
-    name: "money out of a bank account",
-    path: "/banking/transactions/new",
+    name: "expense",
+    path: "/purchases/payments/new?to=other",
     fill: async (page, mark) => {
-      await page.locator("#description").fill(mark);
+      await page.getByLabel("Line 1 description").fill(mark);
       await selectComboboxByIndex(page, page.locator("#bankAccountId"), 1);
       await selectComboboxOption(page, page.getByLabel("Line 1 account", { exact: true }), OPERATING_EXPENSES);
-      await page.locator('[name="lines.0.description"]').fill(mark);
       await page.locator('[name="lines.0.amount"]').fill("10");
     },
     button: "Post payment",
@@ -196,7 +196,7 @@ const OTHERS: Form[] = [
       await page.locator("#amount").fill("5");
       await page.locator("#reference").fill(mark);
     },
-    button: "Post refund",
+    button: "Post receipt",
     saved: "SELECT count(*) AS n FROM supplier_refunds WHERE reference = ?",
   },
   {
@@ -228,21 +228,21 @@ const OTHERS: Form[] = [
       await page.getByLabel("Code").fill(`L${Date.now()}`);
       await page.getByLabel("Name").fill(mark);
     },
-    button: "Create location",
+    button: "Save",
     saved: "SELECT count(*) AS n FROM inventory_locations WHERE name = ?",
   },
   {
     name: "item",
     path: "/inventory/items/new",
     fill: (page, mark) => page.getByLabel(/^Item name/).fill(mark),
-    button: "Create item",
+    button: "Save",
     saved: "SELECT count(*) AS n FROM inventory_items WHERE name = ?",
   },
   {
     name: "journal entry",
     path: "/accounting/journal/new",
     fill: async (page, mark) => {
-      await page.getByLabel("Narration").fill(mark);
+      await page.locator("#narration").fill(mark);
       await selectComboboxOption(page, page.getByLabel("Line 1 account"), OPERATING_EXPENSES);
       await page.getByLabel("Line 1 debit").fill("10");
       await selectComboboxOption(page, page.getByLabel("Line 2 account"), GENERAL_PURCHASES);
@@ -327,13 +327,18 @@ test("record receipt on an invoice: clicking until the panel is gone records one
 
 test("refund of a receipt: clicking until the dialog is gone posts one refund", async ({ page }) => {
   const mark = `Repeat refund ${Date.now()}`;
-  await (await open(page, RECEIPT, mark)).click();
-  await page.getByRole("region", { name: "Allocations" }).getByRole("button", { name: "Refund", exact: true }).click();
+  const post = await open(page, RECEIPT, mark);
+  // The amount goes on the open invoices by itself; taken off them, the money is unused.
+  const ticked = page.getByRole("checkbox", { name: /^Pay /, checked: true });
+  while (await ticked.count()) await ticked.first().click();
+  await expect(page.locator("#amount")).toHaveValue(/^75(\.00)?$/);
+  await post.click();
+  await page.getByRole("region", { name: "Unused" }).getByRole("button", { name: "Refund", exact: true }).click();
   const dialog = page.getByRole("dialog");
   // Part of the receipt, so a second refund would not be refused for its amount.
   await dialog.getByLabel(/^Amount/).fill("5");
   await dialog.getByLabel("Reference").fill(mark);
-  await keepClicking(dialog.getByRole("button", { name: "Post refund", exact: true }));
+  await keepClicking(dialog.getByRole("button", { name: "Refund", exact: true }));
   await expect(dialog).toBeHidden();
   await page.waitForTimeout(SECOND_SAVE_MS);
   expect(count("SELECT count(*) AS n FROM customer_refunds WHERE reference = ?", mark)).toBe(1);
@@ -348,13 +353,12 @@ for (const form of [SALES_INVOICE, OTHERS.find((other) => other.name === "sales 
       await expect(page).toHaveURL(/\/[a-f0-9-]{36}(?:\?.*)?$/);
       const original = new URL(page.url()).pathname;
       await page.getByRole("button", { name: "More actions" }).click();
-      await page.getByRole("menuitem", { name: "Duplicate", exact: true }).click();
-      const dialog = page.getByRole("alertdialog");
-      await keepClicking(dialog.getByRole("button", { name: "Duplicate", exact: true }));
-      await expect(page).not.toHaveURL((url) => url.pathname === original);
-      await expect(dialog).toBeHidden();
+      // Asks nothing: the copy opens in its form.
+      await keepClicking(page.getByRole("menuitem", { name: "Duplicate", exact: true }));
+      await expect(page).toHaveURL((url) => url.pathname.endsWith("/edit") && !url.pathname.startsWith(original));
       await page.waitForTimeout(SECOND_SAVE_MS);
       expect(count(form.saved, mark)).toBe(records);
+      await page.goto(new URL(page.url()).pathname.replace(/\/edit$/, ""));
     }
   });
 }
@@ -370,7 +374,7 @@ test("add supplier on an uploaded bill: clicking until the dialog is gone adds o
   await page.goto(`/b/${own.businessId}/purchases/invoices/new?scanId=${scanId}`);
   await page.getByRole("button", { name: "Add supplier", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New supplier" });
-  await keepClicking(dialog.getByRole("button", { name: "Save supplier", exact: true }));
+  await keepClicking(dialog.getByRole("button", { name: "Save", exact: true }));
   await expect(dialog).toBeHidden();
   await page.waitForTimeout(SECOND_SAVE_MS);
   expect(count("SELECT count(*) AS n FROM suppliers WHERE name = ?", mark)).toBe(1);
@@ -382,7 +386,7 @@ test("a refused save can be corrected and saved", async ({ page }) => {
     await page.goto(`/b/${own.businessId}/inventory/locations/new`);
     await page.getByLabel("Name").fill(`${name} ${code}`);
     await page.getByLabel("Code").fill(code);
-    const create = page.getByRole("button", { name: "Create location", exact: true });
+    const create = page.getByRole("button", { name: "Save", exact: true });
     await create.click();
     if (savedAs !== code) {
       await expect(page.getByText(`Location code ${code} is already used`)).toBeVisible();

@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import Database from "better-sqlite3";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-named-templates-")),
@@ -13,7 +13,6 @@ Object.assign(process.env, {
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { migrateNamedDocumentTemplates } = await import("../../src/core/db/business-migrations");
 const templates = await import("../../src/modules/document-templates/template-service");
 const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { generateDocumentPdf } = await import("../../src/modules/document-templates/pdf-service");
@@ -24,7 +23,7 @@ const seeded = await seedDemoData();
 const businessId = seeded.business.id;
 const adminId = seeded.admin.id;
 const { sqlite } = getBusinessDb(businessId, adminId);
-const today = new Date().toISOString().slice(0, 10);
+const today = businessDay();
 
 function newQuote(extra: Record<string, unknown> = {}) {
   const customer = sqlite.prepare("SELECT id FROM customers WHERE is_active = 1 LIMIT 1").get() as { id: string };
@@ -48,36 +47,6 @@ function newQuote(extra: Record<string, unknown> = {}) {
 
 const choiceOf = (type: string, id: string) =>
   (sqlite.prepare("SELECT template_id FROM document_template_choices WHERE document_type = ? AND document_id = ?").get(type, id) as { template_id: string } | undefined)?.template_id ?? null;
-
-test("v67 keeps each existing design as a template: the invoice design for all documents, a type's own design for that type", () => {
-  const legacy = new Database(":memory:");
-  legacy.exec(`
-    CREATE TABLE document_templates (id TEXT PRIMARY KEY NOT NULL, document_type TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-      updated_at TEXT NOT NULL, settings_json TEXT, custom_html TEXT);
-    INSERT INTO document_templates VALUES ('a', 'sales-invoice', 'sales-invoice', '2026-11-01T00:00:00.000Z', '{"primaryColor":"#123456","customDocumentTitle":"TAX INVOICE"}', NULL);
-    INSERT INTO document_templates VALUES ('b', 'sales-quote', 'sales-quote', '2026-11-02T00:00:00.000Z', '{"primaryColor":"#654321"}', NULL);
-  `);
-  migrateNamedDocumentTemplates(legacy);
-  migrateNamedDocumentTemplates(legacy); // idempotent
-  const rows = legacy.prepare("SELECT id, name, is_builtin, document_types, settings_json FROM document_templates ORDER BY id").all() as {
-    id: string; name: string; is_builtin: number; document_types: string; settings_json: string | null;
-  }[];
-  assert.deepEqual(rows.map((r) => [r.id, r.name, r.is_builtin, r.document_types]), [
-    ["a", "My design", 0, "[]"],
-    ["b", "Sales quote design", 0, '["sales-quote"]'],
-    ["standard", "Standard", 1, "[]"],
-  ]);
-  // The invoice's own title moves into its wording, so other documents keep their standard titles.
-  const invoiceDesign = JSON.parse(rows[0].settings_json!);
-  assert.equal(invoiceDesign.customDocumentTitle, undefined);
-  assert.deepEqual(invoiceDesign.typeWording, { "sales-invoice": { customDocumentTitle: "TAX INVOICE" } });
-  assert.deepEqual(legacy.prepare("SELECT document_type, template_id FROM document_template_defaults ORDER BY document_type").all(), [
-    { document_type: "*", template_id: "a" },
-    { document_type: "sales-quote", template_id: "b" },
-  ]);
-  assert.throws(() => legacy.prepare("DELETE FROM document_templates WHERE id = 'standard'").run(), /built-in template/);
-  legacy.close();
-});
 
 test("shared templates: built-in Standard, clones, defaults per type, and documents keep the template they were created with", async () => {
   const listed = () => templates.listTemplates(businessId, adminId);
@@ -547,14 +516,14 @@ test("UAE tax invoice content: date of supply, the rate on each line, foreign cu
   const invoice = getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-invoice", invoiceId);
   assert.equal(invoice.data.supplyDate, "12 Oct 2026");
   assert.deepEqual(invoice.data.lines.map((line) => /\b0%|Exempt/.test(line.tax ?? "") ? "zero" : /\b5%/.test(line.tax ?? "") ? "five" : line.tax), ["zero", "five"]);
-  assert.match(invoice.data.foreignDetail ?? "", /Rate: 1 USD = 3\.6725.*Base VAT/);
+  assert.match(invoice.data.foreignDetail ?? "", /Rate: 1 USD = 3\.6725.*VAT in AED/);
   // Same issue and supply date: no supply date line.
   const sameDay = createInvoice(businessId, adminId, { customerId: customer.id, invoiceDate: "2026-10-18", dueDate: "2026-11-17", currencyCode: "AED", lines: [{ description: "Same day", quantity: "1", unitPrice: "100", salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post") as unknown as string;
   assert.equal(getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-invoice", sameDay).data.supplyDate, undefined);
 
   // A credit note on it, then a second one: the values the regulation asks for, the second after the first.
   const credit = (description: string, unitPrice: string) => {
-    const saved: unknown = saveCreditNote(businessId, adminId, { customerId: customer.id, sourceInvoiceId: invoiceId, date: "2026-10-20", reason: "Handling over-billed", lines: [{ description, quantity: "1", unitPrice, salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post");
+    const saved: unknown = saveCreditNote(businessId, adminId, { customerId: customer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: "2026-10-20", reason: "Handling over-billed", lines: [{ description, quantity: "1", unitPrice, salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post");
     return typeof saved === "string" ? saved : (saved as { id: string }).id;
   };
   const firstId = credit("Handling credit", "200");
@@ -577,7 +546,7 @@ test("UAE tax invoice content: date of supply, the rate on each line, foreign cu
     const page = plain(printed(invoice, preset.key));
     assert.match(page, /Date of supply : 12 Oct 2026/, `${preset.key}: date of supply`);
     for (const line of invoice.data.lines) assert.ok(page.includes(line.tax!), `${preset.key}: the line's rate ${line.tax}`);
-    assert.ok(page.includes("Base VAT"), `${preset.key}: VAT in AED with the rate`);
+    assert.ok(page.includes("VAT in AED"), `${preset.key}: VAT in AED with the rate`);
     const note = plain(printed(second, preset.key));
     for (const row of second.data.creditNoteValues!) assert.ok(note.includes(`${row.label} ${row.value}`.replace(/\s+/g, " ")), `${preset.key}: ${row.label}`);
     assert.ok(note.includes("Handling over-billed"), `${preset.key}: the reason`);
@@ -795,7 +764,7 @@ test("tax credit notes: values follow posting order, only with a TRN, in AED on 
   const standard = sqlite.prepare("SELECT id FROM tax_codes WHERE vat_category = 'standard' AND rate_basis_points = 500 AND direction IN ('sales', 'both') AND is_active = 1 LIMIT 1").get() as { id: string };
   const invoiceId = createInvoice(businessId, adminId, { customerId: customer.id, invoiceDate: "2026-10-18", dueDate: "2026-11-17", currencyCode: "AED", lines: [{ description: "Fit-out", quantity: "1", unitPrice: "1000", salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post") as unknown as string;
   const note = (date: string, price: string, intent: "post" | "draft", id?: string) => {
-    const saved: unknown = saveCreditNote(businessId, adminId, { customerId: customer.id, sourceInvoiceId: invoiceId, date, reason: "Adjustment", lines: [{ description: "Credit", quantity: "1", unitPrice: price, salesAccountId: income.id, taxCodeId: standard.id }] } as never, intent, id);
+    const saved: unknown = saveCreditNote(businessId, adminId, { customerId: customer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date, reason: "Adjustment", lines: [{ description: "Credit", quantity: "1", unitPrice: price, salesAccountId: income.id, taxCodeId: standard.id }] } as never, intent, id);
     return typeof saved === "string" ? saved : (saved as { id: string }).id;
   };
   const values = (id: string) => Object.fromEntries((getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-credit-note", id).data.creditNoteValues ?? []).map((row) => [row.label, row.value.replace(/[^\d.-]/g, "")]));
@@ -824,7 +793,7 @@ test("tax credit notes: values follow posting order, only with a TRN, in AED on 
   // Foreign currency: all four in AED, from the stored base amounts.
   saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: "2026-10-18", rateToBase: "3.672500", source: "CBUAE", sourceReference: "credit values" });
   const usdInvoice = createInvoice(businessId, adminId, { customerId: customer.id, invoiceDate: "2026-10-18", dueDate: "2026-11-17", currencyCode: "USD", exchangeRateToBase: "3.672500", exchangeRateDate: "2026-10-18", exchangeRateSource: "CBUAE", lines: [{ description: "Export", quantity: "1", unitPrice: "1000", salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post") as unknown as string;
-  const saved: unknown = saveCreditNote(businessId, adminId, { customerId: customer.id, sourceInvoiceId: usdInvoice, date: "2026-10-20", reason: "Price", lines: [{ description: "Credit", quantity: "1", unitPrice: "100", salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post");
+  const saved: unknown = saveCreditNote(businessId, adminId, { customerId: customer.id, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: usdInvoice, date: "2026-10-20", reason: "Price", lines: [{ description: "Credit", quantity: "1", unitPrice: "100", salesAccountId: income.id, taxCodeId: standard.id }] } as never, "post");
   const usdNote = typeof saved === "string" ? saved : (saved as { id: string }).id;
   const usdValues = getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-credit-note", usdNote).data.creditNoteValues!;
   assert.deepEqual(usdValues.map((row) => row.label), ["Value on the tax invoice (AED)", "Correct value (AED)", "Difference (AED)", "VAT on the difference (AED)"]);

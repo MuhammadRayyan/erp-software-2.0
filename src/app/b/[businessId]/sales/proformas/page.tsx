@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { FileClock, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -41,7 +41,7 @@ export default async function SalesProformaListPage({
         <SalesProformaTable businessId={businessId} list={list} serverSnapshot={columnSnapshots["sales-proformas"]} />
       ) : (
         <EmptyState
-          icon={<FileClock className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/sales/proformas"
           title="No pro forma invoices yet"
           description="Ask a customer for an advance before the tax invoice."
           action={newButton}

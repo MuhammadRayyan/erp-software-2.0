@@ -1,4 +1,5 @@
 import type { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
+import { formatPartyAddress } from "@/modules/shared/party-identity";
 import type { DocumentTemplateData } from "./types";
 
 /** Your details as a document prints them, from the business profile: nothing made up when the profile lacks it. */
@@ -14,7 +15,10 @@ export function companyDetails(profile: ReturnType<typeof getBusinessProfile> | 
   const names = taxDocument ? [profile.legalName, profile.tradingName] : [profile.tradingName, profile.legalName];
   return {
     companyName: names.find(Boolean) || businessName,
-    companyAddress: [profile.addressLine1, profile.addressLine2, profile.city, profile.stateOrEmirate, profile.country].filter(Boolean).join(", ") || undefined,
+    companyAddress: formatPartyAddress({
+      addressLine1: profile.addressLine1, addressLine2: profile.addressLine2, city: profile.city,
+      countrySubdivision: profile.stateOrEmirate, postalCode: profile.postalCode, countryCode: profile.countryCode,
+    }) || undefined,
     companyEmail: profile.email || undefined,
     companyPhone: profile.phone || undefined,
     companyWebsite: profile.website || undefined,

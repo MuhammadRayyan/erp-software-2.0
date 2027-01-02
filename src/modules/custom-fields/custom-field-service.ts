@@ -4,8 +4,11 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { whatChanged } from "@/modules/activity-log/what-changed";
+import { assertNameFree } from "@/lib/same-name";
 import {
   customFieldDefinitionSchema,
+  customFieldEntityLabels,
   type CustomFieldDefinitionData,
   type CustomFieldEntityType,
 } from "./custom-field-input";
@@ -134,6 +137,7 @@ export function createCustomFieldDefinition(
   assertMutationPermission(businessId, userId, "settings", "edit");
   const data: CustomFieldDefinitionData = customFieldDefinitionSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
+  assertNameFree(listDefinitionRows(sqlite, data.entityType), "custom field", data.name);
   const id = randomUUID();
   const now = new Date().toISOString();
   sqlite
@@ -161,7 +165,7 @@ export function createCustomFieldDefinition(
     action: "created",
     entityType: "custom_field",
     entityId: id,
-    summary: `Created custom field "${data.name}" for ${data.entityType}`,
+    summary: `Created custom field "${data.name}" for ${customFieldEntityLabels[data.entityType].toLowerCase()}`,
     details: { name: data.name, entityType: data.entityType, fieldType: data.fieldType },
   });
 
@@ -180,10 +184,9 @@ export function updateCustomFieldDefinition(
   assertMutationPermission(businessId, userId, "settings", "edit");
   const data: CustomFieldDefinitionData = customFieldDefinitionSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
-  const current = sqlite
-    .prepare("SELECT id, name, entity_type FROM custom_field_definitions WHERE id = ?")
-    .get(definitionId) as { id: string; name: string; entity_type: string } | undefined;
+  const current = getCustomFieldDefinition(businessId, userId, definitionId);
   if (!current) throw new Error("Custom field not found.");
+  assertNameFree(listDefinitionRows(sqlite, data.entityType), "custom field", data.name, current.entityType === data.entityType ? current : undefined);
   sqlite
     .prepare(
       `UPDATE custom_field_definitions
@@ -207,7 +210,15 @@ export function updateCustomFieldDefinition(
     action: "updated",
     entityType: "custom_field",
     entityId: definitionId,
-    summary: `Updated custom field "${data.name}" for ${data.entityType}`,
+    summary: `Updated custom field "${data.name}": ${whatChanged([
+      { label: "Name", from: current.name, to: data.name },
+      { label: "Applies to", from: customFieldEntityLabels[current.entityType], to: customFieldEntityLabels[data.entityType] },
+      { label: "Field type", from: current.fieldType, to: data.fieldType },
+      { label: "Options", from: current.selectOptions.join(", "), to: data.selectOptions.join(", ") },
+      { label: "Required", from: current.isRequired, to: data.isRequired },
+      { label: "Shows in list", from: current.showInList, to: data.showInList },
+      { label: "Printed", from: current.showOnPdf, to: data.showOnPdf },
+    ]) || "nothing changed"}`,
     details: { name: data.name, entityType: data.entityType, fieldType: data.fieldType },
   });
 }
@@ -263,6 +274,11 @@ export function moveCustomFieldDefinition(
     const update = sqlite.prepare("UPDATE custom_field_definitions SET position = ? WHERE id = ?");
     group.forEach((definition, position) => update.run(position, definition.id));
   }).immediate();
+  recordActivity(businessId, {
+    userId, action: "updated", entityType: "custom_field", entityId: definitionId,
+    summary: `Moved custom field "${group[target].name}": ${whatChanged([{ label: "Place", from: index + 1, to: target + 1 }]) || "nothing changed"}`,
+    details: { name: group[target].name, from: index + 1, to: target + 1 },
+  });
 }
 
 // Single query returning Map<entityId, Record<definitionId, value>> for list
@@ -410,12 +426,15 @@ export function saveCustomFieldValues(
   }).immediate();
 }
 
+/** Whether a field has something to print: not empty, and a box only when it is ticked. */
+const hasPrintedValue = (fieldType: string, value: string | undefined) => Boolean(value?.trim()) && (fieldType !== "checkbox" || value === "true");
+
 // Pair a single entity's custom field values with their definition metadata,
 // returning a name/value array suitable for printing on PDFs and statements.
 // Definitions are returned in their stored position order; only values that
 // match a real definition are included. Missing values are rendered using
 // formatCustomFieldValue (which shows "—" for empty text/number/date/select
-// fields and "No" for unchecked checkboxes).
+// fields and "No" for unchecked checkboxes); a PDF leaves them out.
 export function getCustomFieldPairsForEntity(
   businessId: string,
   userId: string,
@@ -436,13 +455,12 @@ export function getCustomFieldPairsForEntity(
     .all(entityId) as { definition_id: string; value: string }[];
   const valueByDefinition = new Map<string, string>();
   for (const row of rows) valueByDefinition.set(row.definition_id, row.value);
-  return definitions.map((definition) => ({
-    name: definition.name,
-    value: formatCustomFieldValue(
-      definition.fieldType,
-      valueByDefinition.get(definition.id),
-    ),
-  }));
+  return definitions
+    .filter((definition) => !options?.forPdf || hasPrintedValue(definition.fieldType, valueByDefinition.get(definition.id)))
+    .map((definition) => ({
+      name: definition.name,
+      value: formatCustomFieldValue(definition.fieldType, valueByDefinition.get(definition.id)),
+    }));
 }
 
 export function saveLineCustomFieldValuesInTransaction(
@@ -493,7 +511,7 @@ export function getLineCustomFieldPairsByLineId(
     for (const def of definitions) {
       const raw = vals[def.id];
       const formatted = formatCustomFieldValue(def.fieldType, raw);
-      if (options?.forPdf && (raw === undefined || raw === "" || (def.fieldType === "checkbox" && raw !== "true"))) {
+      if (options?.forPdf && !hasPrintedValue(def.fieldType, raw)) {
         continue;
       }
       pairs.push({ definitionId: def.id, name: def.name, value: formatted });

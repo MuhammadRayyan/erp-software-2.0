@@ -1,8 +1,12 @@
+import { RelatedDocuments } from "@/components/documents/related-documents";
+import { listQuoteDeliveries } from "@/modules/documents/quote-deliveries";
+import { DocumentFactLine } from "@/modules/documents/document-fact-line";
+import { documentFacts } from "@/modules/documents/document-facts";
+import { VatChargedNotice } from "@/modules/tax/vat-charged-notice";
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
-import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { getSalesQuote, listSalesQuoteInvoices, listSalesQuoteRevisions } from "@/modules/sales-quotes/quote-service";
@@ -12,10 +16,13 @@ import { DocumentRevisionSwitcher } from "@/components/documents/document-revisi
 import { toRevisionItems } from "@/components/documents/revision-items";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
-import { DocumentDetails } from "@/components/documents/document-details";
-import { DONE_INVOICE_STATUSES, DONE_ORDER_STATUSES, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
+import { DetailsSection, DocumentDetails } from "@/components/documents/document-details";
+import { goodsFlowStep, linkedDocumentsFlowStep, proformaFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
+import { InvoicingOverview } from "@/components/documents/invoicing-overview";
+import { leavesSomethingToInvoice } from "@/modules/documents/engine/order-invoicing-math";
+import { quoteStatus } from "@/modules/documents/quote-status";
+import { RevisionBanner } from "@/components/documents/revision-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
@@ -23,9 +30,8 @@ import { LinkedOrders } from "@/components/documents/linked-orders";
 import { RelatedSalesInvoices } from "@/components/documents/related-sales-invoices";
 import { listSalesProformasFor } from "@/modules/sales-proformas/proforma-service";
 
-export default async function QuoteViewPage({ params, searchParams }: { params: Promise<{ businessId: string; quoteId: string }>; searchParams: Promise<{ notice?: string; composeEmail?: string }> }) {
+export default async function QuoteViewPage({ params }: { params: Promise<{ businessId: string; quoteId: string }> }) {
   const { businessId, quoteId } = await params;
-  const { notice, composeEmail } = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
   const record = getSalesQuote(businessId, user.id, quoteId);
   if (!record) notFound();
@@ -42,37 +48,28 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
     quoteId
   );
 
-  const revisions = listSalesQuoteRevisions(businessId, user.id, quoteId);
+  const facts = documentFacts(businessId, user.id, "sales-quote", quoteId);
+  const revisions = toRevisionItems(listSalesQuoteRevisions(businessId, user.id, quoteId));
 
-  // One order: a link to it; several: the flow strip lists them.
-  const linkedOrder = record.linkedOrders.length === 1 ? record.linkedOrders[0] : undefined;
-  // Cancelled by its notes: shown as such on the strip, and left out of the total.
   const invoiceRows = listSalesQuoteInvoices(businessId, user.id, quoteId);
-  const cancelled = new Set(invoiceRows.filter((invoice) => invoice.payment_status === "credited").map((invoice) => invoice.id));
-  const flowSteps: FlowStep[] = [
+  const deliveries = listQuoteDeliveries(businessId, user.id, "sales", quoteId);
+  const flowSteps: (FlowStep | null)[] = [
     {
       key: "quote",
       label: "Sales quote",
       documentNumber: quote.quoteNumber,
-      statusLabel: quote.documentStatus,
       state: "current",
     },
-    // Invoiced straight from the quote: there is no order step to take.
-    record.linkedOrders.length === 0 && record.linkedInvoices.length > 0
-      ? { key: "order", label: "Sales order", documentNumber: "Not required", state: "skipped" }
-      : linkedDocumentsFlowStep(
-          record.linkedOrders.map((order) => ({ id: order.id, number: order.order_number, status: order.document_status, amount: formatMoney(order.total_minor, order.currency_code) })),
-          { key: "order", label: "Sales order", href: (id) => `/b/${businessId}/sales/orders/${id}`, listHref: `/b/${businessId}/sales/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined, total: formatMoney(record.linkedOrders.filter((order) => order.currency_code === quote.currencyCode).reduce((sum, order) => sum + order.total_minor, 0), quote.currencyCode) }
-        ),
     linkedDocumentsFlowStep(
-      record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.invoice_number, status: cancelled.has(invoice.id) ? "credited" : invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
-      { key: "invoice", label: "Sales invoice", href: (id) => `/b/${businessId}/sales/invoices/${id}`, listHref: `/b/${businessId}/sales/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, total: formatMoney(record.linkedInvoices.filter((invoice) => invoice.currency_code === quote.currencyCode && !cancelled.has(invoice.id)).reduce((sum, invoice) => sum + invoice.total_minor, 0), quote.currencyCode) }
+      record.linkedOrders.map((order) => ({ id: order.id, number: order.order_number, href: `/b/${businessId}/sales/orders/${order.id}`, status: order.document_status, amount: formatMoney(order.total_minor, order.currency_code) })),
+      { key: "order", label: "Sales order", many: "orders" },
     ),
-    {
-      key: "settlement",
-      label: "Fulfillment & settlement",
-      state: "pending",
-    },
+    proformaFlowStep(proformas, "sales", businessId, formatMoney),
+    goodsFlowStep(deliveries.map((note) => ({ ...note, href: `/b/${businessId}/sales/delivery-notes/${note.id}` })), { kind: "delivery", complete: null }),
+    linkedDocumentsFlowStep(
+      invoiceRows.map((invoice) => ({ id: invoice.id, number: invoice.invoice_number, href: `/b/${businessId}/sales/invoices/${invoice.id}`, status: invoice.payment_status ?? invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+      { key: "invoice", label: "Sales invoice", many: "invoices" },
+    ),
   ];
   const emailContext = buildDocumentEmailContext(
     access.business.name,
@@ -89,11 +86,11 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
   );
   const emailDefaults = buildDocumentEmailDefaults(emailContext, record.customer.email ?? "", { businessId, userId: user.id });
   
-  // An invoice made straight from the quote and credited in full no longer holds it (it can be revised or converted again).
-  const liveDirectInvoice = record.directInvoices.find((invoice) => invoice.payment_status !== "credited");
+  const { invoicing } = record.invoicing;
+  const hasOrders = record.linkedOrders.length > 0;
+  const partlyInvoiced = !hasOrders && invoicing.invoiceCount > 0 && invoicing.remainingMinor > 0;
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[
@@ -102,30 +99,29 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
         ]}
       />
       
-      <OlderRevisionBanner viewingId={quote.id} revisionNumber={quote.revisionNumber} status={quote.documentStatus} revisions={revisions} numberOf={(r) => r.quote_number} baseHref={`/b/${businessId}/sales/quotes`} noun="quote" />
+      <RevisionBanner viewingId={quote.id} revisions={revisions} baseHref={`/b/${businessId}/sales/quotes`} />
 
       <PageHeader
         stacked
         title={quote.quoteNumber}
         titleClassName="tabular"
         badges={<>
-          <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/sales/quotes`} revisions={toRevisionItems(revisions)} />
-          <StatusBadge status={quote.documentStatus} />
-        </>}
-        meta={<>
-          <p className="mt-2 text-base font-medium">
-            <Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
-              {customer.name}
-            </Link>
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">Quote date: {formatDate(quote.quoteDate)}{quote.expiryDate ? ` · Valid until: ${formatDate(quote.expiryDate)}` : ""}</p>
-          <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-            <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
-          </div>
+          <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/sales/quotes`} revisions={revisions} />
+          <StatusBadge status={partlyInvoiced && invoicing.status === "partly_invoiced" ? "partly_invoiced" : quoteStatus(quote.documentStatus, quote.expiryDate)} />
         </>}
       >
-        <SalesQuoteViewActions businessId={businessId} quoteId={quote.id} quoteNumber={quote.quoteNumber} documentStatus={quote.documentStatus} emailDefaults={emailDefaults} linkedOrder={linkedOrder ? { id: linkedOrder.id, order_number: linkedOrder.order_number } : undefined} hasOrders={record.linkedOrders.length > 0} linkedInvoice={record.linkedOrders.length === 0 && liveDirectInvoice ? { id: liveDirectInvoice.id, invoice_number: liveDirectInvoice.invoice_number } : undefined} autoOpenEmail={composeEmail === "1"} />
+        <SalesQuoteViewActions
+          businessId={businessId}
+          quoteId={quote.id}
+          quoteNumber={quote.quoteNumber}
+          documentStatus={quote.documentStatus}
+          emailDefaults={emailDefaults}
+          hasOrders={hasOrders}
+          state={record.state}
+          leftToInvoice={leavesSomethingToInvoice(invoicing)}
+        />
       </PageHeader>
+      {!["cancelled", "superseded", "rejected"].includes(quote.documentStatus) && <VatChargedNotice businessId={businessId} userId={user.id} document="quote" date={quote.quoteDate} lines={record.lines} />}
 
       <DocumentViewLayout
         data={viewBundle.data}
@@ -136,9 +132,30 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
         documentNumber={quote.quoteNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "sales_quote", quoteId)}
       >
-        <DocumentDetails flow={flowSteps}>
+        <DocumentDetails flow={flowSteps} about={<>
+          <p className="font-medium">
+            <DetourLink href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
+              {customer.name}
+            </DetourLink>
+          </p>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-quote" id={quoteId} facts={facts}>
+            {`Quote date: ${formatDate(quote.quoteDate)}`}
+            {quote.expiryDate && `Valid until: ${formatDate(quote.expiryDate)}`}
+          </DocumentFactLine>
+            {partlyInvoiced && <span className="money mt-1 block text-sm text-muted-foreground">Left to invoice <strong className="font-semibold text-foreground">{formatMoney(invoicing.amounts.remaining.total, currency)}</strong></span>}
+        </>}>
           <LinkedOrders businessId={businessId} side="sales" rows={record.linkedOrders.map((order) => ({ ...order, status: order.document_status }))} />
           <RelatedSalesInvoices businessId={businessId} rows={invoiceRows} showOrder />
+          <DetailsSection title="Invoicing" hidden={hasOrders || !invoicing.invoiceCount}>
+            <div className="max-w-2xl"><InvoicingOverview currencyCode={currency} minorUnit={record.currencyMinorUnit} amounts={invoicing.amounts} noun="quote" /></div>
+          </DetailsSection>
+          <RelatedDocuments
+            title="Delivery notes"
+            numberLabel="Delivery note"
+            basePath={`/b/${businessId}/sales/delivery-notes`}
+            rows={deliveries}
+            columns={["status"]}
+          />
           <LinkedProformas businessId={businessId} side="sales" rows={proformas} />
         </DocumentDetails>
       </DocumentViewLayout>

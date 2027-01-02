@@ -12,9 +12,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
 import { formatDate, formatMoney } from "@/core/format";
-import { postFxRevaluationAction, previewFxRevaluationAction, voidFxRevaluationAction } from "./fx-revaluation-actions";
+import { Callout } from "@/components/ui/callout";
+import { postFxRevaluationAction, previewFxRevaluationAction, redoFxRevaluationAction, voidFxRevaluationAction } from "./fx-revaluation-actions";
 import type { FxRevaluationKind, FxRevaluationPreview } from "./services/fx-revaluation-service";
 import { InfoTip } from "@/components/ui/info-tip";
+import { saveAnswer } from "@/lib/action-result";
 
 export type FxRateDefault = {
   code: string; name: string; minorUnit: number; rateToBase: string; rateDate: string | null; source: string | null;
@@ -23,8 +25,11 @@ export type FxRateDefault = {
 export type FxRunSummary = {
   id: string; revaluation_number: string; date: string; reversal_date: string; net_adjustment_minor: number;
   status: "posted" | "void"; line_count: number; rates: Record<string, string>;
-  journal_entry_id: string | null; reversal_journal_entry_id: string | null;
+  journal_entry_id: string | null; bank_journal_entry_id: string | null; reversal_journal_entry_id: string | null;
 };
+
+/** A run whose day has changed since: what it comes to now, null while a rate is missing. */
+export type OutdatedFxRun = { id: string; number: string; date: string; wasMinor: number; nowMinor: number | null };
 
 export type FxRunLine = {
   id: string; kind: FxRevaluationKind; source_number: string; party_name: string | null; account_name: string;
@@ -73,12 +78,13 @@ function FxRevaluationLinesTable({ lines, baseCurrency }: {
   </tr>)}</tbody></table></div>;
 }
 
-export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDefaults, runs, selectedRun, selectedRunLines }: {
+export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDefaults, runs, outdated, selectedRun, selectedRunLines }: {
   businessId: string;
   baseCurrency: string;
   date: string;
   rateDefaults: FxRateDefault[];
   runs: FxRunSummary[];
+  outdated: OutdatedFxRun[];
   selectedRun: FxRunSummary | null;
   selectedRunLines: FxRunLine[];
 }) {
@@ -106,7 +112,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
   function runPreview() {
     setError("");
     startTransition(async () => {
-      const result = await previewFxRevaluationAction(businessId, { date: revaluationDate, rates });
+      const result = await saveAnswer(previewFxRevaluationAction(businessId, { date: revaluationDate, rates }));
       if (result.error) { setError(result.error); setPreview(null); return; }
       setPreview(result.preview ?? null);
     });
@@ -115,10 +121,10 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
   function post() {
     setError("");
     startTransition(async () => {
-      const result = await postFxRevaluationAction(businessId, { date: revaluationDate, rates });
+      const result = await saveAnswer(postFxRevaluationAction(businessId, { date: revaluationDate, rates }));
       setConfirmPost(false);
       if (result.error) { setError(result.error); return; }
-      toast.success(`Posted ${result.revaluationNumber}; it reverses automatically on the next day`);
+      toast.success(`Posted ${result.revaluationNumber}`);
       setPreview(null);
       router.push(`/b/${businessId}/accounting/fx-revaluation?date=${revaluationDate}&run=${result.id}`);
       router.refresh();
@@ -129,23 +135,39 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
     if (!voidTarget) return;
     setVoidError("");
     startTransition(async () => {
-      const result = await voidFxRevaluationAction(businessId, voidTarget.id);
+      const result = await saveAnswer(voidFxRevaluationAction(businessId, voidTarget.id));
       if (result.error) { setVoidError(result.error); return; }
-      toast.success(`Voided ${voidTarget.revaluation_number}`);
+      toast.success(`Cancelled ${voidTarget.revaluation_number}`);
       setVoidTarget(null);
       router.refresh();
     });
   }
 
+  function redo(run: OutdatedFxRun) {
+    startTransition(async () => {
+      const result = await saveAnswer(redoFxRevaluationAction(businessId, run.id));
+      if (result.error) { toast.error(result.error); return; }
+      toast.success(result.revaluationNumber ? `Cancelled ${run.number}, posted ${result.revaluationNumber}` : `Cancelled ${run.number}; nothing is left to revalue`);
+      router.push(`/b/${businessId}/accounting/fx-revaluation?date=${run.date}&run=${result.id}`);
+      router.refresh();
+    });
+  }
+
   return <div className="space-y-8">
+    {outdated.map((run) => <Callout key={run.id} tone="warning">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p><span className="font-medium">{run.number}: entries dated up to {formatDate(run.date)} have changed since.</span>{run.nowMinor !== null && run.nowMinor !== run.wasMinor && <> It says <SignedMoney minor={run.wasMinor} currency={baseCurrency} />, now it comes to <SignedMoney minor={run.nowMinor} currency={baseCurrency} />.</>}</p>
+        <Button press type="button" size="sm" variant="secondary" permission="delete" disabled={pending} onClick={() => redo(run)}>Do it again</Button>
+      </div>
+    </Callout>)}
     <section className="rounded-lg border border-border bg-surface-raised p-5">
-      <div className="flex items-center gap-1.5"><h2 className="text-base font-semibold">New revaluation</h2><InfoTip label="About revaluation">Restates open foreign-currency invoices, advances and bank balances at closing rates. The entry reverses the next day, so later payments are not affected.</InfoTip></div>
+      <div className="flex items-center gap-1.5"><h2 className="text-base font-semibold">New revaluation</h2><InfoTip label="About revaluation">Restates open foreign-currency invoices, advances and bank balances at closing rates. For invoices and advances it is taken back the next day, because their payment brings the real difference. Bank accounts keep the new value.</InfoTip></div>
       {error && <div className="mt-4"><FormError message={error} /></div>}
       <div className="mt-5 grid gap-6 lg:grid-cols-[14rem_1fr]">
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5">
             <Label htmlFor="fx-revaluation-date" required>Revaluation date</Label>
-            <InfoTip label="About the revaluation date">Usually the last day of a period. The entry is reversed automatically the next day.</InfoTip>
+            <InfoTip label="About the revaluation date">Usually the last day of a period.</InfoTip>
           </div>
           <Input id="fx-revaluation-date" type="date" value={revaluationDate} onChange={(event) => changeDate(event.target.value)} />
         </div>
@@ -171,7 +193,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
 
     {preview && <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h2 className="text-base font-semibold">Preview at {formatDate(preview.date)}</h2><p className="mt-1 text-sm text-muted-foreground">Reverses on {formatDate(preview.reversalDate)}. Net posts to {preview.unrealizedAccountName}.</p></div>
+        <div><h2 className="text-base font-semibold">Preview at {formatDate(preview.date)}</h2><p className="mt-1 text-sm text-muted-foreground">{preview.lines.some((line) => line.kind !== "bank" && line.adjustmentMinor !== 0) && <>Invoices and advances are taken back on {formatDate(preview.reversalDate)}. </>}Net posts to {preview.unrealizedAccountName}.</p></div>
         <p className="text-sm">Net unrealized {preview.netAdjustmentMinor >= 0 ? "gain" : "loss"}: <span className="money font-semibold"><SignedMoney minor={preview.netAdjustmentMinor} currency={baseCurrency} /></span></p>
       </div>
       {preview.missingRates.length > 0 && <FormError message={`Enter a closing rate for ${preview.missingRates.join(", ")}.`} />}
@@ -186,17 +208,17 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
       <h2 className="text-base font-semibold">History</h2>
       {runs.length === 0
         ? <p className="text-sm text-muted-foreground">No revaluations yet.</p>
-        : <div className="data-panel"><table className="data-table min-w-table-xl"><thead><tr><th>Number</th><th>Date</th><th>Reverses</th><th>Rates</th><th className="text-right!">Lines</th><th className="text-right!">Net gain / (loss)</th><th>Status</th><th>Journals</th><th /></tr></thead><tbody>
+        : <div className="data-panel"><table className="data-table min-w-table-xl"><thead><tr><th>Number</th><th>Date</th><th>Taken back</th><th>Rates</th><th className="text-right!">Lines</th><th className="text-right!">Net gain / (loss)</th><th>Status</th><th>Journals</th><th /></tr></thead><tbody>
           {runs.map((run) => <tr key={run.id} className={selectedRun?.id === run.id ? "bg-surface-muted" : undefined}>
             <td><Link href={`/b/${businessId}/accounting/fx-revaluation?date=${revaluationDate}&run=${run.id}`} className="tabular font-medium text-primary hover:underline">{run.revaluation_number}</Link></td>
             <td>{formatDate(run.date)}</td>
-            <td>{formatDate(run.reversal_date)}</td>
+            <td>{run.reversal_journal_entry_id || run.status !== "posted" ? formatDate(run.reversal_date) : "—"}</td>
             <td className="tabular text-sm text-muted-foreground">{Object.entries(run.rates).map(([code, rate]) => `${code} ${rate}`).join(" · ")}</td>
             <td className="tabular text-right">{run.line_count}</td>
             <td className="money text-right"><SignedMoney minor={run.net_adjustment_minor} currency={baseCurrency} /></td>
-            <td><Badge tone={run.status === "posted" ? "info" : "danger"}>{run.status === "posted" ? "Posted" : "Void"}</Badge></td>
-            <td className="text-sm">{run.journal_entry_id && <Link href={`/b/${businessId}/accounting/journal/${run.journal_entry_id}`} className="text-primary hover:underline">Entry</Link>}{run.reversal_journal_entry_id && <> · <Link href={`/b/${businessId}/accounting/journal/${run.reversal_journal_entry_id}`} className="text-primary hover:underline">Reversal</Link></>}</td>
-            <td className="text-right">{run.status === "posted" && <Button press type="button" size="sm" variant="ghost" permission="delete" onClick={() => { setVoidError(""); setVoidTarget(run); }}><Ban className="size-4" /> Void</Button>}</td>
+            <td><Badge tone={run.status === "posted" ? "info" : "danger"}>{run.status === "posted" ? "Posted" : "Cancelled"}</Badge></td>
+            <td className="text-sm">{run.journal_entry_id && <Link href={`/b/${businessId}/accounting/journal/${run.journal_entry_id}`} className="text-primary hover:underline">Entry</Link>}{run.bank_journal_entry_id && <>{run.journal_entry_id && " · "}<Link href={`/b/${businessId}/accounting/journal/${run.bank_journal_entry_id}`} className="text-primary hover:underline">Bank accounts</Link></>}{run.reversal_journal_entry_id && <> · <Link href={`/b/${businessId}/accounting/journal/${run.reversal_journal_entry_id}`} className="text-primary hover:underline">Reversal</Link></>}</td>
+            <td className="text-right">{run.status === "posted" && <Button press type="button" size="sm" variant="ghost" permission="delete" onClick={() => { setVoidError(""); setVoidTarget(run); }}><Ban className="size-4" /> Cancel</Button>}</td>
           </tr>)}
         </tbody></table></div>}
     </section>
@@ -213,11 +235,11 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
 
     <ConfirmDialog open={confirmPost} onOpenChange={setConfirmPost} tone="primary" pending={pending}
       title="Post revaluation?"
-      description={preview ? `Posts ${adjusted} adjustment${adjusted === 1 ? "" : "s"} on ${formatDate(preview.date)} with a net ${preview.netAdjustmentMinor >= 0 ? "gain" : "loss"} of ${formatMoney(Math.abs(preview.netAdjustmentMinor), baseCurrency)}, and the reversal on ${formatDate(preview.reversalDate)}.` : undefined}
+      description={preview ? `Posts ${adjusted} adjustment${adjusted === 1 ? "" : "s"} on ${formatDate(preview.date)} with a net ${preview.netAdjustmentMinor >= 0 ? "gain" : "loss"} of ${formatMoney(Math.abs(preview.netAdjustmentMinor), baseCurrency)}.` : undefined}
       confirmLabel="Post revaluation" onConfirm={post} />
     <ConfirmDialog open={Boolean(voidTarget)} onOpenChange={(open) => { if (!open) setVoidTarget(null); }} pending={pending} error={voidError}
-      title={`Void ${voidTarget?.revaluation_number ?? "revaluation"}?`}
-      description={voidTarget ? `Cancels the revaluation on ${formatDate(voidTarget.date)} and its reversal on ${formatDate(voidTarget.reversal_date)}. Both dates must be open.` : undefined}
-      confirmLabel="Void revaluation" onConfirm={voidRun} />
+      title={`Cancel ${voidTarget?.revaluation_number ?? "revaluation"}?`}
+      description={voidTarget ? `Cancels the revaluation on ${formatDate(voidTarget.date)}${voidTarget.reversal_journal_entry_id ? ` and what was taken back on ${formatDate(voidTarget.reversal_date)}` : ""}.` : undefined}
+      confirmLabel="Cancel revaluation" onConfirm={voidRun} />
   </div>;
 }

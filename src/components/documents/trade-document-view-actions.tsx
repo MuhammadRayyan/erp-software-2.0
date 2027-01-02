@@ -1,253 +1,136 @@
 "use client";
 
-import { useState, type ComponentType, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
-import { GitBranch, RefreshCw, RotateCcw } from "lucide-react";
+import { useState } from "react";
+import { andList } from "@/lib/and-list";
 import { Button } from "@/components/ui/button";
+import { ConvertMenu } from "@/components/documents/convert-menu";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { DocumentViewActions } from "@/components/document-view-actions";
-import { MakeRevisionCurrentButton } from "@/components/documents/make-revision-current-button";
-import { broadcastLiveRefresh } from "@/components/use-live-refresh";
+import { DetourLink } from "@/components/detour-link";
+import { DocumentViewActions, type TakeBack } from "@/components/document-view-actions";
+import { useDocumentSteps } from "@/components/documents/use-document-steps";
 import type { ActionKey } from "@/core/permissions/module-access";
-import { useMayEditDocument } from "@/components/permissions-provider";
-import { toast } from "@/lib/toast";
-import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
+import type { CancelBlock } from "@/modules/documents/engine/order-cancel";
+import { CONVERSIONS, type DocumentKind, type StepName } from "@/modules/documents/document-steps";
+import { DocumentEmailDialog } from "@/modules/email/email-compose-lazy";
+import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 
-type Result = { error?: string };
-type Icon = ComponentType<{ className?: string }>;
-
-/** A menu action that asks first (close / cancel / delete). */
-export type TradeDocumentConfirmAction = {
-  label: string;
-  description: string;
-  run: () => Promise<Result>;
-  success: string;
-  tone?: "primary" | "danger";
-  icon?: "check" | "ban";
-};
+type TradeKind = Extract<DocumentKind, "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order" | "sales-proforma" | "purchase-proforma">;
 
 /**
- * Delete for a draft, or for a cancelled document (the server refuses one
- * that something still refers to). Undefined in any other status.
- */
-export function deleteAction(status: string, noun: string, run: () => Promise<Result>): TradeDocumentConfirmAction | undefined {
-  if (status !== "draft" && status !== "cancelled") return undefined;
-  const kind = status === "draft" ? "draft" : "cancelled";
-  return {
-    label: status === "draft" ? "Delete draft" : "Delete",
-    description: `This permanently removes the ${kind} ${noun}${status === "cancelled" && /quote|order/.test(noun) ? " and its earlier revisions" : ""}.`,
-    run,
-    success: `${kind === "draft" ? "Draft" : "Cancelled"} ${noun} deleted`,
-  };
-}
-
-/**
- * Header actions of a sales/purchase quote or order. The module decides which
- * actions apply (status, links and permissions) and passes only those; this
- * component renders them in one order, runs them with a pending state, shows
- * the toast, refreshes other tabs and navigates.
- *
- * Primary buttons, left to right: issue, new revision, make current,
- * `extraButtons` (ship / receive goods), then convert.
+ * Header actions of a quote, order or pro forma: the steps of its kind and
+ * status (`document-steps.ts`), as the menu of its row in the list has them.
+ * The page knows more than the list, so it leaves out (`without`) what would
+ * be refused, and adds what its own figures allow (`also`).
  */
 export function TradeDocumentViewActions({
-  businessId,
-  documentId,
-  documentNumber,
-  kind,
-  documentType,
-  basePath,
-  status,
-  editable,
-  emailDefaults,
-  autoOpenEmail,
-  duplicate,
-  menuItems,
-  close,
-  cancel,
-  reopen,
-  remove,
-  issue,
-  revise,
-  makeCurrent,
-  extraButtons,
-  convert,
+  businessId, documentId, documentNumber, kind, steps = kind, status, without = [], also = [], emailDefaults, cancelText, cancelBlock, reopenPermission, convertNext = false,
 }: {
   businessId: string;
   documentId: string;
   documentNumber: string;
-  /** PDF and email document type. */
-  kind: "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order" | "sales-proforma" | "purchase-proforma";
-  /** Shown in the menu and dialogs, e.g. "Sales Quote". */
-  documentType: string;
-  /** List path inside the business, e.g. "/sales/quotes". */
-  basePath: string;
+  kind: TradeKind;
+  /** The steps it is offered, when they are not its kind's. */
+  steps?: DocumentKind;
   status: string;
-  /** Its status allows changes; whether this person may make them is checked here. */
-  editable: boolean;
-  emailDefaults: DocumentEmailDefaults;
-  autoOpenEmail?: boolean;
-  duplicate: () => Promise<Result | undefined>;
-  /** Extra overflow-menu items (new pro forma, record receipt…). */
-  menuItems?: ReactNode;
-  close?: TradeDocumentConfirmAction;
-  /** Undoes a close made by hand (a menu item, no confirmation). */
-  reopen?: { run: () => Promise<Result>; success: string };
-  cancel?: TradeDocumentConfirmAction;
-  /** Delete a draft, or a cancelled document nothing refers to. */
-  remove?: TradeDocumentConfirmAction;
-  issue?: { label: string; icon: Icon; permission: ActionKey; run: () => Promise<Result & { status?: string }>; success: (result: { status?: string }) => string };
-  /** Creates the next revision; resolves to the new document's id. */
-  revise?: { run: () => Promise<Result & { id?: string }>; success: string };
-  makeCurrent?: () => Promise<Result>;
-  extraButtons?: ReactNode;
-  /** A document already made from this one (shown instead of `convert`). */
-  /** Converts and resolves to the page to open (or just opens a prefilled form). */
-  convert?: { label: string; run: () => Promise<Result & { href?: string }>; success?: string };
+  without?: readonly (StepName | false)[];
+  also?: readonly (StepName | false)[];
+  /** Without it nothing is sent: the supplier's own paper. */
+  emailDefaults?: DocumentEmailDefaults;
+  /** Said when cancelling, before what cancelling means: what was delivered on it. */
+  cancelText?: string;
+  /** Orders: what was made from it holds it, so it is completed instead, or a draft goes first. */
+  cancelBlock?: CancelBlock | null;
+  /** "approve" when reopening brings it back in force. */
+  reopenPermission?: ActionKey;
+  /** Something is left to make from it, so that is the next step and its button is blue. */
+  convertNext?: boolean;
 }) {
-  const router = useRouter();
-  const mayEdit = useMayEditDocument();
+  const { offered, stepOf, hintOf, run, page, listHref, may } = useDocumentSteps(businessId, steps);
   const [emailOpen, setEmailOpen] = useState(false);
-  const [pending, setPending] = useState<"issue" | "revise" | "convert" | null>(null);
-  const listHref = `/b/${businessId}${basePath}`;
+  const [pending, setPending] = useState<StepName | null>(null);
+  const has = (name: StepName) => !without.includes(name) && (offered(name, status) || (also.includes(name) && may(stepOf(name).permission)));
 
-  // Runs a primary action; on success it either navigates (and keeps the
-  // spinner until the next page) or refreshes this one.
-  async function runPrimary(key: "issue" | "revise" | "convert", action: () => Promise<{ error?: string; href?: string; message?: string }>) {
-    setPending(key);
-    try {
-      const result = await action();
-      if (result.error) throw new Error(result.error);
-      broadcastLiveRefresh();
-      if (result.message) toast.success(result.message);
-      if (result.href) {
-        router.push(result.href);
-        return;
-      }
-      router.refresh();
-    } catch (error) {
-      if (isRedirectError(error)) return;
-      toast.error(actionErrorMessage(error, "Something went wrong. Try again."));
-    }
-    setPending(null);
+  /** Busy until the page is there: a second click would make another. */
+  async function press(name: StepName) {
+    setPending(name);
+    const answer = await run(name, documentId);
+    if (!answer.left) setPending(null);
   }
-
-  const confirmAction = (action: TradeDocumentConfirmAction | undefined, after: "refresh" | "list") =>
-    action
-      ? {
-          label: action.label,
-          description: action.description,
-          tone: action.tone,
-          icon: action.icon,
-          action: async () => {
-            const result = await action.run();
-            if (result.error) throw new Error(result.error);
-            broadcastLiveRefresh();
-            toast.success(action.success);
-            if (after === "list") router.push(listHref);
-            router.refresh();
-          },
-        }
-      : undefined;
-
-  const hasExtraPrimary = Boolean(issue || revise || makeCurrent || extraButtons || convert);
-  const IssueIcon = issue?.icon;
+  const button = (name: StepName, look: { primary?: boolean; warning?: boolean } = {}) => {
+    const step = stepOf(name);
+    return (
+      <Button
+        key={name}
+        press={!look.primary}
+        variant={look.primary ? undefined : "secondary"}
+        className={look.warning ? "border-warning/40 bg-warning/10 text-warning hover:bg-warning/20 hover:text-warning" : undefined}
+        loading={pending === name}
+        onClick={() => press(name)}
+      >
+        <step.icon className="size-4" /> {step.label}
+      </Button>
+    );
+  };
+  const entry = (name: StepName) => {
+    const step = stepOf(name);
+    const content = <><step.icon className="size-4" /> {step.label}</>;
+    return step.form
+      ? <DropdownMenuItem key={name} asChild><DetourLink back="cancel" href={`/b/${businessId}${step.form(documentId)}`}>{content}</DetourLink></DropdownMenuItem>
+      : <DropdownMenuItem key={name} onSelect={() => void press(name)}>{content}</DropdownMenuItem>;
+  };
+  /** Asked first; a refusal stays in the window. */
+  const asks = (name: StepName, after?: string) => {
+    const step = stepOf(name);
+    return {
+      label: step.label,
+      description: step.asks!.description,
+      tone: step.asks!.tone,
+      action: async () => {
+        const { error } = await run(name, documentId, { quiet: true, after });
+        if (error) throw new Error(error);
+      },
+    };
+  };
+  const ends: "accept" | "complete" | null = has("accept") ? "accept" : has("complete") ? "complete" : null;
+  const cancelling = (): TakeBack => {
+    const step = asks("cancel");
+    if (!cancelBlock) return { ...step, description: [cancelText, step.description].filter(Boolean).join(" ") };
+    return {
+      label: step.label, description: cancelBlock.text, links: cancelBlock.links,
+      ...(cancelBlock.completes && has("complete") ? { action: asks("complete").action, confirmLabel: stepOf("complete").label, tone: "primary" as const } : { action: null }),
+    };
+  };
+  // One blue button, the next step: issuing it, then what is made from it until all of it is invoiced.
+  const conversions = CONVERSIONS.filter(has);
+  // Accepting a quote asks nothing first: an entry like the others, without a window.
+  const endings: ("accept" | "complete" | "decline" | "reopen")[] = [...(ends && !stepOf(ends).asks ? [ends] : []), "decline", "reopen"];
+  const back = endings.filter((name) => has(name) && (name !== "reopen" || !reopenPermission || may(reopenPermission)));
+  const buttons = [
+    has("issue") && button("issue", { primary: true }),
+    conversions.length > 0 && <ConvertMenu key="convert" next={!has("issue") && convertNext} conversions={conversions.map((name) => {
+      const step = stepOf(name);
+      return { key: name, label: step.label, icon: <step.icon className="size-4" />, href: `/b/${businessId}${step.form!(documentId)}` };
+    })} />,
+    has("current") && button("current", { warning: true }),
+  ].filter(Boolean);
 
   return (
     <>
       <DocumentViewActions
         documentNumber={documentNumber}
-        documentType={documentType}
-        editHref={editable && mayEdit(status) ? `${listHref}/${documentId}/edit` : undefined}
+        editHref={has("edit") ? `${page(documentId)}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/${kind}/${documentId}/pdf`}
-        onEmail={() => setEmailOpen(true)}
-        autoOpenEmail={autoOpenEmail}
-        onDuplicate={async () => {
-          const result = await duplicate();
-          if (result?.error) throw new Error(result.error);
-        }}
-        extraActions={
-          menuItems || reopen ? (
-            <>
-              {menuItems}
-              {reopen && (
-                <DropdownMenuItem
-                  permission="edit"
-                  onSelect={async () => {
-                    const result = await reopen.run();
-                    if (result.error) return void toast.error(result.error);
-                    broadcastLiveRefresh();
-                    toast.success(reopen.success);
-                    router.refresh();
-                  }}
-                >
-                  <RotateCcw className="size-4" /> Reopen
-                </DropdownMenuItem>
-              )}
-            </>
-          ) : undefined
-        }
-        onClose={confirmAction(close, "refresh")}
-        onVoid={confirmAction(cancel, "refresh")}
-        onDelete={confirmAction(remove, "list")}
-        extraPrimaryActions={
-          hasExtraPrimary ? (
-            <>
-              {issue && IssueIcon && (
-                <Button
-                  permission={issue.permission}
-                  loading={pending === "issue"}
-                  className="gap-1.5"
-                  onClick={() =>
-                    runPrimary("issue", async () => {
-                      const result = await issue.run();
-                      return { error: result.error, message: result.error ? undefined : issue.success(result) };
-                    })
-                  }
-                >
-                  <IssueIcon className="size-4" /> {issue.label}
-                </Button>
-              )}
-              {revise && (
-                <Button
-                  press
-                  permission="create"
-                  variant="secondary"
-                  loading={pending === "revise"}
-                  onClick={() =>
-                    runPrimary("revise", async () => {
-                      const result = await revise.run();
-                      return { error: result.error, message: revise.success, href: result.id ? `${listHref}/${result.id}` : undefined };
-                    })
-                  }
-                >
-                  <GitBranch className="size-4" /> New revision
-                </Button>
-              )}
-              {makeCurrent && <MakeRevisionCurrentButton documentNumber={documentNumber} action={makeCurrent} />}
-              {extraButtons}
-              {convert ? (
-                <Button
-                  press
-                  permission="create"
-                  variant="secondary"
-                  loading={pending === "convert"}
-                  onClick={() =>
-                    runPrimary("convert", async () => {
-                      const result = await convert.run();
-                      return { error: result.error, href: result.href, message: result.error ? undefined : convert.success };
-                    })
-                  }
-                >
-                  <RefreshCw className="size-4" /> {convert.label}
-                </Button>
-              ) : null}
-            </>
-          ) : undefined
-        }
+        onEmail={has("email") ? () => setEmailOpen(true) : undefined}
+        onDuplicate={has("duplicate") ? async () => { await run("duplicate", documentId); } : undefined}
+        extraActions={has("revise") ? entry("revise") : undefined}
+        onClose={ends && stepOf(ends).asks ? { ...asks(ends), icon: "check" } : undefined}
+        moreEndings={back.length ? back.map((name) => entry(name)) : undefined}
+        onVoid={has("cancel") ? cancelling() : undefined}
+        onDelete={has("deleteDraft") ? asks("deleteDraft", listHref) : has("delete") ? asks("delete", listHref) : undefined}
+        extraPrimaryActions={buttons.length ? <>{buttons}</> : undefined}
+        hint={hintOf(status)}
       />
-      <DocumentEmailDialog
+      {emailDefaults && <DocumentEmailDialog
         open={emailOpen}
         onOpenChange={setEmailOpen}
         businessId={businessId}
@@ -256,7 +139,10 @@ export function TradeDocumentViewActions({
         documentNumber={documentNumber}
         defaults={emailDefaults}
         pdfAvailable
-      />
+      />}
     </>
   );
 }
+
+/** Said when an order is cancelled that took along what was made from its quote. */
+export const returnsToQuoteText = (numbers: readonly string[]) => (numbers.length ? `${andList(numbers)} ${numbers.length === 1 ? "goes" : "go"} back to the quote.` : undefined);

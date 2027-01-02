@@ -26,8 +26,10 @@ import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { postGratuityAccrualAction, reverseGratuityAccrualAction } from "../actions/payroll-actions";
+import { heldBeforeText } from "./end-of-service-text";
 import { periodLabel } from "../payroll-periods";
 import type { GratuityAccrualLine, GratuityAccrualPreview, GratuityAccrualRun } from "../services/gratuity-accrual-service";
+import { saveAnswer } from "@/lib/action-result";
 
 type Row = GratuityAccrualLine & { id: string };
 type Cell<T> = { row: { original: T } };
@@ -50,7 +52,7 @@ export function EndOfServiceSetAside({ businessId, currency, preview, months, le
   const { density } = useTableDensity();
   const { ask, dialog } = useConfirmDialog();
   const money = (minor: number) => formatMoney(minor, currency);
-  const { period, existing, laterPeriod, totalAmountMinor } = preview;
+  const { period, existing, laterPeriod, totalAmountMinor, heldBefore, accountNames } = preview;
   const month = periodLabel(period);
   const blocked = preview.lockedReason ?? (laterPeriod ? `${periodLabel(laterPeriod)} is set aside already. Undo later months before changing ${month}.` : null);
   const releases = totalAmountMinor < 0;
@@ -82,24 +84,24 @@ export function EndOfServiceSetAside({ businessId, currency, preview, months, le
 
   const setAside = () => ask({
     title: `${existing ? "Update what is set aside" : releases ? "Release gratuity" : "Set aside gratuity"} for ${month}?`,
-    description: `${money(Math.abs(totalAmountMinor))} for ${countLabel(rows.length, "employee")}, dated ${formatDate(preview.accrualDate)}. ${releases ? "Lowers" : "Adds to"} End of Service Gratuity Expense and End of Service Benefits Provision.${existing ? " The entry of the month is replaced." : ""}`,
+    description: `${money(Math.abs(totalAmountMinor))} for ${countLabel(rows.length, "employee")}, dated ${formatDate(preview.accrualDate)}. ${releases ? "Lowers" : "Adds to"} ${accountNames.expense} and ${accountNames.provision}.${existing ? " The entry of the month is replaced." : ""}`,
     confirmLabel: existing ? "Update" : releases ? "Release" : "Set aside",
     tone: "primary",
     onConfirm: async () => {
-      const result = await postGratuityAccrualAction(businessId, period);
+      const result = await saveAnswer(postGratuityAccrualAction(businessId, period));
       if (result.error) throw new Error(result.error);
       toast.success(`${month} ${result.replaced ? "updated" : "set aside"}`);
       router.refresh();
     },
   });
 
-  const undo = (run: GratuityAccrualRun) => ask({
+  const undo = (run: GratuityAccrualRun) => ask(run.closed ? { title: `${periodLabel(run.period)} can't be undone now`, description: run.closed, tone: "warning" } : {
     title: `Undo ${periodLabel(run.period)}?`,
-    description: `A reversing journal entry dated ${formatDate(run.accrualDate)} takes back ${money(run.totalAmountMinor)}. The month can be set aside again.`,
+    description: `${money(run.totalAmountMinor)} is taken back, dated ${formatDate(run.accrualDate)}. The month can be set aside again.`,
     confirmLabel: "Undo",
     tone: "danger",
     onConfirm: async () => {
-      const result = await reverseGratuityAccrualAction(businessId, run.period);
+      const result = await saveAnswer(reverseGratuityAccrualAction(businessId, run.period));
       if (result.error) throw new Error(result.error);
       toast.success(`${periodLabel(run.period)} undone`);
       router.refresh();
@@ -112,7 +114,7 @@ export function EndOfServiceSetAside({ businessId, currency, preview, months, le
         <MonthInput ariaLabel="Month" className="w-44" value={period} onValueChange={(next) => startNavigation(() => router.push(`/b/${businessId}/payroll/end-of-service?tab=set-aside&month=${next}`))} />
         <Badge tone={existing ? "success" : "neutral"}>{existing ? "Set aside" : "Not set aside"}</Badge>
         <InfoTip label="About setting gratuity aside" side="bottom">
-          Doing this each month puts the cost in the month it was earned (End of Service Gratuity Expense) and shows what you owe on the balance sheet (End of Service Benefits Provision). No money moves. The final payslip uses it up first. A small business may leave it out and book the whole cost when someone leaves.
+          Doing this each month puts the cost in the month it was earned ({accountNames.expense}) and shows what you owe on the balance sheet ({accountNames.provision}). No money moves. The final payslip uses it up first. A small business may leave it out and book the whole cost when someone leaves.
         </InfoTip>
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           {rows.length > 0 && dropdown}
@@ -124,9 +126,10 @@ export function EndOfServiceSetAside({ businessId, currency, preview, months, le
         </div>
       </ListToolbar>
       {blocked && <Callout tone="warning" className="mb-3">{blocked}</Callout>}
-      {ledgerDifferenceMinor !== 0 && (
+      {heldBefore && <Callout className="mb-3">{heldBeforeText(heldBefore, money)}</Callout>}
+      {ledgerDifferenceMinor !== 0 && !heldBefore && months.some((run) => run.status === "posted") && (
         <Callout tone="warning" className="mb-3">
-          End of Service Benefits Provision holds {money(Math.abs(ledgerDifferenceMinor))} {ledgerDifferenceMinor > 0 ? "more" : "less"} than is set aside by employee. Look for a journal entry made by hand.
+          {accountNames.provision} holds {money(Math.abs(ledgerDifferenceMinor))} {ledgerDifferenceMinor > 0 ? "more" : "less"} than is set aside by employee. Look for a journal entry made by hand.
         </Callout>
       )}
 
@@ -134,12 +137,11 @@ export function EndOfServiceSetAside({ businessId, currency, preview, months, le
         <ListTableCard>
           <DataTable table={table} density={density} framed={false} minWidth="min-w-table-xl" getRowHref={(row: Row) => `/b/${businessId}/payroll/end-of-service/${row.employeeId}`} />
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={rows.length}
+            count={rows.length}
             itemLabel="employees"
             metrics={[
               { label: "Owed at month end", value: money(preview.closingProvisionMinor) },
-              { label: "Set aside before", value: money(addMinor(rows.map((row) => row.openingProvisionMinor))) },
+              { label: "Set aside before", value: money(addMinor([...rows.map((row) => row.openingProvisionMinor), heldBefore?.amountMinor ?? 0])) },
               { label: "This month", value: money(totalAmountMinor) },
             ]}
           />

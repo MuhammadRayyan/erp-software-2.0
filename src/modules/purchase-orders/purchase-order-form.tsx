@@ -2,12 +2,15 @@
 
 import {
   TradeDocumentForm,
+  type QuoteUse,
+  type RevisionState,
   type TradeDocumentFormConfig,
   type TradeDocumentItem,
   type TradeDocumentParty,
   type TradeDocumentProject,
   type TradeDocumentTaxCode,
 } from "@/components/documents/trade-document-form";
+import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
@@ -43,13 +46,13 @@ export function PurchaseOrderForm({
 }: {
   businessId: string;
   orderId?: string;
-  isPrefilled?: boolean;
   status?: PurchaseOrderStatus;
   suppliers: TradeDocumentParty[];
   taxCodes: TradeDocumentTaxCode[];
+  taxDefaults?: TaxDefaults;
   projects: TradeDocumentProject[];
   items: TradeDocumentItem[];
-  quotes?: { id: string; quoteNumber: string; supplierId: string; date?: string }[];
+  quotes?: ({ id: string; quoteNumber: string; supplierId: string; date?: string } & QuoteUse)[];
   currency: string;
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
@@ -57,6 +60,7 @@ export function PurchaseOrderForm({
   lineCustomFields?: CustomFieldInputDefinition[];
   termsOptions?: TermsSectionOption[];
   formExtras?: DocumentFormExtras;
+  state?: RevisionState;
 }) {
   return (
     <TradeDocumentForm
@@ -67,7 +71,7 @@ export function PurchaseOrderForm({
       documentId={orderId}
       parties={suppliers}
       sourceQuotes={quotes?.map(({ supplierId, ...quote }) => ({ ...quote, partyId: supplierId }))}
-      onSave={(values, intent) => savePurchaseOrderAction(businessId, orderId ?? null, values, intent)}
+      onSave={(values, intent, ordersKnown) => savePurchaseOrderAction(businessId, orderId ?? null, values, intent, ordersKnown)}
     />
   );
 }

@@ -16,8 +16,9 @@ import { deleteSalaryAction } from "../actions/payroll-actions";
 import { periodLabel } from "../payroll-periods";
 import type { PayAdjustment, SalaryChange } from "../services/salary-service";
 import { ChangeSalaryDialog, type KnownSalary, type SalaryDialogEmployee, type SalaryItemOption } from "./change-salary-dialog";
+import { saveAnswer } from "@/lib/action-result";
 
-type DialogProps = { businessId: string; employee: SalaryDialogEmployee; salaries: readonly KnownSalary[]; fromPeriod: string; items: SalaryItemOption[]; currency: string; minorUnit: number; today: string };
+type DialogProps = { businessId: string; employee: SalaryDialogEmployee; salaries: readonly KnownSalary[]; fromPeriod: string; items: SalaryItemOption[]; currency: string; minorUnit: number };
 
 /** "Change salary", or "Set salary" for someone who has none yet. */
 export function ChangeSalaryButton({ variant = "secondary", ...props }: DialogProps & { variant?: "primary" | "secondary" }) {
@@ -74,7 +75,7 @@ export function EmployeeSalary({ history, adjustments, serverSnapshot, ...props 
     confirmLabel: "Delete salary",
     tone: "danger",
     onConfirm: async () => {
-      const result = await deleteSalaryAction(businessId, salary.id);
+      const result = await saveAnswer(deleteSalaryAction(businessId, salary.id));
       if (result.error) throw new Error(result.error);
       toast.success("Salary deleted");
       router.refresh();

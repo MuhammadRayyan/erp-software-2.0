@@ -1,5 +1,5 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { NoneYet } from "@/components/none-yet";
 import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
@@ -15,7 +15,8 @@ import { createProjectAction, updateProjectAction } from "./actions";
 import { projectInputSchema, type ProjectInput } from "./project-input";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormSelect } from "@/components/ui/select";
-import { requestGuardedNavigation, useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { saveAnswer } from "@/lib/action-result";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorId, fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
@@ -30,30 +31,29 @@ const PROJECT_STATUS_OPTIONS = [
 type CustomerOption = { id: string; name: string };
 
 export function ProjectForm({ businessId, projectId, customers, initial }: { businessId: string; projectId?: string; customers: CustomerOption[]; initial: ProjectInput }) {
-  const router = useRouter();
   const [serverError, setServerError] = useState("");
   const form = useSaveForm<ProjectInput>({ resolver: zodResolver(projectInputSchema), defaultValues: initial });
-  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
+  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
   const cancelHref = projectId ? `/b/${businessId}/projects/${projectId}` : `/b/${businessId}/projects`;
 
   async function save(values: ProjectInput) {
     setServerError("");
-    const result = projectId
-      ? await updateProjectAction(businessId, projectId, values)
-      : await createProjectAction(businessId, values);
+    const result = await saveAnswer(projectId
+      ? updateProjectAction(businessId, projectId, values)
+      : createProjectAction(businessId, values));
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result.error) setServerError(result.error);
   }
 
-  return <form className="space-y-7 max-w-4xl" noValidate onSubmit={handleSubmit(save, focusFirstInvalidField)}>
+  return <form className="space-y-5 max-w-4xl" noValidate onSubmit={handleSubmit(save, focusFirstInvalidField)}>
+    <UnfinishedBanner unfinished={form.unfinished} />
     {serverError && <FormError message={serverError} />}
-    <section className="border-b border-border pb-7">
+    <section className="form-section">
       <h2 className="text-base font-semibold">Project details</h2>
       <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-        <div className="space-y-1.5 lg:col-span-2"><Label htmlFor="name" required>Project name</Label><Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
+        <div className="space-y-1.5 lg:col-span-2"><Label htmlFor="name" required>Project name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="code">Project code <span className="font-normal text-muted-foreground">(automatic if blank)</span></Label><Input id="code" className="tabular" {...register("code")} {...fieldErrorProps("code", errors.code)} /><FieldError name="code" message={errors.code?.message} /></div>
-        <div className="space-y-1.5"><Label htmlFor="customerId">Customer</Label><FormSelect searchable control={control} name="customerId" id="customerId" ariaLabel="Customer" ariaDescribedBy={errors.customerId ? fieldErrorId("customerId") : undefined} options={[{ value: "", label: "No customer" }, ...customers.map((customer) => ({ value: customer.id, label: customer.name }))]} /><FieldError name="customerId" message={errors.customerId?.message} /></div>
+        <div className="space-y-1.5"><Label htmlFor="customerId">Customer</Label><FormSelect searchable control={control} name="customerId" id="customerId" ariaLabel="Customer" ariaDescribedBy={errors.customerId ? fieldErrorId("customerId") : undefined} options={[{ value: "", label: "No customer" }, ...customers.map((customer) => ({ value: customer.id, label: customer.name }))]} noneYet={<NoneYet kind="customer" />} /><FieldError name="customerId" message={errors.customerId?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="status" required>Status</Label><FormSelect control={control} name="status" id="status" ariaLabel="Status" options={PROJECT_STATUS_OPTIONS} /></div>
         <div className="space-y-1.5"><Label htmlFor="startDate">Start date</Label><Input id="startDate" type="date" {...register("startDate")} {...fieldErrorProps("startDate", errors.startDate)} /><FieldError name="startDate" message={errors.startDate?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="targetEndDate">Target end date</Label><Input id="targetEndDate" type="date" {...register("targetEndDate")} {...fieldErrorProps("targetEndDate", errors.targetEndDate)} /><FieldError name="targetEndDate" message={errors.targetEndDate?.message} /></div>
@@ -70,15 +70,15 @@ export function ProjectForm({ businessId, projectId, customers, initial }: { bus
         </FormRevealField>
       </div>
     </section>
-    <section className="border-b border-border pb-7">
+    <section className="form-section">
       <h2 className="text-base font-semibold">Budget</h2>
       <div className="mt-5 grid max-w-2xl gap-5 sm:grid-cols-2">
         <div className="space-y-1.5"><Label htmlFor="budgetRevenue">Revenue budget</Label><Input id="budgetRevenue" inputMode="decimal" className="money text-right" {...register("budgetRevenue")} {...fieldErrorProps("budgetRevenue", errors.budgetRevenue)} /><FieldError name="budgetRevenue" message={errors.budgetRevenue?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="budgetCost">Cost budget</Label><Input id="budgetCost" inputMode="decimal" className="money text-right" {...register("budgetCost")} {...fieldErrorProps("budgetCost", errors.budgetCost)} /><FieldError name="budgetCost" message={errors.budgetCost?.message} /></div>
       </div>
     </section>
-    <DocumentFormFooter onCancel={() => requestGuardedNavigation(cancelHref, () => router.push(cancelHref))}>
-      <Button permission={"save"} type="submit" loading={isSubmitting}>{projectId ? "Save changes" : "Create project"}</Button>
+    <DocumentFormFooter cancelHref={cancelHref}>
+      <Button permission={"save"} type="submit" loading={isSubmitting}>{projectId ? "Save changes" : "Save"}</Button>
     </DocumentFormFooter>
     </form>;
 }

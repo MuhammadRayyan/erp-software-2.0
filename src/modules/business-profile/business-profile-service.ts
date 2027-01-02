@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { eq } from "drizzle-orm";
@@ -6,8 +7,11 @@ import { getSystemDb } from "@/core/db/system";
 import { businesses } from "@/core/db/system-schema";
 import { businessProfile, businessTaxSettings } from "@/core/db/business-schema";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { whatChanged } from "@/modules/activity-log/what-changed";
 import { getBusinessForUser } from "@/core/businesses/business-service";
 import {
+  DATE_FORMAT_LABELS,
+  MONTH_NAMES,
   businessProfileInputSchema,
   localizationInputSchema,
   type BusinessProfileInput,
@@ -15,6 +19,8 @@ import {
 } from "./business-profile-input";
 import { normalizeTrnInput, validateUaeTrn } from "@/modules/tax/trn-validation";
 import { emirateLabels, type Emirate } from "@/modules/tax/uae-vat-config";
+import { fillMissingSupplyEmirates } from "@/modules/tax/tax-entry-service";
+import { filledEmirateText } from "@/modules/tax/tax-settings-service";
 import { checkEInvoicesAgain } from "@/modules/einvoicing/outbox/refresh";
 
 const EMIRATE_TITLE_TO_SLUG: Record<string, Emirate> = Object.fromEntries(
@@ -163,8 +169,11 @@ export function updateBusinessProfile(
     ? normalizeEmirateToSlug(data.stateOrEmirate) || (data.stateOrEmirate.trim() || null)
     : undefined;
 
+  let previousName: string | null = null;
   sqlite.transaction(() => {
+    assertUnchanged(sqlite, "business_profile", "default", data.version, "business profile");
     const existing = db.select().from(businessProfile).where(eq(businessProfile.id, "default")).get();
+    previousName = (existing?.tradingName || existing?.legalName)?.trim() || null;
     let taxRow: { vat_registered: number; trn: string | null; default_supply_emirate: string | null } | undefined;
     try {
       taxRow = sqlite
@@ -271,15 +280,19 @@ export function updateBusinessProfile(
         );
     }
 
-    // 2. The TRN is written to its single owner, business_tax_settings. The
-    //    emirate also seeds the default VAT supply emirate.
+    let filledEmirates: string[] = [];
+    let filledEmirate: string | null = null;
+    // 2. The TRN is written to its single owner, business_tax_settings.
     if (hasTaxId || hasEmirate) {
       const nextTrn = hasTaxId ? (normalizedTaxId ?? null) : (taxRow?.trn ?? null);
       const emirateSlug = hasEmirate ? normalizeEmirateToSlug(data.stateOrEmirate) : undefined;
-      // A non-emirate region (foreign address) leaves the supply emirate unchanged;
-      // clearing the emirate clears it too, so the two stay in sync both ways.
-      const clearedEmirate = hasEmirate && !String(data.stateOrEmirate ?? "").trim();
-      const nextSupplyEmirate = clearedEmirate ? null : hasEmirate ? (emirateSlug ?? taxRow?.default_supply_emirate ?? null) : (taxRow?.default_supply_emirate ?? null);
+      // The VAT emirate has its own field in Settings → VAT. It follows the address
+      // only while it is empty or was the address's own (also when the page
+      // showed it for want of one); a region that is no emirate (an address
+      // abroad) leaves it as it is.
+      const vatEmirate = taxRow?.default_supply_emirate ?? null;
+      const followsAddress = !vatEmirate || vatEmirate === normalizeEmirateToSlug(existing?.stateOrEmirate || vatEmirate);
+      const nextSupplyEmirate = followsAddress && emirateSlug ? emirateSlug : vatEmirate;
       try {
         sqlite
           .prepare(`
@@ -292,7 +305,9 @@ export function updateBusinessProfile(
               updated_at = excluded.updated_at
           `)
           .run(nextTrn, nextSupplyEmirate, now, now);
+        filledEmirate = nextSupplyEmirate;
       } catch { /* ignore if schema missing */ }
+      if (filledEmirate) filledEmirates = fillMissingSupplyEmirates(sqlite);
     }
 
     recordActivity(businessId, {
@@ -300,15 +315,33 @@ export function updateBusinessProfile(
       action: "settings_changed",
       entityType: "business_profile",
       entityId: "default",
-      summary: `Updated business profile "${data.tradingName || data.legalName || "Workspace"}"`,
+      summary: `Updated business details "${data.tradingName || data.legalName || "Workspace"}": ${whatChanged([
+        { label: "Legal name", from: existing?.legalName, to: data.legalName },
+        { label: "Trading name", from: existing?.tradingName, to: data.tradingName },
+        { label: "TRN", from: taxRow?.trn, to: effectiveTaxId },
+        { label: "Registration number", from: existing?.companyRegistrationNumber, to: data.companyRegistrationNumber },
+        { label: "Email", from: existing?.email, to: data.email },
+        { label: "Phone", from: existing?.phone, to: data.phone },
+        { label: "Website", from: existing?.website, to: data.website },
+        { label: "Address line 1", from: existing?.addressLine1, to: data.addressLine1 },
+        { label: "Address line 2", from: existing?.addressLine2, to: data.addressLine2 },
+        { label: "City", from: existing?.city, to: data.city },
+        { label: "Emirate or state", from: existing?.stateOrEmirate, to: effectiveEmirate },
+        { label: "Postal code", from: existing?.postalCode, to: data.postalCode },
+        { label: "Country", from: existing?.country, to: data.country },
+        { label: "MOHRE establishment ID", from: existing?.molEstablishmentId, to: data.molEstablishmentId },
+        { label: "WPS bank routing code", from: existing?.wpsBankRoutingCode, to: data.wpsBankRoutingCode },
+        // The picture itself is no text.
+        { label: "Logo", from: "before", to: (existing?.logoUrl ?? "") === data.logoUrl ? "before" : data.logoUrl ? "changed" : "removed" },
+      ], 8) || "nothing changed"}${filledEmirateText(filledEmirates, filledEmirate)}`,
       details: { legalName: data.legalName, tradingName: data.tradingName, trn: effectiveTaxId, country: data.country },
       sqlite,
     });
   }).immediate();
 
-  // 1. Sync primary business name to system DB if tradingName or legalName provided
+  // The list of businesses says the same name. Only when it was changed here: an imported copy keeps its "(Imported)".
   const preferredName = (data.tradingName || data.legalName)?.trim();
-  if (preferredName && preferredName.length >= 2) {
+  if (preferredName && preferredName.length >= 2 && preferredName !== previousName) {
     try {
       getSystemDb()
         .update(businesses)
@@ -329,6 +362,7 @@ export function updateLocalization(
 ): ResolvedBusinessProfile {
   assertBusinessAdministrator(businessId, userId);
   const data = localizationInputSchema.parse(input);
+  const before = getBusinessProfile(businessId, userId);
   const { db, sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
 
@@ -365,6 +399,17 @@ export function updateLocalization(
         now,
       );
   }
+
+  const monthName = (month: number) => MONTH_NAMES[month - 1] ?? month;
+  recordActivity(businessId, {
+    userId, action: "settings_changed", entityType: "business_profile", entityId: "default",
+    summary: `Regional formats: ${whatChanged([
+      { label: "Dates on documents", from: DATE_FORMAT_LABELS[before.dateFormat], to: DATE_FORMAT_LABELS[data.dateFormat] },
+      { label: "Financial year starts", from: monthName(before.financialYearStartMonth), to: monthName(data.financialYearStartMonth) },
+    ]) || "nothing changed"}`,
+    details: { before: { dateFormat: before.dateFormat, financialYearStartMonth: before.financialYearStartMonth }, after: data },
+    sqlite,
+  });
 
   // Sync financial year start month to system DB
   try {

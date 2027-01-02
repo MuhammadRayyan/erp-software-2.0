@@ -29,10 +29,10 @@ test("Customize menu: own group, move between groups, keyboard order, Reset; sid
 
   await page.getByRole("button", { name: "New group", exact: true }).click();
   await page.getByRole("dialog").getByLabel(/^Name/).fill("sales");
-  await page.getByRole("dialog").getByRole("button", { name: "Add group", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^(Save|Add group)$/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Another group has this name");
   await page.getByRole("dialog").getByLabel(/^Name/).fill("Daily work");
-  await page.getByRole("dialog").getByRole("button", { name: "Add group", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^(Save|Add group)$/ }).click();
   await expect(group("Daily work")).toContainText("0/0");
 
   for (const item of ["Sales invoices", "Cheques"]) {
@@ -76,7 +76,7 @@ test("Customize menu: own group, move between groups, keyboard order, Reset; sid
   await page.goto(`/b/${businessId}/settings/customize`);
   await page.getByRole("button", { name: "Edit Daily work", exact: true }).click();
   await page.getByRole("dialog").getByLabel(/^Name/).fill("Every day");
-  await page.getByRole("dialog").getByRole("button", { name: "Rename group", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^(Save|Rename group)$/ }).click();
   await page.getByRole("button", { name: "Delete Every day", exact: true }).click();
   await expect(group("Sales").getByRole("checkbox", { name: "Sales invoices", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Discard", exact: true }).click();
@@ -87,27 +87,32 @@ test("Customize menu: own group, move between groups, keyboard order, Reset; sid
   expect(errors).toEqual([]);
 });
 
-test("Register cheque: Issue has no drawn-on bank, Receive does", async ({ page }) => {
+test("An issued cheque: one step to paid, the rest under More, and back from cancelled", async ({ page }) => {
   const businessId = demoBusinessId();
   await page.goto(`/b/${businessId}/banking/pdcs`);
   await page.getByRole("button", { name: "Register cheque", exact: true }).first().click();
   await shot(page, "cheque-menu");
   await page.getByRole("menuitem", { name: "Issue", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Issue cheque", exact: true })).toBeVisible();
-  await expect(page.getByText("Drawn on bank")).toHaveCount(0);
+  await expect(page.getByText(/Drawn on bank|Cheque type/)).toHaveCount(0);
   await selectComboboxByIndex(page, page.getByRole("combobox", { name: "Supplier", exact: true }), 1);
   await page.getByLabel(/^Amount/).fill("125.00");
   await page.getByLabel(/^Cheque number/).fill("000123");
   await shot(page, "cheque-issue");
-  await page.getByRole("button", { name: "Register cheque", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/banking\/pdcs\/[0-9a-f-]{36}$/);
-  await expect(page.getByText("Drawn on bank")).toHaveCount(0);
+  await expect(page.getByText("Issued", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Paid by the bank", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Deposit|Cancel cheque|Delete)$/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Cancel cheque", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel cheque", exact: true }).click();
+  await page.getByRole("button", { name: "Back to issued", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Paid by the bank", exact: true })).toBeVisible();
   await page.goto(`/b/${businessId}/banking/pdcs`);
   const arrow = page.locator("table.data-table tbody tr", { hasText: "000123" }).locator("svg.text-warning");
   await expect(arrow).toBeVisible();
   await shot(page, "cheque-list");
-  await page.goto(`/b/${businessId}/banking/pdcs/new?direction=receivable`);
-  await expect(page.getByRole("checkbox", { name: "Drawn on bank" })).toBeVisible();
 });
 
 test("Without a second location no stock screen names one; a new item takes opening stock", async ({ page }) => {
@@ -119,7 +124,8 @@ test("Without a second location no stock screen names one; a new item takes open
     await expect(page.locator("#date")).toBeVisible();
     await expect(page.locator("#locationId"), path).toHaveCount(0);
   }
-  for (const report of ["stock-on-hand", "inventory-movement"]) {
+  // The demo's movements may be of last year, and the report opens on this one.
+  for (const report of ["stock-on-hand", "inventory-movement?dateFrom=2026-01-01"]) {
     await page.goto(`/b/${businessId}/reports/${report}`);
     await expect(page.locator("table.data-table")).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Location", exact: true }), report).toHaveCount(0);
@@ -128,21 +134,25 @@ test("Without a second location no stock screen names one; a new item takes open
 
   await page.goto(`/b/${businessId}/inventory/items/new`);
   await page.getByLabel(/^Item name/).fill("Opening stock item");
+  await page.getByRole("checkbox", { name: "Track stock", exact: true }).click();
   await page.getByRole("checkbox", { name: "Opening stock", exact: true }).click();
   await expect(page.locator("#openingQuantity")).toBeFocused();
   await expect(page.locator("#openingLocationId")).toHaveCount(0);
   await page.locator("#openingQuantity").fill("7");
-  await page.getByRole("button", { name: "Create item", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Enter a unit cost greater than zero")).toBeVisible();
   await page.locator("#openingUnitCost").fill("3.00");
   await shot(page, "opening-stock");
-  await page.getByRole("button", { name: "Create item", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Opening stock item", exact: true })).toBeVisible();
   await expect(page.locator("table.data-table tbody tr", { hasText: "Opening balance" })).toContainText("7");
   const heads = await page.locator("table.data-table", { hasText: "Unit value" }).getByRole("columnheader").allInnerTexts();
   await expect(page.locator("table.data-table tbody tr", { hasText: "Opening balance" }).getByRole("cell").nth(heads.indexOf("Unit value"))).toHaveText(/^AED\s3\.00$/);
   await expect(page.getByRole("heading", { name: "Stock by location" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Transfer stock", exact: true })).toHaveCount(0);
+  // With one location there is nowhere to transfer to.
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Adjust", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Transfer", exact: true })).toHaveCount(0);
 });
 
 test("Stock moves between locations from the item and the location page, and a transfer can be deleted", async ({ page }) => {
@@ -150,14 +160,14 @@ test("Stock moves between locations from the item and the location page, and a t
   await page.goto(`/b/${businessId}/inventory/locations/new`);
   await page.getByLabel(/^Code/).fill("E2E2");
   await page.getByLabel(/^Name/).fill("Second store");
-  await page.getByRole("button", { name: "Create location", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Second store", exact: true })).toBeVisible();
 
   // An opening balance at the new location, reached from the location itself.
   await page.getByRole("link", { name: "Adjust stock", exact: true }).click();
   await expect(page.locator("#locationId")).toContainText("Second store");
   await selectComboboxByIndex(page, page.locator("#itemId"), 0);
-  await page.getByLabel(/^Quantity change/).fill("5");
+  await page.locator("#quantityChange").fill("5");
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Reason" }), "Opening Balance");
   await page.getByLabel(/^Unit cost/).fill("3.00");
   await page.getByRole("button", { name: "Post adjustment", exact: true }).click();
@@ -167,8 +177,7 @@ test("Stock moves between locations from the item and the location page, and a t
   await page.getByRole("link", { name: "Second store", exact: true }).click();
   const stockRow = page.locator("table.data-table tbody tr").first();
   await expect(stockRow).toContainText("5");
-  await stockRow.getByRole("button", { name: /^Actions for/ }).click();
-  await page.getByRole("menuitem", { name: "Transfer stock", exact: true }).click();
+  await stockRow.getByRole("button", { name: /^Transfer / }).click();
   const dialog = page.getByRole("dialog");
   await selectComboboxByIndex(page, dialog.getByRole("combobox", { name: "To", exact: true }), 0);
   await dialog.getByLabel(/^Quantity/).fill("9");
@@ -181,7 +190,9 @@ test("Stock moves between locations from the item and the location page, and a t
   await expect(stockRow).toContainText("3");
 
   await stockRow.getByRole("link").first().click();
-  await expect(page.getByRole("button", { name: "Transfer stock", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  for (const name of ["Receive", "Deliver", "Adjust", "Transfer"]) await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   const transfers = page.locator("table.data-table tbody tr", { hasText: "Transfer" });
   await expect(transfers).toHaveCount(2);
   await shot(page, "item-page");
@@ -192,8 +203,11 @@ test("Stock moves between locations from the item and the location page, and a t
 
   // Location now shows, prefilled with the default one.
   await page.goto(`/b/${businessId}/sales/delivery-notes/new`);
+  await expect(page.getByRole("checkbox", { name: "Update stock" })).toHaveCount(0); // not before an item is in stock
+  await selectComboboxOption(page, page.getByLabel("Line 1 inventory item"), "Opening stock item");
   await expect(page.locator("#locationId")).toContainText("Main Warehouse");
   await page.goto(`/b/${businessId}/inventory/items/new`);
+  await page.getByRole("checkbox", { name: "Track stock", exact: true }).click();
   await page.getByRole("checkbox", { name: "Opening stock", exact: true }).click();
   await expect(page.locator("#openingLocationId")).toContainText("Main Warehouse");
 
@@ -201,7 +215,7 @@ test("Stock moves between locations from the item and the location page, and a t
   await page.goto(`/b/${businessId}/inventory/locations/new`);
   await page.getByLabel(/^Code/).fill("E2E3");
   await page.getByLabel(/^Name/).fill("Unused store");
-  await page.getByRole("button", { name: "Create location", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Unused store", exact: true })).toBeVisible();
   await page.goto(`/b/${businessId}/inventory/locations`);
   await expect(page.getByRole("button", { name: "Delete Second store", exact: true })).toHaveCount(0);

@@ -21,6 +21,8 @@ type Sqlite = Database.Database;
 export type DeliveredLine = DeliveredGoods & {
   descriptionRich: string | null;
   projectId: string | null;
+  /** Under the ids of the delivery's fields, as on the lines that come back (`carryLineFields`). */
+  customFields?: Record<string, string>;
   /**
    * Per unit, for a line that is on neither the order nor the quote;
    * `discounted`: it already has every discount; `addVat`: it is before VAT and
@@ -37,13 +39,11 @@ export type DeliverySource = {
   orderQuoteId?: string;
 };
 
-/** Refuses an item or a project the invoice could not be saved with, by its name. */
-function assertStillInUse(sqlite: Sqlite, lines: readonly PricedLineInput[], projectId: string) {
+/** Refuses an item the invoice could not be saved with, by its name. */
+function assertStillInUse(sqlite: Sqlite, lines: readonly PricedLineInput[]) {
   const first = (sql: string, ids: string[]) => sqlite.prepare(`${sql} AND id IN (SELECT value FROM json_each(?)) ORDER BY name LIMIT 1`).pluck().get(JSON.stringify(ids)) as string | undefined;
   const item = first("SELECT name FROM inventory_items WHERE is_active = 0", lines.map((line) => line.itemId));
   if (item) throw new Error(`Item ${item} is inactive. Activate it first.`);
-  const project = first("SELECT name FROM projects WHERE (is_active = 0 OR status = 'cancelled')", [projectId, ...lines.map((line) => line.projectId)]);
-  if (project) throw new Error(`Project ${project} is cancelled. Change its status first.`);
 }
 
 /**
@@ -95,7 +95,8 @@ export function invoiceLinesFromDelivery(
 
   const onSource = priced.lines.map(({ part, input }) => {
     const { index } = parts[part];
-    return { index, input: { ...input, projectId: delivery.lines[index].projectId || input.projectId } };
+    const customFields = { ...input.customFields, ...delivery.lines[index].customFields };
+    return { index, input: { ...input, projectId: delivery.lines[index].projectId || input.projectId, ...(Object.keys(customFields).length ? { customFields } : {}) } };
   });
   const percentage = priced.documentDiscountType === "percentage" ? priced.documentDiscountValue : "0";
   const extra = delivery.lines.flatMap(({ price, ...line }, index) => {
@@ -104,7 +105,7 @@ export function invoiceLinesFromDelivery(
     return [{ index, input: pricedLinesToInput([{ ...line, ...choice, taxCodeId: null }], currencyCode, { minorUnit })[0] }];
   });
   const lines = [...onSource, ...extra].sort((a, b) => a.index - b.index).map(({ input }) => input);
-  assertStillInUse(sqlite, lines, delivery.projectId ?? "");
+  assertStillInUse(sqlite, lines);
   const activeTaxCodes = new Set(sqlite.prepare("SELECT id FROM tax_codes WHERE is_active = 1").pluck().all());
   return {
     lines: lines.map((line): PricedLineInput => (activeTaxCodes.has(line.taxCodeId) ? line : { ...line, taxCodeId: "" })),

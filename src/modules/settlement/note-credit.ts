@@ -1,9 +1,10 @@
+import { takeOutBeside, type VoidDay } from "@/modules/accounting/services/void-day-service";
+import { currentActor } from "@/core/db/actor";
+import { keepVersion } from "@/modules/history/history-service";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import { getBusinessTodayIso } from "@/core/format";
-import { openDateFor } from "@/modules/accounting/services/financial-lock-service";
-import { supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
-import { reverseTransaction } from "@/modules/accounting/services/posting-service";
+import { isDateLocked, openDateFor } from "@/modules/accounting/services/financial-lock-service";
+import { removePosting, takeBackOnOpenDay } from "@/modules/accounting/services/posting-amendment-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { formatMinor, getCreditState, sideSql, type CreditState, type PartySide } from "./credit-sources";
@@ -23,6 +24,7 @@ type NoteDocument = { id: string; number: string; invoice_date: string };
  */
 export function allocateNoteCredit(sqlite: Database.Database, config: SettlementConfig, state: CreditState, document: NoteDocument, amountMinor: number) {
   const t = sideSql[config.partyType];
+  keepVersion(sqlite, { type: config.partyType === "customer" ? "sales_credit_note" : "debit_note", id: state.sourceId, action: "edited" });
   const open = getOpenState(sqlite, config, document.id);
   const released = proportionalCarryingRelease(amountMinor, open.foreign_open_minor, open.base_carrying_minor);
   const consumed = proportionalCarryingRelease(amountMinor, state.unallocatedMinor, state.unallocatedBaseMinor);
@@ -63,35 +65,86 @@ function supersedeNoteFx(sqlite: Database.Database, side: PartySide, allocationI
   const sourceType = sideSql[side].noteFxSourceType;
   const booked = entryDate(sqlite, sourceType, allocationId);
   if (!booked) return;
-  supersedePosting(sqlite, {
-    sourceType, documentId: allocationId, documentLabel: "exchange difference of", documentNumber: noteNumber,
-    taxDate: booked, reversalDate: openDateFor(sqlite, booked),
-  });
+  if (isDateLocked(sqlite, booked)) takeBackOnOpenDay(sqlite, { sourceType, documentId: allocationId, documentNumber: noteNumber, date: openDateFor(sqlite, booked) });
+  else removePosting(sqlite, sourceType, allocationId);
 }
 
-/**
- * Before a posted note is edited or voided: takes back the exchange difference
- * booked beside it for the document it was issued against (only credit that
- * went on there later has one, see `reapplySourceNotes`).
- */
-export function undoSourceNoteFx(sqlite: Database.Database, side: PartySide, noteId: string, noteNumber: string, reason: "edit" | "void") {
-  const t = sideSql[side];
-  const allocations = sqlite.prepare(`
-    SELECT a.id FROM ${t.noteAllocationTable} a INNER JOIN ${t.noteTable} n ON n.id = a.${t.noteAllocationColumn}
-    WHERE n.id = ? AND a.${t.allocationDocumentColumn} = n.${t.noteSourceColumn}
-  `).all(noteId) as { id: string }[];
-  for (const { id } of allocations) {
-    if (!entryDate(sqlite, t.noteFxSourceType, id)) continue;
-    if (reason === "edit") supersedeNoteFx(sqlite, side, id, noteNumber);
-    else reverseTransaction(sqlite, {
-      originalSourceType: t.noteFxSourceType, originalSourceId: id,
-      reversalSourceType: `${t.noteFxSourceType}_void`, reversalSourceId: id,
-      date: getBusinessTodayIso(), description: `Reverse FX on credit applied from ${noteNumber}`,
-    });
+/** The same when the note is voided: its differences leave the books on the day it does. */
+export function takeOutSourceNoteFx(sqlite: Database.Database, side: PartySide, noteId: string, day: VoidDay) {
+  const type = sideSql[side].noteFxSourceType;
+  for (const id of ownAllocationsOf(sqlite, side, noteId)) {
+    if (!day.stays) removeOldPairs(sqlite, type, id);
+    takeOutBeside(sqlite, type, id, day);
   }
 }
 
-export type ReappliedCredit = { noteId: string; noteNumber: string; documentId: string; documentNumber: string; amountMinor: number; currencyCode: string };
+/** Differences that were taken back on an open day because their month was closed (`takeBackOnOpenDay`): gone with the note once both days are open. */
+function removeOldPairs(sqlite: Database.Database, sourceType: string, allocationId: string) {
+  const entries = sqlite.prepare("SELECT source_type AS type, source_id AS id, date FROM journal_entries WHERE source_type IN (?, ?) AND source_id GLOB ?")
+    .all(`${sourceType}_superseded`, `${sourceType}_amendment`, `${allocationId}:*`) as { type: string; id: string; date: string }[];
+  for (const pair of Map.groupBy(entries, (entry) => entry.id).values()) {
+    if (pair.length === 2 && !pair.some((entry) => isDateLocked(sqlite, entry.date))) for (const entry of pair) removePosting(sqlite, entry.type, entry.id);
+  }
+}
+
+const ownAllocationsOf = (sqlite: Database.Database, side: PartySide, noteId: string) => {
+  const t = sideSql[side];
+  return sqlite.prepare(`
+    SELECT a.id FROM ${t.noteAllocationTable} a INNER JOIN ${t.noteTable} n ON n.id = a.${t.noteAllocationColumn}
+    WHERE n.id = ? AND a.${t.allocationDocumentColumn} = n.${t.noteSourceColumn}
+  `).pluck().all(noteId) as string[];
+};
+
+/**
+ * Before a posted note is edited: takes back the exchange difference
+ * booked beside it for the document it was issued against (only credit that
+ * went on there later has one, see `reapplySourceNotes`).
+ */
+export function undoSourceNoteFx(sqlite: Database.Database, side: PartySide, noteId: string, noteNumber: string) {
+  const t = sideSql[side];
+  for (const id of ownAllocationsOf(sqlite, side, noteId)) {
+    if (entryDate(sqlite, t.noteFxSourceType, id)) supersedeNoteFx(sqlite, side, id, noteNumber);
+  }
+}
+
+export type ReappliedCredit = {
+  noteId: string; noteNumber: string; documentId: string; documentNumber: string; amountMinor: number; currencyCode: string;
+  /** The corrected copy the credit had gone on to, and how much of it came back from there. */
+  from?: { id: string; number: string; amountMinor: number };
+};
+
+/**
+ * The money of a cancelled invoice went on to its corrected copy
+ * (copy-credit.ts). When that money turns out not to be there (the receipt is
+ * deleted, a cheque bounced), it is the copy that is unpaid, not the invoice
+ * that was cancelled: the note comes off the copy as far as the original needs
+ * it. The caller covers the original with what is free then, and calls `rest`
+ * for what can go back on the copy.
+ */
+function takeBackFromCopy(sqlite: Database.Database, config: SettlementConfig, note: CreditState, documentId: string) {
+  const t = sideSql[config.partyType];
+  const row = sqlite.prepare(`
+    SELECT a.id, a.amount_minor AS amountMinor, a.base_carrying_amount_released AS released, COALESCE(a.settlement_base_amount, a.base_carrying_amount_released) AS consumed,
+      COALESCE(a.realized_fx_amount, 0) AS fx, d.id AS copyId, d.${t.documentNumberColumn} AS number, d.invoice_date
+    FROM ${t.noteAllocationTable} a INNER JOIN ${t.documentTable} d ON d.id = a.${t.allocationDocumentColumn} AND d.document_status = 'posted' AND d.replaces_invoice_id = ?
+    WHERE a.${t.noteAllocationColumn} = ? LIMIT 1
+  `).get(documentId, note.sourceId) as { id: string; amountMinor: number; released: number; consumed: number; fx: number; copyId: string; number: string; invoice_date: string } | undefined;
+  if (!row) return null;
+  keepVersion(sqlite, { type: config.partyType === "customer" ? "sales_credit_note" : "debit_note", id: note.sourceId, action: "edited" });
+  supersedeNoteFx(sqlite, config.partyType, row.id, note.number);
+  sqlite.prepare(`
+    INSERT INTO credit_allocation_removals (id, side, source_kind, source_id, allocation_id, document_id, amount_minor, base_carrying_amount_released, settlement_base_amount, realized_fx_amount, allocation_date, removed_by, removed_at)
+    VALUES (?, ?, 'note', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(randomUUID(), config.partyType, note.sourceId, row.id, row.copyId, row.amountMinor, row.released, row.consumed, row.fx, note.date > row.invoice_date ? note.date : row.invoice_date, currentActor() ?? "", new Date().toISOString());
+  sqlite.prepare(`DELETE FROM ${t.noteAllocationTable} WHERE id = ?`).run(row.id);
+  const rest = () => {
+    const state = getCreditState(sqlite, config.partyType, "note", note.sourceId)!;
+    const backMinor = Math.min(row.amountMinor, state.unallocatedMinor);
+    if (backMinor > 0) allocateNoteCredit(sqlite, config, state, { id: row.copyId, number: row.number, invoice_date: row.invoice_date }, backMinor);
+    return { id: row.copyId, number: row.number, amountMinor: row.amountMinor - Math.max(0, backMinor) };
+  };
+  return { rest };
+}
 
 /**
  * After invoices or bills opened again, or a note issued against one got credit
@@ -116,11 +169,16 @@ export function reapplySourceNotes(sqlite: Database.Database, config: Settlement
     const notes = sqlite.prepare(`SELECT id FROM ${t.noteTable} WHERE ${t.noteSourceColumn} = ? AND document_status = 'posted' ORDER BY ${t.noteDateColumn}, created_at`)
       .all(documentId) as { id: string }[];
     for (const { id } of notes) {
-      const state = getCreditState(sqlite, config.partyType, "note", id)!;
+      let state = getCreditState(sqlite, config.partyType, "note", id)!;
+      const back = getOpenState(sqlite, config, documentId).foreign_open_minor > state.unallocatedMinor ? takeBackFromCopy(sqlite, config, state, documentId) : null;
+      if (back) state = getCreditState(sqlite, config.partyType, "note", id)!;
       const amountMinor = Math.min(state.unallocatedMinor, getOpenState(sqlite, config, documentId).foreign_open_minor);
       if (amountMinor <= 0) continue;
       allocateNoteCredit(sqlite, config, state, document, amountMinor);
-      applied.push({ noteId: id, noteNumber: state.number, documentId, documentNumber: document.number, amountMinor, currencyCode: state.currencyCode });
+      const from = back?.rest();
+      applied.push({ noteId: id, noteNumber: state.number, documentId, documentNumber: document.number, amountMinor, currencyCode: state.currencyCode, ...(from ? { from } : {}) });
+      // The copy may be cancelled itself, with a copy of its own.
+      if (from) applied.push(...reapplySourceNotes(sqlite, config, [from.id]));
     }
   }
   return applied;
@@ -146,11 +204,15 @@ export function logReappliedCredit(businessId: string, userId: string, sqlite: D
     const details = { documentId: row.documentId, noteId: row.noteId, amountMinor: row.amountMinor, currency: row.currencyCode };
     recordActivity(businessId, {
       userId, action: "updated", entityType: t.noteEntityType, entityId: row.noteId, entityNumber: row.noteNumber,
-      summary: `Applied ${amount} of ${row.noteNumber} credit to ${row.documentNumber}, which it was issued against`, details, sqlite,
+      summary: `Used ${amount} of ${row.noteNumber} on ${row.documentNumber}, which it was issued against`, details, sqlite,
     });
     recordActivity(businessId, {
       userId, action: "updated", entityType: t.documentEntityType, entityId: row.documentId, entityNumber: row.documentNumber,
       summary: `${row.noteNumber} now covers ${amount} of ${row.documentNumber}, which was open again`, details, sqlite,
+    });
+    if (row.from) recordActivity(businessId, {
+      userId, action: "updated", entityType: t.documentEntityType, entityId: row.from.id, entityNumber: row.from.number,
+      summary: `Took ${formatMinor(sqlite, row.from.amountMinor, row.currencyCode)} of ${row.noteNumber} off ${row.from.number}, because ${row.documentNumber} was open again`, details, sqlite,
     });
   }
 }

@@ -9,6 +9,7 @@ import { ActiveFiltersRow, FilterChip, ListToolbar, SearchInput, StatusFilterSel
 import { TableTotalsBar } from "@/components/table-totals-bar";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
+import { InfoTip } from "@/components/ui/info-tip";
 import Link from "@/components/ui/link";
 import { clientListTableFeatures } from "@/components/ui/table-features";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
@@ -22,7 +23,8 @@ import { END_OF_SERVICE_STATUS, serviceText } from "./end-of-service-text";
 
 type Cell = { row: { original: EndOfServiceRow } };
 
-const STATUS_FILTER = (Object.keys(END_OF_SERVICE_STATUS) as EndOfServiceStatus[]).map((value) => ({ value, label: END_OF_SERVICE_STATUS[value].label }));
+// Who has not started yet is not in the list.
+const STATUS_FILTER = (Object.keys(END_OF_SERVICE_STATUS) as EndOfServiceStatus[]).filter((value) => value !== "starting").map((value) => ({ value, label: END_OF_SERVICE_STATUS[value].label }));
 const dash = <span className="text-muted-foreground">—</span>;
 const serviceOf = (row: EndOfServiceRow) => (row.joiningDate && row.servedUntil ? serviceText(row.joiningDate, row.servedUntil) : "");
 
@@ -52,7 +54,7 @@ export function EndOfServiceList({ businessId, currency, rows: all, serverSnapsh
     });
     return [
       {
-        id: "name", header: "Employee", accessorKey: "name", enableHiding: false,
+        id: "name", header: "Employee", accessorKey: "name", enableHiding: false, meta: { name: true },
         cell: ({ row }: Cell) => <Link href={`/b/${businessId}/payroll/end-of-service/${row.original.id}`} className="font-medium text-primary hover:underline">{row.original.name}</Link>,
       },
       text("code", "Employee ID"),
@@ -65,7 +67,12 @@ export function EndOfServiceList({ businessId, currency, rows: all, serverSnapsh
       money("setAside", "Set aside", (row) => row.setAsideMinor),
       {
         id: "status", header: "Status", accessorFn: (row: EndOfServiceRow) => END_OF_SERVICE_STATUS[row.status].label,
-        cell: ({ row }: Cell) => <Badge tone={END_OF_SERVICE_STATUS[row.original.status].tone}>{END_OF_SERVICE_STATUS[row.original.status].label}</Badge>,
+        cell: ({ row }: Cell) => (
+          <span className="inline-flex items-center gap-1.5">
+            <Badge tone={END_OF_SERVICE_STATUS[row.original.status].tone}>{END_OF_SERVICE_STATUS[row.original.status].label}</Badge>
+            {row.original.paidTooMuch && <InfoTip label={`About the pay of ${row.original.name}`} tone="warning">{row.original.paidTooMuch}</InfoTip>}
+          </span>
+        ),
       },
     ];
   }, [businessId, currency]);
@@ -119,8 +126,7 @@ export function EndOfServiceList({ businessId, currency, rows: all, serverSnapsh
         />
         {rows.length > 0 && (
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={listed.length}
+            count={rows.length}
             itemLabel="employees"
             metrics={[
               { label: "Gratuity to date", value: formatMoney(addMinor(rows.map((row) => row.gratuityMinor ?? 0)), currency) },

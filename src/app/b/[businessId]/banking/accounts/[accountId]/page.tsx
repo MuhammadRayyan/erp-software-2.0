@@ -1,27 +1,31 @@
+import type { ReactNode } from "react";
+import { showsOtherCurrencies } from "@/modules/currency/exchange-rate";
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
 import Link from "@/components/ui/link";
-import { ArrowRightLeft, FileUp, Pencil, Plus, Scale } from "lucide-react";
+import { FileUp, Pencil, Scale } from "lucide-react";
+import { NewCashMovementMenu } from "@/modules/banking/new-cash-movement-menu";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { NoticeToast } from "@/components/notice-toast";
 import { formatDate, formatMoney } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
-import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getBankAccount } from "@/modules/banking/bank-account-service";
-import {
-  BankAccountImportedTable,
-  BankAccountTransactionsTable,
-  type SerializedBankHistoryRow,
-  type SerializedStatementLine,
-} from "@/modules/banking/bank-account-section-tables";
-import { getBankTransactionHistory } from "@/modules/banking/banking-report-service";
-import { suggestMatches } from "@/modules/banking/matching-service";
+import { ActivateAccountButton } from "@/modules/banking/activate-account-button";
+import { BankAccountTransactionsTable } from "@/modules/banking/bank-account-section-tables";
+import { ImportedLinesTable, type ImportedLinesPage } from "@/modules/banking/imported-lines-table";
+import { accountEntryFilters, pageBankEntries } from "@/modules/banking/bank-entries";
+import { ReconciliationList } from "@/modules/banking/reconciliation-list";
+import { ACCOUNTS, BANK_LINES_TO_CHECK, BANK_SAID } from "@/modules/banking/words";
+import { LaterBalance } from "@/components/later-balance";
+import { suggestMatchesForLines } from "@/modules/banking/matching-service";
 import { getSourceHref } from "@/modules/banking/matching-types";
 import { listReconciliations } from "@/modules/banking/reconciliation-service";
-import { listStatementImports, listStatementLines } from "@/modules/banking/statement-service";
-import { listBankRules, findMatchingBankRule } from "@/modules/banking/bank-rule-service";
+import { listStatementImports, listStatementLinesPaginated } from "@/modules/banking/statement-service";
+import { findMatchingBankRule, getRuleMatchesCount, listBankRules } from "@/modules/banking/bank-rule-service";
+import { StatementImportHistory } from "@/modules/banking/statement-import-history";
+import { loadDocumentListParams } from "@/lib/list-query-params";
 import { BatchAutoCategorizeButton } from "@/modules/banking/batch-auto-categorize-button";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { TabNav } from "@/components/ui/tab-indicator";
@@ -32,7 +36,7 @@ type Section = (typeof sections)[number];
 
 export default async function BankAccountViewPage({ params, searchParams }: {
   params: Promise<{ businessId: string; accountId: string }>;
-  searchParams: Promise<{ section?: string; notice?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { businessId, accountId } = await params; const query = await searchParams;
   const { user, access } = await requireModule(businessId, "banking");
@@ -43,56 +47,24 @@ export default async function BankAccountViewPage({ params, searchParams }: {
   const isForeign = currency !== baseCurrency;
   const visibleSections = account.is_cash_account ? (["transactions", "details"] as const) : sections;
   const section: Section = (visibleSections as readonly string[]).includes(query.section as string) ? (query.section as Section) : "transactions";
-  const history = section === "transactions" ? getBankTransactionHistory(businessId, user.id, accountId) : [];
-  const serializedHistory: SerializedBankHistoryRow[] = history.map((row) => ({
-    ...row,
-    sourceLabel: journalSourceLabel(row.source_type),
-    sourceHref: journalSourceHref(businessId, row.source_type, row.source_id),
-  }));
-  const statementLines = section === "imported" ? listStatementLines(businessId, user.id, accountId) : [];
-  const imports = section === "imported" ? listStatementImports(businessId, user.id, accountId) : [];
-  const serializedLines: SerializedStatementLine[] = statementLines.map((line) => {
-    const matchedRule: { id: string; name: string } | null = null;
-    let candidates: SerializedStatementLine["candidates"] = [];
-    if (line.match_status === "unmatched") {
-      candidates = suggestMatches(businessId, user.id, line.id);
-    }
-    return {
-      id: line.id,
-      transaction_date: line.transaction_date,
-      description: line.description,
-      reference: line.reference,
-      amount_minor: line.amount_minor,
-      match_status: line.match_status,
-      reconciled: line.reconciled,
-      sourceHref:
-        line.matched_source_type && line.matched_source_id
-          ? getSourceHref(businessId, line.matched_source_type, line.matched_source_id)
-          : null,
-      candidates,
-      matchedRule,
-    };
-  });
-  const bankRules = section === "imported" ? listBankRules(businessId, user.id, accountId).filter((r) => r.is_active) : [];
-  let matchedRuleCount = 0;
-  if (section === "imported") {
-    for (let i = 0; i < statementLines.length; i += 1) {
-      const line = statementLines[i];
-      if (line.match_status === "unmatched") {
-        const matched = findMatchingBankRule(bankRules, line);
-        if (matched) {
-          serializedLines[i].matchedRule = { id: matched.id, name: matched.name };
-          matchedRuleCount += 1;
-        }
-      }
-    }
-  }
+  const listQuery = loadDocumentListParams(query);
+  const imported = section === "imported" ? importedLines(businessId, user.id, accountId, listQuery) : null;
   const reconciliations = section === "reconciliation" ? listReconciliations(businessId, user.id, accountId) : [];
-  return <div className="page-container"><NoticeToast message={query.notice} />
+  const details: { label: string; value: ReactNode }[] = [
+    { label: "Account type", value: account.is_cash_account ? "Cash" : "Bank" },
+    ...(account.is_cash_account ? [] : [{ label: "Bank", value: account.bank_name || "—" }]),
+    ...(isForeign || showsOtherCurrencies(businessId, user.id) ? [{ label: "Currency", value: `${currency} · ${isForeign ? "Foreign currency" : "Base currency"}` }] : []),
+    ...(account.is_cash_account ? [] : [
+      { label: "Account number", value: account.account_number_masked ? <span className="tabular">{account.account_number_masked}</span> : "—" },
+      { label: "IBAN", value: account.iban ? <span className="tabular">{formatIban(account.iban)}</span> : "—" },
+      ...(account.swift_bic ? [{ label: "SWIFT/BIC", value: <span className="tabular">{account.swift_bic}</span> }] : []),
+    ]),
+  ];
+  return <div className="page-container">
     <Breadcrumbs
       businessId={businessId}
       items={[
-        { label: "Accounts", href: `/b/${businessId}/banking/accounts` },
+        { label: ACCOUNTS, href: `/b/${businessId}/banking/accounts` },
         { label: account.name },
       ]}
     />
@@ -101,29 +73,71 @@ export default async function BankAccountViewPage({ params, searchParams }: {
       title={account.name}
       badges={<><Badge tone={account.is_cash_account ? "neutral" : "info"}>{account.is_cash_account ? "Cash" : "Bank"}</Badge>{!account.is_active && <Badge tone="neutral">Inactive</Badge>}</>}
       meta={!account.is_cash_account && (account.bank_name || account.account_number_masked) && <p className="mt-1 text-sm text-muted-foreground">{[account.bank_name, account.account_number_masked].filter(Boolean).join(" · ")}</p>}
-    >{!account.is_cash_account && <Button permission="create" asChild variant="secondary"><Link href={`/b/${businessId}/banking/accounts/${accountId}/import`}><FileUp className="size-4" /> Import statement</Link></Button>}<Button permission="create" asChild><Link href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}`}><Plus className="size-4" /> New transaction</Link></Button><Button press permission="create" asChild variant="secondary"><Link href={`/b/${businessId}/banking/transfers/new?fromAccountId=${accountId}`}><ArrowRightLeft className="size-4" /> Transfer</Link></Button>{!account.is_cash_account && <Button press permission="create" asChild variant="secondary"><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile`}><Scale className="size-4" /> Reconcile</Link></Button>}<Button press permission="edit" asChild variant="secondary"><Link href={`/b/${businessId}/banking/accounts/${accountId}/edit`}><Pencil className="size-4" /> Edit</Link></Button></PageHeader>
-    <div className={`mb-6 grid gap-px overflow-hidden rounded-lg border border-border bg-border ${account.is_cash_account ? "sm:grid-cols-1" : "sm:grid-cols-3"}`}><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Balance</p><p className="money mt-1 text-lg font-semibold">{formatMoney(account.book_balance_minor, currency)}</p>{isForeign ? <p className="mt-1 text-xs text-muted-foreground">Worth <span className="money">{formatMoney(account.base_balance_minor, baseCurrency)}</span></p> : null}</div>{!account.is_cash_account && <><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Statement balance</p><p className="money mt-1 text-lg font-semibold">{account.statement_balance_minor === null ? "Not reconciled" : formatMoney(account.statement_balance_minor, currency)}</p><p className="mt-1 text-xs text-muted-foreground">Last reconciliation</p></div><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Unmatched statement lines</p><p className="tabular mt-1 text-lg font-semibold">{account.unreconciled_count}</p></div></>}</div>
+    >{account.is_active ? <>{!account.is_cash_account && <Button permission="create" asChild variant="secondary"><Link href={`/b/${businessId}/banking/accounts/${accountId}/import`}><FileUp className="size-4" /> Import statement</Link></Button>}<NewCashMovementMenu businessId={businessId} accountId={accountId} />{!account.is_cash_account && <Button press permission="create" asChild variant="secondary"><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile`}><Scale className="size-4" /> Reconcile</Link></Button>}</> : <ActivateAccountButton businessId={businessId} accountId={accountId} />}<Button press permission="edit" asChild variant="secondary"><DetourLink back="pass" href={`/b/${businessId}/banking/accounts/${accountId}/edit`}><Pencil className="size-4" /> Edit</DetourLink></Button></PageHeader>
+    <div className={`mb-6 grid gap-px overflow-hidden rounded-lg border border-border bg-border ${account.is_cash_account ? "sm:grid-cols-1" : "sm:grid-cols-3"}`}>
+      <div className="bg-surface-raised px-4 py-3">
+        <p className="text-xs text-muted-foreground">Balance</p>
+        <p className="money mt-1 text-lg font-semibold">{formatMoney(account.book_balance_minor, currency)}</p>
+        <LaterBalance className="mt-1" balanceMinor={account.book_balance_minor} laterMinor={account.later_balance_minor} currency={currency} />
+        {isForeign ? <p className="mt-1 text-xs text-muted-foreground">Worth <span className="money">{formatMoney(account.base_balance_minor, baseCurrency)}</span></p> : null}
+      </div>
+      {!account.is_cash_account && <>
+        <div className="bg-surface-raised px-4 py-3">
+          <p className="text-xs text-muted-foreground">{BANK_SAID}</p>
+          {account.statement_balance_minor === null || !account.statement_date ? <p className="mt-1 text-lg font-semibold">Not reconciled yet</p> : <>
+            <p className="money mt-1 text-lg font-semibold">{formatMoney(account.statement_balance_minor, currency)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">on {formatDate(account.statement_date)}</p>
+          </>}
+        </div>
+        <div className="bg-surface-raised px-4 py-3">
+          <p className="text-xs text-muted-foreground">{BANK_LINES_TO_CHECK}</p>
+          <p className="tabular mt-1 text-lg font-semibold">{account.unreconciled_count ? <Link href={`/b/${businessId}/banking/accounts/${accountId}?section=imported&status=unmatched`} className="hover:text-primary hover:underline">{account.unreconciled_count}</Link> : 0}</p>
+        </div>
+      </>}
+    </div>
     <TabNav className="mb-4" ariaLabel="Account sections" itemClassName="capitalize" active={section} items={visibleSections.map((item) => ({ key: item, label: item, href: `/b/${businessId}/banking/accounts/${accountId}?section=${item}` }))} />
     {section === "transactions" && (
-      <BankAccountTransactionsTable businessId={businessId} currency={currency} baseCurrency={baseCurrency} rows={serializedHistory} />
+      <BankAccountTransactionsTable businessId={businessId} accountId={accountId} currency={currency} baseCurrency={baseCurrency} isCash={Boolean(account.is_cash_account)}
+        page={pageBankEntries(businessId, user.id, accountEntryFilters(accountId, listQuery), listQuery)} />
     )}
-    {section === "imported" && (
+    {imported && (
       <div className="space-y-6">
-        <BatchAutoCategorizeButton businessId={businessId} accountId={accountId} matchesCount={matchedRuleCount} />
-        <BankAccountImportedTable
-          businessId={businessId}
-          accountId={accountId}
-          ledgerAccountId={account.ledger_account_id}
-          currency={currency}
-          isCashAccount={Boolean(account.is_cash_account)}
-          lines={serializedLines}
-        />
-        {imports.length > 0 && <section><h2 className="mb-2 text-sm font-semibold">Import history</h2><div className="data-panel"><table className="data-table min-w-table-lg"><thead><tr><th>Imported</th><th>File</th><th className="text-right!">Rows</th><th className="text-right!">New</th><th className="text-right!">Duplicates</th></tr></thead><tbody>{imports.map((item) => <tr key={item.id}><td>{formatDate(item.created_at)}</td><td>{item.file_name}</td><td className="tabular text-right">{item.row_count}</td><td className="tabular text-right">{item.imported_count}</td><td className="tabular text-right">{item.duplicate_count}</td></tr>)}</tbody></table></div></section>}
+        <BatchAutoCategorizeButton businessId={businessId} accountId={accountId} matchesCount={getRuleMatchesCount(businessId, user.id, accountId).ruleMatchesCount} />
+        <ImportedLinesTable businessId={businessId} accountId={accountId} ledgerAccountId={account.ledger_account_id} currency={currency} page={imported} />
+        <StatementImportHistory businessId={businessId} accountId={accountId} imports={listStatementImports(businessId, user.id, accountId)} />
       </div>
     )}
-    {section === "reconciliation" && (reconciliations.length ? <div className="data-panel"><table className="data-table min-w-table-lg"><thead><tr><th>Statement date</th><th className="text-right!">Ending balance</th><th>Status</th><th className="text-right!">Cleared items</th><th>Completed</th></tr></thead><tbody>{reconciliations.map((item) => <tr key={item.id}><td><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile?reconciliationId=${item.id}`} className="font-medium text-primary hover:underline">{formatDate(item.statement_date)}</Link></td><td className="money text-right">{formatMoney(item.statement_ending_balance_minor, currency)}</td><td><Badge tone={item.status === "completed" ? "success" : "warning"}>{item.status === "completed" ? "Completed" : "Draft"}</Badge></td><td className="tabular text-right">{item.item_count}</td><td>{item.completed_at ? formatDate(item.completed_at) : "—"}</td></tr>)}</tbody></table></div> : <EmptyState title="No reconciliations yet" action={!account.is_cash_account ? <Button permission="create" asChild><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile`}>Start reconciliation</Link></Button> : undefined} />)}
-    {section === "details" && <dl className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-5"><div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">Account type</dt><dd className="mt-1 font-medium">{account.is_cash_account ? "Cash" : "Bank"}</dd></div>{!account.is_cash_account && <div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">Bank</dt><dd className="mt-1 font-medium">{account.bank_name || "—"}</dd></div>}<div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">Currency</dt><dd className="mt-1 font-medium">{account.currency_code} · {isForeign ? "Foreign currency" : "Base currency"}</dd></div>{!account.is_cash_account && <><div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">Account number</dt><dd className="mt-1">{account.account_number_masked || "—"}</dd></div><div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">IBAN</dt><dd className="mt-1 font-mono text-sm">{account.iban ? formatIban(account.iban) : "—"}</dd></div>{account.swift_bic ? <div className="bg-surface-raised p-4"><dt className="text-xs text-muted-foreground">SWIFT/BIC</dt><dd className="mt-1 font-mono text-sm">{account.swift_bic}</dd></div> : null}</>}</dl>}
+    {section === "reconciliation" && (reconciliations.length ? <ReconciliationList businessId={businessId} accountId={accountId} currency={currency} rows={reconciliations} /> : <EmptyState title="No reconciliations yet" action={!account.is_cash_account && account.is_active ? <Button permission="create" asChild><Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile`}>Start reconciliation</Link></Button> : undefined} />)}
+    {section === "details" && (
+      <dl className="max-w-2xl divide-y divide-border rounded-lg border border-border bg-surface-raised px-4 text-sm">
+        {details.map(({ label, value }) => (
+          <div key={label} className="grid gap-0.5 py-3 sm:grid-cols-[11rem_1fr] sm:gap-4">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 break-words font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    )}
   </div>;
 }
 
-
+/** One page of the imported lines, with what the books have for them: one query for all, not one for each. */
+function importedLines(businessId: string, userId: string, accountId: string, query: Awaited<ReturnType<typeof loadDocumentListParams>>): ImportedLinesPage {
+  const page = listStatementLinesPaginated(businessId, userId, accountId, query);
+  const open = page.rows.filter((line) => line.match_status === "unmatched");
+  const candidates = suggestMatchesForLines(businessId, userId, accountId, open);
+  const rules = listBankRules(businessId, userId, accountId).filter((rule) => rule.is_active);
+  return {
+    ...page,
+    rows: page.rows.map((line) => {
+      const rule = line.match_status === "unmatched" ? findMatchingBankRule(rules, line) : null;
+      return {
+        id: line.id, transaction_date: line.transaction_date, description: line.description, reference: line.reference,
+        amount_minor: line.amount_minor, match_status: line.match_status, reconciled: line.reconciled,
+        sourceHref: line.matched_source_type && line.matched_source_id ? getSourceHref(businessId, line.matched_source_type, line.matched_source_id) : null,
+        candidates: candidates.get(line.id) ?? [],
+        matchedRule: rule ? { id: rule.id, name: rule.name } : null,
+      };
+    }),
+  };
+}

@@ -76,9 +76,8 @@ export function minorToDecimalString(minor: number = 0, currency = "AED", minorU
 const moneyFormatterCache = new Map<string, Intl.NumberFormat>();
 
 export function formatMoney(minor?: number | null, currency = "AED", minorUnit = knownMinorUnits[currency?.toUpperCase() ?? "AED"] ?? 2) {
-  if (minor == null || Number.isNaN(minor)) {
-    minor = 0;
-  }
+  // Also for -0, which would print as "-AED 0.00".
+  if (!minor) minor = 0;
   const key = `${currency}:${minorUnit}`;
   let fmt = moneyFormatterCache.get(key);
   if (!fmt) {
@@ -94,6 +93,9 @@ export function formatMoney(minor?: number | null, currency = "AED", minorUnit =
   // One division of a whole number: the closest double to the exact amount, as decimal.js gives.
   return fmt.format(minor / 10 ** minorUnit);
 }
+
+/** An amount inside a sentence: "AED 3,000.00", with a plain space. */
+export const moneyText = (minor: number, currency = "AED", minorUnit?: number) => formatMoney(minor, currency, minorUnit).replaceAll("\u00a0", " ");
 
 /** An amount without its currency ("1,250.00", "-12.500"), where a heading names the currency. */
 export function formatAmount(minor: number, currency = "AED", minorUnit?: number): string {

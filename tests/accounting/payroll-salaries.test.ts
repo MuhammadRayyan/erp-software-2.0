@@ -38,7 +38,7 @@ function books(name: string) {
   const employee = (who: string, basic: number, extra: object = {}) => saveEmployee(b, u, { name: who, joiningDate: "2024-01-01", payItems: items(basic), ...extra } as never);
   const salary = (employeeId: string, fromPeriod: string, basic: number, extra: object = {}) => ({ employeeId, fromPeriod, items: items(basic), ...extra });
   const raise = (...args: Parameters<typeof salary>) => saveSalary(b, u, salary(...args));
-  const preview = (...args: Parameters<typeof salary>) => previewSalaryDifference(b, u, salary(...args));
+  const preview = (...args: Parameters<typeof salary>) => previewSalaryDifference(b, u, salary(...args)).difference;
   const row = (period: string, id: string) => getPayrollMonth(b, u, period).rows.find((entry) => entry.employeeId === id)!;
   /** Posts the payslip of one person for some months, as the month shows it, and returns their ids. */
   const post = (id: string, ...periods: string[]) => periods.map((period) => savePayrollMonth(b, u, { period, date: periodEnd(period), rows: [{ employeeId: id, netMinor: row(period, id).netMinor }] }).payslipIds[0]);
@@ -302,7 +302,7 @@ test("who may only look can't change pay, who may only create can't change a sal
   assert.throws(() => saveEmployee(b, viewer, newcomer), denied);
   assert.equal(kept(b, saveEmployee(b, creator, newcomer))[0][1], 500_000, "a new employee starts with a salary");
   assert.throws(() => saveEmployee(b, editor, newcomer), denied);
-  assert.equal(previewSalaryDifference(b, viewer, input)!.amountMinor, 200_000);
+  assert.equal(previewSalaryDifference(b, viewer, input).difference!.amountMinor, 200_000);
   saveSalary(b, editor, input);
   assert.equal(getPayrollMonth(b, viewer, "2026-02").rows.find((row) => row.employeeId === ann)!.netMinor, 1_400_000);
 });
@@ -349,9 +349,9 @@ test("additions and deductions: posted, on a draft and planned, without the sala
   const sorted = (rows: unknown[]) => rows.map((row) => JSON.stringify(row)).sort();
   assert.deepEqual(listed().slice(0, 3), later);
   // Two days of 900.00 / 30 each.
-  assert.deepEqual(sorted(listed().slice(3)), sorted([["2026-01", "posted", "earnings", "Overtime Pay", 40_000, true], ["2026-01", "posted", "earnings", "Housing Allowance", 70_000, true], ["2026-01", "posted", "deduction", "Unpaid Leave / Absence", 60_000, true]]));
+  assert.deepEqual(sorted(listed().slice(3)), sorted([["2026-01", "posted", "earnings", "Overtime", 40_000, true], ["2026-01", "posted", "earnings", "Housing Allowance", 70_000, true], ["2026-01", "posted", "deduction", "Unpaid Leave / Absence", 60_000, true]]));
   const notes = listEmployeeAdjustments(b, u, ann);
-  assert.deepEqual([notes.find((row) => row.item === "Overtime Pay")!.description, notes.find((row) => row.status === "draft")!.description, notes[0].description], ["Eid", "For the big order", null]);
+  assert.deepEqual([notes.find((row) => row.item === "Overtime")!.description, notes.find((row) => row.status === "draft")!.description, notes[0].description], ["Eid", "For the big order", null]);
   voidPayslip(b, u, january);
   assert.deepEqual(listed().slice(3).map((row) => row[1]), ["planned", "planned", "planned"], "typed for January, and waiting again");
 });

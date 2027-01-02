@@ -35,7 +35,7 @@ async function newQuote(page: Page) {
 const paper = (page: Page) => page.frameLocator("iframe[title='Document']").locator("body");
 async function saveDraft(page: Page) {
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+/);
+  await expect(page.locator("h1.page-title")).toHaveText(/^SQ-\d+/);
 }
 /** The text of a table's cells, row by row, as the editor shows them. */
 const grid = (table: Locator) => table.locator("tbody > tr").evaluateAll((rows) => rows.map((row) => Array.from(row.querySelectorAll(":scope > th, :scope > td"), (cell) => cell.textContent ?? "")));
@@ -186,7 +186,7 @@ test("a section's text holds headings, colours, lists and a table with its own m
   expect(await again.locator("col").evaluateAll((columns) => columns.map((column) => Math.round(Number.parseFloat((column as HTMLElement).style.width))))).toEqual(after);
   await again.locator("td").first().click();
   await page.goto(quoteUrl);
-  await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+/);
+  await expect(page.locator("h1.page-title")).toHaveText(/^SQ-\d+/);
 });
 
 test("cells and lists are pasted from Excel and Word, and a table can be merged, shaded and deleted", async ({ page }) => {
@@ -324,7 +324,7 @@ test("the terms have the same tools; an order made from a quote keeps its tables
   await expect(onOrder.locator("td")).toHaveText(["Advance", "50%", "Delivery", "50%"]);
   await expect(onOrder.getByRole("button", { name: "Table", exact: true })).toHaveCount(1);
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SO-\d+/);
+  await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+/);
   await expect(paper(page).locator("[data-terms] tbody tr")).toHaveCount(2);
 });
 
@@ -448,8 +448,8 @@ test("a line description takes bullets and bold text; plain lines stay plain", a
 
 test("the account transfers list is where money in and out was", async ({ page }) => {
   await page.goto(`/b/${demoBusinessId()}/overview`);
-  await page.getByRole("link", { name: "Account transfers" }).click();
-  await expect(page.locator("h1.page-title")).toHaveText("Account transfers");
+  await page.getByRole("link", { name: "Transfers" }).click();
+  await expect(page.locator("h1.page-title")).toHaveText("Transfers");
   await expect(page.getByText("Money in & out")).toHaveCount(0);
 });
 
@@ -534,6 +534,8 @@ test("every document with line items has the same tools", async ({ page }) => {
     await line.pressSequentially("- pump");
     await expect(line.locator("li"), form).toHaveText("pump");
     await expect(page.getByRole("toolbar", { name: "Description formatting" }), form).toHaveCount(1);
+    // Behind "More" on the papers we only record.
+    if (["purchases/invoices", "purchases/goods-receipts"].includes(form)) await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("button", { name: "Add section" }).click();
     const card = page.locator("[data-section-kind='text']").last();
     await expect(card.getByRole("button", { name: "Table", exact: true }), form).toBeVisible();

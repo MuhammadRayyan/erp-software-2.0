@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import JSZip from "jszip";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-sprint-2-")),
@@ -69,15 +70,8 @@ after(async () => {
   await closeHtmlPdfBrowser();
 });
 
-function isoDateDaysAgo(daysAgo: number): string {
-  const d = new Date(Date.now() - daysAgo * 86_400_000);
-  return d.toISOString().slice(0, 10);
-}
-
-function isoDateDaysAhead(daysAhead: number): string {
-  const d = new Date(Date.now() + daysAhead * 86_400_000);
-  return d.toISOString().slice(0, 10);
-}
+const isoDateDaysAgo = (daysAgo: number) => businessDay(-daysAgo);
+const isoDateDaysAhead = (daysAhead: number) => businessDay(daysAhead);
 
 test("Sprint 2 hardening verification suite", async (t) => {
   const incomeAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' LIMIT 1").get() as { id: string };
@@ -276,17 +270,17 @@ test("Sprint 2 hardening verification suite", async (t) => {
     assert.ok(page1.totalPages >= 3);
     assert.notStrictEqual(page1.rows[0].id, page2.rows[0].id);
 
-    // DB-wide multi-currency summary spans all pages (both AED and USD present, excludes void by default)
+    // DB-wide multi-currency summary spans all pages (both AED and USD present; it adds up the posted ones)
     const usdSummary = page1.summary.currencyTotals.find((c) => c.currencyCode === "USD");
     const aedSummary = page1.summary.currencyTotals.find((c) => c.currencyCode === "AED");
     const expectedAllUsdMinor = (
       sqlite
-        .prepare("SELECT COALESCE(SUM(total_minor), 0) AS s FROM sales_invoices WHERE currency_code = 'USD' AND document_status <> 'void'")
+        .prepare("SELECT COALESCE(SUM(total_minor), 0) AS s FROM sales_invoices WHERE currency_code = 'USD' AND document_status = 'posted'")
         .get() as { s: number }
     ).s;
-    assert.strictEqual(usdSummary?.totalMinor, expectedAllUsdMinor, "USD DB-wide total should sum all non-void USD invoices across pages");
+    assert.strictEqual(usdSummary?.totalMinor, expectedAllUsdMinor, "USD DB-wide total should sum all posted USD invoices across pages");
     const smallPageUsd = listInvoicesPaginated(businessId, userId, { customerId: usdCustomerId, pageSize: 25 });
-    assert.strictEqual(smallPageUsd.summary.currencyTotals[0]?.totalMinor, 20 * 20_000, "Customer-filtered USD total spans all invoices");
+    assert.strictEqual(smallPageUsd.summary.currencyTotals[0]?.totalMinor, 10 * 20_000, "Customer-filtered USD total spans the posted half of his 20 invoices");
     assert.ok(aedSummary && page1.summary.filteredTotal === page1.total);
 
     // Literal LIKE escaping: "100%_MATCH" matches only the exact literal pattern invoice, not regular ones
@@ -390,9 +384,9 @@ test("Sprint 2 hardening verification suite", async (t) => {
     });
     assert.ok(suppPage1.total > 60);
     assert.strictEqual(suppPage1.rows.length, 25);
-    assert.ok(suppPage1.summary.totalOutstandingMinor > 0);
-    const outstandingOf = (s: { total_purchased_minor: number; total_paid_minor: number }) =>
-      Math.max(0, s.total_purchased_minor - s.total_paid_minor);
+    assert.ok(suppPage1.summary.totalOwedMinor > 0);
+    const outstandingOf = (s: { balance_minor: number }) =>
+      Math.max(0, s.balance_minor);
     for (let i = 1; i < suppPage1.rows.length; i++) {
       assert.ok(outstandingOf(suppPage1.rows[i - 1]) >= outstandingOf(suppPage1.rows[i]));
     }

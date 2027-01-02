@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "@/components/ui/link";
-import { ArrowUpRight, LoaderCircle, Search } from "lucide-react";
+import { ArrowUpRight, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DialogContent,
@@ -11,8 +11,65 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatDate, formatMoney } from "@/core/format";
+import { useRowsPage } from "@/hooks/use-rows-page";
 import type { DrilldownParams, DrilldownResult } from "@/modules/reports/drilldown-service";
 import { Callout } from "@/components/ui/callout";
+
+/** The entries behind an amount: document, who, what and how much. Long lists come in pages, the totals are of all. */
+function DrilldownTable({ result, currency, onLeave }: { result: DrilldownResult; currency: string; onLeave: () => void }) {
+  const { rows, pager } = useRowsPage(result.rows);
+  // One customer's documents: the title names him.
+  const showName = result.rows.some((row) => row.name && row.name !== result.title);
+  const last = result.columns.length - 1;
+  const total = (key: DrilldownResult["columns"][number]["key"]) =>
+    (key === "balanceMinor" ? result.rows.at(-1)?.balanceMinor ?? 0 : result.rows.reduce((sum, row) => sum + (row[key] ?? 0), 0));
+  return (
+    <div className="data-panel">
+      <div className="overflow-x-auto">
+        <table className="data-table min-w-table-md">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Document</th>
+              {showName && <th className="max-sm:hidden">{result.nameTitle ?? "Name"}</th>}
+              <th className="max-sm:hidden">Description</th>
+              {result.columns.map(({ title }, index) => <th key={title} className={index === last ? "text-right!" : "text-right! max-sm:hidden"}>{title}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const words = [row.sourceLabel, row.description].filter(Boolean).join(" · ");
+              return (
+                <tr key={row.id}>
+                  <td className="sm:whitespace-nowrap">{formatDate(row.date)}</td>
+                  <td className="tabular whitespace-nowrap">
+                    {row.href ? <Link href={row.href} onClick={onLeave} className="font-medium text-primary hover:underline">{row.documentNumber}</Link> : <span className="font-medium">{row.documentNumber}</span>}
+                    <span className="block whitespace-normal text-muted-foreground sm:hidden">{row.name || words}</span>
+                  </td>
+                  {showName && <td className="max-w-44 truncate max-sm:hidden" title={row.name}>{row.name}</td>}
+                  <td className="max-w-56 truncate text-muted-foreground max-sm:hidden" title={words}>{words}</td>
+                  {result.columns.map(({ title, key }, index) => (
+                    <td key={title} className={`money text-right ${index === last ? "font-medium" : "max-sm:hidden"}`}>
+                      {index === last || row[key] ? formatMoney(row[key], currency) : "—"}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-border-strong bg-surface font-semibold">
+              <td className="px-3 py-2 sm:hidden" colSpan={2}>Total</td>
+              <td className="px-3 py-2 max-sm:hidden" colSpan={showName ? 4 : 3}>Total</td>
+              {result.columns.map(({ title, key }, index) => <td key={title} className={`money px-3 py-2 text-right ${index === last ? "" : "max-sm:hidden"}`}>{formatMoney(total(key), currency)}</td>)}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {pager}
+    </div>
+  );
+}
 
 export function ReportDrilldownButton({
   businessId,
@@ -54,16 +111,12 @@ export function ReportDrilldownButton({
     }
   }
 
-  const [firstColumn, secondColumn, lastColumn] = result?.amountColumns ?? (query.kind === "vat_bucket" ? ["Net", "VAT", "Net"] : ["Debit", "Credit", "Net"]);
-
-  const showContact = Boolean(result?.rows.some((row) => row.partyOrAccount));
-
   return (
     <>
       <button
         type="button"
         onClick={handleOpen}
-        title={title ?? "Click to drill down to underlying transactions"}
+        title={title}
         className={
           className ??
           "tabular font-medium text-primary hover:underline cursor-pointer inline-flex items-center gap-1"
@@ -87,82 +140,9 @@ export function ReportDrilldownButton({
                 {error}
               </Callout>
             ) : result && result.rows.length > 0 ? (
-              <div className="data-panel overflow-x-auto">
-                <table className="data-table min-w-table-lg">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Document</th>
-                      <th>Type</th>
-                      {showContact ? <th>Contact / reference</th> : null}
-                      <th>Description</th>
-                      <th className="text-right!">{firstColumn}</th>
-                      <th className="text-right!">{secondColumn}</th>
-                      <th className="text-right!">{lastColumn}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.rows.map((row) => (
-                      <tr key={row.id}>
-                        <td className="whitespace-nowrap">{formatDate(row.date)}</td>
-                        <td className="whitespace-nowrap">
-                          {row.sourceHref ? (
-                            <Link
-                              href={row.sourceHref}
-                              onClick={() => setOpen(false)}
-                              className="tabular font-medium text-primary hover:underline inline-flex items-center gap-1"
-                            >
-                              {row.documentNumber}
-                              <ArrowUpRight className="size-3" />
-                            </Link>
-                          ) : row.journalHref ? (
-                            <Link
-                              href={row.journalHref}
-                              onClick={() => setOpen(false)}
-                              className="tabular font-medium text-primary hover:underline"
-                            >
-                              {row.documentNumber}
-                            </Link>
-                          ) : (
-                            <span className="tabular font-medium">{row.documentNumber}</span>
-                          )}
-                        </td>
-                        <td className="text-xs text-muted-foreground whitespace-nowrap">{row.sourceLabel}</td>
-                        {showContact ? <td className="max-w-[140px] truncate text-xs">{row.partyOrAccount}</td> : null}
-                        <td className="max-w-[200px] truncate text-xs text-muted-foreground">{row.description}</td>
-                        <td className="money text-right">
-                          {row.debitMinor ? formatMoney(row.debitMinor, currency) : "—"}
-                        </td>
-                        <td className="money text-right">
-                          {row.creditMinor ? formatMoney(row.creditMinor, currency) : "—"}
-                        </td>
-                        <td className="money text-right font-medium">
-                          {formatMoney(row.netMinor, currency)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t border-border-strong bg-surface font-semibold">
-                      <td colSpan={(result.amountColumns ? 4 : 6) + (showContact ? 1 : 0)} className="px-3 py-2 text-right">Total</td>
-                      {result.amountColumns ? [firstColumn, secondColumn].map((column, index) => (
-                        <td key={column} className="money px-3 py-2 text-right">
-                          {formatMoney(result.rows.reduce((sum, row) => sum + (index ? row.creditMinor : row.debitMinor), 0), currency)}
-                        </td>
-                      )) : null}
-                      <td className="money px-3 py-2 text-right">
-                        {formatMoney(result.totalNetMinor, currency)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
+              <DrilldownTable result={result} currency={currency} onLeave={() => setOpen(false)} />
             ) : (
-              <div className="rounded-lg border border-border bg-surface py-10 text-center">
-                <Search className="mx-auto mb-2 size-6 text-muted-foreground/60" />
-                <p className="font-medium">No transactions found</p>
-                <p className="mt-1 text-sm text-muted-foreground">Nothing was recorded for this account in this period.</p>
-              </div>
+              <p className="py-10 text-center font-medium">Nothing in this period</p>
             )}
           </div>
 

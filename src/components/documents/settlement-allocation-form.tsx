@@ -1,13 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { HeldCheques } from "@/modules/banking/held-cheques";
+import { CashShort } from "@/modules/banking/cash-short";
+import { hasRate } from "@/modules/currency/rates";
+import type { DocumentLink } from "@/lib/document-links";
+import type { HeldMoneyField, MoneyLock } from "@/modules/settlement/settlement-edit-lock";
+import { NoneYet } from "@/components/none-yet";
+import { partyOptions } from "@/components/documents/party-options";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Controller, useWatch, type Resolver } from "react-hook-form";
 import { useSaveForm } from "@/hooks/use-save-form";
-import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
-import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
-import { AlertTriangle, CheckCheck, Coins, FileText, RotateCcw, Sparkles } from "lucide-react";
-import Link from "@/components/ui/link";
+import { saveAnswer } from "@/lib/action-result";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { AlertTriangle, Coins, FileText, RotateCcw } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DetourLink } from "@/components/detour-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -19,17 +26,22 @@ import { FormRevealField } from "@/components/ui/reveal-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
-import { useActionPermission, useSubmitsForApproval } from "@/components/permissions-provider";
-import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { countLabel, formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { cn } from "@/lib/cn";
 import type { DocumentExtras, DocumentFormExtras } from "@/modules/documents/document-extras-input";
+import { NotRead } from "@/components/documents/not-read";
+import { usePartyDocuments } from "@/hooks/use-party-documents";
 import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
-import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { convertToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import {
   DocumentCurrencyFields,
+  offeredCurrencies,
+  type DocumentCurrencyFieldsHandle,
   type DocumentCurrencyOption,
   type DocumentRateOption,
 } from "@/modules/currency/document-currency-fields";
+import { BankAmountField } from "@/modules/currency/bank-amount-field";
+import { ClosedRestChoice, useAskToClose } from "./closed-rest-choice";
 import { MoneyKindSwitch, type MoneyKindChoice } from "./money-kind-switch";
 import {
   allocateFifo,
@@ -40,9 +52,10 @@ import {
 } from "./settlement-allocation-math";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, focusFirstInvalidField, refuseSave } from "@/lib/form-errors";
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 
 /** `currencyCode` is set for foreign-currency bank accounts, which only settle their own currency. */
-type SettlementOption = { id: string; name: string; currencyCode?: string | null };
+type SettlementOption = { id: string; name: string; isActive?: boolean; currencyCode?: string | null };
 
 export type SettlementFormValues = {
   counterpartyId: string;
@@ -55,11 +68,18 @@ export type SettlementFormValues = {
   exchangeRateToBase: string;
   exchangeRateDate: string;
   exchangeRateSource: string;
+  /** What arrived in the account in the base currency, as typed; empty while it follows from the rate. */
+  bankAmount: string;
+  /** What becomes of the rest of an invoice paid a little less; empty: still owed. */
+  closeAs: string;
   allocations: Record<string, string>;
+  /** The one invoice it was opened from. */
+  firstDocumentId?: string;
 };
 
 type SettlementSubmitResult = {
   error?: string;
+  links?: readonly DocumentLink[];
   fieldErrors?: Record<string, string[]>;
 };
 
@@ -74,6 +94,8 @@ export type SettlementSubmitPayload = {
   exchangeRateToBase: string;
   exchangeRateDate: string;
   exchangeRateSource: string;
+  bankAmount: string;
+  closeAs: string;
   allocations: { invoiceId: string; amount: string }[];
 } & DocumentExtras;
 
@@ -86,7 +108,7 @@ const CUSTOMER = {
   counterpartyLabel: "Customer",
   counterpartyPlaceholder: "Choose a customer…",
   counterpartySearch: "Search customers…",
-  counterpartyEmpty: "No customers found.",
+  counterpartyKind: "customer",
   chooseCounterparty: "Choose a customer",
 } as const;
 const SUPPLIER = {
@@ -95,7 +117,7 @@ const SUPPLIER = {
   counterpartyLabel: "Supplier",
   counterpartyPlaceholder: "Choose a supplier…",
   counterpartySearch: "Search suppliers…",
-  counterpartyEmpty: "No suppliers found.",
+  counterpartyKind: "supplier",
   chooseCounterparty: "Choose a supplier",
 } as const;
 const EMPLOYEE = {
@@ -104,19 +126,17 @@ const EMPLOYEE = {
   counterpartyLabel: "Employee",
   counterpartyPlaceholder: "Choose an employee…",
   counterpartySearch: "Search employees…",
-  counterpartyEmpty: "No employees found.",
+  counterpartyKind: "employee",
   chooseCounterparty: "Choose an employee",
 } as const;
-const MONEY_IN = { bankLabel: "Paid into", amountLabel: "Amount received", totalLabel: "Total received" };
-const MONEY_OUT = { bankLabel: "Paid from", amountLabel: "Amount paid", totalLabel: "Total paid" };
+const MONEY_IN = { bankLabel: "Paid into", bankAmountLabel: "Arrived in", amountLabel: "Amount received", totalLabel: "Total received" };
+const MONEY_OUT = { bankLabel: "Paid from", bankAmountLabel: "Taken from", amountLabel: "Amount paid", totalLabel: "Total paid" };
+const RECEIPT = { sectionTitle: "Receipt details", dateLabel: "Receipt date", invalidDate: "Enter a valid receipt date", submitLabel: "Post receipt" };
+const PAYMENT = { sectionTitle: "Payment details", dateLabel: "Payment date", invalidDate: "Enter a valid payment date", submitLabel: "Post payment" };
 const REFUND = {
-  sectionTitle: "Refund details",
-  dateLabel: "Refund date",
-  invalidDate: "Enter a valid refund date",
-  submitLabel: "Post refund",
   docNumberHeader: "Number",
   docTotalHeader: "Amount",
-  balanceHeader: "Left",
+  balanceHeader: DOCUMENT_WORDS.unused,
   allocationHeader: "Amount to refund",
 };
 
@@ -132,64 +152,53 @@ const COPY = {
   customer_receipt: {
     ...CUSTOMER,
     ...MONEY_IN,
+    ...RECEIPT,
     refund: undefined,
-    sectionTitle: "Receipt details",
-    dateLabel: "Receipt date",
-    invalidDate: "Enter a valid receipt date",
-    submitLabel: "Post receipt",
     allocSectionTitle: "Invoices",
     chooseCounterpartyHint: "Choose a customer to see their unpaid invoices.",
     advanceTitle: "No open invoices",
-    advanceHint: "This customer has no open {currencyCode} invoices. The whole amount stays on the receipt as customer credit.",
-    docNumberHeader: "Invoice #",
+    advanceHint: "This customer has no open {currencyCode} invoices. The whole amount stays unused until there is one.",
+    docNumberHeader: "Invoice",
     docTotalHeader: "Invoice total",
-    balanceHeader: "Open balance",
-    allocationHeader: "Allocate amount",
-    entityNoun: "invoices",
-    allocatedLabel: "Allocated to invoices",
-    surplusTitle: "Customer credit",
-    exceedsHeaderNotice: "amount received",
-    amountMissingFifo: "Enter the amount received first.",
+    balanceHeader: DOCUMENT_WORDS.balanceDue,
+    allocationHeader: DOCUMENT_WORDS.forThisInvoice,
+    allocatedLabel: "Used on invoices",
+    moneyTyped: "received",
   },
   supplier_payment: {
     ...SUPPLIER,
     ...MONEY_OUT,
+    ...PAYMENT,
     refund: undefined,
-    sectionTitle: "Payment details",
-    dateLabel: "Payment date",
-    invalidDate: "Enter a valid payment date",
-    submitLabel: "Post payment",
     allocSectionTitle: "Purchase invoices",
     chooseCounterpartyHint: "Choose a supplier to see their unpaid purchase invoices.",
     advanceTitle: "No open purchase invoices",
-    advanceHint: "This supplier has no open {currencyCode} purchase invoices. The whole amount stays on the payment as supplier credit.",
-    docNumberHeader: "Invoice #",
+    advanceHint: "This supplier has no open {currencyCode} purchase invoices. The whole amount stays unused until there is one.",
+    docNumberHeader: "Invoice",
     docTotalHeader: "Invoice total",
-    balanceHeader: "Open balance",
-    allocationHeader: "Allocate amount",
-    entityNoun: "purchase invoices",
-    allocatedLabel: "Allocated to purchase invoices",
-    surplusTitle: "Supplier credit",
-    exceedsHeaderNotice: "amount paid",
-    amountMissingFifo: "Enter the amount paid first.",
+    balanceHeader: DOCUMENT_WORDS.balanceDue,
+    allocationHeader: DOCUMENT_WORDS.forThisInvoice,
+    allocatedLabel: "Used on purchase invoices",
+    moneyTyped: "paid",
   },
   supplier_refund: {
     ...SUPPLIER,
     ...MONEY_IN,
     ...REFUND,
+    ...RECEIPT,
     allocSectionTitle: "What they owe you",
     chooseCounterpartyHint: "Choose a supplier to see what they owe you.",
     refund: {
       tooMuch: (amount, party) => `${amount} is more than ${party} owes you.`,
       noCredit: (party, currencyCode) => `${party} owes you nothing in ${currencyCode}.`,
-      remedy: { note: "debit note", href: (partyId) => `/purchases/debit-notes/new?supplierId=${partyId}` },
     } satisfies RefundCopy as RefundCopy,
   },
   customer_refund: {
     ...CUSTOMER,
     ...MONEY_OUT,
     ...REFUND,
-    allocSectionTitle: "Credit to pay back",
+    ...PAYMENT,
+    allocSectionTitle: "Money to pay back",
     chooseCounterpartyHint: "Choose a customer to see what you owe them.",
     refund: {
       tooMuch: (amount, party) => `${amount} is more than you owe ${party}.`,
@@ -201,12 +210,10 @@ const COPY = {
     ...EMPLOYEE,
     ...MONEY_IN,
     ...REFUND,
-    sectionTitle: "Receipt details",
-    dateLabel: "Receipt date",
-    invalidDate: "Enter a valid receipt date",
-    submitLabel: "Post receipt",
+    ...RECEIPT,
     allocSectionTitle: "Advances to pay back",
     chooseCounterpartyHint: "Choose an employee to see their advances.",
+    balanceHeader: "Left",
     allocationHeader: "Paid back",
     refund: {
       tooMuch: (amount, party) => `${amount} is more than ${party} owes you.`,
@@ -222,20 +229,31 @@ export interface SettlementAllocationFormProps {
   businessId: string;
   currency: string;
   counterparties: SettlementOption[];
+  /** With `readDocuments` only those of the party it starts with. */
   documents: SettlementOpenDocument[];
+  /** Reads another one's when it is chosen. */
+  readDocuments?: (partyId: string) => Promise<{ rows?: SettlementOpenDocument[]; error?: string }>;
+  /** With `readDocuments`: the inactive ones that still have something open, who can be chosen too. */
+  owing?: readonly string[];
   bankAccounts: SettlementOption[];
+  /** Of money out: what is in each cash box (`cashInHand`). */
+  cash?: Record<string, number>;
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
   initial: SettlementFormValues;
   /** Set when a recorded one is edited: a posted one keeps its currency and exchange rate. */
-  editing?: { posted: boolean; /** Paid back already: no credit any more. */ refundedMinor?: number };
+  editing?: { posted: boolean; /** Paid back already, so not unused any more. */ refundedMinor?: number; /** What of it can't be changed any more (`moneyEditLock`): those fields are grey. */ lock?: MoneyLock | null };
   formExtras?: DocumentFormExtras;
   cancelHref: string;
-  /** Session draft key for a new, empty form; null/undefined turns draft recovery off. */
-  draftStorageKey?: string | null;
+  /** Recorded from a bank line: its amount is what the account shows. */
+  fromLine?: boolean;
+  /** Of a new receipt from a supplier: more than he owes is asked about here instead of refused. */
+  restField?: (rest: { partyId: string; currencyCode: string; minor: number }) => ReactNode;
   onSubmitAction: (payload: SettlementSubmitPayload) => Promise<SettlementSubmitResult>;
 }
 
+/** Read-only rather than disabled: its value is saved with the rest. */
+const HELD_FIELD = "bg-surface-muted";
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -308,31 +326,34 @@ export function SettlementAllocationForm({
   businessId,
   currency,
   counterparties,
-  documents,
+  documents: startDocuments,
+  readDocuments,
+  owing,
   bankAccounts,
+  cash,
   currencies,
   rates,
   initial,
   editing,
   formExtras,
   cancelHref,
-  draftStorageKey,
+  fromLine = false,
+  restField,
   onSubmitAction,
 }: SettlementAllocationFormProps) {
-  const router = useRouter();
   const copy = COPY[kind];
   // A refund takes the whole amount from the credits (a repayment from the advances): the amount and the lines always say the same.
   const { refund } = copy;
-  const canPost = useActionPermission("post", copy.module);
-  // Payroll is in the base currency and has no approval queue.
+  // Payroll is in the base currency.
   const isPayroll = copy.module === "payroll";
-  const mustSubmitForApproval = useSubmitsForApproval(canPost) && !isPayroll;
   const [counterpartyList, setCounterpartyList] = useState(counterparties);
   useEffect(() => {
     setCounterpartyList(counterparties);
   }, [counterparties]);
-  const [serverError, setServerError] = useState("");
+  const [refusal, setRefusal] = useState<{ message: string; links?: readonly DocumentLink[] } | null>(null);
+  const setServerError = (message: string, links?: readonly DocumentLink[]) => setRefusal(message ? { message, links } : null);
 
+  const extras = useDocumentFormExtras(formExtras);
   const form = useSaveForm<SettlementFormValues>({
     resolver: settlementResolver(kind, currencies),
     // Validate on submit, then live as the user corrects fields. Blur validation
@@ -340,7 +361,7 @@ export function SettlementAllocationForm({
     mode: "onSubmit",
     reValidateMode: "onChange",
     defaultValues: initial,
-  });
+  }, { beside: extras.beside });
 
   const {
     register,
@@ -348,35 +369,33 @@ export function SettlementAllocationForm({
     handleSubmit,
     setError,
     setValue,
-    formState: { errors, isSubmitted, isSubmitting, isDirty, isSubmitSuccessful },
+    formState: { errors, isSubmitted, isSubmitting },
   } = form;
-  const extras = useDocumentFormExtras(formExtras);
-  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: Boolean(draftStorageKey) });
-  const draftRecovery = useFormDraftRecovery({
-    storageKey: draftStorageKey ?? "erp-draft:disabled",
-    enabled: Boolean(draftStorageKey),
-    watch: form.watch,
-    reset: form.reset,
-    isDirty,
-    isSubmitSuccessful,
-  });
 
   const counterpartyId = useWatch({ control, name: "counterpartyId" }) || "";
+  const theirs = usePartyDocuments(counterpartyId, { partyId: readDocuments ? initial.counterpartyId : "", rows: startDocuments }, readDocuments);
+  const documents = theirs.rows;
   const watchedAmount = useWatch({ control, name: "amount" }) || "";
   const currencyCode = useWatch({ control, name: "currencyCode" }) || currency;
   const exchangeRateToBase = useWatch({ control, name: "exchangeRateToBase" }) || "";
   const exchangeRateDate = useWatch({ control, name: "exchangeRateDate" }) || "";
   const exchangeRateSource = useWatch({ control, name: "exchangeRateSource" }) || "";
+  const bankAmount = useWatch({ control, name: "bankAmount" }) || "";
+  const closeAs = useWatch({ control, name: "closeAs" }) || "";
+  const currencyFields = useRef<DocumentCurrencyFieldsHandle>(null);
+  const { ask: askToClose, dialog: closeQuestion } = useAskToClose();
   const settlementDate = useWatch({ control, name: "date" }) || "";
   const rawWatchedAllocations = useWatch({ control, name: "allocations" });
   const watchedAllocations = useMemo(() => rawWatchedAllocations ?? {}, [rawWatchedAllocations]);
 
   const activeCurrencyOption = currencies.find((c) => c.code === currencyCode);
   const minorUnit = activeCurrencyOption?.minorUnit ?? 2;
-  const amountStep = minorUnit === 0 ? "1" : `0.${"0".repeat(minorUnit - 1)}1`;
 
   const counterpartyOptions = useMemo<ComboboxOption[]>(() => {
-    if (!refund) return counterpartyList.map((c) => ({ value: c.id, label: c.name }));
+    if (!refund) {
+      const open = new Set(owing ?? documents.map((doc) => doc.counterpartyId));
+      return partyOptions(counterpartyList, (id) => open.has(id));
+    }
     // Whoever has credit comes first, with the amount beside the name.
     const credit = new Map<string, Map<string, { minor: number; minorUnit: number }>>();
     for (const doc of documents) {
@@ -390,23 +409,28 @@ export function SettlementAllocationForm({
       badge: [...(credit.get(c.id) ?? [])].filter(([, { minor }]) => minor > 0).map(([code, { minor, minorUnit }]) => formatMoney(minor, code, minorUnit)).join(" + ") || undefined,
     }));
     return [...options.filter((option) => option.badge), ...options.filter((option) => !option.badge)];
-  }, [counterpartyList, documents, refund]);
+  }, [counterpartyList, documents, owing, refund]);
 
-  // Base-currency accounts settle any currency; a foreign-currency account only its own.
+  // Accounts in the business's own currency settle any currency, a foreign one only its own: choosing it sets the currency. A posted one keeps its currency.
   const bankOptions = useMemo<ComboboxOption[]>(
     () => bankAccounts
-      .filter((a) => !a.currencyCode || a.currencyCode === currencyCode)
+      .filter((a) => !editing?.posted || !a.currencyCode || a.currencyCode === currencyCode)
       .map((a) => ({ value: a.id, label: a.currencyCode ? `${a.name} · ${a.currencyCode}` : a.name })),
-    [bankAccounts, currencyCode],
+    [bankAccounts, currencyCode, editing?.posted],
   );
   const selectedBankAccountId = useWatch({ control, name: "bankAccountId" });
-  useEffect(() => {
-    if (selectedBankAccountId && !bankOptions.some((option) => option.value === selectedBankAccountId)) {
-      setValue("bankAccountId", bankOptions[0]?.value ?? "", { shouldDirty: true });
-    }
-  }, [bankOptions, selectedBankAccountId, setValue]);
+  const accountCurrency = (id: string) => bankAccounts.find((a) => a.id === id)?.currencyCode ?? null;
+  /** The currency before a foreign account was chosen. */
+  const currencyBefore = useRef(currency);
 
   const refundedMinor = editing?.refundedMinor ?? 0;
+  const holds = (field: HeldMoneyField) => Boolean(editing?.lock?.held.includes(field));
+  const heldAmount = holds("amount");
+  const heldLines = holds("lines");
+  const currencyOptions = useMemo(
+    () => offeredCurrencies(currencies, [currencyCode, ...documents.filter((doc) => doc.counterpartyId === counterpartyId).map((doc) => doc.currencyCode)]),
+    [currencies, currencyCode, documents, counterpartyId],
+  );
   const filteredDocuments = useMemo(() => documentsOf(documents, counterpartyId, currencyCode), [counterpartyId, documents, currencyCode]);
 
   const { totalAmountMinor, totalAllocatedMinor, unallocatedMinor, isOverAllocated } = useMemo(
@@ -415,79 +439,145 @@ export function SettlementAllocationForm({
   );
   const counterpartyName = counterpartyList.find((c) => c.id === counterpartyId)?.name ?? "";
   const totalCreditMinor = filteredDocuments.reduce((sum, doc) => sum + doc.balanceMinor, 0);
+  /** More than what is owed, and what it is for can be said. */
+  const restOverMinor = restField && counterpartyId ? Math.max(0, totalAmountMinor - totalCreditMinor) : 0;
+  const nothingOwed = !theirs.isReading && Boolean(restField && counterpartyId) && filteredDocuments.length === 0;
   const isRefundRefused = Boolean(refund && counterpartyId) && (
-    totalAmountMinor > totalCreditMinor
+    (!restField && totalAmountMinor > totalCreditMinor)
     || filteredDocuments.some((doc) => safeParseMinorAmount(watchedAllocations[doc.id], doc.minorUnit) > doc.balanceMinor)
   );
-  const cannotSave = isOverAllocated || isRefundRefused;
+  const cannotSave = isOverAllocated || isRefundRefused || theirs.isReading || Boolean(theirs.error);
 
-  /** The amount of a refund, taken from the oldest credits first. */
-  function spreadRefund(amount: string, credits = filteredDocuments) {
-    setValue("allocations", allocateFifo(credits, safeParseMinorAmount(amount, credits[0]?.minorUnit ?? minorUnit)), { shouldDirty: true });
+  /** The invoices, and what was paid back already, take more than there is. */
+  const tooMuchText = (usedMinor: number, amountMinor: number) => `The invoices ${refundedMinor > 0 ? "and refunds " : ""}take ${formatMoney(usedMinor + refundedMinor, currencyCode, minorUnit)}, more than the ${formatMoney(amountMinor, currencyCode, minorUnit)} ${copy.refund ? "" : copy.moneyTyped}.`;
+
+  const baseMinorUnit = currencies.find((c) => c.code === currency)?.minorUnit ?? 2;
+  // Euros into a dirham account: the statement says dirhams. A refund goes by the rate.
+  const asksBankAmount = !refund && currencyCode !== currency && Boolean(selectedBankAccountId) && !accountCurrency(selectedBankAccountId);
+  const setRate = useCallback((rate: { exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: string }) => {
+    for (const field of ["exchangeRateToBase", "exchangeRateDate", "exchangeRateSource"] as const) setValue(field, rate[field], { shouldDirty: true });
+  }, [setValue]);
+
+  // A bank charge stays beside money that is unused since its invoice was lowered.
+  const keepsCharge = initial.closeAs === "bank_charge" && Object.values(initial.allocations).reduce((sum, amount) => sum + safeParseMinorAmount(amount, minorUnit), 0) < safeParseMinorAmount(initial.amount, minorUnit);
+  // Everything received is used, and one invoice is still short of it: what becomes of the rest?
+  const paid = filteredDocuments.map((doc) => ({ doc, minor: safeParseMinorAmount(watchedAllocations[doc.id], doc.minorUnit) })).filter((row) => row.minor > 0);
+  const shortOnes = paid.filter((row) => row.minor < row.doc.balanceMinor);
+  const short = !refund && !heldLines && totalAmountMinor > 0 && (keepsCharge || (refundedMinor === 0 && totalAllocatedMinor === totalAmountMinor)) && shortOnes.length === 1 ? shortOnes[0] : null;
+  const restMinor = short ? short.doc.balanceMinor - short.minor : 0;
+
+  /** An amount as the chosen account pays it; null until there is a rate for it. */
+  function inAccountCurrency(amount: string) {
+    const minor = safeParseMinorAmount(amount, minorUnit);
+    if ((accountCurrency(selectedBankAccountId) ?? currency) === currencyCode) return minor;
+    return hasRate(exchangeRateToBase) ? convertToBase(minor, minorUnit, baseMinorUnit, exchangeRateToBase) : null;
   }
 
-  /** A refund's amount is what its lines take. */
-  function sumRefund(docId: string, typed: string) {
+  /** Opened from one invoice, that one is paid first. */
+  const [firstId] = useState(() => (editing ? undefined : initial.firstDocumentId));
+  /** The rows are filled from the amount until one is changed by hand (never of a refund, whose rows are the amount), and the amount from the rows while none is typed. */
+  const rowsByHand = useRef(Boolean(editing));
+  const amountByHand = useRef(Boolean(initial.amount) && (fromLine || !firstId || initial.allocations[firstId] !== initial.amount));
+
+  /** The amount spread over the oldest invoices, or credits, first. */
+  function spread(amount: string, rows = filteredDocuments) {
+    if (rowsByHand.current && !refund) return;
+    const minor = safeParseMinorAmount(amount, rows[0]?.minorUnit ?? minorUnit);
+    setValue("allocations", allocateFifo(rows, minor - refundedMinor, undefined, firstId), { shouldDirty: true });
+  }
+
+  function typeAmount(amount: string) {
+    amountByHand.current = safeParseMinorAmount(amount, minorUnit) > 0;
+    spread(amount);
+  }
+
+  /** Once a row is changed by hand, the others stay as they are. Without a typed amount, the amount is what the rows take. */
+  function changeRow(docId: string, typed: string) {
+    rowsByHand.current = true;
+    setValue(`allocations.${docId}`, typed, { shouldDirty: true });
+    if (refund || (!amountByHand.current && !heldAmount)) sumRows(docId, typed);
+  }
+
+  /** Ticked: all of it, or what is left of the amount. */
+  function tickRow(doc: SettlementOpenDocument, ticked: boolean) {
+    const left = totalAmountMinor - refundedMinor - totalAllocatedMinor;
+    changeRow(doc.id, ticked ? minorToCurrencyInput(amountByHand.current && left > 0 ? Math.min(left, doc.balanceMinor) : doc.balanceMinor, doc.minorUnit) : "");
+  }
+
+  function sumRows(docId: string, typed: string) {
     const sum = computeAllocationTotals("", { ...form.getValues("allocations"), [docId]: typed }, filteredDocuments, minorUnit).totalAllocatedMinor;
-    setValue("amount", sum > 0 ? minorToCurrencyInput(sum, minorUnit) : "", { shouldValidate: isSubmitted, shouldDirty: true });
+    setValue("amount", sum > 0 ? minorToCurrencyInput(sum + refundedMinor, minorUnit) : "", { shouldValidate: isSubmitted, shouldDirty: true });
   }
 
   function handleCounterpartyChange(newId: string) {
     setValue("counterpartyId", newId, { shouldValidate: true, shouldDirty: true });
     setValue("allocations", {}, { shouldDirty: true });
+    if (!readDocuments) return startWith(newId, documents);
+    startWhenRead(newId);
+  }
 
+  function startWhenRead(newId: string) {
+    theirs.of(newId).then((rows) => { if (form.getValues("counterpartyId") === newId) startWith(newId, rows); }, () => undefined);
+  }
+
+  /** The currency and the rows of the party that was chosen. What was typed or chosen while they were read counts, so it is asked of the form. */
+  function startWith(newId: string, documents: SettlementOpenDocument[]) {
+    const now = form.getValues();
+    const currencyCode = now.currencyCode || currency;
+    const ownCurrency = accountCurrency(now.bankAccountId);
     const openForCounterparty = documents.filter((doc) => doc.counterpartyId === newId);
     // Their documents may be in another currency than the one chosen now.
-    const targetCode = editing?.posted || openForCounterparty.some((doc) => doc.currencyCode === currencyCode)
+    const targetCode = editing?.posted || ownCurrency || openForCounterparty.some((doc) => doc.currencyCode === currencyCode)
       ? currencyCode
-      : openForCounterparty[0]?.currencyCode ?? currencyCode;
-    if (refund) spreadRefund(watchedAmount, documentsOf(documents, newId, targetCode));
-    if (targetCode !== currencyCode) {
-      setValue("currencyCode", targetCode);
-      setValue("exchangeRateToBase", targetCode === currency ? "1" : "");
-      setValue("exchangeRateDate", targetCode === currency ? settlementDate : "");
-      setValue("exchangeRateSource", targetCode === currency ? "Base" : "");
-    }
+      : openForCounterparty[0]?.currencyCode ?? (currencies.some((entry) => entry.code === currencyCode && entry.offered !== false) ? currencyCode : currency);
+    rowsByHand.current = false;
+    const amount = carryLine(targetCode, { currencyCode, ownCurrency, amount: now.amount ?? "", bankAmount: now.bankAmount ?? "" });
+    if (amountByHand.current) spread(amount, documentsOf(documents, newId, targetCode));
+    else setValue("amount", "", { shouldDirty: true });
+    if (targetCode !== currencyCode) switchCurrency(targetCode);
   }
 
-  function handlePayFull(doc: SettlementOpenDocument) {
-    const fullStr = minorToCurrencyInput(doc.balanceMinor, doc.minorUnit);
-    setValue(`allocations.${doc.id}`, fullStr, { shouldDirty: true });
-
-    if (totalAmountMinor === 0) {
-      setValue("amount", fullStr, { shouldValidate: true, shouldDirty: true });
-    }
+  /** The amount in the currency it changes to. A bank line in dirhams stays what arrived: the euros are those of the invoices. */
+  function carryLine(code: string, now = { currencyCode, ownCurrency: accountCurrency(selectedBankAccountId), amount: watchedAmount, bankAmount }) {
+    if (!fromLine || code === now.currencyCode || now.ownCurrency) return now.amount;
+    const [amount, arrived] = now.currencyCode === currency ? ["", now.amount] : [now.bankAmount, ""];
+    amountByHand.current = Boolean(amount);
+    setValue("amount", amount, { shouldDirty: true });
+    setValue("bankAmount", arrived, { shouldDirty: true });
+    return amount;
   }
 
-  function handleAutoAllocateFifo() {
-    if (copy.refund) return;
-    if (totalAmountMinor <= 0) {
-      setError("amount", { message: copy.amountMissingFifo });
-      return;
-    }
-
-    const nextAllocations = allocateFifo(filteredDocuments, totalAmountMinor - refundedMinor, currencyCode);
-    setValue("allocations", nextAllocations, { shouldDirty: true });
+  function switchCurrency(code: string) {
+    if (!fromLine) setValue("bankAmount", "");
+    setValue("currencyCode", code, { shouldDirty: true });
+    setValue("exchangeRateToBase", code === currency ? "1" : "");
+    setValue("exchangeRateDate", code === currency ? form.getValues("date") : "");
+    setValue("exchangeRateSource", code === currency ? "Base" : "");
   }
 
-  function handlePayAllDocuments() {
-    const totalOpenMinor = filteredDocuments.reduce((sum, doc) => sum + doc.balanceMinor, 0);
-    if (totalOpenMinor <= 0) return;
+  function handleBankAccountChange(id: string) {
+    const [from, to] = [accountCurrency(selectedBankAccountId), accountCurrency(id)];
+    setValue("bankAccountId", id, { shouldValidate: isSubmitted, shouldDirty: true });
+    if (to && !from) currencyBefore.current = currencyCode;
+    const code = to ?? (from ? currencyBefore.current : currencyCode);
+    if (editing?.posted || code === currencyCode) return;
+    startLinesIn(code);
+    switchCurrency(code);
+  }
 
-    const nextAllocations: Record<string, string> = {};
-    for (const doc of filteredDocuments) {
-      nextAllocations[doc.id] = minorToCurrencyInput(doc.balanceMinor, doc.minorUnit);
-    }
-
-    setValue("allocations", nextAllocations, { shouldDirty: true });
-    setValue("amount", minorToCurrencyInput(totalOpenMinor + refundedMinor, minorUnit), {
-      shouldValidate: true,
-      shouldDirty: true,
-    });
+  /** Another currency has other invoices or credits. */
+  function startLinesIn(code: string) {
+    setValue("allocations", {}, { shouldDirty: true });
+    rowsByHand.current = false;
+    const amount = carryLine(code);
+    if (amountByHand.current) spread(amount, documentsOf(documents, counterpartyId, code));
+    else setValue("amount", "", { shouldDirty: true });
   }
 
   function handleClearAllocations() {
+    rowsByHand.current = true;
     setValue("allocations", {}, { shouldDirty: true });
+    if (!amountByHand.current && !heldAmount) setValue("amount", "", { shouldDirty: true });
   }
 
   async function submit(values: SettlementFormValues) {
@@ -521,13 +611,19 @@ export function SettlementAllocationForm({
     );
     if (!copy.refund && currentTotals.isOverAllocated) {
       setServerError(
-        `${refundedMinor > 0 ? "Allocated and refunded total" : "Allocated total"} (${formatMoney(currentTotals.totalAllocatedMinor + refundedMinor, currencyCode, minorUnit)}) exceeds ${copy.exceedsHeaderNotice} (${formatMoney(currentTotals.totalAmountMinor, currencyCode, minorUnit)}).`,
+        tooMuchText(currentTotals.totalAllocatedMinor, currentTotals.totalAmountMinor),
       );
       return;
     }
 
-    draftRecovery.clearDraft();
-    const result = await onSubmitAction({
+    if (asksBankAmount && !hasRate(values.exchangeRateToBase)) return setError("bankAmount", { message: "Enter the amount on the bank statement" });
+    if (await currencyFields.current?.confirmRate() === false) return;
+    const closing = heldLines ? initial.closeAs : short ? values.closeAs : "";
+    if (short && closing && closing !== initial.closeAs && !(await askToClose({
+      as: closing, number: short.doc.documentNumber, amount: formatMoney(restMinor, currencyCode, minorUnit),
+      baseMinor: currencyCode === currency ? restMinor : hasRate(values.exchangeRateToBase) ? convertToBase(restMinor, minorUnit, baseMinorUnit, values.exchangeRateToBase) : null,
+    }))) return;
+    const result = await saveAnswer(onSubmitAction({
       counterpartyId: values.counterpartyId,
       bankAccountId: values.bankAccountId,
       date: values.date,
@@ -538,9 +634,11 @@ export function SettlementAllocationForm({
       exchangeRateToBase: values.exchangeRateToBase,
       exchangeRateDate: values.exchangeRateDate,
       exchangeRateSource: values.exchangeRateSource,
+      bankAmount: asksBankAmount ? values.bankAmount : "",
+      closeAs: closing,
       allocations: finalAllocations,
       ...extras.payload(),
-    });
+    }));
 
     if (result.fieldErrors) {
       for (const [field, messages] of Object.entries(result.fieldErrors)) {
@@ -552,33 +650,29 @@ export function SettlementAllocationForm({
         }
       }
     }
-    if (result.error) setServerError(result.error);
-    if (result.error || result.fieldErrors) draftRecovery.preserveDraft(values);
+    if (result.error) setServerError(result.error, result.links);
     // Saved, for a form that opens the next page itself; the others were redirected (see `useSaveForm`).
     return !result.error && !result.fieldErrors;
   }
 
   const today = getBusinessTodayIso();
+  const tickedCount = filteredDocuments.filter((doc) => safeParseMinorAmount(watchedAllocations[doc.id] || "", doc.minorUnit) > 0).length;
 
   return (
     <>
     <form onSubmit={handleSubmit(submit, focusFirstInvalidField)} className="space-y-6 pb-8" noValidate>
-      <DraftRecoveryBanner
-        hasDraft={draftRecovery.hasDraft}
-        savedAt={draftRecovery.savedAt}
-        onRestore={draftRecovery.restoreDraft}
-        onDiscard={draftRecovery.discardDraft}
-      />
-      {serverError && <FormError message={serverError} />}
+      <UnfinishedBanner unfinished={form.unfinished} />
+      {refusal && <FormError message={refusal.message} links={refusal.links} />}
       {choice && (
         <MoneyKindSwitch
           choice={choice}
           typed={() => {
-            const { currencyCode, description, ...values } = form.getValues();
+            const { currencyCode, description, closeAs: _closeAs, bankAmount: arrived, ...values } = form.getValues();
+            void _closeAs;
             // An employee's receipt has no description: one typed before waits in the address.
-            return { ...values, currency: currencyCode, description: isPayroll ? undefined : description };
+            return { ...values, bankAmount: asksBankAmount ? arrived : "", currency: currencyCode, rate: values.exchangeRateSource === "Typed" ? values.exchangeRateToBase : "", description: isPayroll ? undefined : description };
           }}
-          onSwitch={draftRecovery.clearDraft}
+          onSwitch={form.unfinished.forget}
         />
       )}
 
@@ -596,16 +690,18 @@ export function SettlementAllocationForm({
                   id={copy.counterpartyFieldId}
                   options={counterpartyOptions}
                   value={field.value ?? ""}
+                  disabled={holds("party")}
                   onValueChange={handleCounterpartyChange}
                   placeholder={copy.counterpartyPlaceholder}
                   searchPlaceholder={copy.counterpartySearch}
-                  emptyText={copy.counterpartyEmpty}
+                  noneYet={<NoneYet kind={copy.counterpartyKind} add={kind === "customer_receipt" || kind === "supplier_payment"} />}
                   allowClear
                   ariaInvalid={!!errors.counterpartyId} ariaDescribedBy={errors.counterpartyId ? fieldErrorId("counterpartyId") : undefined}
                 />
               )}
             />
             <FieldError name="counterpartyId" message={errors.counterpartyId?.message} />
+            <NotRead error={theirs.error} retry={() => { theirs.retry(); startWhenRead(counterpartyId); }} />
           </div>
 
           <div className="space-y-1.5">
@@ -616,9 +712,10 @@ export function SettlementAllocationForm({
               render={({ field }) => (
                 <Combobox ref={field.ref}
                   id="bankAccountId"
+                  disabled={holds("account")}
                   options={bankOptions}
                   value={field.value ?? ""}
-                  onValueChange={(next) => field.onChange(next)}
+                  onValueChange={handleBankAccountChange}
                   placeholder="Choose bank or cash…"
                   searchPlaceholder="Search bank accounts…"
                   emptyText="No accounts found."
@@ -627,30 +724,40 @@ export function SettlementAllocationForm({
               )}
             />
             <FieldError name="bankAccountId" message={errors.bankAccountId?.message} />
+            {cash && <CashShort cash={cash} accountId={selectedBankAccountId} name={bankAccounts.find((a) => a.id === selectedBankAccountId)?.name} amountMinor={inAccountCurrency(watchedAmount)} ownMinor={editing?.posted && selectedBankAccountId === initial.bankAccountId ? inAccountCurrency(initial.amount) ?? 0 : 0} currency={accountCurrency(selectedBankAccountId) ?? currency} />}
           </div>
 
           {!isPayroll && <DocumentCurrencyFields
+            ref={currencyFields}
+            saved={Boolean(editing)}
             baseCurrencyCode={currency}
-            currencies={currencies}
+            currencies={currencyOptions}
             rates={rates}
             currencyCode={currencyCode}
             exchangeRateToBase={exchangeRateToBase}
             exchangeRateDate={exchangeRateDate}
             exchangeRateSource={exchangeRateSource}
             relevantDate={settlementDate}
-            disabled={editing?.posted}
-            onChange={(field, val) => {
+            lockCurrency={editing?.posted}
+            // What was paid back goes by the rate it came in at, and a refund keeps its own.
+            disabled={editing?.posted && (Boolean(refund) || refundedMinor > 0 || heldAmount)}
+            keepRate={editing?.posted}
+            hide={asksBankAmount ? { field: "bankAmount", what: "rate" } : undefined}
+            bankRate
+            onChange={(field, val, byHand) => {
               if (field === "currencyCode" && val !== currencyCode) {
-                setValue("allocations", {}, { shouldDirty: true });
-                if (refund) spreadRefund(watchedAmount, documentsOf(documents, counterpartyId, val));
+                if (!fromLine) setValue("bankAmount", "");
+                startLinesIn(val);
+                const own = accountCurrency(selectedBankAccountId);
+                if (own && own !== val) setValue("bankAccountId", (bankAccounts.find((a) => a.currencyCode === val) ?? bankAccounts.find((a) => !a.currencyCode))?.id ?? "", { shouldDirty: true });
               }
-              setValue(field, val, { shouldDirty: true });
+              setValue(field, val, { shouldDirty: byHand });
             }}
           />}
 
           <div className="space-y-1.5">
             <Label htmlFor="date" required>{copy.dateLabel}</Label>
-            <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} />
+            <Input id="date" type="date" readOnly={holds("date")} className={cn(holds("date") && HELD_FIELD)} {...register("date")} {...fieldErrorProps("date", errors.date)} />
             <FieldError name="date" message={errors.date?.message} />
           </div>
 
@@ -661,14 +768,31 @@ export function SettlementAllocationForm({
             <Input
               id="amount"
               type="number"
-              min={amountStep}
-              step={amountStep}
-              className="money text-right font-medium text-base tabular-nums"
-              {...register("amount", { onChange: (event) => { if (refund) spreadRefund(event.target.value); } })}
+              readOnly={heldAmount}
+              className={cn("money text-right font-medium text-base tabular-nums", heldAmount && HELD_FIELD)}
+              {...register("amount", { onChange: (event) => typeAmount(event.target.value) })}
               {...fieldErrorProps("amount", errors.amount)}
             />
             <FieldError name="amount" message={errors.amount?.message} />
           </div>
+
+          {asksBankAmount && <BankAmountField
+            id="bankAmount"
+            label={`${copy.bankAmountLabel} ${bankAccounts.find((a) => a.id === selectedBankAccountId)?.name ?? "the bank"}`}
+            baseCurrencyCode={currency}
+            baseMinorUnit={baseMinorUnit}
+            currencyCode={currencyCode}
+            minorUnit={minorUnit}
+            amountMinor={totalAmountMinor}
+            rate={exchangeRateToBase}
+            rateDate={exchangeRateDate}
+            date={settlementDate}
+            value={bankAmount}
+            readOnly={heldAmount || (editing?.posted && refundedMinor > 0)}
+            error={errors.bankAmount?.message}
+            onChange={(value) => setValue("bankAmount", value, { shouldDirty: true, shouldValidate: isSubmitted })}
+            onRate={setRate}
+          />}
 
           <div className="space-y-1.5">
             <div className="mb-0.5 flex items-center gap-1.5">
@@ -687,54 +811,32 @@ export function SettlementAllocationForm({
       </section>
 
       <section className="form-section pb-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-base font-semibold flex items-center gap-2">
-              <FileText className="size-4 text-primary" /> {copy.allocSectionTitle}
-            </h2>
-          </div>
+        {!nothingOwed && (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-semibold flex items-center gap-2">
+                <FileText className="size-4 text-primary" /> {copy.allocSectionTitle}
+              </h2>
+            </div>
 
-          {!refund && counterpartyId && filteredDocuments.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={handleAutoAllocateFifo}
-                className="text-xs"
-              >
-                <Sparkles className="size-3.5 text-warning" /> Pay oldest first
-              </Button>
-              <Button press
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={handlePayAllDocuments}
-                className="text-xs"
-              >
-                <CheckCheck className="size-3.5 text-success" /> Pay all open
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleClearAllocations}
-                className="text-xs text-muted-foreground"
-              >
+            {!refund && counterpartyId && filteredDocuments.length > 0 && !heldLines && (
+              <Button type="button" variant="ghost" size="sm" onClick={handleClearAllocations} className="text-xs text-muted-foreground">
                 <RotateCcw className="size-3" /> Clear
               </Button>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         {!counterpartyId ? (
           <div className="mt-4 rounded-md border border-dashed border-border bg-surface-muted/30 p-6 text-center text-sm text-muted-foreground">
             {copy.chooseCounterpartyHint}
           </div>
-        ) : refund && filteredDocuments.length === 0 ? (
+        ) : theirs.error ? null : theirs.isReading ? (
+          <p role="status" className="mt-4 text-sm text-muted-foreground">Loading…</p>
+        ) : nothingOwed ? null : refund && filteredDocuments.length === 0 ? (
           <Callout tone="warning" icon={Coins} className="mt-4">
             {refund.noCredit(counterpartyName, currencyCode)}
-            {refund.remedy && <>{" "}<Link href={`/b/${businessId}${refund.remedy.href(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.remedy.note}</Link> first.</>}
+            {refund.remedy && <>{" "}<DetourLink back="cancel" href={`/b/${businessId}${refund.remedy.href(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.remedy.note}</DetourLink> first.</>}
           </Callout>
         ) : !refund && filteredDocuments.length === 0 ? (
           <Callout tone="warning" icon={Coins} className="mt-4">
@@ -745,16 +847,16 @@ export function SettlementAllocationForm({
           </Callout>
         ) : (
           <div className="mt-4 overflow-x-auto rounded-lg border border-border">
-            <table className="data-table min-w-table-lg">
+            <table className="data-table sm:min-w-table-lg">
               <thead>
                 <tr>
+                  {!refund && !heldLines && <th className="w-10"><span className="sr-only">Pay</span></th>}
                   <th>{copy.docNumberHeader}</th>
-                  <th>Date</th>
-                  {!refund && <th>Due date</th>}
-                  <th className="col-numeric">{copy.docTotalHeader}</th>
+                  <th className="max-sm:hidden">Date</th>
+                  {!refund && <th className="max-sm:hidden">Due date</th>}
+                  <th className="col-numeric max-sm:hidden">{copy.docTotalHeader}</th>
                   <th className="col-numeric">{copy.balanceHeader}</th>
-                  <th className="col-numeric w-44">{copy.allocationHeader}</th>
-                  {!refund && <th className="text-center! w-24">Action</th>}
+                  <th className="col-numeric w-32 sm:w-44">{copy.allocationHeader}</th>
                 </tr>
               </thead>
               <tbody>
@@ -766,17 +868,19 @@ export function SettlementAllocationForm({
 
                   return (
                     <tr key={doc.id}>
+                      {!refund && !heldLines && <td><Checkbox checked={currentAllocMinor > 0} onCheckedChange={(value) => tickRow(doc, value === true)} aria-label={`Pay ${doc.documentNumber}`} /></td>}
                       <td>
-                        <span className="font-medium tabular text-primary whitespace-nowrap">
+                        <span className="font-medium tabular text-primary sm:whitespace-nowrap">
                           {doc.documentNumber}
                         </span>
-                        {doc.note && <span className="block text-xs text-muted-foreground whitespace-nowrap">{doc.note}</span>}
+                        {doc.note && <span className="block text-xs text-muted-foreground max-sm:[overflow-wrap:anywhere] sm:whitespace-nowrap">{doc.note}</span>}
+                        <HeldCheques cheques={doc.cheques} direction={copy.module === "sales" ? "receivable" : "payable"} back="resume" className="money text-xs text-warning max-sm:[overflow-wrap:anywhere] sm:whitespace-nowrap" />
                       </td>
-                      <td className="text-xs text-muted-foreground whitespace-nowrap">
+                      <td className="text-xs text-muted-foreground whitespace-nowrap max-sm:hidden">
                         {formatDate(doc.invoiceDate)}
                       </td>
                       {!refund && (
-                        <td className="text-xs whitespace-nowrap">
+                        <td className="text-xs whitespace-nowrap max-sm:hidden">
                           {formatDate(doc.dueDate)}
                           {isOverdue && (
                             <Badge tone="danger" className="ml-2 text-[10px] py-0 px-1">
@@ -785,7 +889,7 @@ export function SettlementAllocationForm({
                           )}
                         </td>
                       )}
-                      <td className="col-numeric money text-xs">
+                      <td className="col-numeric money text-xs max-sm:hidden">
                         {formatMoney(doc.totalMinor, doc.currencyCode, doc.minorUnit)}
                       </td>
                       <td className="col-numeric money font-medium">
@@ -798,19 +902,15 @@ export function SettlementAllocationForm({
                           render={({ field }) => (
                             <Input ref={field.ref}
                               type="number"
-                              step={doc.minorUnit === 0 ? "1" : `0.${"0".repeat(doc.minorUnit - 1)}1`}
-                              min="0"
-                              aria-label={`${copy.allocationHeader} for ${doc.documentNumber}`}
-                              className={`money text-right h-8 text-sm tabular-nums ${
+                              readOnly={heldLines}
+                              aria-label={`${copy.allocationHeader}: ${doc.documentNumber}`}
+                              className={`money text-right h-8 text-sm tabular-nums max-sm:min-w-28 max-sm:px-2 ${heldLines ? HELD_FIELD : ""} ${
                                 isLineOverAllocated
                                   ? "border-danger ring-1 ring-danger/30 text-danger font-semibold"
                                   : ""
                               }`}
                               value={field.value ?? ""}
-                              onChange={(e) => {
-                                field.onChange(e.target.value);
-                                if (refund) sumRefund(doc.id, e.target.value);
-                              }}
+                              onChange={(e) => changeRow(doc.id, e.target.value)}
                               onBlur={field.onBlur}
                             />
                           )}
@@ -821,7 +921,7 @@ export function SettlementAllocationForm({
                         {isLineOverAllocated && !refund && (
                           <div className="mt-1.5 text-[11px] text-danger flex flex-col items-end gap-1">
                             <span>
-                              Exceeds balance by{" "}
+                              More than is due by{" "}
                               {formatMoney(
                                 currentAllocMinor - doc.balanceMinor,
                                 doc.currencyCode,
@@ -837,7 +937,7 @@ export function SettlementAllocationForm({
                                   minorToCurrencyInput(doc.balanceMinor, doc.minorUnit),
                                   { shouldDirty: true },
                                 );
-                                if (totalAmountMinor < currentAllocMinor) {
+                                if (!heldAmount && totalAmountMinor < currentAllocMinor) {
                                   setValue("amount", currentAllocStr, {
                                     shouldValidate: true,
                                     shouldDirty: true,
@@ -845,22 +945,11 @@ export function SettlementAllocationForm({
                                 }
                               }}
                             >
-                              Pay the balance and keep the rest as credit
+                              Pay the balance due and leave the rest unused
                             </button>
                           </div>
                         )}
                       </td>
-                      {!refund && <td className="text-center">
-                        <Button press
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 px-2 text-xs font-normal hover:bg-primary/10 hover:text-primary"
-                          onClick={() => handlePayFull(doc)}
-                        >
-                          Pay full
-                        </Button>
-                      </td>}
                     </tr>
                   );
                 })}
@@ -895,51 +984,44 @@ export function SettlementAllocationForm({
             )}
             <div>
               <span className="text-xs text-muted-foreground block">
-                {unallocatedMinor > 0 ? copy.surplusTitle : "Unallocated balance"}
+                {DOCUMENT_WORDS.unused}
               </span>
-              <div className="flex items-center gap-2 mt-0.5">
-                <span className="money text-base font-semibold text-success tabular-nums">
-                  {formatMoney(unallocatedMinor, currencyCode, minorUnit)}
-                </span>
-                {unallocatedMinor > 0 && (
-                  <Badge tone="success" className="text-[10px]">
-                    Unallocated
-                  </Badge>
-                )}
-              </div>
+              <span className="money text-base font-semibold tabular-nums">
+                {formatMoney(unallocatedMinor, currencyCode, minorUnit)}
+              </span>
             </div>
           </div>
         )}
 
-        {refund && counterpartyId && filteredDocuments.length > 0 && totalAmountMinor > totalCreditMinor && (
+        {short && (
+          <div className="mt-4">
+            <ClosedRestChoice
+              side={kind === "customer_receipt" ? "customer" : "supplier"}
+              rest={`${short.doc.documentNumber}: ${formatMoney(restMinor, currencyCode, minorUnit)} left`}
+              value={closeAs}
+              onChange={(value) => setValue("closeAs", value, { shouldDirty: true })}
+            />
+          </div>
+        )}
+
+        {restOverMinor > 0 && <div className="mt-4">{restField?.({ partyId: counterpartyId, currencyCode, minor: restOverMinor })}</div>}
+        {refund && !restField && counterpartyId && filteredDocuments.length > 0 && totalAmountMinor > totalCreditMinor && (
           <Callout tone="danger" icon={AlertTriangle} role="alert" className="mt-3">
             {refund.tooMuch(formatMoney(totalAmountMinor, currencyCode, minorUnit), counterpartyName)}
-            {refund.remedy && <>{" "}<Link href={`/b/${businessId}${refund.remedy.href(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.remedy.note}</Link> for the rest first.</>}
+            {refund.remedy && <>{" "}<DetourLink back="cancel" href={`/b/${businessId}${refund.remedy.href(counterpartyId)}`} className="font-medium text-primary hover:underline">Make a {refund.remedy.note}</DetourLink> for the rest first.</>}
           </Callout>
         )}
         {!refund && isOverAllocated && (
           <Callout tone="danger" icon={AlertTriangle} role="alert" className="mt-3 text-xs">
-            The total {refundedMinor > 0 ? "refunded and " : ""}allocated across {copy.entityNoun} (
-            {formatMoney(totalAllocatedMinor + refundedMinor, currencyCode, minorUnit)}) exceeds the{" "}
-            {copy.exceedsHeaderNotice} ({formatMoney(totalAmountMinor, currencyCode, minorUnit)}).
+            {tooMuchText(totalAllocatedMinor, totalAmountMinor)}
           </Callout>
         )}
       </section>
 
-      <DocumentFormFooter onCancel={() => router.push(cancelHref)}>
+      <DocumentFormFooter cancelHref={cancelHref} floating={tickedCount > 0 && filteredDocuments.length > 5 && <>{countLabel(tickedCount, refund ? "credit" : "invoice")} · <span className="money">{formatMoney(totalAllocatedMinor, currencyCode, minorUnit)}</span></>}>
         {editing ? (
           <Button permission={editing.posted ? ["edit", "post"] : "edit"} permissionModule={copy.module} type="submit" disabled={cannotSave} loading={isSubmitting}>
             Save changes
-          </Button>
-        ) : mustSubmitForApproval ? (
-          <Button
-            permission="create"
-            permissionModule={copy.module}
-            type="submit"
-            disabled={cannotSave}
-            loading={isSubmitting}
-          >
-            Submit for approval
           </Button>
         ) : (
           <Button
@@ -954,6 +1036,7 @@ export function SettlementAllocationForm({
           </Button>
         )}
       </DocumentFormFooter>
+      {closeQuestion}
     </form>
     </>
   );

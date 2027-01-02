@@ -4,7 +4,7 @@ import test, { afterEach } from "node:test";
 
 // Delivery notes put on a sales invoice that is there already, and goods
 // receipts on a bill: only the link changes, except that stock received
-// before a posted bill takes the bill's cost, or the receipt is refused.
+// before a posted bill takes the bill's cost; what it can't take is a cost of sales.
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
@@ -51,6 +51,7 @@ const supplierId = idOf(createSupplier(b, u, { name: "Link Supplier" } as never)
 const projectId = idOf(createProject(b, u, { name: "Marina Tower", code: "MAR", customerId, status: "active" } as never));
 
 const newItem = (name: string) => idOf(saveInventoryItem(b, u, {
+  trackStock: true,
   sku: `LNK-${randomUUID().slice(0, 6)}`, name, unitId: pluck<string>("SELECT id FROM units_of_measure LIMIT 1"), salesPrice: "20", purchasePrice: "10",
   salesAccountId: INCOME, inventoryAssetAccountId: INVENTORY, costOfSalesAccountId: "acct-cost-sales-5000", isActive: true,
 } as never));
@@ -132,7 +133,7 @@ test("the list: this customer's posted notes on no invoice, newest first, with o
 
   // The server refuses what the list leaves out, and then links none of them.
   for (const [id, message] of [
-    [draft, /^Post delivery note .+ first\.$/], [voided, /is void\.$/], [foreign, /is from another customer\.$/], [taken, /is already on sales invoice/], [randomUUID(), /not found/],
+    [draft, /^Post delivery note .+ first\.$/], [voided, /is cancelled\.$/], [foreign, /is from another customer\.$/], [taken, /is already on sales invoice/], [randomUUID(), /not found/],
     [elsewhere, new RegExp(`^Delivery note ${nr(elsewhere)} belongs to order .+, and this sales invoice to order .+\\.$`)],
   ] as [string, RegExp][]) {
     assert.throws(() => sales.add(invoiceId, [ordered, id]), { message });
@@ -179,7 +180,7 @@ test("four notes on one posted invoice that is paid and sent as an e-invoice: on
   }
   assert.deepEqual([on(stocked), untouched("sales", invoiceId), stockValue(item)], [null, ...before]);
   assert.throws(() => sales.remove(invoiceId, stocked), /no longer on this sales invoice/);
-  assert.throws(() => sales.remove(invoiceId, proofs[2]), /is void/);
+  assert.throws(() => sales.remove(invoiceId, proofs[2]), /is cancelled/);
 });
 
 test("order: a note without one counts on the invoice's while it is on it; taken off, it is as before", () => {
@@ -217,7 +218,7 @@ test("a draft: notes made after it are not made from it, so posting, voiding and
   const again = invoice([{ itemId: item, description: "Lamp", quantity: "2" }]);
   assert.ok(sales.offered(again).includes(later));
   sales.add(again, [later]);
-  assert.throws(() => sales.add(invoiceId, [note([work])]), /This sales invoice is void/);
+  assert.throws(() => sales.add(invoiceId, [note([work])]), /This sales invoice is cancelled/);
 });
 
 test("voiding: a note without stock made from the invoice comes off, drafts too; one that moved stock blocks it and stays", () => {
@@ -230,14 +231,14 @@ test("voiding: a note without stock made from the invoice comes off, drafts too;
   assert.deepEqual([removable(invoiceId, proof), removable(invoiceId, draft), reissue.canVoidInvoice(b, u, invoiceId)], [true, true, true]);
   invoices.voidInvoice(b, u, invoiceId);
   assert.deepEqual([on(proof), on(draft), pluck("SELECT document_status FROM delivery_notes WHERE id = ?", proof)], [null, null, "posted"]);
-  assert.equal(activity(proof), `Took delivery note ${nr(proof)} off voided sales invoice ${nr(invoiceId)}`);
+  assert.equal(activity(proof), `Took delivery note ${nr(proof)} off cancelled sales invoice ${nr(invoiceId)}`);
 
   const second = invoice(lines);
   sales.add(second, [proof]);
   const moved = deliverFrom(second, { updatesStock: true, lines });
-  const message = `Delivery note ${nr(moved)} moved stock for this sales invoice. Void the delivery note first.`;
+  const message = `Delivery note ${nr(moved)} moved stock for this sales invoice. Cancel the delivery note first.`;
   assert.equal(removable(second, moved), false);
-  assert.throws(() => sales.remove(second, moved), { message: `Delivery note ${nr(moved)} moved stock for this sales invoice, so it stays on it. Void the delivery note instead.` });
+  assert.throws(() => sales.remove(second, moved), { message: `Delivery note ${nr(moved)} moved stock for this sales invoice, so it stays on it. Cancel the delivery note instead.` });
   assert.throws(() => invoices.voidInvoice(b, u, second), { message });
   assert.equal(reissue.getReissuePlan(b, u, second).method, "credit_note");
   deliveries.voidDeliveryNote(b, u, moved);
@@ -261,7 +262,7 @@ test("the note's own Sales invoice field still works, and the invoices it leaves
   assert.deepEqual([on(id), activity(second)], [null, `Took delivery note ${nr(id)} off sales invoice ${nr(second)}`]);
 });
 
-test("refused on a cancelled invoice and one waiting for approval; taking a note off a cancelled one frees it", () => {
+test("refused on a cancelled invoice; taking a note off a cancelled one frees it", () => {
   const cancelled = invoice();
   const id = note([work]);
   sales.add(cancelled, [id]);
@@ -271,11 +272,6 @@ test("refused on a cancelled invoice and one waiting for approval; taking a note
   assert.throws(() => sales.offered(cancelled), /is cancelled by credit note/);
   sales.remove(cancelled, id);
   assert.ok(sales.offered(invoice()).includes(id));
-
-  const waiting = invoice([work], "draft");
-  sqlite.prepare("UPDATE sales_invoices SET document_status = 'pending_approval' WHERE id = ?").run(waiting);
-  assert.throws(() => sales.add(waiting, [id]), /waiting for approval/);
-  sqlite.prepare("UPDATE sales_invoices SET document_status = 'draft' WHERE id = ?").run(waiting);
 });
 
 test("rights: editing the invoice (posting too once posted) and seeing the notes", async () => {
@@ -299,7 +295,7 @@ test("rights: editing the invoice (posting too once posted) and seeing the notes
     sales.remove(invoiceId, id, by);
   }
   assert.throws(() => listLinkableDeliveries(b, storekeeper, "delivery-note", draft), /PERMISSION_DENIED/);
-  assert.deepEqual(["void", "pending_approval"].map((status) => rights(u, status)), [false, false]);
+  assert.deepEqual(rights(u, "void"), false);
 });
 
 test("receipts on a posted bill: their stock takes the bill's cost, to the fils over all of them", () => {
@@ -316,7 +312,7 @@ test("receipts on a posted bill: their stock takes the bill's cost, to the fils 
   assert.equal(activity(billId), `Added goods receipts ${three.map(nr).join(", ")} to purchase invoice ${nr(billId)}`);
 
   // Its stock has the bill's cost now, so it stays until the bill is void; then it is free again.
-  assert.throws(() => buys.remove(billId, three[0]), { message: `Goods receipt ${nr(three[0])} took its stock cost from this purchase invoice, so it stays on it. Use Cancel or correct on the purchase invoice to free it.` });
+  assert.throws(() => buys.remove(billId, three[0]), { message: `Goods receipt ${nr(three[0])} took its stock cost from this purchase invoice, so it stays on it. Cancel the purchase invoice to free it.` });
   bills.voidPurchaseInvoice(b, u, billId);
   assert.deepEqual(three.map(on), [null, null, null]);
 
@@ -351,27 +347,55 @@ test("receipts on a posted bill: their stock takes the bill's cost, to the fils 
   assert.equal(on(later), null);
 });
 
-test("a receipt that can't take the posted bill's cost is refused with its reason, and nothing changes", () => {
-  const item = newItem("Valve");
-  const line = { itemId: item, description: "Valve", quantity: "2" };
-  const receiptId = receive([line]);
-  const refused = (billId: string, why: string) => {
-    const before = [stockValue(item), gap(), untouched("purchase", billId)];
-    assert.throws(() => buys.add(billId, [receiptId]), { message: `Goods receipt ${nr(receiptId)} can't be added: its stock can't take the cost on this purchase invoice, because ${why}.` });
-    assert.deepEqual([on(receiptId), stockValue(item), gap(), untouched("purchase", billId)], [null, ...before]);
+test("a receipt whose stock can't take the posted bill's cost still goes on it: the difference is a cost of sales", () => {
+  const start = gap();
+  const add = (name: string, billed: Line, before: (itemId: string) => void = () => {}) => {
+    const item = newItem(name);
+    const line = { itemId: item, description: name, quantity: "2" };
+    const receiptId = receive([line], { date: yesterday });
+    const billId = bill([{ ...line, unitPrice: "12", ...billed }], "post", billed.extra as object);
+    before(item);
+    const vat = JSON.stringify(sqlite.prepare("SELECT * FROM tax_entries WHERE source_id = ?").all(billId));
+    buys.add(billId, [receiptId]);
+    assert.equal(on(receiptId), billId);
+    assert.equal(JSON.stringify(sqlite.prepare("SELECT * FROM tax_entries WHERE source_id = ?").all(billId)), vat, "VAT stays");
+    return { item, receiptId, billId, notes: bills.getPurchaseInvoice(b, u, billId)!.stockDifferences };
   };
-  refused(bill([{ ...line, quantity: "1", unitPrice: "12" }]), "the purchase invoice has fewer goods than were received");
-  const billId = bill([{ ...line, unitPrice: "12" }]);
-  setFinancialLockDate(b, u, today);
-  refused(billId, "its date is in a closed period");
-  setFinancialLockDate(b, u, null);
-  note([{ itemId: item, description: "Valve", quantity: "1" }], { updatesStock: true });
-  refused(billId, "its goods were used before the purchase invoice");
+  const use = (itemId: string) => note([{ itemId, description: "Out", quantity: "1" }], { updatesStock: true });
 
-  // At the same cost there is nothing to change, so it goes on.
-  const same = bill([{ ...line, unitPrice: "10" }]);
-  buys.add(same, [receiptId]);
-  assert.equal(on(receiptId), same);
+  const used = add("Used valve", { quantity: "2", description: "Used valve" }, use);
+  assert.deepEqual([stockValue(used.item), gap() - start, used.notes], [1_000, 0, [{ amountMinor: 400, why: "Used valve was used before the invoice" }]]);
+  const closed = add("Closed valve", { quantity: "2", description: "Closed valve" }, () => setFinancialLockDate(b, u, yesterday));
+  setFinancialLockDate(b, u, null);
+  assert.deepEqual([stockValue(closed.item), gap() - start, closed.notes.map((entry) => entry.amountMinor)], [2_000, 0, [400]]);
+  // One of the two is billed: the other stays in stock at its cost, not billed yet.
+  const fewer = add("Fewer valves", { quantity: "1", description: "Fewer valves" });
+  assert.deepEqual([stockValue(fewer.item), gap() - start, fewer.notes.map((entry) => entry.amountMinor)], [2_200, -1_000, []]);
+  // Added after another receipt that covers the bill: it isn't billed, so it keeps its cost and books nothing.
+  const beside = receive([{ itemId: fewer.item, description: "Fewer valves", quantity: "3" }]);
+  buys.add(fewer.billId, [beside]);
+  assert.deepEqual([stockValue(fewer.item), bills.getPurchaseInvoice(b, u, fewer.billId)!.stockDifferences], [5_200, []]);
+
+  // One after the other, both used: one sentence.
+  const start2 = gap();
+  const twice = newItem("Twice added");
+  const [three, four] = ["3", "4"].map((quantity) => receive([{ itemId: twice, description: "Twice added", quantity }], { date: yesterday }));
+  const seven = bill([{ itemId: twice, description: "Twice added", quantity: "7", unitPrice: "12" }]);
+  use(twice);
+  buys.add(seven, [three]);
+  buys.add(seven, [four]);
+  assert.deepEqual([bills.getPurchaseInvoice(b, u, seven)!.stockDifferences, gap()], [[{ amountMinor: 1_400, why: "Twice added was used before the invoice" }], start2]);
+
+  // The bill's own month is closed: its entry stays as it is.
+  const item = newItem("Late valve");
+  const line = { itemId: item, description: "Late valve", quantity: "2" };
+  const receiptId = receive([line], { date: yesterday });
+  const old = bill([{ ...line, unitPrice: "12" }], "post", { invoiceDate: yesterday });
+  use(item);
+  setFinancialLockDate(b, u, yesterday);
+  const before = [stockValue(item), gap(), untouched("purchase", old)];
+  assert.throws(() => buys.add(old, [receiptId]), /Books are closed up to .+\. This changes the entry of purchase invoice .+: open the period in Settings first, and close it again after\.$/);
+  assert.deepEqual([on(receiptId), stockValue(item), gap(), untouched("purchase", old)], [null, ...before]);
 });
 
 test("bills: another order's receipt, a cancelled bill, and receipts without stock", () => {
@@ -407,5 +431,5 @@ test("Details: the part with the button shows before the first note is on the in
 
   // The page gives the button to the invoices that can take notes.
   const add = (documentStatus: string, cancelled = false) => deliveryLinkRights(b, u, "delivery-note", { documentStatus, cancelled }).add;
-  assert.deepEqual([add("draft"), add("posted"), add("pending_approval"), add("void"), add("posted", true)], [true, true, false, false, false]);
+  assert.deepEqual([add("draft"), add("posted"), add("void"), add("posted", true)], [true, true, false, false]);
 });

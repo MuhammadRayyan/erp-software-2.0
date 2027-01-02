@@ -14,33 +14,48 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { FormRevealField } from "@/components/ui/reveal-field";
-import { createBankTransferAction } from "./actions";
+import { createBankTransferAction, updateBankTransferAction } from "./actions";
+import { getCurrencyMinorUnit } from "@/core/format";
+import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
+import { CashShort } from "./cash-short";
 import { bankTransferInputSchema, type BankTransferInput } from "./bank-transfer-input";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { saveAnswer } from "@/lib/action-result";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { Callout } from "@/components/ui/callout";
 import { InfoTip } from "@/components/ui/info-tip";
 
-export function BankTransferForm({ businessId, accounts, initial }: { businessId: string; accounts: { id: string; name: string; currency_code: string }[]; initial: BankTransferInput }) {
+/** What was typed, in the smallest unit; nothing while it is no amount yet. */
+function minorOf(amount: string | undefined, currency: string) {
+  try {
+    return currency ? parseCurrencyAmountToMinor(amount ?? "", getCurrencyMinorUnit(currency)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function BankTransferForm({ businessId, currency, accounts, cash, initial, transferId, editLock }: { businessId: string; /** What is in each cash box (`cashInHand`). */ cash: Record<string, number>; /** The posted transfer being edited. */ transferId?: string; /** What of it can't be changed any more (`bankTransferEditLock`); a refusal says it itself. */ editLock?: string | null; currency: string; accounts: { id: string; name: string; /** Null in the business's own currency. */ currencyCode: string | null }[]; initial: BankTransferInput }) {
   const [serverError, setServerError] = useState("");
   const form = useSaveForm<BankTransferInput>({ resolver: zodResolver(bankTransferInputSchema), defaultValues: initial });
-  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
-  const accountOptions = accounts.map((a) => ({ value: a.id, label: `${a.name} · ${a.currency_code}` }));
+  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting } } = form;
+  const accountOptions = accounts.map((a) => ({ value: a.id, label: a.currencyCode ? `${a.name} · ${a.currencyCode}` : a.name }));
   const fromId = useWatch({ control, name: "fromBankAccountId" });
   const toId = useWatch({ control, name: "toBankAccountId" });
-  const fromCurrency = accounts.find((a) => a.id === fromId)?.currency_code ?? "";
-  const toCurrency = accounts.find((a) => a.id === toId)?.currency_code ?? "";
+  const currencyOf = (id: string) => { const account = accounts.find((a) => a.id === id); return account ? account.currencyCode ?? currency : ""; };
+  const [fromCurrency, toCurrency] = [currencyOf(fromId), currencyOf(toId)];
+  const amountMinor = minorOf(useWatch({ control, name: "amount" }), fromCurrency);
   const crossCurrency = Boolean(fromCurrency && toCurrency && fromCurrency !== toCurrency);
   async function save(values: BankTransferInput) {
-    setServerError(""); const result = await createBankTransferAction(businessId, values);
+    setServerError(""); const result = await saveAnswer(transferId ? updateBankTransferAction(businessId, transferId, values) : createBankTransferAction(businessId, values));
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result.error) setServerError(result.error);
   }
-  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
-    {serverError && <FormError message={serverError} />}
-    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Transfer details</h2><div className="mt-5 grid items-end gap-4 md:grid-cols-[1fr_auto_1fr]">
-      <div className="space-y-1.5"><Label htmlFor="fromBankAccountId" required>From account</Label><Controller control={control} name="fromBankAccountId" render={({ field }) => <Combobox ref={field.ref} id="fromBankAccountId" options={accountOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose source…" searchPlaceholder="Search accounts…" emptyText="No accounts found." ariaInvalid={!!errors.fromBankAccountId} ariaDescribedBy={errors.fromBankAccountId ? fieldErrorId("fromBankAccountId") : undefined} />} /><FieldError name="fromBankAccountId" message={errors.fromBankAccountId?.message} /></div><ArrowRight className="mb-2 hidden size-5 text-muted-foreground md:block" /><div className="space-y-1.5"><Label htmlFor="toBankAccountId" required>To account</Label><Controller control={control} name="toBankAccountId" render={({ field }) => <Combobox ref={field.ref} id="toBankAccountId" options={accountOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose destination…" searchPlaceholder="Search accounts…" emptyText="No accounts found." ariaInvalid={!!errors.toBankAccountId} ariaDescribedBy={errors.toBankAccountId ? fieldErrorId("toBankAccountId") : undefined} />} /><FieldError name="toBankAccountId" message={errors.toBankAccountId?.message} /></div>
+  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-5" noValidate>
+    <UnfinishedBanner unfinished={form.unfinished} />
+    {serverError ? <FormError message={serverError} /> : editLock && <Callout>{editLock}</Callout>}
+    <section className="form-section"><h2 className="text-base font-semibold">Transfer details</h2><div className="mt-5 grid items-start gap-4 md:grid-cols-[1fr_auto_1fr]">
+      <div className="space-y-1.5"><Label htmlFor="fromBankAccountId" required>From account</Label><Controller control={control} name="fromBankAccountId" render={({ field }) => <Combobox ref={field.ref} id="fromBankAccountId" options={accountOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose source…" searchPlaceholder="Search accounts…" emptyText="No accounts found." ariaInvalid={!!errors.fromBankAccountId} ariaDescribedBy={errors.fromBankAccountId ? fieldErrorId("fromBankAccountId") : undefined} />} /><FieldError name="fromBankAccountId" message={errors.fromBankAccountId?.message} /><CashShort cash={cash} accountId={fromId} name={accounts.find((account) => account.id === fromId)?.name} amountMinor={amountMinor} ownMinor={transferId && fromId === initial.fromBankAccountId ? minorOf(initial.amount, fromCurrency) : 0} currency={fromCurrency} /></div><ArrowRight className="mt-9 hidden size-5 text-muted-foreground md:block" /><div className="space-y-1.5"><Label htmlFor="toBankAccountId" required>To account</Label><Controller control={control} name="toBankAccountId" render={({ field }) => <Combobox ref={field.ref} id="toBankAccountId" options={accountOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose destination…" searchPlaceholder="Search accounts…" emptyText="No accounts found." ariaInvalid={!!errors.toBankAccountId} ariaDescribedBy={errors.toBankAccountId ? fieldErrorId("toBankAccountId") : undefined} />} /><FieldError name="toBankAccountId" message={errors.toBankAccountId?.message} /></div>
     </div><div className="mt-5 grid gap-5 sm:grid-cols-3">
       <div className="space-y-1.5">
         <Label htmlFor="date" required>Date</Label>
@@ -71,6 +86,6 @@ export function BankTransferForm({ businessId, accounts, initial }: { businessId
         <FieldError name="description" message={errors.description?.message} />
       </FormRevealField>
     </div></section>
-    <DocumentFormFooter cancelHref={`/b/${businessId}/banking/accounts`}><Button permission="create" type="submit" loading={isSubmitting}>Post transfer</Button></DocumentFormFooter>
+    <DocumentFormFooter cancelHref={transferId ? `/b/${businessId}/banking/transfers/${transferId}` : `/b/${businessId}/banking/accounts`}><Button permission={transferId ? ["edit", "post"] : "create"} type="submit" loading={isSubmitting}>{transferId ? "Save changes" : "Post transfer"}</Button></DocumentFormFooter>
   </form>;
 }

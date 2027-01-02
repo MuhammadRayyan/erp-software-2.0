@@ -14,10 +14,21 @@ export const creditSourceKindSchema = z.enum(["payment", "note"]);
 
 export const applyPartyCreditInputSchema = z.object({
   sourceKind: creditSourceKindSchema,
-  sourceId: z.string().trim().min(1, "Choose the credit to apply"),
+  sourceId: z.string().trim().min(1, "Choose the money to use"),
   documentId: z.string().trim().min(1, "Choose an invoice"),
   amount: positiveMoneySchema,
 });
+
+/** What one click put on an invoice, to take exactly that off again. */
+export const usedCreditSchema = z.array(z.object({ kind: creditSourceKindSchema, allocationId: z.string().min(1), amountMinor: z.number().int().positive() })).min(1).max(500);
+
+const creditSourceSchema = z.object({ kind: creditSourceKindSchema, sourceId: z.string().trim().min(1) });
+
+/** Whose unused money, in which currency, and of which receipt or note when it is one. */
+export const unusedMoneyOfSchema = z.object({ partyId: z.string().trim().min(1), currencyCode: z.string().trim().toUpperCase().length(3), source: creditSourceSchema.optional() });
+
+/** How much of it goes on an invoice; without an amount, all that is due. */
+export const moneyToUseSchema = z.object({ source: creditSourceSchema.optional(), amount: positiveMoneySchema.optional() });
 
 export type ApplyPartyCreditInput = z.input<typeof applyPartyCreditInputSchema>;
 
@@ -31,6 +42,9 @@ const refundHeaderShape = {
   reference: z.string().trim().max(100).optional().default(""),
   description: z.string().trim().max(300).optional().default(""),
 };
+
+/** Paid back from the line of unused money. */
+export const refundUnusedSchema = z.object({ date: refundHeaderShape.date, bankAccountId: refundHeaderShape.bankAccountId, reference: refundHeaderShape.reference, amount: positiveMoneySchema });
 
 /**
  * A refund: one party's credit paid back, taken from one or more receipts /
@@ -52,6 +66,19 @@ export const refundInputSchema = z.object({
 
 export type RefundInput = z.input<typeof refundInputSchema>;
 export type RefundData = z.output<typeof refundInputSchema>;
+
+/** Money from a supplier beyond what he owes, with what the rest is for: a paid invoice of his that got lower, or an account. */
+export const supplierMoneyInputSchema = refundInputSchema.omit({ version: true }).extend({
+  partyId: z.string().trim().min(1, "Choose a supplier"),
+  amount: positiveMoneySchema,
+  lines: z.array(refundInputSchema.shape.lines.element),
+  rest: z.discriminatedUnion("for", [
+    z.object({ for: z.literal("invoice"), documentId: z.string().trim().min(1, "Choose the purchase invoice") }),
+    z.object({ for: z.literal("other"), accountId: z.string().trim().min(1, "Choose an account") }),
+  ], { error: "Choose what it is for" }),
+  statementLineId: z.string().trim().optional().default(""),
+});
+export type SupplierMoneyInput = z.output<typeof supplierMoneyInputSchema>;
 
 /**
  * A refund of one credit, as the Refund button on a receipt, payment or note

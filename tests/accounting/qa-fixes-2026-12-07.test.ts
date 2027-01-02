@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { dueDateFor } from "../../src/modules/payment-terms/terms";
 
 // Regressions for the production QA run of 7 Dec 2026 (reports/QA findings 2026-12-07 ...).
 Object.assign(process.env, {
@@ -26,7 +27,7 @@ const { getSupplierStatement, getSupplierAccountingSummary } = await import("../
 const { getCustomerStatement } = await import("../../src/modules/reports/customer-statement-service");
 const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { createTermsSectionSetting, deleteTermsSectionSetting, listTermsSectionSettings } = await import("../../src/modules/document-sections/terms-settings-service");
-const { defaultPaymentTermDays } = await import("../../src/modules/payment-terms/payment-terms-service");
+const { getPaymentTermRules } = await import("../../src/modules/payment-terms/payment-terms-service");
 
 const seeded = await seedDemoData();
 const businessId = seeded.business.id;
@@ -66,7 +67,7 @@ test("a credit note prints its invoice and reason; a note alone does not make an
   const customerId = newCustomer("QA Credit Customer");
   const invoiceId = sale(customerId, "1000.00");
   const note = id(saveCreditNote(businessId, adminId, {
-    customerId, sourceInvoiceId: invoiceId, date, reason: "One carpet returned",
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date, reason: "One carpet returned",
     lines: [{ description: "Return", quantity: "1", unitPrice: "200.00", salesAccountId: settings.sales, taxCodeId: "tax-out-of-scope" }],
   } as never, "post"));
   const data = pdf("sales-credit-note", note);
@@ -101,14 +102,14 @@ test("a supplier who owes money: the list, its total and the page show the same 
   assert.equal(getSupplierAccountingSummary(businessId, adminId, cancelled).outstandingMinor, -33_600);
 
   const list = listSuppliersPaginated(businessId, adminId, { q: "QA Below", sort: "outstanding", dir: "asc" });
-  assert.equal(list.summary.totalOutstandingMinor, -23_600, "the total is what the rows add up to");
+  assert.equal(list.summary.totalOwedMinor, -23_600, "the total is what the rows add up to");
   assert.deepEqual(list.rows.map((row) => row.name), ["QA Below Cancelled", "QA Below Owing"], "sorted by the figure shown");
   const node = createElement(NuqsTestingAdapter, null, createElement(SupplierTable, { businessId, currency: "AED", suppliers: list.rows, summary: list.summary }));
   const provider: Parameters<typeof PermissionsProvider>[0] = { capabilities: {} as never, isAdministrator: true, children: createElement(TooltipProvider, null, node) };
   const text = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, createElement(PathnameContext.Provider, { value: "/" }, createElement(PermissionsProvider, provider))))
     .replaceAll("<!-- -->", "").replace(/<[^>]+>/g, " ").replace(/[\s\u00a0]+/g, " ");
   assert.match(text, /QA Below Cancelled .*?[-−]AED 336\.00/);
-  assert.match(text, /Total outstanding: [-−]AED 236\.00/);
+  assert.match(text, /You owe: [-−]AED 236\.00/);
 });
 
 test("supplier list outstanding, supplier summary and statement agree with debit notes and refunds; payment paper shows the refund", () => {
@@ -126,8 +127,8 @@ test("supplier list outstanding, supplier summary and statement agree with debit
   // 1000 + 500 − 100 (debit note) − 300 (payment) + 100 (refund) = 1,200.00
   const summary = getSupplierAccountingSummary(businessId, adminId, supplierId);
   assert.equal(summary.outstandingMinor, 120_000);
-  const row = listSuppliersPaginated(businessId, adminId, { q: "QA Outstanding Supplier" }).rows[0] as unknown as { total_purchased_minor: number; total_paid_minor: number };
-  assert.equal(row.total_purchased_minor - row.total_paid_minor, 120_000);
+  const row = listSuppliersPaginated(businessId, adminId, { q: "QA Outstanding Supplier" }).rows[0];
+  assert.equal(row.balance_minor, 120_000);
   const lines = getSupplierStatement(businessId, adminId, supplierId) as unknown as { balanceMinor: number; reference: string | null; source_type: string }[];
   assert.deepEqual(lines.slice(0, 2).map((line) => line.source_type), ["purchase_invoice", "purchase_invoice"], "same-day invoices come before what settles them");
   assert.ok(lines.every((line) => line.balanceMinor >= 0), "the running balance never goes negative");
@@ -137,14 +138,14 @@ test("supplier list outstanding, supplier summary and statement agree with debit
   const paper = pdf("supplier-payment", advance);
   const texts = paper.lines.map((line) => `${line.description}|${line.amount}`);
   assert.ok(texts.some((text) => text.startsWith("Refunded ")), "the refund is listed");
-  assert.ok(texts.some((text) => text.startsWith("Supplier credit|") && text.includes("200.00")), "credit left = 300 − 100");
+  assert.ok(texts.some((text) => text.startsWith("Unused|") && text.includes("200.00")), "credit left = 300 − 100");
 });
 
 test("same-day customer statement lists the invoice before its credit note", () => {
   const customerId = newCustomer("QA Statement Order");
   const invoiceId = sale(customerId, "500.00");
   saveCreditNote(businessId, adminId, {
-    customerId, sourceInvoiceId: invoiceId, date, reason: "Discount",
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date, reason: "Discount",
     lines: [{ description: "Discount", quantity: "1", unitPrice: "50.00", salesAccountId: settings.sales, taxCodeId: "tax-out-of-scope" }],
   } as never, "post");
   const rows = getCustomerStatement(businessId, adminId, customerId) as unknown as { source_type: string; balanceMinor: number }[];
@@ -160,11 +161,12 @@ test("an administrator can delete a terms & conditions section", () => {
 
 test("the business's default payment term is used for new documents, end-of-month terms included", () => {
   sqlite.prepare("UPDATE payment_terms SET is_default = 0").run();
-  assert.equal(defaultPaymentTermDays(businessId, adminId, "2035-05-10"), null);
+  const due = () => dueDateFor("2035-05-10", { paymentTermsDays: 0 }, getPaymentTermRules(businessId, adminId, "sales"));
+  assert.equal(due(), "2035-06-09", "30 days when nothing is set");
   const now = new Date().toISOString();
   sqlite.prepare("INSERT INTO payment_terms (id, name, days, is_eom, is_default, is_active, created_at, updated_at) VALUES ('qa-term', 'QA Net 15', 15, 0, 1, 1, ?, ?)").run(now, now);
-  assert.equal(defaultPaymentTermDays(businessId, adminId, "2035-05-10"), 15);
+  assert.equal(due(), "2035-05-25");
   sqlite.prepare("UPDATE payment_terms SET is_eom = 1 WHERE id = 'qa-term'").run();
-  assert.equal(defaultPaymentTermDays(businessId, adminId, "2035-05-10"), 21 + 15, "end of May (21 days away) + 15");
+  assert.equal(due(), "2035-06-15", "end of May + 15");
 });
 

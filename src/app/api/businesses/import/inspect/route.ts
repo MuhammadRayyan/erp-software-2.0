@@ -58,7 +58,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
     return NextResponse.json(
-      { error: "Unrecognized backup file format. Expected a .erpbackup (ZIP) or .manager (SQLite 3) file." },
+      { error: "This is not a backup file. Choose an .erpbackup file, or a .manager file from Manager.io." },
       { status: 400 },
     );
   }

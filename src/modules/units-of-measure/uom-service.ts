@@ -53,8 +53,11 @@ export function resolveUnitId(sqlite: Database.Database, value: string | null | 
   return row?.id ?? null;
 }
 
-function assertUneceCode(uneceCode: string) {
-  if (!unitCodes.has(uneceCode)) throw new Error(`"${uneceCode}" is not a UN/ECE Recommendation 20 unit code.`);
+/** The code to store; none is fine (e-invoices then say "one"). */
+function checkedUneceCode(typed: string): string | null {
+  const code = typed.trim().toUpperCase();
+  if (code && !unitCodes.has(code)) throw new Error(`"${code}" is not a unit code for e-invoices.`);
+  return code || null;
 }
 
 /** Logs a change to a unit, read before it is deleted and after any other change. */
@@ -70,28 +73,26 @@ export function createUnitOfMeasure(businessId: string, userId: string, code: st
   const now = new Date().toISOString();
   const trimmedCode = code.trim().toLowerCase();
   const trimmedName = name.trim();
-  const trimmedUnece = uneceCode.trim().toUpperCase();
   if (!trimmedCode) throw new Error("Unit code is required.");
   if (!trimmedName) throw new Error("Unit name is required.");
-  if (!trimmedUnece) throw new Error("Choose the UN/ECE unit code used on e-invoices.");
-  assertUneceCode(trimmedUnece);
+  const unece = checkedUneceCode(uneceCode);
   if (sqlite.prepare("SELECT 1 FROM units_of_measure WHERE lower(code) = ?").get(trimmedCode)) {
     throw new Error(`A unit with code "${trimmedCode}" already exists.`);
   }
   const id = randomUUID();
   sqlite
     .prepare("INSERT INTO units_of_measure (id, code, name, unece_code, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)")
-    .run(id, trimmedCode, trimmedName, trimmedUnece, now, now);
+    .run(id, trimmedCode, trimmedName, unece, now, now);
   logUnit(businessId, userId, sqlite, id, "created", (unit) => `Created unit ${unit}`);
 }
 
 export function setUnitUneceCode(businessId: string, userId: string, id: string, uneceCode: string): void {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const trimmed = uneceCode.trim().toUpperCase();
-  assertUneceCode(trimmed);
-  sqlite.prepare("UPDATE units_of_measure SET unece_code = ?, updated_at = ? WHERE id = ?").run(trimmed, new Date().toISOString(), id);
-  logUnit(businessId, userId, sqlite, id, "updated", (unit) => `Changed the UN/ECE code of unit ${unit} to ${trimmed}`);
+  const code = checkedUneceCode(uneceCode);
+  const before = sqlite.prepare("SELECT unece_code FROM units_of_measure WHERE id = ?").pluck().get(id) as string | null | undefined;
+  sqlite.prepare("UPDATE units_of_measure SET unece_code = ?, updated_at = ? WHERE id = ?").run(code, new Date().toISOString(), id);
+  logUnit(businessId, userId, sqlite, id, "updated", (unit) => `Changed the e-invoice code of unit ${unit}: ${before || "empty"} → ${code ?? "empty"}`);
   checkEInvoicesAgain(businessId, userId);
 }
 
@@ -131,9 +132,8 @@ export function deleteUnitOfMeasure(businessId: string, userId: string, id: stri
 export function toggleUnitOfMeasure(businessId: string, userId: string, id: string, isActive: boolean): void {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const unit = sqlite.prepare("SELECT unece_code, is_default FROM units_of_measure WHERE id = ?").get(id) as { unece_code: string | null; is_default: number } | undefined;
+  const unit = sqlite.prepare("SELECT is_default FROM units_of_measure WHERE id = ?").get(id) as { is_default: number } | undefined;
   if (!unit) throw new Error("Unit not found.");
-  if (isActive && !unit.unece_code) throw new Error("Set the UN/ECE code before activating this unit.");
   if (!isActive && unit.is_default) throw new Error("The default unit cannot be deactivated.");
   const now = new Date().toISOString();
   sqlite.prepare("UPDATE units_of_measure SET is_active = ?, updated_at = ? WHERE id = ?").run(isActive ? 1 : 0, now, id);

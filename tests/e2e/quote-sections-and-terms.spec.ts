@@ -28,17 +28,16 @@ test.describe("Custom sections and terms & conditions", () => {
     const businessId = demoBusinessId();
 
     // Settings: a business-specific section, included on new quotes.
-    await page.goto(`/b/${businessId}/settings/form-defaults?tab=terms`);
-    await page.getByRole("tab", { name: "Terms & conditions" }).click();
+    await page.goto(`/b/${businessId}/settings/terms`);
     await expect(page.locator("[data-settings-row='Payment Terms']")).toBeVisible();
     await page.getByRole("button", { name: "Add section" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Name").fill("Retention");
     await dialog.getByRole("textbox", { name: "Default text" }).click();
     await page.keyboard.type("10% retention released after handover");
-    await dialog.getByText("Include on new sales documents").click();
+    await dialog.getByText("Include on new sales documents", { exact: true }).click();
     await shot(page, "01-settings-dialog");
-    await dialog.getByRole("button", { name: "Add section" }).click();
+    await dialog.getByRole("button", { name: /^(Save|Add section)$/ }).click();
     await expect(page.locator("[data-settings-row='Retention']")).toContainText("Default");
     await shot(page, "02-settings-list");
 
@@ -126,7 +125,7 @@ test.describe("Custom sections and terms & conditions", () => {
     await shot(page, "04-quote-filled");
 
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SO-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
     const orderUrl = page.url();
 
     // The document view shows the sections and terms (the paper view is the PDF's own HTML in a frame).

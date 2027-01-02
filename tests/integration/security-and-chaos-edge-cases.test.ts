@@ -33,7 +33,7 @@ test("Cybersecurity Audit & Chaos Edge-Case Verification Suite", async (suite) =
   const supplier = sqlite.prepare("SELECT id FROM suppliers LIMIT 1").get() as { id: string };
   const salesAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' AND is_active = 1 LIMIT 1").get() as { id: string };
   const expenseAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' AND is_active = 1 LIMIT 1").get() as { id: string };
-  const bankAccount = sqlite.prepare("SELECT id FROM bank_accounts WHERE is_active = 1 LIMIT 1").get() as { id: string };
+  const bankAccount = sqlite.prepare("SELECT id, ledger_account_id FROM bank_accounts WHERE is_active = 1 LIMIT 1").get() as { id: string; ledger_account_id: string };
   const taxCode = sqlite.prepare("SELECT id FROM tax_codes WHERE rate_basis_points = 500 LIMIT 1").get() as { id: string };
 
   await suite.test("1. Financial Period Lock Integrity: Tampering with Closed Fiscal Year is Blocked", async () => {
@@ -336,13 +336,13 @@ test("Cybersecurity Audit & Chaos Edge-Case Verification Suite", async (suite) =
         createReceipt(businessId, userId, {
           customerId: customer.id,
           date: "2026-05-20",
-          bankAccountId: bankAccount.id,
+          bankAccountId: bankAccount.ledger_account_id,
           amount: "1000",
           currencyCode: "AED",
           allocations: [{ invoiceId: invId, amount: "1000" }],
         });
       },
-      (err: Error) => err.message.includes("exceed"),
+      (err: Error) => /Only AED\s525\.00 is still due on INV-/.test(err.message),
       "Must reject over-allocation beyond the invoice balance.",
     );
 
@@ -354,7 +354,7 @@ test("Cybersecurity Audit & Chaos Edge-Case Verification Suite", async (suite) =
           userId,
           {
             customerId: customer.id,
-            sourceInvoiceId: invId,
+            einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invId,
             currencyCode: "AED",
             date: "2026-05-22",
             lines: [
@@ -372,7 +372,7 @@ test("Cybersecurity Audit & Chaos Edge-Case Verification Suite", async (suite) =
           "post",
         );
       },
-      (err: Error) => err.message.includes("exceed"),
+      (err: Error) => err.message.includes("can't be more than AED 525.00"),
       "Must reject credit note exceeding invoice remaining balance.",
     );
   });

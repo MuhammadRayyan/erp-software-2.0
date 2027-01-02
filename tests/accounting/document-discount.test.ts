@@ -143,6 +143,7 @@ test("quotes and orders store the discount, revisions copy it, and it carries in
   assert.equal(header("sales_quotes", revision).document_discount_minor, 3_000, "the revision keeps the discount");
   assert.deepEqual(linesOf("sales_quote_lines", "quote_id", revision).map((l) => l.document_discount_net_minor), [2_000, 1_000]);
 
+  quotes.issueSalesQuote(businessId, userId, revision);
   const quote = quotes.getSalesQuote(businessId, userId, revision)!;
   const orderId = orders.saveSalesOrder(businessId, userId, {
     customerId, date: today, salesQuoteId: revision, ...documentDiscountInputOf(quote.quote),
@@ -164,7 +165,7 @@ test("credit and debit notes carry their own document discount", () => {
     customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [salesLine("200")],
   } as never, "post");
   const noteId = creditNotes.saveCreditNote(businessId, userId, {
-    customerId, sourceInvoiceId: invoiceId, date: today, documentDiscountType: "percentage", documentDiscountValue: "50", lines: [salesLine("200")],
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, documentDiscountType: "percentage", documentDiscountValue: "50", lines: [salesLine("200")],
   } as never, "post");
   const note = header("sales_credit_notes", noteId);
   assert.deepEqual([note.document_discount_minor, note.subtotal_minor, note.tax_minor, note.total_minor], [10_000, 10_000, 500, 10_500]);

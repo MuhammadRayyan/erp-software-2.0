@@ -136,6 +136,9 @@ export function getGlobalEmailConfigStatus(): GlobalEmailConfigStatus {
   };
 }
 
+/** What the driver answers where no mail server is set up at all. */
+export const EMAIL_NOT_CONNECTED = "Email isn't connected.";
+
 export function getEmailDriver(customSettings?: SmtpTransportConfig | null): EmailDriver {
   // 1. Business custom SMTP settings (if active and host/port provided)
   if (customSettings && customSettings.isActive && customSettings.smtpHost && customSettings.smtpPort) {
@@ -203,7 +206,7 @@ export function getEmailDriver(customSettings?: SmtpTransportConfig | null): Ema
       async send() {
         return {
           ok: false,
-          error: "Email delivery is not configured. Ask an administrator to configure and test SMTP settings.",
+          error: EMAIL_NOT_CONNECTED,
         };
       },
     };

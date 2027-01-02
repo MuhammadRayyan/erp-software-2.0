@@ -1,20 +1,21 @@
+import type { VoidOptions } from "@/modules/settlement/settlement-service";
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
+import { countEdits } from "@/modules/history/history-service";
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
 import { REFUND_LINES } from "@/modules/settlement/refund-sql";
+import type { CloseAs } from "@/modules/settlement/closed-rest";
 import { allocationEngine } from "@/modules/settlement/settlement-engine";
 import {
   applySettlementDocumentCredit,
   createSettlementDocument,
   deleteDraftSettlementDocument,
-  postPendingSettlementDocument,
-  revertSettlementDocumentToDraft,
-  submitOrPostDraftSettlementDocument,
+  postDraftSettlementDocument,
   updateSettlementDocument,
   voidSettlementDocument,
   type SettlementCreditDefinition,
   type SettlementDocumentDefinition,
 } from "@/modules/settlement/settlement-document-service";
 import { getBusinessDb } from "@/core/db/business";
-import { listAmendmentHistory } from "@/modules/accounting/services/posting-amendment-service";
 import { postReceipt } from "@/modules/accounting/services/receipt-posting-service";
 import {
   receiptInputSchema,
@@ -61,7 +62,7 @@ export const receiptConfig: SettlementConfig = {
   postSettlement: (sqlite, { number, partyId, ...rest }) => postReceipt(sqlite, { ...rest, receiptNumber: number, customerId: partyId }),
 };
 
-/** Receipts on the shared settlement commands: sales permissions, receipt approvals and activity wording. */
+/** Receipts on the shared settlement commands: sales permissions and activity wording. */
 const receiptDocument: SettlementDocumentDefinition<ReceiptInput> & SettlementCreditDefinition<ApplyReceiptCreditInput> = {
   engine: allocationEngine(receiptConfig),
   settlement: receiptConfig,
@@ -87,29 +88,16 @@ export function updateReceipt(businessId: string, userId: string, receiptId: str
   return updateSettlementDocument(businessId, userId, receiptDocument, receiptId, input);
 }
 
-export function postPendingReceipt(businessId: string, userId: string, receiptId: string) {
-  postPendingSettlementDocument(businessId, userId, receiptDocument, receiptId);
-}
-
-export function revertReceiptToDraft(businessId: string, userId: string, receiptId: string) {
-  revertSettlementDocumentToDraft(businessId, userId, receiptDocument, receiptId);
-}
-
-export function submitOrPostDraftReceipt(
-  businessId: string,
-  userId: string,
-  receiptId: string,
-  intent: "post" | "submit_approval" = "post",
-) {
-  return submitOrPostDraftSettlementDocument(businessId, userId, receiptDocument, receiptId, intent);
+export function postDraftReceipt(businessId: string, userId: string, receiptId: string) {
+  return postDraftSettlementDocument(businessId, userId, receiptDocument, receiptId);
 }
 
 export function deleteDraftReceipt(businessId: string, userId: string, receiptId: string) {
   deleteDraftSettlementDocument(businessId, userId, receiptDocument, receiptId);
 }
 
-export function voidReceipt(businessId: string, userId: string, receiptId: string) {
-  voidSettlementDocument(businessId, userId, receiptDocument, receiptId);
+export function voidReceipt(businessId: string, userId: string, receiptId: string, options: VoidOptions = {}) {
+  voidSettlementDocument(businessId, userId, receiptDocument, receiptId, options);
 }
 
 export function applyReceiptCredit(
@@ -138,9 +126,13 @@ type ReceiptDetailRecord = {
   base_amount_minor: number;
   released_carrying_amount_minor: number;
   realized_fx_amount_minor: number;
+  closed_minor: number;
+  base_closed_minor: number;
+  closed_as: CloseAs | null;
+  closed_document_id: string | null;
   reference: string | null;
   description: string | null;
-  document_status: "draft" | "pending_approval" | "posted" | "void";
+  document_status: "draft" | "posted" | "void";
   created_by: string;
   created_at: string;
   posted_at: string | null;
@@ -196,7 +188,7 @@ export function getReceipt(businessId: string, userId: string, receiptId: string
   const refunded = sqlite.prepare(`
     SELECT COALESCE(SUM(amount_minor), 0) AS total FROM ${REFUND_LINES.customer} WHERE receipt_id = ? AND document_status = 'posted'
   `).get(receiptId) as { total: number };
-  const unallocatedAmountMinor = Math.max(0, Number(rawReceipt.amount_minor) - totalAllocatedMinor - refunded.total);
+  const unallocatedAmountMinor = Math.max(0, Number(rawReceipt.amount_minor) + rawReceipt.closed_minor - totalAllocatedMinor - refunded.total);
 
   const receipt: ReceiptDetailRecord = {
     ...rawReceipt,
@@ -206,7 +198,7 @@ export function getReceipt(businessId: string, userId: string, receiptId: string
     unallocated_amount_minor: unallocatedAmountMinor,
   };
 
-  return { receipt, allocations, journals, amendmentJournals: listAmendmentHistory(sqlite, "receipt", receiptId) };
+  return { receipt, allocations, journals, edits: countEdits(sqlite, "receipt", receiptId) };
 }
 
 export type CustomerUnallocatedCredit = {
@@ -230,7 +222,7 @@ export function getCustomerUnallocatedCredit(
 ): CustomerUnallocatedCredit[] {
   const { sqlite } = getBusinessDb(businessId, userId);
   const rows = sqlite.prepare(`
-    SELECT r.id, r.receipt_number, r.date, r.amount_minor, r.currency_code,
+    SELECT r.id, r.receipt_number, r.date, r.amount_minor, r.closed_minor, r.currency_code,
       c.minor_unit AS currency_minor_unit, r.reference, r.description,
       COALESCE((
         SELECT SUM(ra.foreign_amount_allocated)
@@ -250,6 +242,7 @@ export function getCustomerUnallocatedCredit(
     receipt_number: string;
     date: string;
     amount_minor: number;
+    closed_minor: number;
     currency_code: string;
     currency_minor_unit: number;
     reference: string | null;
@@ -258,7 +251,7 @@ export function getCustomerUnallocatedCredit(
   }>;
 
   return rows
-    .filter((r) => r.amount_minor > r.allocated_minor)
+    .filter((r) => r.amount_minor + r.closed_minor > r.allocated_minor)
     .map((r) => ({
       receiptId: r.id,
       receiptNumber: r.receipt_number,
@@ -267,7 +260,7 @@ export function getCustomerUnallocatedCredit(
       currencyMinorUnit: r.currency_minor_unit,
       totalAmountMinor: r.amount_minor,
       allocatedAmountMinor: r.allocated_minor,
-      unallocatedAmountMinor: r.amount_minor - r.allocated_minor,
+      unallocatedAmountMinor: r.amount_minor + r.closed_minor - r.allocated_minor,
       reference: r.reference,
       description: r.description,
     }));
@@ -287,7 +280,7 @@ export function listReceiptsForCustomer(
         FROM receipt_allocations ra
         INNER JOIN sales_invoices i ON i.id = ra.sales_invoice_id
         WHERE ra.receipt_id = r.id
-      ), 'Unallocated') AS invoice_number,
+      ), '${DOCUMENT_WORDS.unused}') AS invoice_number,
       (
         SELECT ra.sales_invoice_id
         FROM receipt_allocations ra

@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-invoice-notes-")),
@@ -39,7 +40,7 @@ const customer = createCustomer(b, u, { name: "Notes Customer", isActive: true }
 const otherCustomer = createCustomer(b, u, { name: "Other Customer", isActive: true });
 const supplier = createSupplier(b, u, { name: "Notes Supplier", isActive: true } as never);
 const otherSupplier = createSupplier(b, u, { name: "Other Supplier", isActive: true } as never);
-const today = new Date().toISOString().slice(0, 10);
+const today = businessDay();
 
 const line = (price: string, account: Record<string, string>) => ({ description: "Work", quantity: "1", unitPrice: price, discountType: "none", discountValue: "0", taxCodeId: VAT5, ...account });
 const invoiceInput = (price: string, extra: Record<string, unknown> = {}) => ({ customerId: customer, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [line(price, { salesAccountId: INCOME })], ...extra }) as never;
@@ -48,7 +49,7 @@ const billInput = (price: string, extra: Record<string, unknown> = {}) => ({ sup
 const invoice = (price = "100") => sales.createInvoice(b, u, invoiceInput(price), "post");
 const idOf = (result: unknown) => (typeof result === "string" ? result : (result as { id: string }).id);
 const bill = (price = "100") => idOf(purchases.savePurchaseInvoice(b, u, billInput(price), "post"));
-const credit = (invoiceId: string, price: string, intent: "draft" | "post" = "post") => creditNotes.saveCreditNote(b, u, { customerId: customer, sourceInvoiceId: invoiceId, date: today, taxDate: today, currencyCode: "AED", lines: [line(price, { salesAccountId: INCOME })] } as never, intent);
+const credit = (invoiceId: string, price: string, intent: "draft" | "post" = "post") => creditNotes.saveCreditNote(b, u, { customerId: customer, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, taxDate: today, currencyCode: "AED", lines: [line(price, { salesAccountId: INCOME })] } as never, intent);
 const debit = (billId: string, price: string, intent: "draft" | "post" = "post") => idOf(debitNotes.saveDebitNote(b, u, { supplierId: supplier, purchaseInvoiceId: billId, date: today, currencyCode: "AED", lines: [line(price, { expenseAccountId: EXPENSE })] } as never, intent));
 const receipt = (invoiceId: string, amount: string) => createReceipt(b, u, { customerId: customer, date: today, bankAccountId: BANK, amount, allocations: [{ invoiceId, amount }] } as never).id;
 const payment = (billId: string, amount: string) => createSupplierPayment(b, u, { supplierId: supplier, date: today, bankAccountId: BANK, amount, allocations: [{ invoiceId: billId, amount }] } as never).id;
@@ -73,7 +74,7 @@ test("a paid invoice cancelled by a credit note lists the note and says it is ca
 test("an invoice its credit note cancels cannot be voided once its receipt is gone", () => {
   const { id, receiptId, noteId, number } = cancelledWithoutReceipt();
   voidReceipt(b, u, receiptId);
-  const refusal = new RegExp(`Credit note ${number} already cancels this invoice\\. Void it first\\.$`);
+  const refusal = new RegExp(`Credit note ${number} already cancels this invoice\\. Cancel it first\\.$`);
   assert.throws(() => sales.voidInvoice(b, u, id), refusal);
   assert.equal(reissue.canVoidInvoice(b, u, id), false);
   assert.equal(reissue.getReissuePlan(b, u, id).method, "copy_only", "only a corrected copy is left to make");
@@ -96,10 +97,10 @@ test("an invoice with posted credit notes keeps its customer and does not go bel
   voidReceipt(b, u, receiptId);
   assert.equal(sales.allocatedForInvoice(sqlite, id), 3_151, "without the receipt the notes settle their own invoice again");
   assert.deepEqual(view(id).cancelledBy, [], "credited in part is not cancelled");
-  assert.throws(() => sales.voidInvoice(b, u, id), /^Error: Credit notes CN-\d+, CN-\d+ are issued against this invoice\. Void them first\.$/);
-  assert.throws(() => sales.updateInvoice(b, u, id, invoiceInput("100", { customerId: otherCustomer }), "post"), /are issued against this invoice, so its customer cannot change/);
+  assert.throws(() => sales.voidInvoice(b, u, id), /^Error: Credit notes CN-\d+, CN-\d+ are issued against this invoice\. Cancel it on its own page\.$/);
+  assert.throws(() => sales.updateInvoice(b, u, id, invoiceInput("100", { customerId: otherCustomer }), "post"), /are issued against this invoice, so its customer stays\. For another customer, cancel it with a corrected copy\./);
   // 30.01 + 5% (1.00 + 0.50) = 31.51 credited.
-  assert.throws(() => sales.updateInvoice(b, u, id, invoiceInput("30.00"), "post"), /take AED 31\.51 off this invoice, so its total cannot be lower/);
+  assert.throws(() => sales.updateInvoice(b, u, id, invoiceInput("30.00"), "post"), /take AED 31\.51 off this invoice, so its total can't be lower than that/);
   sales.updateInvoice(b, u, id, invoiceInput("30.01"), "post");
   assert.equal(view(id).invoice.totalMinor, 3_151);
   assert.equal(view(id).cancelledBy.length, 2, "now they cover all of it");
@@ -112,7 +113,7 @@ test("a draft credit note is listed and has to be deleted before a void, and a n
   assert.deepEqual(view(drafted).cancelledBy, []);
   // Left behind on a void invoice it could never be posted (bills had this rule already).
   assert.equal(reissue.canVoidInvoice(b, u, drafted), false);
-  assert.throws(() => sales.voidInvoice(b, u, drafted), /This invoice has a draft credit note\. Delete the draft first\./);
+  assert.throws(() => sales.voidInvoice(b, u, drafted), /Credit note DRAFT-\S+ is a draft on this invoice\. Delete or post it first\./);
   creditNotes.deleteCreditNote(b, u, draft);
   assert.equal(reissue.canVoidInvoice(b, u, drafted), true);
 
@@ -134,13 +135,13 @@ test("a bill its debit note cancels: listed, not voidable, and no other supplier
   voidSupplierPayment(b, u, paymentId);
   assert.equal(billView(id).paidMinor, 10_500, "without the payment the debit note settles its own bill again");
 
-  assert.throws(() => purchases.voidPurchaseInvoice(b, u, id), /^Error: Debit note \S+ already cancels this purchase invoice\. Void it first\.$/);
-  assert.throws(() => purchases.savePurchaseInvoice(b, u, billInput("100", { supplierId: otherSupplier }), "post", id), /so its supplier cannot change/);
+  assert.throws(() => purchases.voidPurchaseInvoice(b, u, id), /^Error: Debit note \S+ already cancels this purchase invoice\. Cancel it first\.$/);
+  assert.throws(() => purchases.savePurchaseInvoice(b, u, billInput("100", { supplierId: otherSupplier }), "post", id), /so its supplier stays/);
   assert.throws(() => purchases.savePurchaseInvoice(b, u, billInput("99.99"), "post", id), /takes AED 105\.00 off this purchase invoice/);
 
   debitNotes.voidDebitNote(b, u, noteId);
   const draft = debit(id, "1", "draft");
-  assert.throws(() => purchases.voidPurchaseInvoice(b, u, id), /draft debit note\. Delete the draft first/);
+  assert.throws(() => purchases.voidPurchaseInvoice(b, u, id), /is a draft on this purchase invoice\. Delete or post it first/);
   debitNotes.deleteDebitNote(b, u, draft);
   purchases.voidPurchaseInvoice(b, u, id);
   assert.equal(billView(id).invoice.documentStatus, "void");

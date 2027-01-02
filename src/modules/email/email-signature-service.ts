@@ -1,10 +1,12 @@
 import "server-only";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { whatChanged } from "@/modules/activity-log/what-changed";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { sanitizeEmailHtml, isEmptyEmailHtml } from "./email-html";
 import { EMBEDDED_IMAGE_LIMITS } from "./email-image-limits";
-import { escapeEmailText, type EmailStyle } from "./email-layout";
+import { defaultSignatureHtml, type EmailStyle } from "./email-layout";
 
 export type SignatureSource = "personal" | "business" | "default";
 
@@ -18,10 +20,7 @@ export interface EmailSignatures {
 // Text plus up to three small embedded images.
 const MAX_SIGNATURE_LENGTH = 900_000;
 
-/** Used when neither a personal nor a business signature exists. */
-export function defaultSignatureHtml(businessName: string): string {
-  return `<p>Best regards,<br>${escapeEmailText(businessName)}</p>`;
-}
+export { defaultSignatureHtml };
 
 function readBusinessSignature(businessId: string, userId: string): string | null {
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -79,6 +78,7 @@ export function saveBusinessSignature(businessId: string, userId: string, html: 
        ON CONFLICT(id) DO UPDATE SET signature_html = excluded.signature_html, updated_at = excluded.updated_at`,
     )
     .run(signature, now, now);
+  recordActivity(businessId, { userId, action: "settings_changed", entityType: "email_settings", entityId: "default", summary: signature ? "Changed the business's email signature" : "Removed the business's email signature", sqlite });
   return signature;
 }
 
@@ -124,6 +124,7 @@ export function saveEmailStyle(businessId: string, userId: string, style: EmailS
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
+  const before = sqlite.prepare("SELECT email_style FROM email_settings WHERE id = 'default'").pluck().get() as string | undefined;
   sqlite
     .prepare(
       `INSERT INTO email_settings (id, smtp_secure, is_active, email_style, created_at, updated_at)
@@ -131,5 +132,6 @@ export function saveEmailStyle(businessId: string, userId: string, style: EmailS
        ON CONFLICT(id) DO UPDATE SET email_style = excluded.email_style, updated_at = excluded.updated_at`,
     )
     .run(style, now, now);
+  recordActivity(businessId, { userId, action: "settings_changed", entityType: "email_settings", entityId: "default", summary: `Email design: ${whatChanged([{ label: "Style", from: before, to: style }]) || "nothing changed"}`, sqlite });
   return style;
 }

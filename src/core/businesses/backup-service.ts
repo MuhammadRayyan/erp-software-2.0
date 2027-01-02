@@ -1,3 +1,4 @@
+import { getBusinessDateIso } from "@/core/format";
 import { assertActiveUser } from "@/core/auth/active-user";
 import { assertBackupDownload } from "@/core/permissions/mutation-permissions";
 import { createHash, randomUUID } from "node:crypto";
@@ -185,6 +186,8 @@ export async function streamBusinessCopy(
   business: { name: string; country: string; currency: string; financialYearStartMonth: number },
   paths: { directory: string; database: string; attachments: string },
   signal?: AbortSignal,
+  /** When the copy was made; it is in the file's name. */
+  madeAt: string | Date = new Date(),
 ): Promise<{ stream: ReadableStream<Uint8Array>; filename: string }> {
   const temporaryDatabase = path.join(paths.directory, `.backup-${randomUUID()}.sqlite`);
 
@@ -220,7 +223,7 @@ export async function streamBusinessCopy(
       })),
     };
     const manifestBuffer = Buffer.from(JSON.stringify(manifest, null, 2), "utf8");
-    const filename = `${business.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business"}.erpbackup`;
+    const filename = `${business.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business"}-${getBusinessDateIso(madeAt)}.erpbackup`;
 
     const cleanup = () => {
       rmSync(temporaryDatabase, { force: true });

@@ -176,7 +176,7 @@ test("the platform admin can back up a deleted (or archived) business; nobody el
   await assert.rejects(() => Backup.createBusinessBackupStreamForPlatformAdmin(biz.id, owner), /PERMISSION_DENIED/);
 
   const { stream, filename } = await Backup.createBusinessBackupStreamForPlatformAdmin(biz.id, superAdmin);
-  assert.equal(filename, "backed-up-llc.erpbackup");
+  assert.match(filename, /^backed-up-llc-\d{4}-\d{2}-\d{2}\.erpbackup$/);
   const zip = await JSZip.loadAsync(await collectStreamToBuffer(stream));
   const manifest = JSON.parse(await zip.file("manifest.json")!.async("string"));
   assert.equal(manifest.originalBusinessName, "Backed Up LLC");

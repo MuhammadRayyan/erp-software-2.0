@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-invoice-reissue-")),
@@ -33,7 +34,7 @@ const headerField = createCustomFieldDefinition(businessId, userId, { entityType
 const lineField = createCustomFieldDefinition(businessId, userId, { entityType: "sales_invoice_line", name: "Serial", fieldType: "text" });
 const creditLineField = createCustomFieldDefinition(businessId, userId, { entityType: "sales_credit_note_line", name: "Return ref", fieldType: "text" });
 
-const today = new Date().toISOString().slice(0, 10);
+const today = businessDay();
 const invoiceInput = (extra: Record<string, unknown> = {}) =>
   ({
     customerId, invoiceDate: today, dueDate: today, currencyCode: "AED",
@@ -54,21 +55,21 @@ test("Duplicate copies header and line custom fields and starts unlinked from th
   assert.equal(invoices.getInvoice(businessId, userId, original)!.invoice.salesOrderId, orderId);
   assert.equal(orders.getSalesOrder(businessId, userId, orderId)!.order.documentStatus, "completed");
 
-  // The order is completed by the original; the copy starts unlinked and keeps the customer's PO.
+  // The order is completed by the original; the copy starts unlinked and waits for its own PO number.
   const copy = invoices.duplicateInvoice(businessId, userId, original);
   copyHeaderCustomFields(businessId, userId, "sales-invoice", original, copy);
   const copied = invoices.getInvoice(businessId, userId, copy)!.invoice;
   assert.equal(copied.salesOrderId, null);
-  assert.equal(copied.reference, "LPO-77");
+  assert.equal(copied.reference, null);
   assert.notEqual(orderNumber, copied.reference);
   assert.equal(headerValues(copy)[headerField], "PO-77");
   assert.deepEqual(lineValues(copy), ["SN-1"]);
 });
 
-test("Duplicate keeps a reference that is not an order or quote number", () => {
+test("Duplicate leaves the customer's PO number empty: it was given for one job", () => {
   const original = invoices.createInvoice(businessId, userId, invoiceInput({ reference: "CUST-PO-123" }), "draft");
   const copy = invoices.duplicateInvoice(businessId, userId, original);
-  assert.equal(invoices.getInvoice(businessId, userId, copy)!.invoice.reference, "CUST-PO-123");
+  assert.equal(invoices.getInvoice(businessId, userId, copy)!.invoice.reference, null);
 });
 
 test("Re-issue voids the invoice with its reason and links a draft copy that keeps the order", () => {
@@ -140,7 +141,7 @@ test("An invoice its credit note cancelled already gets a copy, once", () => {
 test("Posting a draft credit note from its page keeps its line custom fields", () => {
   const invoiceId = invoices.createInvoice(businessId, userId, invoiceInput(), "post");
   const noteId = creditNotes.saveCreditNote(businessId, userId, {
-    customerId, sourceInvoiceId: invoiceId, date: today, taxDate: today, currencyCode: "AED",
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: invoiceId, date: today, taxDate: today, currencyCode: "AED",
     lines: [{ description: "Return", quantity: "1", unitPrice: "10", salesAccountId: incomeAccount, taxCodeId: salesTax, customFields: { [creditLineField]: "RMA-5" } }],
   } as never, "draft");
   creditNotes.postDraftCreditNote(businessId, userId, noteId);

@@ -2,6 +2,8 @@ import { getBusinessDb } from "@/core/db/business";
 import { validIsoDate } from "@/core/dates";
 import { addMinor } from "@/modules/accounting/calculations/money";
 import { sortByChart } from "@/modules/accounting/chart-layout";
+import { reportEnd } from "./report-periods";
+import { FIRST_POSITION } from "@/modules/accounting/services/emptied-account-service";
 import { getChartLayout } from "@/modules/accounting/services/account-group-service";
 
 /*
@@ -16,7 +18,7 @@ type Section = "operating" | "investing" | "financing" | "other";
 /** `accountId`: only on a line that is one account. */
 export type CashFlowLine = { key: string; name: string; accountId?: string; amountMinor: number };
 type Movement = { entryId: string; entryNumber: string; date: string; sourceType: string; sourceId: string; description: string; lineKey: string; amountMinor: number };
-type EntryLine = { entryId: string; entryNumber: string; date: string; sourceType: string; sourceId: string; description: string; accountId: string; name: string; type: string; subtype: string; groupName: string | null; cashMinor: number };
+type EntryLine = { entryId: string; entryNumber: string; date: string; sourceType: string; sourceId: string; description: string; accountId: string; name: string; type: string; subtype: string; groupName: string | null; cashMinor: number; /** Of it, what closed a foreign account that is empty. */ emptiedMinor: number };
 
 /** Lines that are not one account, in the order they are listed. */
 const NAMED_LINES: Record<string, { name: string; section: Section }> = {
@@ -53,7 +55,8 @@ function cashMovements(businessId: string, userId: string, filters: { dateFrom?:
 
   const rows = sqlite.prepare(`
     SELECT je.id AS entryId, je.entry_number AS entryNumber, je.date, je.source_type AS sourceType, je.source_id AS sourceId, je.description,
-      a.id AS accountId, a.name, a.type, a.subtype, g.name AS groupName, SUM(jl.credit_minor - jl.debit_minor) AS cashMinor
+      a.id AS accountId, a.name, a.type, a.subtype, g.name AS groupName, SUM(jl.credit_minor - jl.debit_minor) AS cashMinor,
+      SUM(CASE WHEN jl.position >= ${FIRST_POSITION} THEN jl.credit_minor - jl.debit_minor ELSE 0 END) AS emptiedMinor
     FROM journal_entries je
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
     INNER JOIN accounts a ON a.id = jl.account_id
@@ -63,7 +66,7 @@ function cashMovements(businessId: string, userId: string, filters: { dateFrom?:
       WHERE cash.journal_entry_id = je.id AND ca.subtype IN ('bank', 'cash'))
     GROUP BY je.id, a.id
     ORDER BY je.date, je.entry_number
-  `).all({ from: validIsoDate(filters.dateFrom) ?? "0000-01-01", to: validIsoDate(filters.dateTo) ?? "9999-12-31" }) as EntryLine[];
+  `).all({ from: validIsoDate(filters.dateFrom) ?? "0000-01-01", to: reportEnd(filters.dateTo, filters.dateFrom) }) as EntryLine[];
 
   const accounts = new Map<string, EntryLine>();
   const movements = [...Map.groupBy(rows, (row) => row.entryId).values()].flatMap((entry): Movement[] => {
@@ -81,9 +84,11 @@ function cashMovements(businessId: string, userId: string, filters: { dateFrom?:
       // A settlement's exchange gain or loss moved no cash: the customer paid what reached the bank.
       const party = keys.find((key) => key === "customers" || key === "suppliers");
       others.forEach((line, index) => {
+        // What was left on a foreign account that is empty now: nobody paid it, its value changed.
+        if (line.emptiedMinor) add("revaluation", line.emptiedMinor);
         const key = keys[index] === "exchange" && party ? party : keys[index];
         if (key === line.accountId) accounts.set(key, line);
-        add(key, line.cashMinor);
+        add(key, line.cashMinor - line.emptiedMinor);
       });
     }
     return [...amounts].filter(([, minor]) => minor !== 0).map(([key, amountMinor]) => ({ entryId, entryNumber, date, sourceType, sourceId, description, lineKey: key, amountMinor }));
@@ -102,7 +107,7 @@ function cashBalances(businessId: string, userId: string, filters: { dateFrom?: 
     INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted' AND je.date <= @to
     WHERE a.subtype IN ('bank', 'cash')
     GROUP BY a.id
-  `).all({ from: validIsoDate(filters.dateFrom) ?? "0000-01-01", to: validIsoDate(filters.dateTo) ?? "9999-12-31" }) as { id: string; name: string; type: string; subtype: string; openingMinor: number; closingMinor: number }[]);
+  `).all({ from: validIsoDate(filters.dateFrom) ?? "0000-01-01", to: reportEnd(filters.dateTo, filters.dateFrom) }) as { id: string; name: string; type: string; subtype: string; openingMinor: number; closingMinor: number }[]);
 }
 
 export function getCashFlowStatement(businessId: string, userId: string, filters: { dateFrom?: string; dateTo?: string }) {

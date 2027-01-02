@@ -1,8 +1,11 @@
+import { maySeeCosts } from "./item-costs";
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
+import { runBatch } from "@/modules/shared/batch";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { inventoryLocationInputSchema, type InventoryLocationInput } from "./inventory-location-input";
 
@@ -38,7 +41,7 @@ export const listInventoryLocations = cache((businessId: string, userId: string,
   const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite.prepare(`SELECT l.*,
     COALESCE((SELECT SUM(quantity_delta_micros) FROM inventory_movements m WHERE m.location_id = l.id), 0) AS quantity_micros,
-    COALESCE((SELECT SUM(value_delta_minor) FROM inventory_movements m WHERE m.location_id = l.id), 0) AS value_minor,
+    ${maySeeCosts(businessId, userId) ? "COALESCE((SELECT SUM(value_delta_minor) FROM inventory_movements m WHERE m.location_id = l.id), 0)" : "0"} AS value_minor,
     (${LOCATION_IN_USE_SQL}) AS in_use
     FROM inventory_locations l ${activeOnly ? "WHERE l.is_active = 1" : ""}
     ORDER BY l.is_default DESC, l.code`).all() as Array<Record<string, unknown> & { id: string; code: string; name: string }>;
@@ -54,7 +57,7 @@ export function getInventoryLocation(businessId: string, userId: string, locatio
   const location = sqlite.prepare("SELECT * FROM inventory_locations WHERE id = ?").get(locationId) as Record<string, unknown> | undefined;
   if (!location) return null;
   const stock = sqlite.prepare(`SELECT i.id, i.sku, i.name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
-    SUM(m.quantity_delta_micros) AS quantity_micros, SUM(m.value_delta_minor) AS value_minor
+    SUM(m.quantity_delta_micros) AS quantity_micros, ${maySeeCosts(businessId, userId) ? "SUM(m.value_delta_minor)" : "0"} AS value_minor
     FROM inventory_movements m INNER JOIN inventory_items i ON i.id = m.item_id
     WHERE m.location_id = ? GROUP BY i.id HAVING quantity_micros <> 0 OR value_minor <> 0 ORDER BY i.name`)
     .all(locationId) as Record<string, unknown>[];
@@ -71,6 +74,7 @@ export function saveInventoryLocation(businessId: string, userId: string, input:
   const now = new Date().toISOString();
   const id = locationId ?? randomUUID();
   sqlite.transaction(() => {
+    if (locationId) assertUnchanged(sqlite, "inventory_locations", locationId, data.version, "location");
     if (data.isDefault) sqlite.prepare("UPDATE inventory_locations SET is_default = 0, updated_at = ?").run(now);
     if (locationId) {
       const current = sqlite.prepare("SELECT name, is_default FROM inventory_locations WHERE id = ?").get(locationId) as { name: string; is_default: number } | undefined;
@@ -94,6 +98,27 @@ export function saveInventoryLocation(businessId: string, userId: string, input:
     });
   }).immediate();
   return id;
+}
+
+/** Switches locations off (no new documents there) or on again. The default one stays on. */
+export function setInventoryLocationsActive(businessId: string, userId: string, ids: readonly string[], active: boolean) {
+  assertMutationPermission(businessId, userId, "inventory", "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const read = sqlite.prepare("SELECT code, name, is_default, is_active FROM inventory_locations WHERE id = ?");
+  const update = sqlite.prepare("UPDATE inventory_locations SET is_active = ?, updated_at = ? WHERE id = ?");
+  const now = new Date().toISOString();
+  const change = sqlite.transaction((id: string) => {
+    const location = read.get(id) as { code: string; name: string; is_default: number; is_active: number } | undefined;
+    if (!location) throw new Error("Inventory location not found.");
+    if (!active && location.is_default) throw new Error(`${location.name} is the default location. Make another location the default first.`);
+    if (Boolean(location.is_active) === active) return;
+    update.run(active ? 1 : 0, now, id);
+    recordActivity(businessId, {
+      userId, action: "updated", entityType: "inventory_location", entityId: id, entityNumber: location.code,
+      summary: `${active ? "Activated" : "Deactivated"} inventory location ${location.code} "${location.name}"`, sqlite,
+    });
+  });
+  return runBatch(ids, (id) => change.immediate(id), (id) => (read.get(id) as { name: string } | undefined)?.name);
 }
 
 /** Deletes a location nothing was ever kept at. The default one stays. */

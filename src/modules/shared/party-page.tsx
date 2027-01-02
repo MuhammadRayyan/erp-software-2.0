@@ -1,6 +1,8 @@
+import { shownNumber } from "@/lib/document-name";
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import Link from "@/components/ui/link";
+import { formatMoney } from "@/core/format";
 import { cn } from "@/lib/cn";
 
 /*
@@ -14,6 +16,16 @@ export interface PartyFigure {
   value: ReactNode;
   /** Opens where the figure comes from (e.g. the Credit tab). */
   href?: string;
+}
+
+/**
+ * What a customer or supplier owes, as one figure: what is open on invoices, or
+ * the money of theirs that settles nothing yet; both only when there are both.
+ * `balanceMinor` is the ledger's, the one less the other.
+ */
+export function owedFigure(label: string, { balanceMinor, unusedMinor, currency, owedHref }: { balanceMinor: number; unusedMinor: number; currency: string; owedHref: string }): PartyFigure {
+  const owedMinor = balanceMinor + unusedMinor;
+  return { label, value: formatMoney(owedMinor, currency), href: owedMinor ? owedHref : undefined };
 }
 
 /** The party's headline figures, one tile each; a tile with `href` opens its detail. */
@@ -150,7 +162,7 @@ export function PartyDocumentList<T extends { id: string }>({
   return (
     <section aria-label={label} className="data-panel">
       <div className="overflow-x-auto">
-        <table className={cn("data-table", minWidth)}>
+        <table className={cn("data-table", minWidth === "min-w-table-lg" ? "sm:min-w-table-lg" : minWidth)}>
           <thead>
             <tr>
               {columns.map((column) => (
@@ -181,5 +193,5 @@ export function PartyDocumentList<T extends { id: string }>({
 
 /** The number cell of a document list: the link that opens it. */
 export function DocumentNumberLink({ href, children }: { href: string; children: ReactNode }) {
-  return <Link href={href} className="tabular font-medium text-primary hover:underline">{children}</Link>;
+  return <Link href={href} className="tabular font-medium text-primary hover:underline">{typeof children === "string" ? shownNumber(children) : children}</Link>;
 }

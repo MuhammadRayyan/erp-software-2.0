@@ -37,13 +37,13 @@ test.describe("Settings lists: row click and row menu", () => {
     await page.getByRole("button", { name: "New tax code", exact: true }).click();
     const create = page.getByRole("dialog");
     await create.getByLabel(/^Name/).fill(name);
-    await create.getByRole("button", { name: "Create tax code", exact: true }).click();
+    await create.getByRole("button", { name: "Save", exact: true }).click();
     await expect(create).toBeHidden();
 
     const row = page.locator("tr", { hasText: name });
     await expect(row).toContainText("Active");
-    // Tax codes are never deleted, only deactivated.
-    await expect(row.getByRole("button", { name: `Delete ${name}`, exact: true })).toHaveCount(0);
+    // One that is used can't be deleted; this one is not used yet.
+    await expect(row.getByRole("button", { name: `Delete ${name}`, exact: true })).toBeVisible();
 
     // Clicking the row opens the same dialog the menu's Edit opens.
     await row.getByText(name, { exact: true }).click();
@@ -139,7 +139,7 @@ test.describe("Settings lists: row click and row menu", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
-  test("chart of accounts: row opens the editor; the balance still opens the ledger", async ({ page }) => {
+  test("chart of accounts: the pencil opens the editor; the row and the balance open the ledger", async ({ page }) => {
     const businessId = demoBusinessId();
     await page.goto(`/b/${businessId}/accounting/chart-of-accounts`);
     const row = page.locator("table.data-table tbody tr[data-account-row]").first();
@@ -147,6 +147,9 @@ test.describe("Settings lists: row click and row menu", () => {
     const name = row.locator("td").first().getByText(accountName, { exact: true });
     await expect(name).toHaveClass(/text-primary/);
     await name.click();
+    await expect(page.getByRole("heading", { name: "General ledger", level: 1 })).toBeVisible();
+    await page.goBack();
+    await row.getByRole("button", { name: `Edit ${accountName}`, exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Edit account" })).toBeVisible();
     await expect(dialog.getByLabel(/^Name/)).toHaveValue(accountName);

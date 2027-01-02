@@ -1,7 +1,9 @@
 import "server-only";
-import { getBankAccountOptions } from "@/modules/accounting/services/account-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { getBusinessDb } from "@/core/db/business";
+import { settlementAccounts } from "@/modules/banking/money-accounts";
+import { cashInHand } from "@/modules/banking/cash-in-hand";
+import { moneyEditLock } from "./settlement-edit-lock";
 import { settlementVersion, type SettlementConfig } from "./settlement-service";
 
 /** `row` first when the list has lost it: an edited document keeps what it uses, active or not. */
@@ -14,18 +16,20 @@ export function getSettlementFormOptions(
   userId: string,
   baseCurrency: string,
   current?: { bank_account_id: string; bank_account_name: string; currency_code: string } | null,
+  /** Receipts and payments also take the owner's own money. */
+  owner = false,
 ) {
   const settings = getCurrencySettings(businessId, userId);
   const minorUnits = new Map(settings.currencies.map((currency) => [currency.code, currency.minor_unit]));
-  const accounts = getBankAccountOptions(businessId, userId).map(({ id, name, currencyCode }) => ({ id, name, currencyCode: currencyCode === baseCurrency ? null : currencyCode }));
   return {
     currency: baseCurrency,
+    cash: cashInHand(businessId, userId),
     minorUnitOf: (code: string) => minorUnits.get(code) ?? 2,
-    currencies: settings.currencies
-      .filter((currency) => currency.is_active || currency.code === current?.currency_code)
-      .map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit })),
+    // Each of them: an open document or an account may be in one that is not on offer.
+    currencies: settings.currencies.map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit, offered: Boolean(currency.is_active) || currency.code === current?.currency_code })),
     rates: settings.rates.map((rate) => ({ id: rate.id, currencyCode: rate.currency_code, rateDate: rate.rate_date, rateToBase: rate.rate_to_base, source: rate.source, sourceReference: rate.source_reference })),
-    bankAccounts: keeping(accounts, current && { id: current.bank_account_id, name: current.bank_account_name, currencyCode: null }),
+    // Books from before may have used a ledger account that is no account of its own.
+    bankAccounts: keeping(settlementAccounts(getBusinessDb(businessId, userId).sqlite, current?.bank_account_id, owner), current && { id: current.bank_account_id, name: current.bank_account_name, currencyCode: null }),
   };
 }
 
@@ -42,9 +46,15 @@ export const ownShares = (status: string, allocations: readonly { invoice_id: st
   new Map(allocations.map((row) => [row.invoice_id, status === "posted" ? row.amount_minor : 0]));
 
 /** What the edit form is told about the document it edits. */
-export const settlementEditing = (businessId: string, userId: string, config: SettlementConfig, record: { id: string; document_status: string; refunded_amount_minor: number }) => ({
-  id: record.id,
-  posted: record.document_status === "posted",
-  refundedMinor: record.refunded_amount_minor,
-  version: settlementVersion(getBusinessDb(businessId, userId).sqlite, config, record.id),
-});
+export function moneyEditing(businessId: string, userId: string, config: SettlementConfig, record: { id: string; number: string; date: string; currency_code: string; bank_account_id: string; amount_minor: number; document_status: string; refunded_amount_minor: number }) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const posted = record.document_status === "posted";
+  return {
+    id: record.id,
+    posted,
+    refundedMinor: record.refunded_amount_minor,
+    /** What of it can't be changed any more, and why. */
+    lock: moneyEditLock(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", { id: record.id, number: record.number, date: record.date, documentStatus: record.document_status, currencyCode: record.currency_code }),
+    version: settlementVersion(sqlite, config, record.id),
+  };
+}

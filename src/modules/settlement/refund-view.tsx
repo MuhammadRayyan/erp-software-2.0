@@ -1,30 +1,36 @@
+import { refundName } from "@/modules/documents/record-names";
+import { isDraftNumber } from "@/lib/document-name";
+import { DocumentFactLine } from "@/modules/documents/document-fact-line";
+import { documentFacts } from "@/modules/documents/document-facts";
+import { DetourLink } from "@/components/detour-link";
 import "server-only";
 
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
-import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
+import { DocumentHistory } from "@/modules/history/components/document-history";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { SettlementAllocations, SettlementBanking } from "@/components/documents/document-details-sections";
 import { MONEY_LISTS } from "@/components/documents/settlement-document-config";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
-import { NoticeToast } from "@/components/notice-toast";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import Link from "@/components/ui/link";
 import { formatDate, formatMoney } from "@/core/format";
 import { hasActionPermission, type BusinessAccess } from "@/core/permissions/permissions";
 import { DocumentJournalEntries } from "@/modules/accounting/components/document-journal-entries";
-import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getSourceBankingStatus } from "@/modules/banking/banking-report-service";
+import { getBankMatch } from "@/modules/banking/matching-service";
+import { voidMatchText } from "@/modules/banking/words";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import type { PartySide } from "./credit-sources";
 import { creditSourcePath } from "./party-credit-service";
 import { getRefund } from "./refund-service";
-import { RefundViewActions } from "./refund-view-actions";
+import { SettlementDocumentViewActions } from "@/components/documents/settlement-document-actions";
+import { getBusinessDb } from "@/core/db/business";
+import { moneyDeleteLock } from "./settlement-edit-lock";
 import { getSettlementEmailDefaults } from "./settlement-email";
 
 /** What differs between the two: a customer's refund is money out, with the payments; a supplier's is money in, with the receipts. */
@@ -40,13 +46,12 @@ const SIDES = {
 } as const;
 
 /** The page of a customer or supplier refund. The route has checked that the person may open it. */
-export function RefundView({ businessId, userId, access, side, refundId, notice }: {
+export function RefundView({ businessId, userId, access, side, refundId }: {
   businessId: string;
   userId: string;
   access: BusinessAccess;
   side: PartySide;
   refundId: string;
-  notice?: string;
 }) {
   const record = getRefund(businessId, userId, side, refundId);
   if (!record) notFound();
@@ -76,7 +81,7 @@ export function RefundView({ businessId, userId, access, side, refundId, notice 
       href: credits.length === 1 ? credits[0].href : undefined,
       state: "completed",
     },
-    { key: "refund", label: "Refund", documentNumber: number, statusLabel: status, state: "current" },
+    { key: "refund", label: "Refund", documentNumber: number, state: "current" },
   ];
 
   const viewBundle = getDocumentViewData(businessId, userId, access.business.name, base, text.document, refundId);
@@ -91,60 +96,30 @@ export function RefundView({ businessId, userId, access, side, refundId, notice 
     partyEmail: refund.party_email,
   });
 
+  const facts = documentFacts(businessId, userId, text.document, refundId);
+
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
-      <Breadcrumbs businessId={businessId} items={[{ label: `${text.list.numberHeader}s`, href: listHref }, { label: number }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: `${text.list.numberHeader}s`, href: listHref }, { label: refundName(side, refund.party_name) }]} />
       <PageHeader
         stacked
-        title={number}
-        titleClassName="tabular"
-        badges={<>
-          <StatusBadge status={status} />
-          <AmendedBadge journals={record.amendmentJournals} />
-        </>}
-        meta={<>
-          <p className="mt-2 font-medium">
-            <Link href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</Link>
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">{formatDate(refund.date)}</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Refund of{" "}
-            {credits.map((credit, index) => (
-              <Fragment key={credit.id}>
-                {index > 0 && ", "}
-                <Link href={credit.href} className="tabular text-primary hover:underline">{credit.number}</Link>
-              </Fragment>
-            ))}
-          </p>
-          <p className="money mt-3 text-xl font-semibold">{formatMoney(refund.amount_minor, currency)}</p>
-          {currency !== base && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Bank {formatMoney(refund.base_amount_minor, base)} at 1 {currency} = {refund.exchange_rate_to_base} {base} · Exchange difference {formatMoney(refund.realized_fx_amount_minor, base)}
-            </p>
-          )}
-        </>}
+        title={<>{refundName(side, "")}<DetourLink href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</DetourLink></>}
+        badges={<><StatusBadge status={status} />{!isDraftNumber(number) && <span className="tabular text-sm text-muted-foreground">{number}</span>}</>}
       >
-        <RefundViewActions
+        <SettlementDocumentViewActions
+          kind={text.document}
           businessId={businessId}
-          side={side}
-          refundId={refundId}
-          refundNumber={number}
+          documentId={refundId}
+          documentNumber={number}
           status={status}
           journalEntryId={journal?.id}
           listHref={listHref}
-          paysBack={credits.map((credit) => credit.number)}
+          reopensDocuments={credits.map((credit) => credit.number)}
+          bankNote={voidMatchText(getBankMatch(businessId, userId, text.entity, refundId))}
+          deleteLock={moneyDeleteLock(getBusinessDb(businessId, userId).sqlite, text.entity, { id: refundId, number, date: refund.date, documentStatus: status, currencyCode: currency })}
           emailDefaults={emailDefaults}
         />
       </PageHeader>
-      <div className="mb-5">
-        <DocumentApprovalBanner
-          businessId={businessId}
-          currentUserId={userId}
-          isAdmin={access.membership.role === "administrator"}
-          approval={getLatestApprovalForEntity(businessId, userId, text.entity, refundId)}
-        />
-      </div>
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}
@@ -154,7 +129,25 @@ export function RefundView({ businessId, userId, access, side, refundId, notice 
         documentNumber={number}
         extraTabs={attachmentsTab(businessId, userId, access, text.entity, refundId)}
       >
-        <DocumentDetails flow={flow}>
+        <DocumentDetails flow={flow} about={<>
+          <DocumentFactLine businessId={businessId} userId={userId} kind={text.document} id={refundId} facts={facts} edits={record.edits}>
+            {formatDate(refund.date)}
+            <>
+              Refund of{" "}
+              {credits.map((credit, index) => (
+                <Fragment key={credit.id}>
+                  {index > 0 && ", "}
+                  <Link href={credit.href} className="tabular text-primary hover:underline">{credit.number}</Link>
+                </Fragment>
+              ))}
+            </>
+          </DocumentFactLine>
+          {currency !== base && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Bank {formatMoney(refund.base_amount_minor, base)} at 1 {currency} = {refund.exchange_rate_to_base} {base} · Exchange difference {formatMoney(refund.realized_fx_amount_minor, base)}
+            </p>
+          )}
+        </>}>
           <SettlementAllocations
             title="Pays back"
             documentLabel="Credit"
@@ -169,7 +162,7 @@ export function RefundView({ businessId, userId, access, side, refundId, notice 
             canOpenBankAccount={canViewBanking}
           />
           <DocumentJournalEntries businessId={businessId} userId={userId} sources={[{ type: text.entity, id: refundId }]} />
-          <PostingHistory businessId={businessId} journals={record.amendmentJournals} linkJournals={canViewAccounting} />
+          <DocumentHistory businessId={businessId} userId={userId} type={side === "customer" ? "customer_refund" : "supplier_refund"} id={refundId} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

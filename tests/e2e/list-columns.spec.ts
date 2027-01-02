@@ -41,7 +41,7 @@ async function ensureSalesOrder(page: Page, businessId: string) {
   await page.getByLabel("Line 1 description").fill("Column chooser check");
   await page.getByLabel("Line 1 unit price").fill("100");
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SO-\d+$/);
+  await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
   await page.goto(`/b/${businessId}/sales/orders`);
 }
 
@@ -70,7 +70,7 @@ test.describe("List columns chooser", () => {
     expect(await headers(page)).toEqual(DEFAULT_ORDER_HEADERS);
 
     // Entries come from the table's columns: the newer Invoicing column is there.
-    await expect(chooser.getByRole("listitem")).toHaveText(DEFAULT_ORDER_HEADERS.map((name) => new RegExp(`^${name}$`)));
+    await expect(chooser.getByRole("listitem")).toHaveText(DEFAULT_ORDER_HEADERS.flatMap((name) => name === "Expected" ? [name, "Customer PO no."] : [name]).map((name) => new RegExp(`^${name}$`)));
     // The order number names the record: always shown.
     await expect(chooser.getByRole("checkbox", { name: "Order" })).toBeDisabled();
     await expect(chooser.getByRole("checkbox", { name: "Invoicing" })).toBeChecked();
@@ -84,8 +84,8 @@ test.describe("List columns chooser", () => {
 
     const total = chooser.locator('[data-column-id="total_minor"]');
     await total.hover();
-    await total.getByRole("button", { name: "Move Total up" }).click();
-    await total.getByRole("button", { name: "Move Total up" }).click();
+    // Past the hidden Customer PO no. and Expected, then past Date.
+    for (let step = 0; step < 3; step++) await total.getByRole("button", { name: "Move Total up" }).click();
     // Focus stays on the moved row's button, so Alt+↓ / Enter keep working from the keyboard.
     await expect(total.getByRole("button", { name: "Move Total up" })).toBeFocused();
     expect(await headers(page)).toEqual(["Order", "Customer", "Total", "Date", "Invoiced", "Status", "Invoicing"]);

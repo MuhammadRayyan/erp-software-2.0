@@ -6,11 +6,12 @@ import { getSystemDb } from "../../src/core/db/system";
 import { users } from "../../src/core/db/system-schema";
 import { createBusiness } from "../../src/core/businesses/business-service";
 import { createDepartment } from "../../src/modules/payroll/services/department-service";
-import { getEmployee, listEmployeesPaginated, saveEmployee, setEmployeesActive } from "../../src/modules/payroll/services/employee-service";
+import { activateEmployees, getEmployee, listEmployeesPaginated, saveEmployee } from "../../src/modules/payroll/services/employee-service";
 import { listPayslipItems, savePayslipItem } from "../../src/modules/payroll/services/payslip-item-service";
 import { getPayslipWithLines, postPayslipToLedger, savePayslip, voidPayslip } from "../../src/modules/payroll/services/payslip-service";
 import { getAdvance, saveAdvance } from "../../src/modules/payroll/services/advance-service";
 import { getPayrollMonth } from "../../src/modules/payroll/services/payroll-month-service";
+import { switchOff } from "../support/deactivate";
 import { saveMonth } from "../support/payroll-month";
 import { calculateUaeEosb } from "../../src/modules/payroll/services/eosb-calculator";
 import { allocateNumber } from "../../src/modules/accounting/services/numbering-service";
@@ -169,13 +170,13 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     assert.deepEqual([list.summary.unfilteredTotal, list.summary.activeCount, list.summary.monthlySalaryMinor], [2, 2, 3800000]);
 
     // Toggle active status
-    setEmployeesActive(testBusinessId, testUserId, [emp2Id], false);
+    switchOff(getBusinessDb(testBusinessId, testUserId).sqlite, [emp2Id]);
     const updatedEmp2 = getEmployee(testBusinessId, testUserId, emp2Id);
     assert.equal(updatedEmp2?.isActive, false);
     assert.equal(updatedEmp2?.monthlySalaryMinor, 2000000, "deactivating keeps the salary");
     assert.ok(!getPayrollMonth(testBusinessId, testUserId, "2026-10").rows.some((row) => row.employeeId === emp2Id), "an inactive employee is not paid");
 
-    setEmployeesActive(testBusinessId, testUserId, [emp2Id], true);
+    activateEmployees(testBusinessId, testUserId, [emp2Id]);
     assert.equal(getEmployee(testBusinessId, testUserId, emp2Id)?.isActive, true);
   });
 
@@ -325,7 +326,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
   // -------------------------------------------------------------
   // TEST 6: Void / General Ledger Reversal
   // -------------------------------------------------------------
-  await t.test("6. Void Payslip & Automated GL Reversal", () => {
+  await t.test("6. A void payslip leaves the books", () => {
     voidPayslip(testBusinessId, testUserId, payslipId);
 
     const voidedRecord = getPayslipWithLines(testBusinessId, testUserId, payslipId);
@@ -333,23 +334,11 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     assert.equal(voidedRecord.payslip.documentStatus, "void");
     assert.equal(getAdvance(testBusinessId, testUserId, advanceId)!.advance.balanceMinor, 600000, "voiding gives the advance its balance back");
 
-    // Verify reversal journal entry was posted
-    const reversal = context.sqlite.prepare(`
-      SELECT id, entry_number FROM journal_entries
-      WHERE source_type = 'payslip_void' AND source_id = ?
-    `).get(payslipId) as { id: string; entry_number: string } | undefined;
-
-    assert.ok(reversal, "Reversal journal entry must be created");
-
-    const reversalLines = context.sqlite.prepare(`
-      SELECT account_id, debit_minor, credit_minor FROM journal_lines WHERE journal_entry_id = ?
-    `).all(reversal.id) as Array<{ account_id: string; debit_minor: number; credit_minor: number }>;
-
-    const revDebit = reversalLines.reduce((s, l) => s + l.debit_minor, 0);
-    const revCredit = reversalLines.reduce((s, l) => s + l.credit_minor, 0);
-    assert.equal(revDebit, 1700000);
-    assert.equal(revCredit, 1700000);
-    assert.equal(revDebit, revCredit);
+    // Its entry is out of the books and stands in the history.
+    assert.equal(context.sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?").pluck().get(payslipId), 0);
+    const kept = JSON.parse(context.sqlite.prepare("SELECT snapshot_json FROM document_history WHERE document_id = ? AND action = 'voided'").pluck().get(payslipId) as string) as { entries: { lines: { debit_minor: number; credit_minor: number }[] }[] };
+    assert.equal(kept.entries[0].lines.reduce((sum, line) => sum + line.debit_minor, 0), 1700000);
+    assert.equal(kept.entries[0].lines.reduce((sum, line) => sum + line.credit_minor, 0), 1700000);
   });
 
   // -------------------------------------------------------------
@@ -538,7 +527,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     // Attempting to delete this account must be blocked
     assert.throws(
       () => deleteAccount(testBusinessId, testUserId, accts.id),
-      /Cannot delete this account because payslip items use it/
+      /can't be deleted: payslip items use it/
     );
   });
 

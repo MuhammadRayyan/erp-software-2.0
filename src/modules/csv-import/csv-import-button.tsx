@@ -62,6 +62,7 @@ function ImportSteps({ businessId, type, onClose }: { businessId: string; type: 
   const [columns, setColumns] = useState<ImportFile | null>(null);
   const [mapping, setMapping] = useState<ImportMapping>({});
   const [date, setDate] = useState("");
+  const [units, setUnits] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<ImportResult | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -85,14 +86,15 @@ function ImportSteps({ businessId, type, onClose }: { businessId: string; type: 
     setColumns(answer);
     setMapping(answer.mapping);
     setDate(answer.date ?? "");
+    setUnits({});
     setStep(1);
   });
 
-  function check(commit: boolean) {
+  function check(commit: boolean, chosenUnits = units) {
     const refused = mappingProblem(type, mapping);
     if (refused || !file) return setError(refused ?? "Choose a file.");
     if (type === "opening_balances" && !date) return setError("Choose the opening balances date.");
-    void send<ImportResult>(file, { mapping: JSON.stringify(mapping), date, ...(commit ? { commit: "1" } : {}) }, (answer) => {
+    void send<ImportResult>(file, { mapping: JSON.stringify(mapping), units: JSON.stringify(chosenUnits), date, ...(commit ? { commit: "1" } : {}) }, (answer) => {
       setPreview(answer);
       setStep(2);
       if (answer.imported) {
@@ -173,6 +175,27 @@ function ImportSteps({ businessId, type, onClose }: { businessId: string; type: 
           </div>
         </div>
       )}
+      {step === 2 && preview?.units && (
+        <div className="mb-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {preview.units.words.map((word, index) => (
+            <FormField key={word} label={`Unit “${word}” is`} htmlFor={`import-unit-${index}`} required>
+              <Select
+                searchable
+                id={`import-unit-${index}`}
+                ariaLabel={`Unit ${word}`}
+                value={units[word] ?? ""}
+                disabled={pending}
+                onValueChange={(value) => {
+                  const next = { ...units, [word]: value };
+                  setUnits(next);
+                  check(false, next);
+                }}
+                options={[{ value: "", label: "Choose unit" }, ...preview.units!.options]}
+              />
+            </FormField>
+          ))}
+        </div>
+      )}
       {step === 2 && preview && <Preview type={type} mapping={mapping} preview={preview} />}
     </Wizard>
   );
@@ -200,7 +223,7 @@ function Preview({ type, mapping, preview }: { type: ImportType; mapping: Import
   return (
     <div className="space-y-4">
       {preview.problems > 0
-        ? <Callout tone="danger" role="alert">{countLabel(preview.problems, "row")} to correct in the file. Nothing is imported until every row is right.</Callout>
+        ? <Callout tone="danger" role="alert">{countLabel(preview.problems, "row")} to correct{preview.units ? "" : " in the file"}. Nothing is imported until every row is right.</Callout>
         : <Callout tone={preview.added ? "success" : "warning"} role="status">{preview.added ? countLabel(preview.added, singular, noun) : "Nothing"} to add{preview.skipped ? `, ${countLabel(preview.skipped, "row")} skipped` : ""}.{preview.note ? ` ${preview.note}` : ""}</Callout>}
       <ListTableCard>
         <DataTable table={table} framed={false} density="compact" />

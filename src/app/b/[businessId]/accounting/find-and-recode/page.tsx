@@ -1,16 +1,18 @@
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessDb } from "@/core/db/business";
+import { BULK_ACCOUNT_CHANGE } from "@/modules/accounting/journal-source";
 import { BackLink } from "@/components/back-link";
 import {
   findRecodableLines,
+  listRecodeAccounts,
   type FindLinesFilters,
   type RecodableSourceType,
 } from "@/modules/accounting/services/find-and-recode-service";
 import { FindAndRecodeView } from "@/modules/accounting/find-and-recode-view";
 
 export const metadata = {
-  title: "Find & recode transactions",
+  title: BULK_ACCOUNT_CHANGE,
 };
 
 export default async function FindAndRecodePage({
@@ -45,9 +47,7 @@ export default async function FindAndRecodePage({
 
   const lines = findRecodableLines(businessId, user.id, filters);
 
-  const accounts = sqlite
-    .prepare("SELECT id, name, type, subtype FROM accounts WHERE is_active = 1 ORDER BY type, name")
-    .all() as Array<{ id: string; name: string; type: string; subtype: string }>;
+  const accounts = listRecodeAccounts(businessId, user.id);
 
   const taxCodes = sqlite
     .prepare("SELECT id, name, rate_basis_points FROM tax_codes WHERE is_active = 1 ORDER BY name")
@@ -59,8 +59,8 @@ export default async function FindAndRecodePage({
 
   return (
     <div className="page-container space-y-6">
-      <BackLink href={`/b/${businessId}/accounting/journal`}>Journal entries</BackLink>
-      <PageHeader title="Find & recode" />
+      <BackLink href={`/b/${businessId}/accounting/chart-of-accounts`}>Chart of accounts</BackLink>
+      <PageHeader title={BULK_ACCOUNT_CHANGE} />
 
       <FindAndRecodeView
         businessId={businessId}

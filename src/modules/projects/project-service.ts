@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
@@ -15,10 +16,13 @@ import {
 } from "./project-input";
 import {
   projectInvoiceFigures,
-  sumProjectInvoiceShares,
+  projectInvoiceTotals,
   type ProjectInvoiceFigures,
-  type ProjectInvoiceShare,
 } from "./project-figures";
+import { andList } from "@/lib/and-list";
+import { marginPercent } from "./project-summary";
+import { addCustomerToProjects, recordClientChange } from "./project-clients";
+import { removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 
 /**
  * Customer documents that can carry a project on the header or on a line.
@@ -49,28 +53,30 @@ export const PROJECT_LABEL_TABLES = [
   "purchase_proformas", "purchase_proforma_lines",
 ] as const;
 
-/**
- * Every other table that refers to a project, apart from its client list
- * (deleted with it). A project used by any of them, or with notes or files,
- * is kept.
- */
-export const PROJECT_REFERENCE_TABLES = [
-  "sales_quotes", "sales_quote_lines",
-  "sales_orders", "sales_order_lines",
-  "sales_invoices", "sales_invoice_lines",
-  "sales_credit_notes", "sales_credit_note_lines",
-  "delivery_notes", "delivery_note_lines",
-  "purchase_quotes", "purchase_quote_lines",
-  "purchase_orders", "purchase_order_lines",
-  "purchase_invoices", "purchase_invoice_lines",
-  "debit_notes", "debit_note_lines",
-  "goods_receipts", "goods_receipt_lines",
-  "stock_adjustments", "inventory_movements",
-  "inbound_einvoice_lines",
-  "bank_transaction_lines",
-  "journal_lines", "manual_journal_lines", "tax_entries",
-  "project_notes", "project_attachments",
-] as const;
+/** What belongs to the project itself and goes with it: its clients, notes and files. */
+export const PROJECT_OWN_TABLES = ["project_customers", "project_notes", "project_attachments"] as const;
+
+/** Documents that keep a project from being deleted: their table, its lines, and what they are called. */
+const PROJECT_DOCUMENTS: { table: string; lines?: string; parent?: string; noun: [string, string] }[] = [
+  { table: "sales_quotes", lines: "sales_quote_lines", parent: "quote_id", noun: ["sales quote", "sales quotes"] },
+  { table: "sales_orders", lines: "sales_order_lines", parent: "order_id", noun: ["sales order", "sales orders"] },
+  { table: "sales_invoices", lines: "sales_invoice_lines", parent: "invoice_id", noun: ["sales invoice", "sales invoices"] },
+  { table: "sales_credit_notes", lines: "sales_credit_note_lines", parent: "credit_note_id", noun: ["credit note", "credit notes"] },
+  { table: "delivery_notes", lines: "delivery_note_lines", parent: "delivery_note_id", noun: ["delivery note", "delivery notes"] },
+  { table: "purchase_quotes", lines: "purchase_quote_lines", parent: "quote_id", noun: ["purchase quote", "purchase quotes"] },
+  { table: "purchase_orders", lines: "purchase_order_lines", parent: "purchase_order_id", noun: ["purchase order", "purchase orders"] },
+  { table: "purchase_invoices", lines: "purchase_invoice_lines", parent: "purchase_invoice_id", noun: ["purchase invoice", "purchase invoices"] },
+  { table: "debit_notes", lines: "debit_note_lines", parent: "debit_note_id", noun: ["debit note", "debit notes"] },
+  { table: "goods_receipts", lines: "goods_receipt_lines", parent: "goods_receipt_id", noun: ["goods receipt", "goods receipts"] },
+  { table: "stock_adjustments", noun: ["stock adjustment", "stock adjustments"] },
+  { table: "", lines: "bank_transaction_lines", parent: "bank_transaction_id", noun: ["other receipt or payment", "other receipts and payments"] },
+  { table: "", lines: "manual_journal_lines", parent: "manual_journal_id", noun: ["journal entry", "journal entries"] },
+];
+/** Only there because one of the documents above is, or was. */
+const PROJECT_POSTINGS = ["inventory_movements", "journal_lines", "tax_entries"] as const;
+
+/** Every table whose rows keep a project from being deleted. */
+export const PROJECT_REFERENCE_TABLES: string[] = [...PROJECT_DOCUMENTS.flatMap(({ table, lines }) => [table, lines ?? ""].filter(Boolean)), ...PROJECT_POSTINGS];
 
 export type ProjectListRow = {
   id: string;
@@ -181,13 +187,13 @@ export function listProjects(businessId: string, userId: string, customerId?: st
 export const listProjectOptions = cache((businessId: string, userId: string, usedIds: readonly (string | null)[] = []) => {
   const { sqlite } = getBusinessDb(businessId, userId);
   const rows = sqlite.prepare(`
-    SELECT p.id, p.code, p.name, p.customer_id, p.status,
+    SELECT p.id, p.code, p.name, p.customer_id, c.name AS customer_name, p.status,
       (
         SELECT GROUP_CONCAT(DISTINCT pc.customer_id)
         FROM project_customers pc
         WHERE pc.project_id = p.id
       ) AS associated_customer_ids
-    FROM projects p
+    FROM projects p LEFT JOIN customers c ON c.id = p.customer_id
     WHERE (p.is_active = 1 AND p.status <> 'cancelled') OR p.id IN (SELECT value FROM json_each(?))
     ORDER BY CASE p.status WHEN 'active' THEN 0 WHEN 'draft' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END, p.code
   `).all(JSON.stringify(usedIds)) as {
@@ -195,6 +201,7 @@ export const listProjectOptions = cache((businessId: string, userId: string, use
     code: string;
     name: string;
     customer_id: string | null;
+    customer_name: string | null;
     status: ProjectStatus;
     associated_customer_ids: string | null;
   }[];
@@ -212,7 +219,7 @@ export const listProjectOptions = cache((businessId: string, userId: string, use
       code: r.code,
       name: r.name,
       customerId: r.customer_id,
-      customer_id: r.customer_id,
+      customerName: r.customer_name,
       customerIds: Array.from(set),
       status: r.status,
     };
@@ -221,7 +228,7 @@ export const listProjectOptions = cache((businessId: string, userId: string, use
 
 /**
  * The project's clients with what was invoiced to each under the project (less
- * credit notes), what they paid and what they still owe, in base currency, VAT
+ * credit notes), what they paid (less refunds) and what they still owe, in base currency, VAT
  * included: Invoiced − Collected = Outstanding on every row. Uses the same
  * invoice shares as the project overview, so the clients add up to its
  * Collected and Outstanding.
@@ -234,8 +241,6 @@ export function listProjectCustomers(
 ): ProjectCustomerSummary[] {
   const { sqlite } = getBusinessDb(businessId, userId);
   const figures = salesFigures ?? projectInvoiceFigures(sqlite, projectId, "sales");
-  const byCustomer = new Map<string, ProjectInvoiceShare[]>();
-  for (const row of figures.invoices) byCustomer.set(row.partyId, [...(byCustomer.get(row.partyId) ?? []), row]);
   const rows = sqlite.prepare(`
     SELECT
       pc.id, pc.project_id, pc.customer_id, c.name AS customer_name, c.email AS customer_email, c.phone AS customer_phone,
@@ -259,7 +264,7 @@ export function listProjectCustomers(
   }[];
 
   return rows.map((r) => {
-    const totals = sumProjectInvoiceShares(byCustomer.get(r.customer_id) ?? []);
+    const totals = projectInvoiceTotals(figures, r.customer_id);
     return {
       id: r.id,
       projectId: r.project_id,
@@ -267,11 +272,12 @@ export function listProjectCustomers(
       customerName: r.customer_name,
       customerEmail: r.customer_email,
       customerPhone: r.customer_phone,
-      role: r.role,
+      // Before 2027 a project's former primary client kept the role, and the word as a note.
+      role: r.role === "primary_client" && !r.is_primary ? "co_client" : r.role,
       billingPercentage: r.billing_percentage,
       isPrimary: Boolean(r.is_primary),
-      notes: r.notes,
-      invoicedMinor: totals.baseMinor - totals.creditedMinor,
+      notes: r.notes === "Primary Client" ? null : r.notes,
+      invoicedMinor: totals.invoicedMinor,
       collectedMinor: totals.settledMinor,
       outstandingMinor: totals.openMinor,
       createdAt: r.created_at,
@@ -319,7 +325,7 @@ export function getProject(businessId: string, userId: string, projectId: string
     isActive: Boolean(row.is_active),
     createdAt: String(row.created_at), updatedAt: String(row.updated_at),
     revenueMinor, costMinor, profitMinor: revenueMinor - costMinor,
-    marginPercent: revenueMinor === 0 ? null : ((revenueMinor - costMinor) / revenueMinor) * 100,
+    marginPercent: marginPercent(revenueMinor, costMinor),
     customers,
   };
 }
@@ -344,8 +350,9 @@ export function createProject(businessId: string, userId: string, input: Project
   if (data.customerId) ensureCustomer(sqlite, data.customerId);
   const id = randomUUID();
   const now = new Date().toISOString();
+  let code = "";
   sqlite.transaction(() => {
-    const code = data.code || allocateNumber(sqlite, "project");
+    code = data.code || allocateNumber(sqlite, "project");
     assertUniqueCode(sqlite, code);
     sqlite.prepare(`
       INSERT INTO projects (
@@ -362,7 +369,7 @@ export function createProject(businessId: string, userId: string, input: Project
       sqlite.prepare(`
         INSERT OR IGNORE INTO project_customers (
           id, project_id, customer_id, role, billing_percentage, is_primary, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, 'primary_client', NULL, 1, 'Primary Client', ?, ?)
+        ) VALUES (?, ?, ?, 'primary_client', NULL, 1, NULL, ?, ?)
       `).run(randomUUID(), id, data.customerId, now, now);
     }
 
@@ -393,9 +400,9 @@ export function createProject(businessId: string, userId: string, input: Project
     action: "created",
     entityType: "project",
     entityId: id,
-    entityNumber: data.code || id,
+    entityNumber: code,
     summary: `Created project "${data.name}" (${data.status})`,
-    details: { name: data.name, code: data.code, status: data.status, customerId: data.customerId },
+    details: { name: data.name, code, status: data.status, customerId: data.customerId },
     sqlite,
   });
 
@@ -411,19 +418,10 @@ export function updateProject(businessId: string, userId: string, projectId: str
   if (data.customerId) ensureCustomer(sqlite, data.customerId);
   const code = data.code || current.code;
   assertUniqueCode(sqlite, code, projectId);
-  
-  if (data.customerId) {
-    const mismatch = sqlite.prepare(`
-      SELECT 1 FROM (${PROJECT_CUSTOMER_DOCUMENTS_SQL}) linked
-      WHERE customer_id <> @customerId
-        AND customer_id NOT IN (SELECT customer_id FROM project_customers WHERE project_id = @projectId)
-      LIMIT 1
-    `).get({ projectId, customerId: data.customerId });
-    if (mismatch) throw new Error("Selected project has documents belonging to an unassociated customer.");
-  }
 
   const now = new Date().toISOString();
   sqlite.transaction(() => {
+    assertUnchanged(sqlite, "projects", projectId, data.version, "project");
     sqlite.prepare(`
       UPDATE projects SET code = ?, name = ?, customer_id = ?, status = ?, description = ?,
         start_date = ?, target_end_date = ?, actual_end_date = ?, budget_revenue_minor = ?,
@@ -434,14 +432,22 @@ export function updateProject(businessId: string, userId: string, projectId: str
       budgetValue(data.budgetRevenue), budgetValue(data.budgetCost), data.managerName || null,
       data.status === "cancelled" ? 0 : 1, now, projectId);
 
-    if (data.customerId) {
-      sqlite.prepare("UPDATE project_customers SET is_primary = 0 WHERE project_id = ?").run(projectId);
-      sqlite.prepare(`
-        INSERT INTO project_customers (
-          id, project_id, customer_id, role, billing_percentage, is_primary, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, 'primary_client', NULL, 1, 'Primary Client', ?, ?)
-        ON CONFLICT(project_id, customer_id) DO UPDATE SET is_primary = 1, role = 'primary_client', updated_at = ?
-      `).run(randomUUID(), projectId, data.customerId, now, now, now);
+    if ((data.customerId || null) !== current.customer_id) {
+      stepDown(sqlite, projectId, now);
+      if (data.customerId) {
+        sqlite.prepare(`
+          INSERT INTO project_customers (
+            id, project_id, customer_id, role, billing_percentage, is_primary, notes, created_at, updated_at
+          ) VALUES (?, ?, ?, 'primary_client', NULL, 1, NULL, ?, ?)
+          ON CONFLICT(project_id, customer_id) DO UPDATE SET is_primary = 1, role = 'primary_client', updated_at = excluded.updated_at
+        `).run(randomUUID(), projectId, data.customerId, now, now);
+        // Whoever has documents on the project already stays on it.
+        const others = sqlite.prepare(`
+          SELECT DISTINCT customer_id FROM (${PROJECT_CUSTOMER_DOCUMENTS_SQL})
+          WHERE customer_id NOT IN (SELECT customer_id FROM project_customers WHERE project_id = @projectId)
+        `).pluck().all({ projectId }) as string[];
+        for (const customerId of others) addCustomerToProjects(sqlite, businessId, userId, customerId, [projectId], { module: "projects", id: projectId });
+      }
     }
   }).immediate();
 
@@ -457,6 +463,29 @@ export function updateProject(businessId: string, userId: string, projectId: str
   });
 }
 
+/** A project has one primary client: the one there was becomes a co-client. */
+function stepDown(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], projectId: string, now: string) {
+  sqlite.prepare(`UPDATE project_customers SET is_primary = 0, role = CASE WHEN role = 'primary_client' THEN 'co_client' ELSE role END, updated_at = ?
+    WHERE project_id = ? AND (is_primary = 1 OR role = 'primary_client')`).run(now, projectId);
+}
+
+/** Finishes a project, or opens a finished or cancelled one again. */
+export function setProjectCompleted(businessId: string, userId: string, projectId: string, completed: boolean) {
+  assertMutationPermission(businessId, userId, "projects", "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  sqlite.transaction(() => {
+    const project = sqlite.prepare("SELECT code, name, status FROM projects WHERE id = ?").get(projectId) as { code: string; name: string; status: ProjectStatus } | undefined;
+    if (!project) throw new Error("Project not found.");
+    const status = completed ? "completed" : "active";
+    if (project.status === status) return;
+    sqlite.prepare("UPDATE projects SET status = ?, is_active = 1, updated_at = ? WHERE id = ?").run(status, new Date().toISOString(), projectId);
+    recordActivity(businessId, {
+      userId, action: "updated", entityType: "project", entityId: projectId, entityNumber: project.code,
+      summary: `${completed ? "Completed" : "Reopened"} project "${project.name}"`, details: { from: project.status, to: status }, sqlite,
+    });
+  }).immediate();
+}
+
 export function addProjectCustomer(
   businessId: string,
   userId: string,
@@ -466,7 +495,7 @@ export function addProjectCustomer(
   assertMutationPermission(businessId, userId, "projects", "edit");
   const data = projectCustomerInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
-  const project = sqlite.prepare("SELECT id, customer_id FROM projects WHERE id = ?").get(projectId) as { id: string; customer_id: string | null } | undefined;
+  const project = sqlite.prepare("SELECT id, code, customer_id FROM projects WHERE id = ?").get(projectId) as { id: string; code: string; customer_id: string | null } | undefined;
   if (!project) throw new Error("Project not found.");
   ensureCustomer(sqlite, data.customerId);
 
@@ -474,8 +503,8 @@ export function addProjectCustomer(
   sqlite.transaction(() => {
     const isPrimary = Boolean(data.isPrimary || data.role === "primary_client");
     if (isPrimary) {
-      sqlite.prepare("UPDATE project_customers SET is_primary = 0 WHERE project_id = ?").run(projectId);
-      sqlite.prepare("UPDATE projects SET customer_id = ? WHERE id = ?").run(data.customerId, projectId);
+      stepDown(sqlite, projectId, now);
+      sqlite.prepare("UPDATE projects SET customer_id = ?, updated_at = ? WHERE id = ?").run(data.customerId, now, projectId);
     }
 
     sqlite.prepare(`
@@ -499,13 +528,14 @@ export function addProjectCustomer(
       now,
       now,
     );
+    recordClientChange(sqlite, businessId, userId, project, data.customerId, isPrimary ? "Made" : "Added");
   }).immediate();
 }
 
 export function removeProjectCustomer(businessId: string, userId: string, projectId: string, customerId: string) {
   assertMutationPermission(businessId, userId, "projects", "delete");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const project = sqlite.prepare("SELECT id, customer_id FROM projects WHERE id = ?").get(projectId) as { id: string; customer_id: string | null } | undefined;
+  const project = sqlite.prepare("SELECT id, code, customer_id FROM projects WHERE id = ?").get(projectId) as { id: string; code: string; customer_id: string | null } | undefined;
   if (!project) throw new Error("Project not found.");
 
   if (project.customer_id === customerId) {
@@ -526,8 +556,9 @@ export function removeProjectCustomer(businessId: string, userId: string, projec
   sqlite.transaction(() => {
     sqlite.prepare("DELETE FROM project_customers WHERE project_id = ? AND customer_id = ?").run(projectId, customerId);
     if (project.customer_id === customerId) {
-      sqlite.prepare("UPDATE projects SET customer_id = NULL WHERE id = ?").run(projectId);
+      sqlite.prepare("UPDATE projects SET customer_id = NULL, updated_at = ? WHERE id = ?").run(new Date().toISOString(), projectId);
     }
+    recordClientChange(sqlite, businessId, userId, project, customerId, "Removed");
   }).immediate();
 }
 
@@ -554,29 +585,40 @@ export function projectToInput(project: NonNullable<ReturnType<typeof getProject
   };
 }
 
+/** How many documents of each kind are on a project, drafts and void ones too: "2 sales invoices and 1 journal entry", or null. */
+function documentsOnProject(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], projectId: string) {
+  const found = PROJECT_DOCUMENTS.flatMap(({ table, lines, parent, noun: [one, many] }) => {
+    const parts = [table && `SELECT id FROM ${table} WHERE project_id = @projectId`, lines && `SELECT ${parent} FROM ${lines} WHERE project_id = @projectId`].filter(Boolean);
+    const count = sqlite.prepare(`SELECT COUNT(*) FROM (${parts.join(" UNION ")})`).pluck().get({ projectId }) as number;
+    return count ? [`${count} ${count === 1 ? one : many}`] : [];
+  });
+  if (found.length) return andList(found);
+  return PROJECT_POSTINGS.some((table) => sqlite.prepare(`SELECT 1 FROM ${table} WHERE project_id = ? LIMIT 1`).get(projectId)) ? "entries in the ledger" : null;
+}
+
+/** Deletes a project no document is on, with its notes and files. */
 export function deleteProject(businessId: string, userId: string, projectId: string) {
   assertMutationPermission(businessId, userId, "projects", "delete");
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const existing = sqlite.prepare("SELECT code, name FROM projects WHERE id = ?").get(projectId) as { code: string; name: string } | undefined;
-  if (!existing) throw new Error("Project not found.");
-  const linked = sqlite.prepare(`
-    SELECT 1 FROM (
-      ${PROJECT_REFERENCE_TABLES.map((table) => `SELECT 1 FROM ${table} WHERE project_id = @projectId`).join("\n      UNION ALL ")}
-    ) LIMIT 1
-  `).get({ projectId });
-  if (linked) throw new Error("Cannot delete this project because it has related documents or activity.");
-  sqlite.transaction(() => {
+  const { sqlite, paths } = getBusinessDb(businessId, userId);
+  const files = sqlite.transaction(() => {
+    const existing = sqlite.prepare("SELECT code, name FROM projects WHERE id = ?").get(projectId) as { code: string; name: string } | undefined;
+    if (!existing) throw new Error("Project not found.");
+    const documents = documentsOnProject(sqlite, projectId);
+    if (documents) throw new Error(`${existing.code} ${existing.name} is on ${documents}, so it can't be deleted. Mark it as completed instead.`);
+    const stored = sqlite.prepare("SELECT storage_path FROM project_attachments WHERE project_id = ?").pluck().all(projectId) as string[];
     for (const table of PROJECT_LABEL_TABLES) sqlite.prepare(`UPDATE ${table} SET project_id = NULL WHERE project_id = ?`).run(projectId);
+    for (const table of PROJECT_OWN_TABLES) sqlite.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
     sqlite.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
+    recordActivity(businessId, {
+      userId,
+      action: "deleted",
+      entityType: "project",
+      entityId: projectId,
+      entityNumber: existing.code,
+      summary: `Deleted project "${existing.name}" (${existing.code})`,
+      sqlite,
+    });
+    return stored;
   }).immediate();
-
-  recordActivity(businessId, {
-    userId,
-    action: "deleted",
-    entityType: "project",
-    entityId: projectId,
-    entityNumber: existing.code,
-    summary: `Deleted project "${existing.name}" (${existing.code})`,
-    sqlite,
-  });
+  removeStoredFiles(paths.attachments, files);
 }

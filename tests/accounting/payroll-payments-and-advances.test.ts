@@ -20,11 +20,13 @@ const payslips = await import("../../src/modules/payroll/services/payslip-servic
 const advances = await import("../../src/modules/payroll/services/advance-service");
 const payments = await import("../../src/modules/payroll/services/salary-payment-service");
 const months = await import("../../src/modules/payroll/services/payroll-month-service");
+const { switchOff } = await import("../support/deactivate");
 const { saveMonth } = await import("../support/payroll-month");
 const { saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
 const { saveManualJournal } = await import("../../src/modules/accounting/services/manual-journal-service");
 const { getOpeningBalances, saveOpeningBalances } = await import("../../src/modules/accounting/services/opening-balances-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
+const { listBankEntries } = await import("../../src/modules/banking/bank-entries");
 const { listUnmatchedMovements } = await import("../../src/modules/banking/matching-service");
 const { deductionNote, wageOf } = await import("../../src/modules/payroll/payroll-rules");
 const { deleteUnusedRecords } = await import("../../src/modules/shared/delete-unused-service");
@@ -167,17 +169,20 @@ test("one payment pays several employees, in full or in part, as one line on the
 test("the bank can match a salary payment and an advance to its statement", () => {
   const movements = listUnmatchedMovements(businessId, userId, bank.id, "2031-12-31").filter((row) => ["salary_payment", "employee_advance"].includes(row.sourceType));
   assert.deepEqual(movements.map((row) => [row.sourceType, row.amountMinor, row.party]).sort(), [["employee_advance", -50_000, null], ["salary_payment", -297_000, null]]);
+  // The account's list and the bank report: the number, no names or words.
+  const listed = listBankEntries(businessId, userId, { bankAccountId: bank.id }).filter((row) => ["salary_payment", "employee_advance"].includes(row.source_type));
+  assert.deepEqual(listed.map((row) => [row.name, row.description, /^(SAL|ADV)-/.test(row.number ?? "")]), [[null, null, true], [null, null, true]]);
 });
 
 test("a posted payment can be corrected: one employee out, the amount and the ledger follow", () => {
   payments.saveSalaryPayment(businessId, userId, { id: paymentId, date: "2031-02-01", bankAccountId: bank.id, reference: "WPS-JAN", lines: [{ payslipId: january[0], amountMinor: 197_000 }] }, "post");
-  const { payment, lines, amendmentJournals } = payments.getSalaryPayment(businessId, userId, paymentId)!;
-  assert.deepEqual([payment.totalMinor, lines.length, payment.status, amendmentJournals.length], [197_000, 1, "posted", 2]);
+  const { payment, lines, edits } = payments.getSalaryPayment(businessId, userId, paymentId)!;
+  assert.deepEqual([payment.totalMinor, lines.length, payment.status, edits], [197_000, 1, "posted", 1]);
   assert.equal(payslips.getPayslipWithLines(businessId, userId, january[1])!.payslip.payStatus, "unpaid");
   assertTied();
   // Notes alone change nothing in the ledger.
   payments.saveSalaryPayment(businessId, userId, { id: paymentId, date: "2031-02-01", bankAccountId: bank.id, reference: "WPS-JAN", notes: "Sent 1 Feb", lines: [{ payslipId: january[0], amountMinor: 197_000 }] }, "post");
-  assert.equal(payments.getSalaryPayment(businessId, userId, paymentId)!.amendmentJournals.length, 2);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?").pluck().get(paymentId), 1);
 });
 
 test("a paid payslip can't be voided or drop below what was paid; a correction keeps payment and advance right", () => {
@@ -189,7 +194,7 @@ test("a paid payslip can't be voided or drop below what was paid; a correction k
   // 30.00 more overtime: 30.00 is owed again.
   change(lines.map((line) => (line.itemId === OVERTIME ? { ...line, amountMinor: 10_000 } : line)));
   const after = payslips.getPayslipWithLines(businessId, userId, january[0])!;
-  assert.deepEqual([after.payslip.netAmountMinor, after.payslip.payStatus, after.payslip.balanceMinor, after.amendmentJournals.length], [200_000, "partially_paid", 3_000, 2]);
+  assert.deepEqual([after.payslip.netAmountMinor, after.payslip.payStatus, after.payslip.balanceMinor, after.edits], [200_000, "partially_paid", 3_000, 1]);
   assert.throws(() => payslips.savePayslip(businessId, userId, { id: january[0], employeeId: sara, period: "2031-01", date: "2031-01-31", lines }), /stays with its employee/);
   assertTied();
 });
@@ -240,14 +245,14 @@ test("skipping a month, changing the amount and clearing the rest leave no doubl
 });
 
 test("money handed back clears an advance, and can be undone", () => {
-  assert.throws(() => advances.recordAdvanceRepayment(businessId, userId, advance500, { date: "2031-04-02", amountMinor: 5_001, bankAccountId: bank.id }), /more than is left/);
+  assert.throws(() => advances.recordAdvanceRepayment(businessId, userId, advance500, { date: "2031-04-02", amountMinor: 5_001, bankAccountId: bank.id }), /AED.50\.00 is left on ADV-\d+/);
   assert.throws(() => advances.recordAdvanceRepayment(businessId, userId, advance500, { date: "2030-04-02", amountMinor: 100, bankAccountId: bank.id }), /before the advance/);
   const repayment = advances.recordAdvanceRepayment(businessId, userId, advance500, { date: "2031-04-02", amountMinor: 5_000, bankAccountId: bank.id });
   assert.equal(advances.getAdvance(businessId, userId, advance500)!.advance.balanceMinor, 0);
   assertTied();
   assert.equal(advances.voidAdvanceRepayment(businessId, userId, repayment), advance500);
   assert.equal(advances.getAdvance(businessId, userId, advance500)!.advance.balanceMinor, 5_000);
-  assert.throws(() => advances.voidAdvanceRepayment(businessId, userId, repayment), /already void/);
+  assert.throws(() => advances.voidAdvanceRepayment(businessId, userId, repayment), /already cancelled/);
   assertTied();
 });
 
@@ -309,8 +314,9 @@ test("joining or leaving in the month pays the days worked; before and after it,
   assert.deepEqual([row("2031-08")!.salaryMinor, row("2031-08")!.days], [100_000, "10 of 31 days"]);
   assert.equal(row("2031-09"), undefined);
   assert.throws(() => employees.saveEmployee(businessId, userId, { name: "Backwards", joiningDate: "2031-06-16", leavingDate: "2031-06-01" }), /before the joining date/);
-  employees.setEmployeesActive(businessId, userId, [joiner], false);
-  assert.equal(row("2031-07"), undefined);
+  // Nobody drops out of a month they worked in: the leaving date decides, not the switch.
+  switchOff(sqlite, [joiner]);
+  assert.deepEqual([row("2031-07")!.salaryMinor, row("2031-09")], [310_000, undefined]);
 });
 
 test("other allowances are an expense, never a deduction's income account", () => {
@@ -360,10 +366,10 @@ test("an advance from before the books started touches no bank account", () => {
 test("a locked period refuses payslips, advances and payments, and changing old ones", () => {
   setFinancialLockDate(businessId, userId, "2031-02-28");
   try {
-    assert.throws(() => advances.saveAdvance(businessId, userId, { employeeId: ali, date: "2031-02-10", amountMinor: 100, deductFrom: "2031-03", bankAccountId: bank.id }, "post"), /is closed/);
-    assert.throws(() => payments.saveSalaryPayment(businessId, userId, { id: paymentId, date: "2031-03-01", bankAccountId: bank.id, lines: [{ payslipId: january[0], amountMinor: 197_000 }] }, "post"), /is closed/);
-    assert.throws(() => payments.voidSalaryPayment(businessId, userId, paymentId), /is closed/);
-    assert.throws(() => payslips.savePayslip(businessId, userId, { id: january[1], employeeId: sara, period: "2031-01", date: "2031-03-31", lines: [{ itemId: BASIC, type: "earnings", description: "Basic", accountId: "acct-salaries-expense-6100", amountMinor: 1 }] }), /is closed/);
+    assert.throws(() => advances.saveAdvance(businessId, userId, { employeeId: ali, date: "2031-02-10", amountMinor: 100, deductFrom: "2031-03", bankAccountId: bank.id }, "post"), /Books are closed/);
+    assert.throws(() => payments.saveSalaryPayment(businessId, userId, { id: paymentId, date: "2031-03-01", bankAccountId: bank.id, lines: [{ payslipId: january[0], amountMinor: 197_000 }] }, "post"), /Books are closed/);
+    assert.throws(() => payments.voidSalaryPayment(businessId, userId, paymentId), /Books are closed/);
+    assert.throws(() => payslips.savePayslip(businessId, userId, { id: january[1], employeeId: sara, period: "2031-01", date: "2031-03-31", lines: [{ itemId: BASIC, type: "earnings", description: "Basic", accountId: "acct-salaries-expense-6100", amountMinor: 1 }] }), /Books are closed/);
   } finally {
     setFinancialLockDate(businessId, userId, null as never);
   }

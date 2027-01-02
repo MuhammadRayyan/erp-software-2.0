@@ -16,10 +16,11 @@ const { getBusinessDb } = await import("../../src/core/db/business");
 const { reconcileBusinessDatabase } = await import("../../src/core/db/reconciliation");
 const M = await import("../../src/core/permissions/membership-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
-const { saveBankTransaction, voidBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
+const { bankTransactionToInput, getBankTransaction, saveBankTransaction, voidBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
+const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { getEmployee, saveEmployee } = await import("../../src/modules/payroll/services/employee-service");
-const { getPayslipWithLines, deleteDraftPayslip, savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
+const { getPayslipWithLines, deleteDraftPayslip, postPayslipToLedger, savePayslip } = await import("../../src/modules/payroll/services/payslip-service");
 const { savePayslipItem } = await import("../../src/modules/payroll/services/payslip-item-service");
 const { getAdvance, saveAdvance, voidAdvance } = await import("../../src/modules/payroll/services/advance-service");
 const { listUnpaidPayslips, saveSalaryPayment, getSalaryPayment } = await import("../../src/modules/payroll/services/salary-payment-service");
@@ -204,15 +205,18 @@ test("a loan booked by hand before payroll kept the account is taken over, not c
   clean();
 });
 
-test("someone who may create but not edit makes payslips and types amounts, and can't post, change a payslip or a salary", async () => {
+test("someone who may create but not edit makes payslips and types amounts, and can't post, change somebody else's payslip or a salary", async () => {
   const { b, line, employee } = books("Clerks LLC");
   const [one, two] = [employee("One", 100_000), employee("Two", 100_000)];
   const clerk = (await M.createAndAddBusinessUser(b, u, { name: "Clerk", email: "clerk@corners.test", password: "password123", role: "standard", capabilities: { payroll: ["view", "create"] } } as never)).userId;
   const { made, payslipIds: [id] } = saveMonth(b, clerk, "2026-01", [one], { post: false });
   assert.equal(made, 1);
   saveEntries(b, clerk, { period: "2026-01", rows: [{ employeeId: two, items: { [BONUS]: { amountMinor: 1_000 } } }] });
+  // The own draft can be put right, somebody else's not.
+  savePayslip(b, clerk, { id, employeeId: one, period: "2026-01", date: "2026-01-31", lines: [line(BASIC, 1_000)] } as never);
+  const { payslipIds: [theirs] } = saveMonth(b, u, "2026-02", [one], { post: false });
   for (const change of [
-    () => savePayslip(b, clerk, { id, employeeId: one, period: "2026-01", date: "2026-01-31", lines: [line(BASIC, 1)] } as never),
+    () => savePayslip(b, clerk, { id: theirs, employeeId: one, period: "2026-02", date: "2026-02-28", lines: [line(BASIC, 1)] } as never),
     () => saveMonth(b, clerk, "2026-01", [one]),
     () => saveMonth(b, clerk, "2026-01", [two]),
     () => saveSalary(b, clerk, { employeeId: one, fromPeriod: "2026-02", items: [{ itemId: BASIC, amountMinor: 1 }] }),
@@ -417,7 +421,7 @@ test("voiding an old bank entry: salaries it had paid are owed again, a loan now
   settlePayslipsFromLedger(sqlite);
   assert.deepEqual(listUnpaidPayslips(b, u).map((payslip) => [payslip.period, payslip.balanceMinor]), [["2026-02", 20_000]]);
   const advance = saveAdvance(b, u, { employeeId: ali, date: "2026-01-05", amountMinor: 60_000, deductFrom: "2026-04" } as never, "post");
-  assert.throws(() => voidBankTransaction(b, u, loan), /Void that advance first/);
+  assert.throws(() => voidBankTransaction(b, u, loan), /Cancel that advance first/);
   voidBankTransaction(b, u, salary);
   assert.deepEqual(listUnpaidPayslips(b, u).map((payslip) => [payslip.period, payslip.balanceMinor]), [["2026-02", 60_000], ["2026-01", 60_000]]);
   assert.equal(account("acct-payroll-payable-2200"), -120_000);
@@ -427,12 +431,37 @@ test("voiding an old bank entry: salaries it had paid are owed again, a loan now
   clean();
 });
 
-test("a corrected reference of an advance reaches the ledger", () => {
+test("an old bank entry that had paid salaries: its words change, its amount doesn't, and moved to a cost the salaries are owed again", () => {
+  const { b, sqlite, bankAccountId, employee, post, account, clean } = books("Old entries corrected LLC");
+  const line = (accountId: string, amount: string) => ({ accountId, taxCodeId: "tax-out-of-scope", projectId: "", description: "Old", amount });
+  const id = saveBankTransaction(b, u, { bankAccountId, date: "2026-01-05", type: "money_out", description: "Old", lines: [line("acct-payroll-payable-2200", "600"), line("acct-operating-expenses-6000", "50")] } as never, "post") as unknown as string;
+  const ali = employee("Ali", 60_000);
+  post("2026-01", ali); post("2026-02", ali);
+  settlePayslipsFromLedger(sqlite);
+  const owed = () => listUnpaidPayslips(b, u).map((payslip) => [payslip.period, payslip.balanceMinor]);
+  assert.deepEqual(owed(), [["2026-02", 60_000]]);
+  const edit = (change: object) => saveBankTransaction(b, u, { ...bankTransactionToInput(getBankTransaction(b, u, id)!), ...change } as never, "post", id);
+  edit({ description: "Salaries January" });
+  assert.throws(() => edit({ lines: [line("acct-payroll-payable-2200", "500"), line("acct-operating-expenses-6000", "50")] }), /Salaries to pay is kept by payroll/);
+  const lines = getBankTransaction(b, u, id)!.lines;
+  recodeSelectedLines(b, u, { action: { type: "account", targetAccountId: "acct-purchases-6100" }, lines: [{ lineId: String(lines[1]!.id), sourceType: "bank_transaction", sourceId: id }] });
+  assert.deepEqual([owed(), account("acct-payroll-payable-2200")], [[["2026-02", 60_000]], -60_000], "the other line of it moves alone");
+  edit({ lines: [line("acct-purchases-6100", "600"), line("acct-purchases-6100", "50")] });
+  assert.deepEqual([owed(), account("acct-payroll-payable-2200")], [[["2026-02", 60_000], ["2026-01", 60_000]], -120_000]);
+  clean();
+});
+
+test("the reference typed on an advance stays on it: the ledger has the advance's number", () => {
   const { b, sqlite, bankAccountId, employee } = books("References LLC");
   const input = { employeeId: employee("Ali", 100_000), date: "2026-01-05", amountMinor: 50_000, deductFrom: "2026-02", bankAccountId };
   const id = saveAdvance(b, u, { ...input, reference: "OLD-1" } as never, "post");
-  saveAdvance(b, u, { ...input, id, reference: "NEW-2" } as never, "post");
-  assert.deepEqual(sqlite.prepare("SELECT DISTINCT l.reference FROM journal_lines l INNER JOIN journal_entries e ON e.id = l.journal_entry_id WHERE e.source_type = 'employee_advance' AND e.source_id = ?").pluck().all(id), ["NEW-2"]);
+  const entries = () => sqlite.prepare("SELECT COUNT(*) FROM journal_entries").pluck().get();
+  const before = entries();
+  // Only the words change, so a closed month doesn't hold it.
+  setFinancialLockDate(b, u, "2026-01-31");
+  saveAdvance(b, u, { ...input, id, reference: "Rent of Ali" } as never, "post");
+  assert.deepEqual([getAdvance(b, u, id)!.advance.reference, entries()], ["Rent of Ali", before]);
+  assert.deepEqual(sqlite.prepare("SELECT DISTINCT l.reference FROM journal_lines l INNER JOIN journal_entries e ON e.id = l.journal_entry_id WHERE e.source_type = 'employee_advance' AND e.source_id = ?").pluck().all(id), ["ADV-0001"]);
 });
 
 test("a new payslip knows an item that was switched off but is still part of the salary", () => {
@@ -449,7 +478,7 @@ test("a salary corrected without an allowance owes no difference for months that
   post("2026-01", id);
   // 7,000 was paid for January; 5,500 all in is less.
   const input = { id: listEmployeeSalaries(b, u, id)[0].id, employeeId: id, fromPeriod: "2024-01", items: [{ itemId: BASIC, amountMinor: 550_000 }], payDifference: true };
-  assert.equal(previewSalaryDifference(b, u, input), null);
+  assert.deepEqual(previewSalaryDifference(b, u, input), { difference: null, paidAbove: { amountMinor: 150_000, label: "January 2026" }, overtime: null });
   saveSalary(b, u, input);
   assert.equal(row("2026-02", id).netMinor, 550_000);
 });
@@ -459,7 +488,26 @@ test("the first salary of someone already paid by hand adds no difference that w
   const id = saveEmployee(b, u, { name: "Sam", joiningDate: "2026-01-01" } as never);
   savePayslip(b, u, { employeeId: id, period: "2026-01", date: "2026-01-31", lines: [line(BASIC, 500_000)], autoPost: true } as never);
   const input = { employeeId: id, fromPeriod: "2026-01", items: [{ itemId: BASIC, amountMinor: 600_000 }], payDifference: true };
-  const shown = previewSalaryDifference(b, u, input)?.amountMinor ?? 0;
+  const shown = previewSalaryDifference(b, u, input).difference?.amountMinor ?? 0;
   saveSalary(b, u, input);
   assert.deepEqual([row("2026-02", id).salaryMinor, row("2026-02", id).additionsMinor], [600_000, shown]);
+});
+
+test("a deduction that stands among the earnings is not posted; one posted before can still get other words", () => {
+  const { b, sqlite, line, itemAccount, employee } = books("Wrong side LLC");
+  const DEDUCTION = "item-other-deduction";
+  const huda = employee("Huda", 500_000);
+  const input = (lines: object[], extra: object = {}) => ({ employeeId: huda, period: "2026-03", date: "2026-03-31", lines, ...extra }) as never;
+  const wrong = [line(BASIC, 500_000), line(DEDUCTION, 50_000, "earnings")];
+  // Saving the draft is allowed: nothing is lost, and posting says what to do.
+  const draft = savePayslip(b, u, input(wrong));
+  assert.throws(() => postPayslipToLedger(b, u, draft), /is a deduction but stands under Earnings/);
+  assert.throws(() => savePayslip(b, u, input([line(BASIC, 500_000), line(BONUS, 10_000, "deduction")], { id: draft, autoPost: true })), /is an earning but stands under Deductions/);
+  savePayslip(b, u, input([line(BASIC, 500_000), line(DEDUCTION, 50_000, "deduction")], { id: draft, autoPost: true }));
+  assert.equal(getPayslipWithLines(b, u, draft)!.payslip.netAmountMinor, 450_000);
+  // Made and posted by an earlier version of the app.
+  sqlite.prepare("UPDATE payslip_lines SET type = 'earnings' WHERE payslip_id = ? AND item_id = ?").run(draft, DEDUCTION);
+  savePayslip(b, u, input(wrong, { id: draft, notes: "Checked" }));
+  assert.throws(() => savePayslip(b, u, input([...wrong, line(UNPAID, 1_000, "earnings")], { id: draft })), /is a deduction but stands under Earnings/, "but no further one goes there");
+  assert.ok(itemAccount(DEDUCTION));
 });

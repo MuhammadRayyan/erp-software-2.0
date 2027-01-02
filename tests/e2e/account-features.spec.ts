@@ -123,8 +123,8 @@ test.describe("Platform admin: accounts and features", () => {
     await expect(tabs.getByRole("tab", { name: "Features" })).toBeVisible();
     await expect(tabs.getByRole("tab", { name: /^Businesses/ })).toBeVisible();
     await expect(tabs.getByRole("tab", { name: /^Team/ })).toBeVisible();
-    await expect(page.getByRole("spinbutton", { name: "Businesses" })).toHaveValue("2");
-    await expect(page.getByRole("spinbutton", { name: "Users" })).toHaveValue("4");
+    await expect(page.getByRole("textbox", { name: "Businesses" })).toHaveValue("2");
+    await expect(page.getByRole("textbox", { name: "Users" })).toHaveValue("4");
     await expect(page.getByLabel("Account type")).toContainText("Full");
 
     // Actions menu.
@@ -253,7 +253,7 @@ test.describe("Platform admin: accounts and features", () => {
       // Email stays in Settings for its Sent emails history: the page shows only that (no tab bar).
       await page.goto(`/b/${businessId}/settings/email`);
       await expect(page.getByText("No sent emails yet")).toBeVisible();
-      for (const name of ["Connection", "Style & signature", "Templates", "Sent emails"]) await expect(page.getByRole("tab", { name })).toHaveCount(0);
+      for (const name of ["Connection", "Templates", "Sent emails"]) await expect(page.getByRole("tab", { name })).toHaveCount(0);
     } finally {
       await openFeaturesTab(page, ownerId);
       await setFeatures(page, { "Email documents": true, "Print fields on each document": true });
@@ -275,6 +275,8 @@ test("users and permissions: a standard member's rights as a table; Full access 
   await expect(page).toHaveURL(/\/settings\/users\/[^/?]+/);
 
   const table = page.locator("table").filter({ has: page.getByRole("columnheader", { name: /Full access/ }) });
+  await expect(table).toBeHidden();
+  await page.getByText("Detailed rights", { exact: true }).click();
   await expect(table).toBeVisible();
   for (const column of ["Module", "Full access", "View", "Create", "Edit", "Delete", "Post", "Export"]) {
     await expect(table.getByRole("columnheader", { name: new RegExp(`^${column}`) })).toBeVisible();

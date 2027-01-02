@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
@@ -15,7 +16,7 @@ const { sqlite } = getBusinessDb(businessId, userId);
 const tax = sqlite.prepare("SELECT * FROM tax_codes WHERE rate_basis_points = 500 AND direction IN ('sales','both') AND is_active = 1 LIMIT 1").get() as Record<string, string>;
 const income = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' LIMIT 1").get() as { id: string }).id;
 const customerId = createCustomer(businessId, userId, { name: "Safety Customer", isActive: true });
-const today = new Date().toISOString().slice(0, 10);
+const today = businessDay();
 const input = (extra: Record<string, unknown> = {}) => ({ customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [{ description: "Work", quantity: "1", unitPrice: "150", salesAccountId: income, taxCodeId: tax.id }], ...extra }) as never;
 const taxDateOf = (id: string) => (sqlite.prepare("SELECT tax_date AS d FROM sales_invoices WHERE id = ?").get(id) as { d: string }).d;
 

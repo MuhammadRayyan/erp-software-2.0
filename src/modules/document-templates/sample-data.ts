@@ -5,6 +5,8 @@ import type { TextSection } from "@/modules/document-sections/sections";
 import type { DocumentTemplateData, PrintedBankDetails } from "./types";
 import { canPrint } from "./document-capabilities";
 import { companyDetails } from "./company-details";
+import { thanksOn } from "./closing-line";
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
 
 /** Example document data for template previews (the business's own name, address and logo). */
 export function getSampleData(
@@ -19,7 +21,7 @@ export function getSampleData(
 ): DocumentTemplateData & { invoiceTitle: string; customerLabel: string } {
   const titleMap: Record<string, string> = {
     "sales-invoice": "INVOICE",
-    "sales-quote": "SALES QUOTE",
+    "sales-quote": DOCUMENT_WORDS.quotation,
     "sales-order": "SALES ORDER",
     "sales-proforma": "PRO FORMA INVOICE",
     "purchase-proforma": "PRO FORMA INVOICE",
@@ -66,6 +68,8 @@ export function getSampleData(
   const taxed = canPrint(documentType, "tax");
   const discounted = canPrint(documentType, "discount");
   const untaxed = !taxed;
+  // The amount payable of a line, its discount and VAT included, as documents print it.
+  const payable = (plain: string, withVat: string) => formatMajorMoney(taxed ? withVat : plain, currency);
 
   const company = companyDetails(profile, businessName, taxDocument);
 
@@ -85,20 +89,22 @@ export function getSampleData(
     "sales-order": ["Delivery date", "07 Sep 2026"],
     "purchase-order": ["Expected date", "07 Sep 2026"],
     "sales-credit-note": ["Invoice", "INV-2026-0040 (24 Aug 2026)"],
-    "debit-note": ["Invoice", "PI-2026-0031"],
+    "debit-note": ["Invoice", "SI-5521 (24 Aug 2026)"],
     "sales-receipt": ["Account", "Main bank account"],
     "supplier-payment": ["Paid from", "Main bank account"],
     payslip: ["Pay period", "August 2026"],
     "employee-advance": ["Paid from", "Main bank account"],
   };
   const location = usesLocations ? [{ label: "Location", value: "Main warehouse" }] : [];
-  const referenceMap: Record<string, { label: string; value: string }[]> = {
-    "sales-invoice": [{ label: "PO no.", value: "PO-88213" }],
+  const own = [{ label: "Our quote no.", value: "SQ-2026-0009", own: true }, { label: "Our order no.", value: "SO-2026-0012", own: true }];
+  const referenceMap: Record<string, NonNullable<DocumentTemplateData["references"]>> = {
+    "sales-invoice": [{ label: "PO no.", value: "PO-88213" }, ...own],
+    "sales-proforma": [{ label: "Your PO no.", value: "PO-88213" }, ...own],
     "sales-quote": [{ label: "Your ref.", value: "RFQ-2231" }],
     "sales-order": [{ label: "PO no.", value: "PO-88213" }],
     "purchase-invoice": [{ label: "Supplier invoice no.", value: "SI-5521" }],
     "purchase-order": [{ label: "Your ref.", value: "QT-7710" }],
-    "delivery-note": [{ label: "Order no.", value: "SO-2026-0012" }, ...location],
+    "delivery-note": [{ label: "PO no.", value: "PO-88213" }, ...own, ...location],
     "goods-receipt": [{ label: "PO no.", value: "PO-2026-0031" }, ...location],
     "sales-receipt": [{ label: "Reference", value: "TT-88213" }],
     "supplier-payment": [{ label: "Reference", value: "TT-88213" }],
@@ -111,8 +117,8 @@ export function getSampleData(
   // Settlements and payslips: amounts only, adding up to the same total as an untaxed document's lines.
   const amountLine = (description: string, major: string, sign = "", note?: string) => ({ description, note, quantity: "1", unitPrice: formatMajorMoney(major, currency), amount: `${sign}${formatMajorMoney(major, currency)}` });
   const amountLines: Record<string, DocumentTemplateData["lines"]> = {
-    "sales-receipt": [amountLine("Invoice INV-2026-0040", "17500", "", "Cloud ERP implementation"), amountLine("Customer credit", "4450")],
-    "supplier-payment": [amountLine("Invoice SI-5521", "17500", "", "Our no. BILL-2026-0031"), amountLine("Supplier credit", "4450")],
+    "sales-receipt": [amountLine("Invoice INV-2026-0040", "17500", "", "Cloud ERP implementation"), amountLine("Unused", "4450")],
+    "supplier-payment": [amountLine("Invoice SI-5521", "17500", "", "Our no. BILL-2026-0031"), amountLine("Unused", "4450")],
     payslip: [amountLine("Basic salary", "17500"), amountLine("Housing allowance", "4950"), amountLine("Salary advance", "500", "-")],
     "employee-advance": [amountLine("Salary advance", "21950")],
   };
@@ -157,15 +163,21 @@ export function getSampleData(
     customerEmail: employee ? undefined : "accounts@apexglobal.example",
     // Lines print the tax code's name and the line's project, as real documents do; stock documents carry no tax.
     lines: amountLines[documentType] ?? [
-      { description: "Cloud ERP Implementation & Architecture Setup\n• Requirements workshop\n• Go-live support", descriptionRich: content ? SAMPLE_LINE : undefined, quantity: "1", unit: "Lot", unitPrice: formatMajorMoney("12500", currency), amount: formatMajorMoney("12500", currency), discount: discounted ? "5%" : undefined, tax: taxed ? "VAT 5%" : undefined, project: "Downtown fit-out" },
-      { description: "Financial Chart of Accounts & UAE VAT Configuration", quantity: "1", unitPrice: formatMajorMoney("4200", currency), amount: formatMajorMoney("4200", currency), tax: taxed ? "VAT 5%" : undefined },
-      { description: "Dedicated Systems Engineering & Workflow Training", quantity: "15", unit: "hrs", unitPrice: formatMajorMoney("350", currency), amount: formatMajorMoney("5250", currency), tax: taxed ? "VAT 5%" : undefined },
+      { description: "Cloud ERP Implementation & Architecture Setup\n• Requirements workshop\n• Go-live support", descriptionRich: content ? SAMPLE_LINE : undefined, quantity: "1", unit: "Lot", unitPrice: formatMajorMoney("12500", currency), amount: payable("12500", "12468.75"), discount: discounted ? "5%" : undefined, tax: taxed ? "VAT 5%" : undefined, project: "Downtown fit-out" },
+      { description: "Financial Chart of Accounts & UAE VAT Configuration", quantity: "1", unitPrice: formatMajorMoney("4200", currency), amount: payable("4200", "4410"), tax: taxed ? "VAT 5%" : undefined },
+      { description: "Dedicated Systems Engineering & Workflow Training", quantity: "15", unit: "hrs", unitPrice: formatMajorMoney("350", currency), amount: payable("5250", "5512.5"), tax: taxed ? "VAT 5%" : undefined },
     ],
+    amountLabel: taxed ? DOCUMENT_WORDS.amountInclVat : undefined,
+    noThanks: !thanksOn(documentType) || undefined,
     subtotalLabel: payslip ? "Gross earnings" : undefined,
     subtotal: formatMajorMoney(payslip ? "22450" : untaxed ? "21950" : "21325", currency),
     ...(payslip ? { discountLabel: "Deductions", discount: formatMajorMoney("500", currency) } : {}),
     tax: formatMajorMoney(untaxed ? "0" : "1066.25", currency),
     total: formatMajorMoney(untaxed ? "21950" : "22391.25", currency),
+    ...(documentType === "sales-invoice" ? { extraTotals: [
+      { label: DOCUMENT_WORDS.received, value: formatMajorMoney("10000", currency), paid: true },
+      { label: DOCUMENT_WORDS.balanceDue, value: formatMajorMoney("12391.25", currency), strong: true, paid: true },
+    ] } : {}),
     // A tax credit note shows the values it corrects (Art. 60(1)(e)), as real ones do (a business with a TRN).
     creditNoteValues: documentType === "sales-credit-note" && company.sellerTrn
       ? [

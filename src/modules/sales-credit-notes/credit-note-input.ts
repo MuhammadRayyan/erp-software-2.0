@@ -1,5 +1,7 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
+import { documentLines } from "@/modules/documents/document-lines";
 import { CREDIT_NOTE_REASON_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import { emirates } from "@/modules/tax/uae-vat-config";
@@ -14,7 +16,6 @@ import { lineDescriptionShape } from "@/modules/documents/line-description";
 
 const creditNoteLineSchema = z.object({
   ...lineDescriptionShape,
-  description: lineDescriptionShape.description.min(1, "Enter a description"),
   quantity: quantitySchema,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
@@ -28,6 +29,7 @@ const creditNoteLineSchema = z.object({
 });
 
 export const creditNoteInputSchema = z.object({
+  version: versionInput,
   ...documentHeaderCustomFieldsShape,
   ...exchangeRateInputShape,
   customerId: z.string().uuid("Choose a customer"),
@@ -45,7 +47,7 @@ export const creditNoteInputSchema = z.object({
   einvoiceReasonCode: z.union([z.literal(""), z.enum(CREDIT_NOTE_REASON_CODE_VALUES)]).optional().default(""),
   notes: z.string().trim().max(2000).optional().default(""),
   terms: z.string().trim().max(10_000).optional().default(""),
-  lines: z.array(creditNoteLineSchema).min(1, "Add at least one line").max(100),
+  lines: documentLines(creditNoteLineSchema, (line) => Boolean(line.description)),
 });
 
 export type CreditNoteInput = z.input<typeof creditNoteInputSchema>;

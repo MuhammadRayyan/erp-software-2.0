@@ -1,3 +1,5 @@
+import { supplierPaperName } from "@/modules/documents/record-names";
+import { recordVersion } from "@/modules/shared/record-version";
 import { formattedDescription } from "@/modules/documents/line-description";
 import { notFound } from "next/navigation";
 import Link from "@/components/ui/link";
@@ -30,13 +32,13 @@ export default async function EditPurchaseProformaPage({ params }: { params: Pro
       </div>
     );
   }
-  const { form, currencySettings } = purchaseProformaFormOptions(businessId, user.id, { orderId: proforma.purchaseOrderId, quoteId: proforma.purchaseQuoteId });
+  const { form, currencySettings } = purchaseProformaFormOptions(businessId, user.id, { orderId: proforma.purchaseOrderId, quoteId: proforma.purchaseQuoteId, projectIds: [proforma.projectId, ...record.lines.map((line) => line.projectId ?? null)] });
   const lineTaxIds = new Set(record.lines.map((line) => line.taxCodeId));
   const taxCodes = getActiveTaxCodes(businessId, user.id).filter((tax) => (["purchases", "both"].includes(tax.direction) && tax.vatCategory) || lineTaxIds.has(tax.id));
   const minorUnit = currencySettings.currencies.find((entry) => entry.code === proforma.currencyCode)?.minor_unit ?? 2;
   return (
     <div className="page-container">
-      <Breadcrumbs businessId={businessId} items={[{ label: "Supplier pro formas", href: `/b/${businessId}/purchases/proformas` }, { label: proforma.proformaNumber, href }, { label: "Edit" }]} />
+      <Breadcrumbs businessId={businessId} items={[{ label: "Supplier pro formas", href: `/b/${businessId}/purchases/proformas` }, { label: supplierPaperName({ reference: proforma.reference, number: proforma.proformaNumber }), href }, { label: "Edit" }]} />
       <PageHeader title="Edit supplier pro forma" />
       <PurchaseProformaForm
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-proforma", proformaId)}
@@ -48,10 +50,11 @@ export default async function EditPurchaseProformaPage({ params }: { params: Pro
         currencies={currencySettings.currencies.filter((entry) => entry.is_active || entry.code === proforma.currencyCode).map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}
         currency={access.business.currency}
         initial={{
+          version: recordVersion(businessId, user.id, "purchase_proformas", proformaId),
           currencyCode: proforma.currencyCode,
           exchangeRateToBase: proforma.exchangeRateToBase,
           exchangeRateDate: proforma.exchangeRateDate,
-          exchangeRateSource: proforma.exchangeRateSource as "Base" | "Manual" | "CBUAE",
+          exchangeRateSource: proforma.exchangeRateSource as "Base" | "Manual" | "CBUAE" | "Typed",
           supplierId: proforma.supplierId,
           projectId: proforma.projectId ?? "",
           purchaseOrderId: proforma.purchaseOrderId ?? "",

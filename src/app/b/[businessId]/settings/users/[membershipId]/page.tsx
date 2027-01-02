@@ -3,7 +3,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { MemberDetail } from "@/modules/permissions/member-detail";
 import { getMemberDetail } from "@/modules/permissions/member-detail-data";
 
-export const metadata = { title: "User | Users & permissions" };
+export const metadata = { title: "User" };
 
 export default async function MemberPage({ params }: { params: Promise<{ businessId: string; membershipId: string }> }) {
   const { businessId, membershipId } = await params;

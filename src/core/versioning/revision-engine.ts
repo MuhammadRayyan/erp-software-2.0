@@ -62,6 +62,7 @@ function sanitizeColumnList(columns: string[]): string[] {
   return columns.filter((col) => /^[a-zA-Z0-9_]+$/.test(col));
 }
 
+/** Copies a document into a new draft revision beside it. The document itself is not touched. */
 export function createDocumentRevision(
   sqlite: Database.Database,
   config: RevisionEngineConfig,
@@ -87,27 +88,23 @@ export function createDocumentRevision(
     originalBaseNumber ||
     (root && !Number(root.revision_number) ? root.number : source[config.documentNumberColumn].replace(/-R\d+$/, ""));
 
-  // Find all revisions in this family to determine next revision number
-  // Also check if there is an active draft revision to prevent concurrent drafts.
+  // Find all revisions in this family to determine next revision number.
   const rootCol = config.headerTable.includes("quote") ? "root_quote_id" : "root_order_id";
+  const statusCol = config.statusColumn || "document_status";
   const familyRevisions = sqlite
     .prepare(
-      `SELECT ${config.headerIdColumn}, revision_number, ${config.statusColumn || 'document_status'} as status, is_latest_revision 
-       FROM ${config.headerTable} 
+      `SELECT ${config.headerIdColumn}, ${config.documentNumberColumn} AS number, revision_number, ${statusCol} AS status
+       FROM ${config.headerTable}
        WHERE ${rootCol} = ? OR ${config.headerIdColumn} = ?`
     )
     .all(rootId, rootId) as any[];
 
-  const statusCol = config.statusColumn || "document_status";
-  const draftRevision = familyRevisions.find(
-    (r) => Boolean(r.is_latest_revision) && (r.status === "draft" || r[statusCol] === "draft")
-  );
+  // One draft revision at a time.
+  const draftRevision = familyRevisions.find((r) => r.status === "draft");
   if (draftRevision) {
-    throw new Error("A draft revision already exists for this document.");
+    throw new Error(`${draftRevision.number} is already a draft of this document. Open it instead.`);
   }
 
-  // The revision being replaced: restored if this new draft is deleted.
-  const replacedRevision = familyRevisions.find((r) => r.is_latest_revision === null || Boolean(r.is_latest_revision));
   const maxRevision = familyRevisions.reduce((max, r) => Math.max(max, r.revision_number ?? 0), 0);
   const nextRevision = maxRevision + 1;
   const newDocumentNumber = `${baseNumber}-R${nextRevision}`;
@@ -115,27 +112,7 @@ export function createDocumentRevision(
   const now = new Date().toISOString();
 
   sqlite.transaction(() => {
-    // 1. Mark existing latest revision(s) in this family:
-    // If it was issued, accepted, rejected or closed/completed, mark it "superseded".
-    // Set is_latest_revision = 0 for all family members.
-    sqlite
-      .prepare(`
-        UPDATE ${config.headerTable}
-        SET is_latest_revision = 0,
-            superseded_from_status = CASE
-              WHEN ${config.statusColumn || 'document_status'} IN ('sent', 'accepted', 'rejected', 'active', 'issued', 'completed', 'closed') THEN ${config.statusColumn || 'document_status'}
-              ELSE superseded_from_status
-            END,
-            ${config.statusColumn || 'document_status'} = CASE 
-              WHEN ${config.statusColumn || 'document_status'} IN ('sent', 'accepted', 'rejected', 'active', 'issued', 'completed', 'closed') THEN 'superseded' 
-              ELSE ${config.statusColumn || 'document_status'} 
-            END,
-            updated_at = ?
-        WHERE ${rootCol} = ? OR ${config.headerIdColumn} = ?
-      `)
-      .run(now, rootId, rootId);
-
-    // 2. Insert new revision header
+    // 1. Insert new revision header
     // We get all columns from the source document, update the relevant ones, and insert.
     const columns = sanitizeColumnList(Object.keys(source));
     
@@ -145,12 +122,13 @@ export function createDocumentRevision(
     newDoc[rootCol] = rootId;
     newDoc[config.headerTable.includes("quote") ? "base_quote_number" : "base_order_number"] = baseNumber;
     newDoc.revision_number = nextRevision;
-    newDoc.is_latest_revision = 1;
+    // A draft beside the document: the source stays in force until this one is issued (`replaceRevisionInForce`).
+    newDoc.is_latest_revision = 0;
     newDoc[config.statusColumn || "document_status"] = "draft";
     // A revision is numbered from its family (e.g. SQ-0004-R2): no draft reference.
     newDoc.draft_number = null;
     newDoc.superseded_from_status = null;
-    newDoc.previous_revision_id = replacedRevision?.[config.headerIdColumn] ?? sourceDocumentId;
+    newDoc.previous_revision_id = sourceDocumentId;
     
     // reset dates and creator
     newDoc.created_by = userId;
@@ -166,7 +144,7 @@ export function createDocumentRevision(
       .prepare(`INSERT INTO ${config.headerTable} (${insertCols}) VALUES (${insertPlaceholders})`)
       .run(...insertValues);
 
-    // 3. Duplicate lines and any line-level custom field values
+    // 2. Duplicate lines and any line-level custom field values
     const lines = sqlite
       .prepare(`SELECT * FROM ${config.lineTable} WHERE ${config.lineHeaderIdColumn} = ?`)
       .all(sourceDocumentId) as any[];
@@ -214,7 +192,7 @@ export function createDocumentRevision(
       }
     }
 
-    // 4. Duplicate header custom fields
+    // 3. Duplicate header custom fields
     copyCustomFieldValues(sourceDocumentId, newDocumentId);
   }).immediate();
 
@@ -222,7 +200,8 @@ export function createDocumentRevision(
 }
 
 /**
- * Deletes a draft revision and makes the revision it replaced current again,
+ * Deletes a plain draft, or a draft revision from when New revision replaced
+ * the document at once (before 2026-12-29): the revision it replaced is current again,
  * with the status it had before. `beforeDelete` runs first, inside the
  * transaction, with the id of the revision that will be restored (null for a
  * plain draft): documents pointing at the draft are moved or released there.

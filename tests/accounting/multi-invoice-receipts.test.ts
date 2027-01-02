@@ -222,7 +222,7 @@ test("Multi-Invoice Receipts, Lump-Sum Settlements & Customer Advance Credit Poo
     // Customer receipts list includes the advance deposit
     const custReceipts = listReceiptsForCustomer(businessId, userId, customerBId);
     assert.equal(custReceipts.length, 1);
-    assert.equal(custReceipts[0]?.invoice_number, "Unallocated");
+    assert.equal(custReceipts[0]?.invoice_number, "Unused");
 
     const unallocatedB = getCustomerUnallocatedCredit(businessId, userId, customerBId);
     assert.equal(unallocatedB.length, 1);

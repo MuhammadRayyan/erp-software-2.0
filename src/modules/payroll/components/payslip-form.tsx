@@ -1,33 +1,39 @@
 "use client";
 
+import { NoneYet } from "@/components/none-yet";
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { FIELD_WIDTH, FormField } from "@/components/ui/form-field";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
 import Link from "@/components/ui/link";
 import { MonthInput } from "@/components/ui/month-input";
 import { RevealField } from "@/components/ui/reveal-field";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { formatDate, formatMoney } from "@/core/format";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { actionErrorMessage } from "@/lib/action-result";
+import { formatAmount, formatDate, formatMoney } from "@/core/format";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useUnfinished } from "@/hooks/use-unfinished";
+import { useOpenSaved, useWayBack } from "@/hooks/use-way-back";
+import { documentNotice } from "@/lib/saved-notice";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { getPayslipDefaultsAction, savePayslipAction } from "../actions/payroll-actions";
-import { deductionNote, unpaidLeaveMinor, wageOf } from "../payroll-rules";
-import { periodEnd, periodLabel } from "../payroll-periods";
+import { deductionNote, leaveSalaryMinor, unpaidLeaveMinor, wageOf } from "../payroll-rules";
+import { closedDateText, openDate, payslipDate, periodLabel } from "../payroll-periods";
+import { NO_BASIC, overtimeMinor, overtimeSum } from "../overtime";
 import type { getPayslipDefaults } from "../services/payslip-service";
-import { amountOf, amountText, readAmount } from "./money-text";
-import { payslipFormLines, type PayslipFormLine } from "./payslip-form-lines";
+import { focusFirstInvalidField } from "@/lib/form-errors";
+import { amountOf, amountText, daysOf, readAmount } from "./money-text";
+import { payslipFormLines, unitOf, withItem, wordsOf, type PayslipFormLine } from "./payslip-form-lines";
 
 type Side = "earnings" | "deduction";
 type Defaults = ReturnType<typeof getPayslipDefaults>;
-export type PayslipFormValues = { employeeId: string; period: string; date: string; payslipNumber: string; notes: string; lines: PayslipFormLine[] };
-type Item = { id: string; name: string; type: Side; accountId: string; kind: string | null };
+export type PayslipFormValues = { /** Of a payslip being edited (`recordVersion`). */ version?: string; employeeId: string; period: string; date: string; payslipNumber: string; notes: string; lines: PayslipFormLine[] };
+type Item = { id: string; name: string; type: Side; accountId: string; kind: string | null; rateBasisPoints: number | null };
 type Line = PayslipFormLine & { key: number };
 
 /** A line without a payslip item: its account is chosen on the line. */
@@ -37,20 +43,32 @@ let lastKey = 0;
 /** Gives each row a key of its own, so removing one never mixes up what is typed in the others. */
 const keyed = (rows: PayslipFormLine[]): Line[] => rows.map((row) => ({ ...row, key: ++lastKey }));
 
-export function PayslipForm({ businessId, payslipId, posted = false, initial, initialDefaults, employees, items: activeItems, accounts, currency, minorUnit }: {
+export function PayslipForm({ businessId, payslipId, posted = false, initial, initialDefaults, employees, items: activeItems, accounts, currency, minorUnit, today, lockDate, lastDay, closed, leaveMissing, openedAt: openedNow }: {
   businessId: string;
   payslipId?: string;
   posted?: boolean;
   initial: PayslipFormValues;
   /** The employee's advances and other payslips of the month, when the page opens with an employee. */
-  initialDefaults: Pick<Defaults, "advances" | "existing" | "payMethod" | "leave" | "leavingDate" | "inactiveItems"> | null;
+  initialDefaults: Pick<Defaults, "advances" | "existing" | "payMethod" | "leave" | "leaveNote" | "overtimeMissing" | "basicMinor" | "leavingDate" | "inactiveItems"> | null;
   employees: { value: string; label: string; description?: string }[];
   items: Item[];
   accounts: { id: string; name: string }[];
   currency: string;
   minorUnit: number;
+  today: string;
+  /** The books are closed up to this day. */
+  lockDate: string | null;
+  /** Of a final payslip being edited: the last working day. */
+  lastDay?: string | null;
+  /** A posted one in a closed period: what that means, before anything is typed. */
+  closed?: string | null;
+  /** Of a new final payslip: that no unused leave is in it, because it is not known. */
+  leaveMissing?: string;
+  /** Of a new final payslip: when its lines were worked out. */
+  openedAt?: string;
 }) {
-  const router = useRouter();
+  const openSaved = useOpenSaved();
+  const back = useWayBack();
   const [employeeId, setEmployeeId] = useState(initial.employeeId);
   const [period, setPeriod] = useState(initial.period);
   const [date, setDate] = useState(initial.date);
@@ -67,9 +85,32 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   /** The user changed a line, or the lines are a final settlement: another month keeps them. */
   const [ownLines, setOwnLines] = useState(Boolean(initialDefaults?.leavingDate));
   const [leavingDate, setLeavingDate] = useState(initialDefaults?.leavingDate ?? null);
+  // The page may be read again meanwhile; the lines stay the ones it opened with.
+  const [openedAt] = useState(openedNow);
   const [refusal, setRefusal] = useState<{ message: string } | null>(null);
+  const [noEmployee, setNoEmployee] = useState(false);
   const setError = (message: string) => setRefusal(message ? { message } : null);
-  useUnsavedChanges(dirty);
+  const unfinished = useUnfinished({
+    dirty,
+    values: { employeeId, period, date, payslipNumber, notes, lines: lines.map((line) => ({ ...line, key: 0 })), ownLines, leavingDate },
+    restore: (typed) => {
+      setEmployeeId(typed.employeeId);
+      setPeriod(typed.period);
+      setDate(typed.date);
+      setPayslipNumber(typed.payslipNumber);
+      setNotes(typed.notes);
+      setShowNumber(Boolean(typed.payslipNumber));
+      setShowNotes(Boolean(typed.notes));
+      setLines(keyed(typed.lines));
+      setOwnLines(typed.ownLines);
+      setLeavingDate(typed.leavingDate);
+      setDirty(true);
+      // The advances and leave of whoever was chosen; the lines stay as typed.
+      if (typed.employeeId && (typed.employeeId !== employeeId || typed.period !== period)) {
+        void saveAnswer(getPayslipDefaultsAction(businessId, typed.employeeId, typed.period, payslipId)).then((result) => (result.defaults ? setDefaults(result.defaults) : setError(result.error ?? "")));
+      }
+    },
+  });
   const money = (minor: number) => formatMoney(minor, currency, minorUnit);
   const base = `/b/${businessId}/payroll/payslips`;
 
@@ -82,11 +123,11 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
     if (!keep) { setOwnLines(false); setLeavingDate(null); }
     if (nextPeriod !== period) {
       setPeriod(nextPeriod);
-      if (!date || date === periodEnd(period)) setDate(periodEnd(nextPeriod));
+      if (!date || date === openDate(payslipDate(period, today), today, lockDate)) setDate(openDate(payslipDate(nextPeriod, today), today, lockDate));
     }
     if (!nextEmployee) return;
     setLoading(true);
-    const result = await getPayslipDefaultsAction(businessId, nextEmployee, nextPeriod, payslipId);
+    const result = await saveAnswer(getPayslipDefaultsAction(businessId, nextEmployee, nextPeriod, payslipId));
     setLoading(false);
     if (result.error || !result.defaults) return setError(result.error ?? "The employee's salary could not be read.");
     setDefaults(result.defaults);
@@ -106,13 +147,16 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   const deductions = sum("deduction");
   const net = gross - deductions;
   const kindOf = (itemId: string) => items.find((item) => item.id === itemId)?.kind ?? null;
-  const note = deductionNote(wageOf(lines.map((line) => ({ type: line.type, itemKind: kindOf(line.itemId), amountMinor: amountOf(line.amount, minorUnit) }))), defaults?.payMethod);
-  /** Days of unpaid leave fill in the amount and the wording; both can still be changed. */
+  const itemOf = (itemId: string) => items.find((item) => item.id === itemId);
+  const rateOf = (itemId: string) => itemOf(itemId)?.rateBasisPoints ?? null;
+  const note = deductionNote(wageOf(lines.map((line) => ({ type: line.type, itemKind: kindOf(line.itemId), amountMinor: amountOf(line.amount, minorUnit), correctsPeriod: line.correctsPeriod })), period), defaults?.payMethod);
+  /** Days of leave and hours of overtime fill in the amount and the wording; both can still be changed. */
   const typeDays = (line: Line, days: string) => {
     const count = Number(days);
-    const known = /^\d{1,2}(\.\d{1,2})?$/.test(days.trim()) && defaults;
-    const name = items.find((item) => item.id === line.itemId)?.name ?? "";
-    change(line.key, { days, ...(known ? { amount: amountText(unpaidLeaveMinor(defaults.leave, count), minorUnit), description: count ? `${name} (${count} ${count === 1 ? "day" : "days"})` : name } : {}) });
+    const [item, rate] = [itemOf(line.itemId)!, rateOf(line.itemId)];
+    if (rate) return change(line.key, { days, ...(defaults ? { amount: amountText(overtimeMinor(defaults.basicMinor, daysOf(days), rate), minorUnit), description: wordsOf(item, days) } : {}) });
+    const known = /^\d{1,3}(\.\d{1,2})?$/.test(days.trim()) && defaults;
+    change(line.key, { days, ...(known ? { amount: amountText(kindOf(line.itemId) === "leave_salary" ? leaveSalaryMinor(defaults.basicMinor, count) : unpaidLeaveMinor(defaults.leave, count), minorUnit), description: wordsOf(item, days) } : {}) });
   };
   const advances = defaults?.advances ?? [];
   const advanceOf = (id: string | null) => advances.find((advance) => advance.id === id);
@@ -123,29 +167,33 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
     // Stays on after a save, until the next page is there.
     if (saving) return;
     setError("");
-    if (!employeeId) return setError("Choose an employee.");
+    if (!employeeId) {
+      setNoEmployee(true);
+      return focusFirstInvalidField(null);
+    }
     let input;
     try {
       input = {
-        id: payslipId, employeeId, period, date, payslipNumber: showNumber ? payslipNumber : "", notes: showNotes ? notes : "", leavingDate,
+        id: payslipId, version: initial.version, employeeId, period, date, payslipNumber: showNumber ? payslipNumber : "", notes: showNotes ? notes : "", leavingDate, openedAt,
         lines: lines.filter((line) => line.amount.trim() || line.itemId || line.description.trim()).map((line) => ({
           itemId: line.itemId || null, type: line.type, accountId: line.accountId, advanceId: line.advanceId, correctsPeriod: line.correctsPeriod,
           description: line.description.trim() || items.find((item) => item.id === line.itemId)?.name || "",
           amountMinor: readAmount(line.amount, minorUnit, line.description || "Amount"),
-          quantityMicros: (line.correctsPeriod || kindOf(line.itemId) === "unpaid_leave") && Number(line.days) > 0 ? Math.round(Number(line.days) * 1_000_000) : null,
+          quantityMicros: (line.correctsPeriod || unitOf(itemOf(line.itemId))) && Number(line.days) > 0 ? Math.round(Number(line.days) * 1_000_000) : null,
         })),
       };
     } catch (problem) {
       return setError(actionErrorMessage(problem, "Check the amounts."));
     }
     setSaving(true);
-    const result = await savePayslipAction(businessId, input);
+    const result = await saveAnswer(savePayslipAction(businessId, input));
     if (result.error) {
       setSaving(false);
       return setError(result.error);
     }
+    unfinished.forget();
     setDirty(false);
-    router.push(`${base}/${result.id}?notice=${posted ? "Payslip updated" : "Payslip saved"}`);
+    openSaved({ path: `${base}/${result.id}`, notice: documentNotice("Payslip", payslipId && (posted ? "posted" : "draft"), posted ? "posted" : "draft"), created: !payslipId });
   }
 
   const table = (type: Side) => {
@@ -153,7 +201,7 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
     const title = type === "earnings" ? "Earnings" : "Deductions";
     const choices = items.filter((item) => item.type === type && item.kind !== "advance");
     return (
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">{title}</h2>
         <div className="relative mt-4 overflow-x-auto">
         <table className="line-item-table w-full min-w-xl">
@@ -186,19 +234,13 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
                           ariaLabel={`${title} item`}
                           size="sm"
                           value={line.itemId || OTHER}
-                          onValueChange={(itemId) => {
-                            const item = items.find((entry) => entry.id === itemId);
-                            const previous = items.find((entry) => entry.id === line.itemId);
-                            change(line.key, item
-                              // Wording of one's own stays; the item's name follows the item.
-                              ? { itemId, accountId: item.accountId, description: !line.description.trim() || line.description === previous?.name ? item.name : line.description }
-                              : { itemId: "" });
-                          }}
+                          onValueChange={(itemId) => change(line.key, withItem(line, items, itemId, defaults?.basicMinor ?? 0, minorUnit))}
                           options={[...choices.map((item) => ({ value: item.id, label: item.name })), { value: OTHER, label: "Other" }]}
                         />
-                        {kindOf(line.itemId) === "unpaid_leave" && !line.correctsPeriod && (
-                          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <Input aria-label="Days of unpaid leave" inputMode="decimal" className="tabular h-8 w-16 text-right" value={line.days} onChange={(event) => typeDays(line, event.target.value)} /> days
+                        {unitOf(itemOf(line.itemId)) === "hours" && !defaults?.basicMinor ? defaults && <p className="text-xs text-muted-foreground">{NO_BASIC}</p> : unitOf(itemOf(line.itemId)) && !line.correctsPeriod && (
+                          <label className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                            <Input aria-label={unitOf(itemOf(line.itemId)) === "hours" ? `Hours, ${itemOf(line.itemId)?.name}` : kindOf(line.itemId) === "leave_salary" ? "Days of unused leave" : "Days of unpaid leave"} inputMode="decimal" className="tabular h-8 w-16 text-right" value={line.days} onChange={(event) => typeDays(line, event.target.value)} /> {unitOf(itemOf(line.itemId))}
+                            {unitOf(itemOf(line.itemId)) === "hours" && daysOf(line.days) > 0 && <span className="tabular">{overtimeSum(defaults!.basicMinor, daysOf(line.days), rateOf(line.itemId)!, amountOf(line.amount, minorUnit), (minor) => formatAmount(minor, currency, minorUnit))}</span>}
                           </label>
                         )}
                         {!line.itemId && (
@@ -241,25 +283,29 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
   };
 
   return (
-    <div className="max-w-4xl space-y-7">
-      <FormError message={refusal?.message} attempt={refusal} reveal />
-      <section className="border-b border-border pb-7">
+    <div className="max-w-4xl space-y-5">
+      <UnfinishedBanner unfinished={unfinished} />
+      <FormError message={refusal?.message} attempt={refusal} />
+      {closed && <Callout tone="warning">{closed}</Callout>}
+      <section className="form-section">
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr]">
-          <FormField label="Employee" htmlFor="employeeId" required className="sm:col-span-2 lg:col-span-1">
-            <Select id="employeeId" searchable value={employeeId} disabled={posted} onValueChange={(value) => void choose(value, period)} options={employees} placeholder="Choose an employee" />
+          <FormField label="Employee" htmlFor="employeeId" required error={noEmployee && !employeeId ? "Choose an employee" : undefined} className="sm:col-span-2 lg:col-span-1">
+            <Select id="employeeId" ariaInvalid={noEmployee && !employeeId} searchable value={employeeId} disabled={posted} onValueChange={(value) => void choose(value, period)} options={employees} noneYet={<NoneYet kind="employee" />} placeholder="Choose an employee" />
           </FormField>
           <FormField label="Month" htmlFor="period" required>
             <MonthInput id="period" value={period} onValueChange={(value) => void choose(employeeId, value)} />
           </FormField>
-          <FormField label="Date" htmlFor="date" required>
+          <FormField label="Date" htmlFor="date" required error={closed ? undefined : closedDateText(date, lockDate)}>
             <Input id="date" type="date" value={date} onChange={(event) => { setDirty(true); setDate(event.target.value); }} />
           </FormField>
-          {leavingDate && (
-            <FormField label="Last working day" htmlFor="leavingDate" info="Saved on the employee too, so later months leave them out.">
-              <Input id="leavingDate" type="date" value={leavingDate} readOnly />
-            </FormField>
-          )}
         </div>
+        {(leavingDate ?? lastDay) && (
+          <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className="text-muted-foreground">Last working day</span> <span className="font-medium">{formatDate(leavingDate ?? lastDay)}</span>
+            {payslipId ? <InfoTip label="About the last working day">To change it, {posted ? "cancel this payslip" : "delete this draft"} and make it again under End of service.</InfoTip>
+              : <Link href={back?.href ?? `/b/${businessId}/payroll/end-of-service/${employeeId}?lastDay=${leavingDate}`} className="text-primary hover:underline">Change</Link>}
+          </div>
+        )}
         {defaults && defaults.existing.length > 0 && (
           <Callout tone="warning" className="mt-5">
             This employee already has a payslip for {periodLabel(period)}:{" "}
@@ -268,12 +314,12 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
         )}
       </section>
 
-      <div className={loading ? "pointer-events-none space-y-7 opacity-60" : "space-y-7"} aria-busy={loading}>
+      <div className={loading ? "pointer-events-none space-y-5 opacity-60" : "space-y-5"} aria-busy={loading}>
         {table("earnings")}
         {table("deduction")}
       </div>
 
-      <div className="flex flex-wrap items-start justify-between gap-6">
+      <div className="form-section flex flex-wrap items-start justify-between gap-6">
         <div className="min-w-64 flex-1 space-y-4">
           <RevealField label="Payslip number" checked={showNumber} onCheckedChange={setShowNumber} contentClassName={FIELD_WIDTH.sm}>
             <Input aria-label="Payslip number" className="tabular" value={payslipNumber} onChange={(event) => { setDirty(true); setPayslipNumber(event.target.value); }} />
@@ -289,6 +335,9 @@ export function PayslipForm({ businessId, payslipId, posted = false, initial, in
         </dl>
       </div>
       {note && net >= 0 && <Callout tone="warning">{note}</Callout>}
+      {defaults?.overtimeMissing.filter(({ itemId }) => !lines.some((line) => line.itemId === itemId && amountOf(line.amount, minorUnit) > 0)).map(({ itemId, text }) => <Callout key={itemId} tone="warning">{text}</Callout>)}
+      {leaveMissing && leavingDate && !lines.some((line) => kindOf(line.itemId) === "leave_salary" && amountOf(line.amount, minorUnit) > 0) && <Callout tone="warning">{leaveMissing}</Callout>}
+      {defaults?.leaveNote && <Callout tone="warning">{defaults.leaveNote}</Callout>}
 
       <DocumentFormFooter cancelHref={payslipId ? `${base}/${payslipId}` : base} status={posted ? "posted" : "draft"}>
         <DocumentSaveButton issued={posted} issuedPermission="post" isSubmitting={saving} onSaveDraft={() => void save()} onSaveChanges={() => void save()} />

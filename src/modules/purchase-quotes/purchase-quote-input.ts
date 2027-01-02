@@ -1,9 +1,11 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
+import { documentLines } from "@/modules/documents/document-lines";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
   itemIdField,
-  moneySchema,
+  unitPriceSchema,
   projectIdField,
   quantitySchema,
   amountsIncludeTaxSchema, documentDiscountShape,
@@ -20,13 +22,14 @@ const purchaseQuoteLineSchema = z.object({
   quantity: quantitySchema,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
-  unitPrice: moneySchema,
+  unitPrice: unitPriceSchema,
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,
   customFields: lineCustomFieldsSchema,
 });
 
 export const purchaseQuoteInputSchema = z.object({
+  version: versionInput,
   ...documentHeaderCustomFieldsShape,
   ...exchangeRateInputShape,
   supplierId: z.string().uuid("Choose a supplier"),
@@ -40,7 +43,7 @@ export const purchaseQuoteInputSchema = z.object({
   reference: z.string().trim().max(100).optional().default(""),
   notes: z.string().trim().max(1_000).optional().default(""),
   terms: z.string().trim().max(10_000).optional().default(""),
-  lines: z.array(purchaseQuoteLineSchema).min(1, "Add at least one line").max(100),
+  lines: documentLines(purchaseQuoteLineSchema),
 });
 
 export type PurchaseQuoteInput = z.input<typeof purchaseQuoteInputSchema>;

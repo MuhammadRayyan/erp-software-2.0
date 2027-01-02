@@ -4,9 +4,9 @@ import * as React from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Select } from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
-import { getActionDefinition, getAvailableActionsForModule, getEmptyCapabilities, getModuleDefinition, type ModuleCapabilities, type ModuleKey } from "@/core/permissions/module-access";
-import { PERMISSION_PRESETS, capabilitiesForPreset, type PermissionPresetId } from "@/core/permissions/permission-presets";
+import { FormField } from "@/components/ui/form-field";
+import { getActionDefinition, getEmptyCapabilities, getModuleDefinition, moduleKeys, type ModuleCapabilities, type ModuleKey } from "@/core/permissions/module-access";
+import { ADMINISTRATOR_LINE, PERMISSION_PRESETS, capabilitiesForPreset, type PermissionPresetId } from "@/core/permissions/permission-presets";
 import { cn } from "@/lib/cn";
 import {
   PERMISSION_COLUMNS,
@@ -18,6 +18,7 @@ import {
   isColumnOn,
   isExtraOn,
   rowState,
+  sameRights,
   setAll,
   setColumn,
   setColumnForAll,
@@ -28,45 +29,84 @@ import {
 
 export type CopySource = { id: string; name: string; capabilities: ModuleCapabilities };
 
+/** What a chosen role allows. */
+function rightsOf(choice: string, allowedModules: readonly ModuleKey[], copySources: readonly CopySource[]): ModuleCapabilities | null {
+  if (choice.startsWith("preset:")) return capabilitiesForPreset(choice.slice(7) as PermissionPresetId, allowedModules);
+  const source = copySources.find((user) => `user:${user.id}` === choice);
+  if (!source) return null;
+  const caps = getEmptyCapabilities();
+  for (const mod of allowedModules) caps[mod] = [...(source.capabilities[mod] ?? [])];
+  return caps;
+}
+
+/** The role these rights are: the one chosen last, else a ready-made one; "" once a right was changed. */
+export function roleOfRights(value: ModuleCapabilities, chosen: string, allowedModules: readonly ModuleKey[], copySources: readonly CopySource[]): string {
+  const choices = [chosen, ...PERMISSION_PRESETS.map((preset) => `preset:${preset.id}`)];
+  return choices.find((choice) => {
+    const rights = rightsOf(choice, allowedModules, copySources);
+    return rights && sameRights(rights, value, allowedModules);
+  }) ?? "";
+}
+
+const CUSTOM = "Custom";
+/** The role's name in the list of users. */
+export function roleName(value: ModuleCapabilities, allowedModules: readonly ModuleKey[]): string {
+  const role = roleOfRights(value, "", allowedModules, []);
+  return PERMISSION_PRESETS.find((preset) => `preset:${preset.id}` === role)?.label ?? CUSTOM;
+}
+
 /**
- * "Start from" picker: a ready-made role or another user's permissions.
- * Choosing one replaces the editor's selection; the admin edits from there.
+ * What somebody may do: a role with one line on what it is for, and under
+ * "Detailed rights" every right by itself. A changed right makes it Custom.
  */
-export function StartFromSelect({
-  id,
-  allowedModules,
-  copySources,
-  onApply,
-}: {
+export function RoleField({ id, className, role, capabilities, allowedModules, copySources, disabled, onChange }: {
   id: string;
+  className?: string;
+  role: "administrator" | "standard";
+  capabilities: ModuleCapabilities;
   allowedModules: ModuleKey[];
   copySources: CopySource[];
-  onApply: (capabilities: ModuleCapabilities) => void;
+  disabled?: boolean;
+  /** Without `capabilities`: an administrator, whose own rights stay as they were. */
+  onChange: (role: "administrator" | "standard", capabilities?: ModuleCapabilities) => void;
 }) {
-  const options = [
-    ...PERMISSION_PRESETS.map((p) => ({ value: `preset:${p.id}`, label: p.label, group: "Roles" })),
-    ...copySources.map((u) => ({ value: `user:${u.id}`, label: `Same as ${u.name}`, group: "Copy from a user" })),
-  ];
+  const [chosen, setChosen] = React.useState("");
+  const modules = moduleKeys.filter((mod) => allowedModules.includes(mod));
+  const any = countEnabledModules(capabilities, modules) > 0;
+  const value = role === "administrator" ? role : any ? roleOfRights(capabilities, chosen, allowedModules, copySources) || "custom" : "";
+  const line = role === "administrator" ? ADMINISTRATOR_LINE : PERMISSION_PRESETS.find((preset) => `preset:${preset.id}` === value)?.line;
   return (
-    <Select
-      id={id}
-      ariaLabel="Start from"
-      value=""
-      onValueChange={(value) => {
-        if (value.startsWith("preset:")) {
-          onApply(capabilitiesForPreset(value.slice(7) as PermissionPresetId, allowedModules));
-        } else if (value.startsWith("user:")) {
-          const source = copySources.find((u) => u.id === value.slice(5));
-          if (source) {
-            const caps = getEmptyCapabilities();
-            for (const m of allowedModules) caps[m] = [...(source.capabilities[m] ?? [])];
-            onApply(caps);
-          }
-        }
-      }}
-      options={options}
-      className="w-full sm:w-64"
-    />
+    <div className="space-y-4">
+      <FormField label="Role" htmlFor={id} required className={className}>
+        <Select
+          id={id}
+          ariaLabel="Role"
+          value={value}
+          disabled={disabled}
+          onValueChange={(choice) => {
+            if (choice === "administrator") return onChange(choice);
+            const rights = rightsOf(choice, allowedModules, copySources);
+            setChosen(choice);
+            if (rights) onChange("standard", rights);
+          }}
+          options={[
+            { value: "administrator", label: "Administrator" },
+            ...PERMISSION_PRESETS.filter((preset) => countEnabledModules(capabilitiesForPreset(preset.id, allowedModules), modules)).map((preset) => ({ value: `preset:${preset.id}`, label: preset.label })),
+            ...(value === "custom" ? [{ value: "custom", label: CUSTOM }] : []),
+            ...copySources.map((user) => ({ value: `user:${user.id}`, label: `Same as ${user.name}` })),
+          ]}
+        />
+        {line && <p className="mt-1.5 text-sm text-muted-foreground">{line}</p>}
+      </FormField>
+      {role === "standard" && (
+        <details>
+          <summary className="w-fit cursor-pointer text-sm font-medium text-primary">Detailed rights</summary>
+          <div className="mt-3">
+            <PermissionEditor value={capabilities} onChange={(next) => onChange("standard", next)} modules={modules} disabled={disabled} />
+          </div>
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -225,10 +265,10 @@ export function PermissionEditor({
 /**
  * What stays with administrators whatever the table says (checked on the server:
  * users page and membership actions, business profile, tax actions, currency
- * actions, lock date, email connection, error log).
+ * actions, closing the books, email connection).
  */
 const ADMIN_ONLY_NOTE =
-  "Only administrators can manage users, the business profile, VAT settings and filing, currencies, the lock date, the email connection and the error log.";
+  "Only administrators can manage users, the business details, VAT settings and filing, currencies, closing the books and the email connection.";
 
 function HeaderCell({
   label,
@@ -245,38 +285,6 @@ function HeaderCell({
     <div className="flex flex-col items-center gap-1 py-1.5">
       <span className="whitespace-nowrap">{label}</span>
       <Checkbox aria-label={`All modules: ${label}`} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
-    </div>
-  );
-}
-
-/** Small "Select all · Clear" pair for editor headers. */
-export function SelectAllClear({
-  modules,
-  onChange,
-  disabled,
-}: {
-  modules: ModuleKey[];
-  onChange: (next: ModuleCapabilities) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="flex items-center gap-1">
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        disabled={disabled}
-        onClick={() => {
-          const all = getEmptyCapabilities();
-          for (const m of modules) all[m] = [...getAvailableActionsForModule(m)];
-          onChange(all);
-        }}
-      >
-        Select all
-      </Button>
-      <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => onChange(getEmptyCapabilities())}>
-        Clear
-      </Button>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 
 const projectStatuses = ["draft", "active", "on_hold", "completed", "cancelled"] as const;
@@ -34,6 +35,7 @@ export const projectCustomerInputSchema = z.object({
 export type ProjectCustomerInput = z.input<typeof projectCustomerInputSchema>;
 
 export const projectInputSchema = z.object({
+  version: versionInput,
   code: z.string().trim().max(30, "Project code is too long").regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/, "Use letters, numbers, dots, slashes, underscores, or hyphens").or(z.literal("")),
   name: z.string().trim().min(1, "Enter a project name").max(160),
   customerId: z.union([z.literal(""), z.string().uuid("Choose a valid customer")]),
@@ -46,6 +48,10 @@ export const projectInputSchema = z.object({
   budgetCost: optionalMoney.optional().default(""),
   managerName: z.string().trim().max(160).optional().default(""),
   stakeholders: z.array(projectCustomerInputSchema).optional().default([]),
+}).superRefine((data, context) => {
+  for (const [field, message] of [["targetEndDate", "The target end date is before the start date"], ["actualEndDate", "The actual end date is before the start date"]] as const) {
+    if (data.startDate && data[field] && data[field] < data.startDate) context.addIssue({ code: "custom", path: [field], message });
+  }
 });
 
 export const projectNoteInputSchema = z.object({

@@ -5,8 +5,6 @@ import { requireModule } from "@/core/permissions/require-module";
 import { EmployeeForm } from "@/modules/payroll/components/employee-form";
 import { employeeFormData } from "@/modules/payroll/components/employee-form-data";
 
-export const metadata = { title: "Edit employee" };
-
 export default async function EditEmployeePage({ params }: { params: Promise<{ businessId: string; employeeId: string }> }) {
   const { businessId, employeeId } = await params;
   const { user } = await requireModule(businessId, "payroll");

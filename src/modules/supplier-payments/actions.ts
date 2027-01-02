@@ -1,19 +1,13 @@
 "use server";
 
+import { requirePermission } from "@/core/permissions/require-module";
+import { actionErrorMessage } from "@/lib/action-result";
+import { getOpenBillOptions } from "./supplier-payment-form-data";
 import { supplierPaymentInputSchema } from "./supplier-payment-input";
-import { createSupplierPayment, updateSupplierPayment, voidSupplierPayment, submitOrPostDraftSupplierPayment, deleteDraftSupplierPayment } from "./supplier-payment-service";
+import { createSupplierPayment, updateSupplierPayment, postDraftSupplierPayment, deleteDraftSupplierPayment } from "./supplier-payment-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import type { ActionResult } from "@/lib/action-result";
-import {
-  batchSettlementDocumentAction,
-  createSettlementDocumentAction,
-  deleteDraftSettlementDocumentAction,
-  submitOrPostDraftSettlementDocumentAction,
-  updateSettlementDocumentAction,
-  voidSettlementDocumentAction,
-  type SettlementActionResult,
-  type SettlementActionTarget,
-} from "@/modules/settlement/settlement-document-action-helpers";
+import { batchSettlementDocumentAction, createSettlementDocumentAction, deleteDraftSettlementDocumentAction, postDraftSettlementDocumentAction, updateSettlementDocumentAction, type SettlementActionResult, type SettlementActionTarget } from "@/modules/settlement/settlement-document-action-helpers";
 
 export type SupplierPaymentActionResult = SettlementActionResult;
 
@@ -28,13 +22,11 @@ const PAYMENTS = {
   numberColumn: "payment_number",
   messages: {
     invalidInput: "Check the payment fields.",
-    submittedNotice: "Payment submitted for approval",
     postedNotice: "Payment posted",
-    updatedNotice: "Payment updated",
     updateFailed: "The payment could not be updated.",
     createFailed: "The payment could not be posted.",
-    voidFailed: "The payment could not be voided.",
-    submitFailed: "The payment could not be submitted.",
+    voidFailed: "The payment could not be cancelled.",
+    postFailed: "The payment could not be posted.",
     deleteFailed: "The draft payment could not be deleted.",
   },
 } satisfies SettlementActionTarget;
@@ -51,27 +43,24 @@ export async function updateSupplierPaymentAction(businessId: string, paymentId:
   return updateSettlementDocumentAction(PAYMENTS, businessId, paymentId, input, (userId, data) => updateSupplierPayment(businessId, userId, paymentId, data));
 }
 
-export async function voidSupplierPaymentAction(businessId: string, paymentId: string): Promise<ActionResult> {
-  return voidSettlementDocumentAction(PAYMENTS, businessId, paymentId, (userId) => voidSupplierPayment(businessId, userId, paymentId));
-}
-
-export async function submitOrPostDraftSupplierPaymentAction(
-  businessId: string,
-  paymentId: string,
-  intent: "post" | "submit_approval" = "post",
-): Promise<ActionResult<{ documentStatus: string }>> {
-  return submitOrPostDraftSettlementDocumentAction(PAYMENTS, businessId, paymentId, intent, (userId) =>
-    submitOrPostDraftSupplierPayment(businessId, userId, paymentId, intent));
+export async function postDraftSupplierPaymentAction(businessId: string, paymentId: string): Promise<ActionResult> {
+  return postDraftSettlementDocumentAction(PAYMENTS, businessId, paymentId, (userId) => postDraftSupplierPayment(businessId, userId, paymentId));
 }
 
 export async function deleteDraftSupplierPaymentAction(businessId: string, paymentId: string): Promise<ActionResult> {
-  return deleteDraftSettlementDocumentAction(PAYMENTS, businessId, (userId) => deleteDraftSupplierPayment(businessId, userId, paymentId));
-}
-
-export async function batchVoidSupplierPaymentsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {
-  return batchSettlementDocumentAction(PAYMENTS, businessId, ids, ["overview"], (userId, id) => voidSupplierPayment(businessId, userId, id));
+  return deleteDraftSettlementDocumentAction(PAYMENTS, businessId, paymentId, (userId) => deleteDraftSupplierPayment(businessId, userId, paymentId));
 }
 
 export async function batchDeleteDraftSupplierPaymentsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {
-  return batchSettlementDocumentAction(PAYMENTS, businessId, ids, ["approvals"], (userId, id) => deleteDraftSupplierPayment(businessId, userId, id));
+  return batchSettlementDocumentAction(PAYMENTS, businessId, ids, (userId, id) => deleteDraftSupplierPayment(businessId, userId, id));
+}
+
+/** Open purchase invoices of a supplier, for the form when another one is chosen. */
+export async function openBillsAction(businessId: string, partyId: string): Promise<{ invoices?: ReturnType<typeof getOpenBillOptions>; error?: string }> {
+  try {
+    const { user } = await requirePermission(businessId, "purchases", "view");
+    return { invoices: getOpenBillOptions(businessId, user.id, String(partyId)) };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The purchase invoices could not be read.") };
+  }
 }

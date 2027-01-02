@@ -2,12 +2,14 @@
 
 import {
   TradeDocumentForm,
+  type RevisionState,
   type TradeDocumentFormConfig,
   type TradeDocumentItem,
   type TradeDocumentParty,
   type TradeDocumentProject,
   type TradeDocumentTaxCode,
 } from "@/components/documents/trade-document-form";
+import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
@@ -36,10 +38,10 @@ export function SalesQuoteForm({
 }: {
   businessId: string;
   quoteId?: string;
-  isPrefilled?: boolean;
   status?: SalesQuoteStatus;
   customers: TradeDocumentParty[];
   taxCodes: TradeDocumentTaxCode[];
+  taxDefaults?: TaxDefaults;
   projects: TradeDocumentProject[];
   items: TradeDocumentItem[];
   currency: string;
@@ -49,6 +51,9 @@ export function SalesQuoteForm({
   lineCustomFields?: CustomFieldInputDefinition[];
   termsOptions?: TermsSectionOption[];
   formExtras?: DocumentFormExtras;
+  state?: RevisionState;
+  /** Accepted: only its reference, validity and wording. */
+  wordsOnly?: boolean;
 }) {
   return (
     <TradeDocumentForm

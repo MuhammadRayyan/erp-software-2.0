@@ -1,6 +1,6 @@
-import { ReportExportButtons } from "@/components/reports/report-export-buttons";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
+import { openableLinks } from "@/modules/accounting/services/source-links";
 import { BackLink } from "@/components/back-link";
 import {
   getCashFlowForecast,
@@ -21,7 +21,7 @@ export default async function CashFlowForecastPage({
 }) {
   const { businessId } = await params;
   const { horizon, asOfDate } = await searchParams;
-  const { user, access } = await requireModule(businessId, "reports");
+  const { user, access } = await requireModule(businessId, "financials");
 
   const horizonDays: CashFlowHorizon =
     horizon === "60" ? 60 : horizon === "90" ? 90 : 30;
@@ -31,15 +31,19 @@ export default async function CashFlowForecastPage({
     asOfDate,
   });
 
+  const links = openableLinks(businessId, user.id);
+  const openable = <Item extends { href?: string | null }>(item: Item) => (item.href ? { ...item, href: links.open(item.href) } : item);
+
   return (
     <div className="page-container space-y-6">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
-      <PageHeader title="Cash flow forecast"><ReportExportButtons businessId={businessId} report="cash-flow-forecast" csv={false} /></PageHeader>
+      <PageHeader title="Cash flow forecast" />
 
       <CashFlowForecastView
         businessId={businessId}
-        data={data}
+        data={{ ...data, inflows: data.inflows.map(openable), outflows: data.outflows.map(openable) }}
         currency={access.business.currency}
+        open={{ sales: links.page("sales/invoices") !== null, purchases: links.page("purchases/invoices") !== null }}
       />
     </div>
   );

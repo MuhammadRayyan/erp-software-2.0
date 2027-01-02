@@ -1,29 +1,33 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { DocumentFormFooter } from "@/components/document-form-footer";
-import { AskApprover } from "@/components/documents/ask-approver";
 import { MoneyKindSwitch, type MoneyKindChoice } from "@/components/documents/money-kind-switch";
 import { FormError } from "@/components/form-error";
 import { SearchInput, ToolbarSelect } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { FIELD_WIDTH, FormField } from "@/components/ui/form-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
-import Link from "@/components/ui/link";
 import { RevealField } from "@/components/ui/reveal-field";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { countLabel, formatMoney } from "@/core/format";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { actionErrorMessage } from "@/lib/action-result";
-import { reachesApprovalLimit } from "@/modules/approvals/approval-constants";
+import { useSearchParams } from "next/navigation";
+import { DetourLink } from "@/components/detour-link";
+import { SEE, withParams } from "@/lib/way-back";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useUnfinished } from "@/hooks/use-unfinished";
+import { useOpenSaved, useWayBack } from "@/hooks/use-way-back";
+import { documentNotice } from "@/lib/saved-notice";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
+import { CashShort } from "@/modules/banking/cash-short";
 import { saveSalaryPaymentAction } from "../actions/payroll-actions";
 import { PAY_METHOD_LABELS, PAY_METHODS, type PayMethod } from "../payroll-input";
-import { periodLabel } from "../payroll-periods";
+import { closedDateText, periodLabel } from "../payroll-periods";
 import { amountOf, amountText, readAmount } from "./money-text";
 import { useRowLimit } from "./use-row-limit";
 
@@ -36,21 +40,29 @@ export type PayableRow = {
   ticked: boolean;
 };
 
-export function SalaryPaymentForm({ businessId, paymentId, status = "draft", initial, rows, bankAccounts, currency, minorUnit, approvalLimit, other }: {
+export function SalaryPaymentForm({ businessId, paymentId, status = "draft", initial, rows, bankAccounts, cash, usualAccounts, lockDate, closed, currency, minorUnit, other }: {
   businessId: string;
   paymentId?: string;
   status?: "draft" | "posted";
-  initial: { date: string; bankAccountId: string; reference: string; notes: string };
+  initial: { /** Of a payment being edited (`recordVersion`). */ version?: string; date: string; bankAccountId: string; reference: string; notes: string };
   rows: PayableRow[];
   bankAccounts: { value: string; label: string }[];
+  /** What is in each cash box (`cashInHand`). */
+  cash: Record<string, number>;
+  /** Of a new one: what each way of paying starts with. */
+  usualAccounts?: Record<PayMethod, string>;
+  /** The books are closed up to this day. */
+  lockDate: string | null;
+  /** A posted one in a closed period: what that means, before anything is typed. */
+  closed: string | null;
   currency: string;
   minorUnit: number;
-  /** From this total on the person can only save a draft (`approvalLimit` of the approval policy); null: never. */
-  approvalLimit: number | null;
   /** Set when it stands on the page of a new payment, as what is paid to employees. */
   other?: { choice?: MoneyKindChoice; cancelHref: string; /** The bank statement line it is recorded from. */ statementLineId?: string };
 }) {
-  const router = useRouter();
+  const openSaved = useOpenSaved();
+  const back = useWayBack();
+  const search = useSearchParams();
   const [values, setValues] = useState(initial);
   const [ticked, setTicked] = useState(() => new Set(rows.filter((row) => row.ticked).map((row) => row.payslipId)));
   const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(rows.map((row) => [row.payslipId, amountText(row.amountMinor, minorUnit)])));
@@ -65,7 +77,19 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   const [refusal, setRefusal] = useState<{ message: string } | null>(null);
   const setError = (message: string) => setRefusal(message ? { message } : null);
   const [dirty, setDirty] = useState(false);
-  useUnsavedChanges(dirty);
+  const unfinished = useUnfinished({
+    dirty,
+    values: { ...values, ticked: [...ticked], amounts, separately },
+    restore: ({ ticked, amounts, separately, ...values }) => {
+      setValues(values);
+      setTicked(new Set(ticked));
+      setAmounts(amounts);
+      setSeparately(separately);
+      setShowReference(Boolean(values.reference));
+      setShowNotes(Boolean(values.notes));
+      setDirty(true);
+    },
+  });
   const money = (minor: number) => formatMoney(minor, currency, minorUnit);
   const base = `/b/${businessId}/payroll/payments`;
   const posted = status === "posted";
@@ -80,7 +104,8 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
   }, [rows, query, period, method]);
   const chosen = rows.filter((row) => ticked.has(row.payslipId));
   const total = chosen.reduce((sum, row) => sum + amountOf(amounts[row.payslipId], minorUnit), 0);
-  const needsApproval = !posted && reachesApprovalLimit(approvalLimit, total);
+  /** The one chosen, else the usual one of whoever is ticked first. */
+  const bankAccountId = values.bankAccountId || usualAccounts?.[chosen[0]?.payMethod ?? "wps"] || "";
   const mixed = new Set(chosen.map((row) => row.payMethod)).size > 1;
 
   const tick = (ids: string[], on: boolean) => {
@@ -96,7 +121,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
     // Stays on after a save, until the next page is there.
     if (saving) return;
     setError("");
-    if (!values.bankAccountId) return setError("Choose the account it is paid from.");
+    if (!bankAccountId) return setError("Choose the account it is paid from.");
     if (!chosen.length) return setError("Tick at least one employee.");
     let lines;
     try {
@@ -105,28 +130,45 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
       return setError(actionErrorMessage(problem, "Check the amounts."));
     }
     setSaving(intent);
-    const result = await saveSalaryPaymentAction(businessId, { id: paymentId, date: values.date, bankAccountId: values.bankAccountId, reference: showReference ? values.reference : "", notes: showNotes ? values.notes : "", lines, separately: !paymentId && separately, statementLineId: other?.statementLineId }, intent);
+    const result = await saveAnswer(saveSalaryPaymentAction(businessId, { id: paymentId, version: values.version, date: values.date, bankAccountId, reference: showReference ? values.reference : "", notes: showNotes ? values.notes : "", lines, separately: !paymentId && separately && chosen.length > 1, statementLineId: other?.statementLineId }, intent));
     if (result.error || !result.ids) {
       setSaving(null);
       return setError(result.error ?? "The salary payment could not be saved.");
     }
+    unfinished.forget();
     setDirty(false);
-    const notice = intent === "draft" ? "Draft saved" : paymentId ? "Salary payment updated" : result.ids.length > 1 ? `${result.ids.length} salary payments posted` : "Salary payment posted";
-    router.push(result.ids.length > 1 ? `${base}?notice=${notice}` : `${base}/${result.ids[0]}?notice=${notice}`);
+    const several = result.ids.length > 1;
+    openSaved({
+      path: several ? base : `${base}/${result.ids[0]}`,
+      // Payments, where it was opened, doesn't list what employees get: it says where it went.
+      notice: other && intent === "post" ? ["Saved under Salary payments", result.openedLines].filter(Boolean).join(". ")
+        : several && intent === "post" ? `${result.ids.length} salary payments posted` : [documentNotice("Salary payment", paymentId && status, intent === "post" ? "posted" : "draft"), result.openedLines].filter(Boolean).join(". "),
+      params: other && intent === "post" && !several ? { [SEE]: "/payroll/payments" } : undefined,
+      created: !paymentId,
+    });
   }
 
   return (
-    <div className="space-y-7">
-      {other?.choice && <MoneyKindSwitch choice={other.choice} typed={() => ({ date: values.date, bankAccountId: values.bankAccountId, reference: values.reference })} />}
-      <FormError message={refusal?.message} attempt={refusal} reveal />
-      <section className="border-b border-border pb-7">
+    <div className="space-y-5">
+      <UnfinishedBanner unfinished={unfinished} />
+      {other?.choice && <MoneyKindSwitch onSwitch={unfinished.forget} choice={other.choice} typed={() => ({ date: values.date, bankAccountId, reference: values.reference })} />}
+      <FormError message={refusal?.message} attempt={refusal} />
+      {closed && <Callout tone="warning">{closed}</Callout>}
+      <section className="form-section">
         <div className="grid max-w-3xl gap-5 sm:grid-cols-2">
           <FormField label="Paid from" htmlFor="bankAccountId" required>
-            <Select id="bankAccountId" value={values.bankAccountId} onValueChange={(bankAccountId) => set({ bankAccountId })} options={bankAccounts} placeholder="Choose an account" />
+            <Select id="bankAccountId" value={bankAccountId} onValueChange={(bankAccountId) => set({ bankAccountId })} options={bankAccounts} placeholder="Choose an account" />
+            <CashShort cash={cash} accountId={bankAccountId} name={bankAccounts.find((account) => account.value === bankAccountId)?.label} amountMinor={total} ownMinor={posted && bankAccountId === initial.bankAccountId ? rows.reduce((sum, row) => sum + (row.ticked ? row.amountMinor : 0), 0) : 0} currency={currency} />
           </FormField>
-          <FormField label="Date" htmlFor="date" required>
+          <FormField label="Date" htmlFor="date" required error={closed ? undefined : closedDateText(values.date, lockDate)}>
             <Input id="date" type="date" className={FIELD_WIDTH.sm} value={values.date} onChange={(event) => set({ date: event.target.value })} />
           </FormField>
+          {!paymentId && rows.length > 1 && (
+            <div className="flex items-center gap-1.5 sm:col-span-2">
+              <CheckboxField checked={separately} onCheckedChange={(on) => { setDirty(true); setSeparately(on === true); }} label="A separate payment for each employee" />
+              <InfoTip label="About separate payments">Tick it when your bank statement shows one line per employee. A WPS file or a bulk transfer is one line: leave it unticked.</InfoTip>
+            </div>
+          )}
         </div>
       </section>
 
@@ -136,7 +178,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
           <SearchInput value={query} onChange={setQuery} placeholder="Search employees…" ariaLabel="Search employees" />
           {periods.length > 1 && <ToolbarSelect value={period} onChange={setPeriod} ariaLabel="Filter by month" options={[{ value: "", label: "All months" }, ...periods.map((value) => ({ value, label: periodLabel(value) }))]} />}
           {methods.length > 1 && <ToolbarSelect value={method} onChange={setMethod} ariaLabel="Filter by how they are paid" options={[{ value: "", label: "WPS, bank and cash" }, ...methods.map((value) => ({ value, label: PAY_METHOD_LABELS[value] }))]} />}
-          {other && <Button press permission="create" permissionModule="payroll" asChild variant="ghost" size="sm" className="ml-auto"><Link href={`/b/${businessId}/payroll/advances/new`}>Give advance</Link></Button>}
+          {other && <Button press permission="create" permissionModule="payroll" asChild variant="ghost" size="sm" className="ml-auto"><DetourLink back={back ? "pass" : "cancel"} href={withParams(`/b/${businessId}/payroll/advances/new`, { date: values.date, bankAccountId: bankAccountId || undefined, reference: values.reference || undefined, amount: search.get("amount") ?? undefined, statementLineId: other.statementLineId })}>Give advance</DetourLink></Button>}
         </div>
         <div className="data-panel">
           <div className="overflow-x-auto">
@@ -174,13 +216,7 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
         </div>
       </section>
 
-      <section className="space-y-4">
-        {!paymentId && chosen.length > 1 && (
-          <div className="flex items-center gap-1.5">
-            <CheckboxField checked={separately} onCheckedChange={(on) => { setDirty(true); setSeparately(on === true); }} label="A separate payment for each employee" />
-            <InfoTip label="About separate payments">Tick it when your bank statement shows one line per employee. A WPS file or a bulk transfer is one line: leave it unticked.</InfoTip>
-          </div>
-        )}
+      <section className="form-section space-y-4">
         {mixed && !separately && <p className="text-sm text-muted-foreground">These employees are paid in different ways. Pay each group on its own to match your bank and cash.</p>}
         <RevealField label="Reference" checked={showReference} onCheckedChange={setShowReference} contentClassName={FIELD_WIDTH.md}>
           <Input aria-label="Reference" value={values.reference} onChange={(event) => set({ reference: event.target.value })} />
@@ -190,10 +226,9 @@ export function SalaryPaymentForm({ businessId, paymentId, status = "draft", ini
         </RevealField>
       </section>
 
-      <DocumentFormFooter cancelHref={other ? other.cancelHref : paymentId ? `${base}/${paymentId}` : base} status={status}>
-        {needsApproval && <AskApprover />}
-        {!posted && <Button press permission="save" permissionModule="payroll" type="button" variant={needsApproval ? "primary" : "secondary"} loading={saving === "draft"} disabled={Boolean(saving)} onClick={() => void save("draft")}>Save draft</Button>}
-        {!needsApproval && <Button press permission={["save", "post"]} permissionModule="payroll" type="button" loading={saving === "post"} disabled={Boolean(saving)} onClick={() => void save("post")}>{posted ? "Save changes" : "Post payment"}</Button>}
+      <DocumentFormFooter cancelHref={other ? other.cancelHref : paymentId ? `${base}/${paymentId}` : base} status={status} floating={chosen.length > 0 && <>{countLabel(chosen.length, "payslip")} · <span className="money">{money(total)}</span></>}>
+        {!posted && <Button press permission="save" permissionModule="payroll" type="button" variant="secondary" loading={saving === "draft"} disabled={Boolean(saving)} onClick={() => void save("draft")}>Save draft</Button>}
+        <Button press permission={["save", "post"]} permissionModule="payroll" type="button" loading={saving === "post"} disabled={Boolean(saving)} onClick={() => void save("post")}>{posted ? "Save changes" : "Post payment"}</Button>
       </DocumentFormFooter>
     </div>
   );

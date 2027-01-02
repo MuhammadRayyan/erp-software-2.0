@@ -396,6 +396,7 @@ test("Complete Top-Down ERP Architecture, Workflow & Financial Audit", async (su
 
     // 2.8 Inventory Item
     itemId = saveInventoryItem(businessId, userId, {
+      trackStock: true,
       name: "Enterprise Blade Server Titan",
       sku: "BLADE-TITAN-X1",
       unitId: "ea",
@@ -619,7 +620,7 @@ test("Complete Top-Down ERP Architecture, Workflow & Financial Audit", async (su
       userId,
       {
         customerId,
-        sourceInvoiceId: salesInvoiceId,
+        einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: salesInvoiceId,
         projectId,
         date: "2026-06-12",
         reference: "CN-TITAN-ADJUSTMENT",

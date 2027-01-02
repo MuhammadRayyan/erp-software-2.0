@@ -22,19 +22,17 @@ const b = seeded.business.id;
 const owner = seeded.admin.id;
 const { sqlite } = getBusinessDb(b, owner);
 
-test("lists every bank transaction and transfer once, newest first, with its own page", () => {
+test("lists every transfer once, newest first, and no other money", () => {
   const rows = listCashMovements(b, owner);
   const count = (table: string) => (sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
   assert.ok(count("bank_transactions") > 0 && count("bank_transfers") > 0, "the demo data has both");
-  assert.equal(rows.length, count("bank_transactions") + count("bank_transfers"));
+  assert.equal(rows.length, count("bank_transfers"));
   assert.equal(new Set(rows.map((row) => row.id)).size, rows.length);
   assert.deepEqual(rows.map((row) => row.date), rows.map((row) => row.date).toSorted().toReversed());
 
-  const transfer = rows.find((row) => row.kind === "transfer")!;
+  const transfer = rows[0]!;
   const stored = sqlite.prepare("SELECT * FROM bank_transfers WHERE id = ?").get(transfer.id) as { from_bank_account_id: string; to_bank_account_id: string; amount_minor: number };
-  assert.deepEqual([transfer.accountId, transfer.toAccountId, transfer.amountMinor, transfer.path], [stored.from_bank_account_id, stored.to_bank_account_id, stored.amount_minor, `/banking/transfers/${transfer.id}`]);
-  const other = rows.find((row) => row.kind !== "transfer")!;
-  assert.deepEqual([other.toAccount, other.path], [null, `/banking/transactions/${other.id}`]);
+  assert.deepEqual([transfer.accountId, transfer.toAccountId, transfer.amountMinor], [stored.from_bank_account_id, stored.to_bank_account_id, stored.amount_minor]);
   assert.ok(rows.every((row) => row.currency && Number.isInteger(row.currencyMinorUnit) && row.status));
 });
 

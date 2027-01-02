@@ -6,6 +6,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { getSystemDb } from "@/core/db/system";
 import { users } from "@/core/db/system-schema";
 import { getBusinessAccess } from "@/core/permissions/permissions";
+import { maySeePay, payrollSourceSql } from "@/modules/accounting/services/payroll-privacy";
 import { listBusinessUsers } from "@/core/permissions/membership-service";
 import { recordAuditEvent, reportAuditWriteFailure } from "@/core/admin/audit-service";
 import type { ListSortDir } from "@/lib/list-query-params";
@@ -38,6 +39,8 @@ export interface RecordActivityInput {
 }
 
 export interface ActivityLogItem {
+  /** Deleted for good, with its history kept: that has a page. */
+  hasHistory?: boolean;
   id: string;
   businessId: string;
   userId: string;
@@ -186,6 +189,9 @@ export function recordActivity(
  * - Administrators can see logs from ALL users or filter by any user.
  * - Standard users can ONLY ever see their OWN activity logs.
  */
+/** What somebody did in payroll while having the right to it goes with the right. */
+const NOT_PAYROLL = `NOT (${payrollSourceSql("entity_type")} OR entity_type IN ('employee', 'gratuity_accrual'))`;
+
 export function listActivityLogs(
   businessId: string,
   requestingUserId: string,
@@ -210,6 +216,7 @@ export function listActivityLogs(
     params.push(effectiveUserId);
   }
 
+  if (!maySeePay(businessId, requestingUserId)) conditions.push(NOT_PAYROLL);
   if (filters.action) {
     conditions.push("action = ?");
     params.push(filters.action);
@@ -237,7 +244,8 @@ export function listActivityLogs(
     .prepare(`
       SELECT id, business_id, user_id, user_name, user_email,
              action, entity_type, entity_id, entity_number,
-             summary, details_json, ip_address, created_at
+             summary, details_json, ip_address, created_at,
+             action = 'deleted' AND EXISTS (SELECT 1 FROM document_history h WHERE h.document_type = activity_logs.entity_type AND h.document_id = activity_logs.entity_id) AS has_history
       FROM activity_logs
       WHERE ${whereClause}
       ORDER BY ${resolveSortSql(filters.sort, filters.dir, ACTIVITY_SORT_COLUMNS, "created_at DESC, rowid DESC")}
@@ -255,6 +263,7 @@ export function listActivityLogs(
       entity_number: string | null;
       summary: string;
       details_json: string | null;
+      has_history: number;
       ip_address: string | null;
       created_at: string;
     }[];
@@ -280,6 +289,7 @@ export function listActivityLogs(
       entityNumber: r.entity_number,
       summary: r.summary,
       details,
+      hasHistory: Boolean(r.has_history),
       ipAddress: r.ip_address,
       createdAt: r.created_at,
     };
@@ -296,7 +306,7 @@ export function listActivityLogValues(businessId: string, requestingUserId: stri
   const sqlite = getBusinessDb(businessId, requestingUserId).sqlite;
   const distinct = (column: "entity_type" | "action") =>
     sqlite
-      .prepare(`SELECT DISTINCT ${column} FROM activity_logs WHERE business_id = ?${isAdmin ? "" : " AND user_id = ?"}`)
+      .prepare(`SELECT DISTINCT ${column} FROM activity_logs WHERE business_id = ?${isAdmin ? "" : " AND user_id = ?"}${maySeePay(businessId, requestingUserId) ? "" : ` AND ${NOT_PAYROLL}`}`)
       .pluck()
       .all(...(isAdmin ? [businessId] : [businessId, requestingUserId])) as string[];
   return { types: distinct("entity_type"), actions: distinct("action") };
@@ -333,16 +343,32 @@ export function getActivityLogUsers(
   }));
 }
 
+/**
+ * Seven years: how long the corporate tax law wants records kept (tax.gov.ae,
+ * 28 August 2025, looked up on 29 December 2026). VAT alone asks for five.
+ */
+const DEFAULT_RETENTION_DAYS = 2555;
+
+/**
+ * The entries a clean-up may delete: about papers that never reach the books,
+ * lists and preferences, and who looked at something. Any other type stays for good, also one added later:
+ * the law wants the corrections of accounts and tax invoices on record. "employee" stays because salaries,
+ * monthly pay and leave are logged under it; "business" because a restored backup replaces the books.
+ */
+const CLEANED_TYPES = [
+  "sales_quote", "sales_order", "sales_proforma", "purchase_quote", "purchase_order", "purchase_proforma",
+  "customer", "supplier", "inventory_item", "inventory_location", "project", "department",
+  "email", "email_dispatch", "email_settings", "email_template", "bill_scan", "bank_rule",
+  "custom_field", "payment_term", "unit_of_measure", "document_template", "settings",
+  "user_access", "platform_admin_access",
+];
+
 export interface ActivityLogSettings {
-  retentionEnabled: boolean;
-  retentionDays: number;
   lastCleanupAt: string | null;
   lastCleanupCount: number;
 }
 
-/**
- * Fetches activity log retention policy settings.
- */
+/** When old activity was last deleted, and how much. Nothing is ever deleted by itself. */
 export function getActivityLogSettings(
   businessId: string,
   requestingUserId: string,
@@ -353,104 +379,40 @@ export function getActivityLogSettings(
   const sqlite = getBusinessDb(businessId, requestingUserId).sqlite;
   const row = sqlite
     .prepare(`
-      SELECT retention_enabled, retention_days, last_cleanup_at, last_cleanup_count
+      SELECT last_cleanup_at, last_cleanup_count
       FROM activity_log_settings
       WHERE business_id = ?
       LIMIT 1
     `)
     .get(businessId) as {
-      retention_enabled: number;
-      retention_days: number;
       last_cleanup_at: string | null;
       last_cleanup_count: number;
     } | undefined;
 
   if (!row) {
     return {
-      retentionEnabled: false,
-      retentionDays: 90,
       lastCleanupAt: null,
       lastCleanupCount: 0,
     };
   }
 
   return {
-    retentionEnabled: Boolean(row.retention_enabled),
-    retentionDays: row.retention_days ?? 90,
     lastCleanupAt: row.last_cleanup_at ?? null,
     lastCleanupCount: row.last_cleanup_count ?? 0,
   };
 }
 
-/**
- * Updates activity log retention policy settings (Admin only).
- */
-export function updateActivityLogSettings(
-  businessId: string,
-  requestingUserId: string,
-  input: { retentionEnabled: boolean; retentionDays: number },
-): ActivityLogSettings {
-  assertBusinessAdministrator(businessId, requestingUserId);
-
-  const days = Math.min(Math.max(Number(input.retentionDays) || 90, 7), 3650);
-  const enabled = Boolean(input.retentionEnabled);
-  const now = new Date().toISOString();
-
-  const sqlite = getBusinessDb(businessId, requestingUserId).sqlite;
-
-  const existing = sqlite
-    .prepare("SELECT id FROM activity_log_settings WHERE business_id = ?")
-    .get(businessId) as { id: string } | undefined;
-
-  if (existing) {
-    sqlite
-      .prepare(`
-        UPDATE activity_log_settings
-        SET retention_enabled = ?, retention_days = ?, updated_at = ?
-        WHERE business_id = ?
-      `)
-      .run(enabled ? 1 : 0, days, now, businessId);
-  } else {
-    sqlite
-      .prepare(`
-        INSERT INTO activity_log_settings (
-          id, business_id, retention_enabled, retention_days,
-          last_cleanup_at, last_cleanup_count, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, NULL, 0, ?, ?)
-      `)
-      .run(randomUUID(), businessId, enabled ? 1 : 0, days, now, now);
-  }
-
-  recordActivity(businessId, {
-    userId: requestingUserId,
-    action: "settings_changed",
-    entityType: "activity_log_retention",
-    entityId: "retention-policy",
-    summary: `Updated activity log retention policy: ${
-      enabled ? `Enabled (${days} days)` : "Disabled"
-    }`,
-    details: { retentionEnabled: enabled, retentionDays: days },
-    sqlite,
-  });
-
-  return getActivityLogSettings(businessId, requestingUserId);
-}
-
-/**
- * Executes log retention pruning, deleting logs older than specified retention days.
- */
+/** Deletes activity older than `olderThanDays` (administrators only). */
 export function runActivityLogCleanup(
   businessId: string,
   requestingUserId: string,
-  overrideDays?: number,
+  olderThanDays: number,
 ): { deletedCount: number; cutoffDate: string; lastCleanupAt: string } {
   assertBusinessAdministrator(businessId, requestingUserId);
 
   const sqlite = getBusinessDb(businessId, requestingUserId).sqlite;
-  const currentSettings = getActivityLogSettings(businessId, requestingUserId);
 
-  const rawDays = overrideDays ?? currentSettings.retentionDays ?? 90;
-  const days = Math.min(3650, Math.max(7, Number.isFinite(rawDays) ? Math.trunc(rawDays) : 90));
+  const days = Math.min(3650, Math.max(7, Number.isFinite(olderThanDays) ? Math.trunc(olderThanDays) : DEFAULT_RETENTION_DAYS));
   const cutoffTime = Date.now() - days * 24 * 60 * 60 * 1000;
   const cutoffDate = new Date(cutoffTime).toISOString();
   const now = new Date().toISOString();
@@ -461,9 +423,9 @@ export function runActivityLogCleanup(
     const deleteResult = sqlite
       .prepare(`
         DELETE FROM activity_logs
-        WHERE business_id = ? AND created_at < ? AND entity_type <> 'business_profile'
+        WHERE business_id = ? AND created_at < ? AND (action = 'viewed' OR entity_type IN (${CLEANED_TYPES.map(() => "?").join(", ")}))
       `)
-      .run(businessId, cutoffDate);
+      .run(businessId, cutoffDate, ...CLEANED_TYPES);
     const removed = deleteResult.changes;
 
     // Update settings record with cleanup timestamp and count
@@ -497,7 +459,7 @@ export function runActivityLogCleanup(
       targetType: "activity_log",
       targetId: businessId,
       at: now,
-      metadata: { deletedCount: removed, cutoffDate, retentionDays: days, overrideDays: overrideDays ?? null },
+      metadata: { deletedCount: removed, cutoffDate, retentionDays: days },
     });
     return removed;
   }).immediate();
@@ -508,7 +470,7 @@ export function runActivityLogCleanup(
       action: "deleted",
       entityType: "activity_log_retention",
       entityId: "retention-cleanup",
-      summary: `Automated retention cleanup pruned ${deletedCount} activity logs older than ${days} days (${cutoffDate.slice(0, 10)})`,
+      summary: `Deleted ${deletedCount} activity ${deletedCount === 1 ? "entry" : "entries"} older than ${days} days`,
       details: { deletedCount, cutoffDate, retentionDays: days },
       sqlite,
     });

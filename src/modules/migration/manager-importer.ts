@@ -7,6 +7,7 @@ import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { createBusiness } from "@/core/businesses/business-service";
 import { openBusinessDatabase, closeBusinessConnection } from "@/core/db/business";
+import { addMissingMoneyAccounts } from "@/core/db/business-migrations";
 import { applyStandardSqlitePragmas } from "@/core/db/pragmas";
 import { makeScratchDirectory } from "@/core/db/paths";
 import {
@@ -20,6 +21,7 @@ import Decimal from "decimal.js";
 import { addMinor, calculateTax, parseQuantityToMicros } from "@/modules/accounting/calculations/money";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getBaseCurrency } from "@/modules/currency/currency";
+import { switchOtherCurrencies } from "@/modules/currency/exchange-rate";
 import type { RateSnapshot } from "@/modules/currency/validation";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
 import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
@@ -92,6 +94,8 @@ interface ManagerImportLedgerStats {
 export interface ManagerImportResult {
   businessId: string;
   businessName: string;
+  /** Other currencies were switched on, for this one. */
+  otherCurrency?: string;
   summary: ManagerInspectionSummary;
   ledger: ManagerImportLedgerStats;
 }
@@ -572,6 +576,9 @@ export function importManagerBackupToNewBusiness(
         `).run(extracted.business.trn, now, now);
       }
 
+      // Its own bank and cash accounts come in place of the two a new business starts with.
+      if (extracted.bankAccounts.length) context.sqlite.exec("DELETE FROM bank_accounts WHERE is_owner = 0; DELETE FROM accounts WHERE id = 'acct-cash-1000'");
+
       // 4.2 Insert Chart of Accounts
       const insertAccount = (id: string, name: string, type: string, subtype: string) =>
         insertAccountRow(context.sqlite, { id, name, type, subtype, isSystem: false, now, orIgnore: true });
@@ -585,6 +592,9 @@ export function importManagerBackupToNewBusiness(
           id, name, account_code, bank_name, account_number_masked, currency_code, ledger_account_id, is_cash_account, is_active, created_at, updated_at
         ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 1, ?, ?)
       `);
+      // A business with another currency in its file can go on using it.
+      const foreign = extracted.bankAccounts.find((account) => account.currency && account.currency !== extracted.business.currency);
+      if (foreign) switchOtherCurrencies(context.sqlite, businessId, userId, true, ` for ${foreign.currency} in the Manager.io file`);
       for (const b of extracted.bankAccounts) {
         insertAccount(b.id, b.name, "asset", "bank");
         accountMap.set(b.id, b as any);
@@ -1519,6 +1529,9 @@ export function importManagerBackupToNewBusiness(
           ) WHERE unit_id IS NULL;
         `);
       }
+
+      // Documents whose account isn't in the file were put on the chart's own bank account.
+      addMissingMoneyAccounts(sqlite);
     })();
 
     // 5. Restore SQLite pragmas to runtime defaults
@@ -1583,6 +1596,7 @@ export function importManagerBackupToNewBusiness(
     return {
       businessId,
       businessName: nameToUse,
+      otherCurrency: extracted.bankAccounts.find((account) => account.currency && account.currency !== extracted.business.currency)?.currency,
       summary,
       ledger: ledgerStats,
     };

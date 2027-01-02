@@ -1,56 +1,33 @@
 import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
-import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
+import { settingsWayBack } from "@/modules/shared/page-title";
 import { getOpeningBalances } from "@/modules/accounting/services/opening-balances-service";
 import { OpeningBalancesForm } from "@/modules/accounting/components/opening-balances-form";
-import { getFinancialLockDate } from "@/modules/accounting/services/financial-lock-service";
 import { CsvImportButton } from "@/modules/csv-import/csv-import-button";
-import { FinancialLockForm } from "@/modules/accounting/components/financial-lock-form";
+import { redirectMovedTab } from "../_lib/redirect-to-tab";
 
-export const metadata = { title: "Books setup" };
+export const metadata = { title: "Opening balances" };
 
-/** Starting balances and the date before which the books are closed. */
-export default async function BooksSetupPage({ params }: { params: Promise<{ businessId: string }> }) {
+export default async function OpeningBalancesPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await redirectMovedTab(params, searchParams, { "lock-date": "lock-date" });
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "settings");
-
   const openingBalances = getOpeningBalances(businessId, user.id);
-
-  const tabs: SettingsTab[] = [
-    {
-      value: "opening",
-      label: "Opening balances",
-      content: (
-        <div className="space-y-4">
-          <div className="flex justify-end">
-            <CsvImportButton businessId={businessId} type="opening_balances" />
-          </div>
-          {/* The form keeps what is typed in it, so it starts again when an import changes the balances. */}
-          <OpeningBalancesForm
-            key={JSON.stringify([openingBalances.openingDate, openingBalances.accounts.map((account) => account.debitMinor - account.creditMinor)])}
-            businessId={businessId}
-            initialData={openingBalances}
-            currency={access.business.currency}
-          />
-        </div>
-      ),
-    },
-  ];
-  // Only administrators can lock or unlock the books.
-  if (access.membership.role === "administrator") {
-    tabs.push({
-      value: "lock-date",
-      label: "Lock date",
-      content: <FinancialLockForm businessId={businessId} currentLockDate={getFinancialLockDate(businessId, user.id)} />,
-    });
-  }
 
   return (
     <SettingsShell
       businessId={businessId}
-      title="Books setup"
+      {...await settingsWayBack(businessId)}
+      title="Opening balances"
+      actions={<CsvImportButton businessId={businessId} type="opening_balances" />}
     >
-      <SettingsTabs ariaLabel="Books setup sections" tabs={tabs} />
+      {/* The form keeps what is typed in it, so it starts again when an import changes the balances. */}
+      <OpeningBalancesForm
+        key={JSON.stringify([openingBalances.openingDate, openingBalances.accounts.map((account) => account.debitMinor - account.creditMinor)])}
+        businessId={businessId}
+        initialData={openingBalances}
+        currency={access.business.currency}
+      />
     </SettingsShell>
   );
 }

@@ -209,7 +209,7 @@ test("formatting that no longer says what the description says is dropped, and n
     ["empty", "", doc(p(""))],
   ];
   for (const [why, description, rich] of cases) {
-    const stored = linesOf(saveQuote([line(description, rich)]))[0];
+    const stored = linesOf(saveQuote([line(description, rich), line("Labour")]))[0];
     assert.deepEqual([stored.description, stored.descriptionRich], [description, null], why);
   }
   // Changed behind its back: the plain text prints.
@@ -239,9 +239,9 @@ test("printing: escaped text, repeated heading rows, blank rows left out, number
   assert.match(html, /<p class="l-h1">&lt;b&gt;Scope&lt;\/b&gt;<\/p>/);
   assert.match(html, /<p style="text-align:right;margin-left:36px"><span style="background:#bbf7d0">\{n\} &amp; \$&amp;<\/span><\/p>/);
   assert.match(html, /<thead><tr><th style="background:#123456;color:#ffffff;text-align:center">#<\/th><th style="background:#123456/);
-  assert.match(html, /<td style="text-align:center">1<\/td><td style="text-align:left"><p>\{n\}<\/p><\/td><td style="background:#fbcfe8;color:#111827;text-align:right"><p>4<\/p>/);
-  assert.match(html, /<td style="text-align:center">2<\/td><td style="text-align:left"><p>Bolt<\/p>/, "the blank row neither prints nor counts");
-  assert.match(html, /<tr class="l-grand"><td><\/td><td style="text-align:left">Total<\/td><td style="text-align:right">10<\/td>/);
+  assert.match(html, /<td style="text-align:center">1<\/td><td style="text-align:start"><p>\{n\}<\/p><\/td><td style="background:#fbcfe8;color:#111827;text-align:right"><p>4<\/p>/);
+  assert.match(html, /<td style="text-align:center">2<\/td><td style="text-align:start"><p>Bolt<\/p>/, "the blank row neither prints nor counts");
+  assert.match(html, /<tr class="l-grand"><td><\/td><td style="text-align:start">Total<\/td><td style="text-align:right">10<\/td>/);
   assert.match(html, /data-terms[\s\S]*<table class="l-table l-grid l-rich-table">[\s\S]*Advance/);
   // A heading merged with the cell under it stays in one part of the table, or its neighbours would slide under it.
   const merged = saveQuote([line("x")], { contentSections: [{ id: "s", kind: "text", title: "Merged", body: doc(table([row(cell("Item", { rowspan: 2 }, "tableHeader"), cell("Qty", undefined, "tableHeader")), row(cell("5"))])) }] });

@@ -1,7 +1,9 @@
 "use client";
 
+import { useActionPermission } from "@/components/permissions-provider";
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
+import { DocumentRowMenu, DocumentRowMenus } from "@/components/documents/use-document-steps";
 import { useTable } from "@tanstack/react-table";
 import { clientListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
@@ -46,6 +48,7 @@ export function StockAdjustmentTable({
   serverSnapshot?: ColumnVisibility;
 }) {
   const { density } = useTableDensity();
+  const costs = useActionPermission("view", "costs");
   const {
     query,
     status,
@@ -95,7 +98,7 @@ export function StockAdjustmentTable({
         header: "Date",
         cell: ({ row }: { row: { original: StockAdjustmentRow } }) => formatDate(row.original.date),
       },
-      { accessorKey: "item_name", header: "Item" },
+      { accessorKey: "item_name", header: "Item", meta: { name: true } },
       ...(usesLocations ? [{ accessorKey: "location_code", header: "Location", meta: { className: "tabular" } }] : []),
       { accessorKey: "reason", header: "Reason" },
       {
@@ -108,21 +111,29 @@ export function StockAdjustmentTable({
           </span>
         ),
       },
-      {
+      ...(costs ? [{
         accessorKey: "value_minor",
         header: "Value",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: StockAdjustmentRow } }) => (
           <span className="money">{formatMoney(Number(row.original.value_minor), currency)}</span>
         ),
-      },
+      }] : []),
       {
         accessorKey: "document_status",
         header: "Status",
         cell: ({ row }: { row: { original: StockAdjustmentRow } }) => <StatusBadge status={row.original.document_status} />,
       },
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: "w-12 text-right" },
+        cell: ({ row: { original: row } }: { row: { original: StockAdjustmentRow } }) => <DocumentRowMenu row={{ id: row.id, number: row.adjustment_number, status: row.document_status }} />,
+      },
     ],
-    [businessId, currency, usesLocations],
+    [businessId, currency, usesLocations, costs],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
@@ -146,7 +157,7 @@ export function StockAdjustmentTable({
   );
 
   return (
-    <>
+    <DocumentRowMenus businessId={businessId} kind="stock-adjustment">
       <ListToolbar>
         <SearchInput value={query} onChange={(val) => setFilter("q", val)} placeholder="Search adjustments or items…" ariaLabel="Search stock adjustments" />
         {usesLocations && <ToolbarSelect
@@ -172,7 +183,7 @@ export function StockAdjustmentTable({
             { value: "", label: "All statuses" },
             { value: "draft", label: "Draft" },
             { value: "posted", label: "Posted" },
-            { value: "void", label: "Void" },
+            { value: "void", label: "Cancelled" },
           ]}
         />
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
@@ -187,7 +198,7 @@ export function StockAdjustmentTable({
               ...(usesLocations ? [{ header: "Location", accessorKey: "location_code" as const }] : []),
               { header: "Reason", accessorKey: "reason" },
               { header: "Quantity Delta", accessorFn: (r: StockAdjustmentRow) => formatQuantityMicros(Number(r.quantity_delta_micros)) },
-              { header: "Value Impact", accessorFn: (r: StockAdjustmentRow) => minorToDecimalString(Number(r.value_minor || 0), currency) },
+              ...(costs ? [{ header: "Value Impact", accessorFn: (r: StockAdjustmentRow) => minorToDecimalString(Number(r.value_minor || 0), currency) }] : []),
               { header: "Status", accessorKey: "document_status" },
             ]}
           />
@@ -215,14 +226,13 @@ export function StockAdjustmentTable({
         />
         {rows.length > 0 && (
           <TableTotalsBar
-            filteredCount={rows.length}
-            totalCount={rawRows.length}
+            count={rows.length}
             itemLabel="adjustments"
             metrics={[{ label: "Net value impact", value: formatMoney(netValue, currency), tone: "primary" }]}
           />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </ListTableCard>
-    </>
+    </DocumentRowMenus>
   );
 }

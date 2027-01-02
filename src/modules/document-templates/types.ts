@@ -12,6 +12,8 @@ interface DocumentTemplateLine {
   unit?: string;
   unitPrice: string;
   amount: string;
+  /** The amount in AED, on a tax invoice or credit note in another currency (Executive Regulation Art. 59(1)(h)); printed small under the amount. */
+  baseAmount?: string;
   discount?: string;
   tax?: string;
   project?: string;
@@ -92,7 +94,7 @@ export interface DocumentTemplateData {
   /** On a revision: this revision's date (invoiceDate is then the original's). */
   revisedDate?: string;
   /** Printed under the dates: the customer's PO number, our order number… (empty values left out). */
-  references?: Array<{ label: string; value: string }>;
+  references?: Array<{ label: string; value: string; /** Our own quote or order: printed when that is ticked. */ own?: boolean }>;
   /** Sales invoices: the numbers of the delivery notes on it ("DEL-0001, DEL-0002"). */
   deliveryNotes?: string;
   customerLabel?: string;
@@ -108,18 +110,21 @@ export interface DocumentTemplateData {
   /** Label printed before the subject; "Subject" unless set (credit/debit notes: "Reason"). */
   subjectLabel?: string;
   lines: DocumentTemplateLine[];
-  /** Before the discount on the total when there is one. */
+  /** Column headings of these lines: they say so when a price or an amount holds VAT. */
+  unitPriceLabel?: string;
+  amountLabel?: string;
+  /** Before VAT, and before the discount on the total when there is one. */
   subtotal: string;
-  /** What the subtotal is, where it is not "Subtotal" (a payslip's gross earnings). */
+  /** What the subtotal is, where it is not the total before VAT (a payslip's gross earnings). */
   subtotalLabel?: string;
-  /** Discount on the total (net), e.g. "Discount (10%)", and the taxable amount after it. */
+  /** Discount on the total (net), e.g. "Discount (10%)", and the total before VAT after it. */
   discountLabel?: string;
   discount?: string;
   taxableAmount?: string;
   tax: string;
   total: string;
-  /** Rows printed after the total (a pro forma: the advance asked for; an invoice: advances received and the balance). */
-  extraTotals?: Array<{ label: string; value: string; strong?: boolean }>;
+  /** Rows printed after the total (a pro forma: the advance asked for; an invoice: what was received and the balance, `paid`). */
+  extraTotals?: Array<{ label: string; value: string; strong?: boolean; paid?: boolean }>;
   /** Print only `extraTotals`, not subtotal, VAT and total (a pro forma asking for the advance alone). */
   onlyExtraTotals?: boolean;
   /**
@@ -141,10 +146,12 @@ export interface DocumentTemplateData {
   termsSections?: DocumentTermsSection[];
   /** Foreign-currency documents: the exchange rate and the totals (and VAT) in the base currency. */
   foreignDetail?: string;
-  /** A sales invoice or credit note with reverse-charge lines: the statement that the customer accounts for the VAT. */
+  /** Reverse charge: on a sales invoice or credit note, that the customer accounts for the VAT; on a purchase, the VAT that is not in the total. */
   reverseChargeNote?: string;
   customFields?: Array<{ name: string; value: string }>;
   status?: string;
+  /** Not a paper to thank a customer on (closing-line.ts): the standard closing line is left out. */
+  noThanks?: boolean;
   /** The business is on a trial plan: its PDFs print a TRIAL watermark. */
   trial?: boolean;
   bank?: PrintedBankDetails;
@@ -170,3 +177,6 @@ export interface DocumentTemplateVariant {
   /** Whether its lines have a quantity, unit and unit price (a settlement or payslip line is an amount only). */
   showLineDetails: boolean;
 }
+
+/** Why a document has no bank details to print: the account it would print lacks its IBAN, none is chosen among the active ones, all are inactive, or there is none. */
+export type MissingBankDetails = { reason: "no-iban" | "none-chosen" | "inactive" | "no-account"; id?: string; name?: string };

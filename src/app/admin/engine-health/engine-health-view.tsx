@@ -84,6 +84,7 @@ export function EngineHealthView({ initialData }: { initialData: EngineDiagnosti
               ["Node.js", data.processInfo.nodeVersion],
               ["CPU cores", data.processInfo.cpuCores],
               ["Server memory", `${(usedSystemMb / 1024).toFixed(1)} GB of ${(data.processInfo.totalSystemMemoryMb / 1024).toFixed(1)} GB`],
+              ["Bill reading", data.billReader ? <Badge key="b" tone="success">On</Badge> : <span key="b">Off: no GEMINI_API_KEY</span>],
             ]}
           />
         </AdminSection>

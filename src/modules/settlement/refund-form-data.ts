@@ -1,4 +1,5 @@
 import "server-only";
+import { moneyEditLock } from "./settlement-edit-lock";
 import { getBusinessDb } from "@/core/db/business";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { listCustomers } from "@/modules/customers/customer-service";
@@ -30,7 +31,7 @@ export function getRefundFormData(businessId: string, userId: string, side: Part
   return {
     ...options,
     minorUnitOf,
-    editing: refund && { id: refund.id, posted: refund.document_status === "posted", version: refundVersion(sqlite, side, refund.id) },
+    editing: refund && { id: refund.id, posted: refund.document_status === "posted", lock: moneyEditLock(sqlite, `${side}_refund`, { id: refund.id, number: refund.refund_number, date: refund.date, documentStatus: refund.document_status, currencyCode: refund.currency_code }), version: refundVersion(sqlite, side, refund.id) },
     parties: keeping([...parties, ...inactive].map(({ id, name }) => ({ id, name })), refund && { id: refund.party_id, name: refund.party_name }),
     credits: [...rest, ...open].map((credit) => ({
       kind: credit.kind,
@@ -56,7 +57,7 @@ export function refundToInput({ refund, lines }: RefundRecord, minorUnit: number
     currencyCode: refund.currency_code,
     exchangeRateToBase: refund.exchange_rate_to_base,
     exchangeRateDate: refund.exchange_rate_date,
-    exchangeRateSource: refund.exchange_rate_source as "Base" | "Manual" | "CBUAE",
+    exchangeRateSource: refund.exchange_rate_source as "Base" | "Manual" | "CBUAE" | "Typed",
     reference: refund.reference ?? "",
     description: refund.description ?? "",
     lines: lines.map((line) => ({ sourceKind: line.kind, sourceId: line.sourceId, amount: minorToCurrencyInput(line.amountMinor, minorUnit) })),

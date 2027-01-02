@@ -1,12 +1,17 @@
 import "server-only";
 
+import { cashInHand } from "@/modules/banking/cash-in-hand";
+import { recordVersion } from "@/modules/shared/record-version";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
-import { approvalLimit } from "@/modules/approvals/approval-policy";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { listPayrollBankAccounts } from "../services/payroll-accounts";
+import { getClosedUpTo } from "@/modules/accounting/services/financial-lock-service";
 import type { PayMethod } from "../payroll-input";
-import { getSalaryPayment, lastPaidFrom, listUnpaidPayslips } from "../services/salary-payment-service";
+import { openDate } from "../payroll-periods";
+import { readPaidTooMuch } from "../services/corrections";
+import { closedNote } from "../services/payroll-lock";
+import { getSalaryPayment, listUnpaidPayslips, usualAccounts } from "../services/salary-payment-service";
 import type { PayableRow } from "./salary-payment-form";
 
 /**
@@ -25,7 +30,9 @@ export function salaryPaymentFormData(businessId: string, userId: string, option
   const asked = new Set(options.payslipIds);
   const unpaid = listUnpaidPayslips(businessId, userId);
   const month = options.month ?? unpaid.find((row) => row.period <= today.slice(0, 7))?.period;
-  const wanted = (row: { id: string; period: string; payMethod: PayMethod }) => (record || options.untouched ? false : asked.size ? asked.has(row.id) : row.period === month && (!options.payMethod || row.payMethod === options.payMethod));
+  // One that pays days after somebody left is put right first; asked for by itself it can still be paid.
+  const tooMuch = new Set([...readPaidTooMuch(sqlite).values()].flat().map((entry) => entry.payslipId));
+  const wanted = (row: { id: string; period: string; payMethod: PayMethod }) => (record || options.untouched ? false : asked.size ? asked.has(row.id) : row.period === month && !tooMuch.has(row.id) && (!options.payMethod || row.payMethod === options.payMethod));
   const rows: PayableRow[] = [
     ...(record?.lines ?? []).map((line) => ({
       payslipId: line.payslipId, payslipNumber: line.payslipNumber, period: line.period, employeeName: line.employeeName, employeeCode: line.employeeCode, department: null, payMethod: line.payMethod,
@@ -39,14 +46,18 @@ export function salaryPaymentFormData(businessId: string, userId: string, option
   // What was asked for comes first.
   rows.sort((a, b) => Number(b.ticked) - Number(a.ticked));
   const accounts = listPayrollBankAccounts(sqlite, record?.payment.bankAccountId);
-  // The account asked for, or the one salaries paid this way last left from.
-  const usual = options.bankAccountId || lastPaidFrom(sqlite)[rows.find((row) => row.ticked)?.payMethod ?? "wps"];
+  const lockDate = getClosedUpTo(businessId, userId);
+  const isPosted = record?.payment.status === "posted";
   return {
     payment: record?.payment ?? null,
+    lines: record?.lines ?? [],
     form: {
-      businessId, paymentId: options.paymentId, status: record?.payment.status === "posted" ? "posted" as const : "draft" as const, rows, currency: currency.code, minorUnit: currency.minor_unit, approvalLimit: approvalLimit(businessId, userId, "supplier_payment"),
+      businessId, paymentId: options.paymentId, status: isPosted ? "posted" as const : "draft" as const, lockDate, closed: isPosted ? closedNote(sqlite, record!.payment.date, "Reference and notes") : null, rows, currency: currency.code, minorUnit: currency.minor_unit,
       bankAccounts: accounts.map((account) => ({ value: account.id, label: account.name })),
-      initial: { date: record?.payment.date ?? options.date ?? today, bankAccountId: record?.payment.bankAccountId ?? (accounts.length === 1 ? accounts[0] : accounts.find((account) => account.id === usual))?.id ?? "", reference: record?.payment.reference ?? options.reference ?? "", notes: record?.payment.notes ?? "" },
+      cash: cashInHand(businessId, userId),
+      // Of a new one, until an account is chosen: it follows who is ticked.
+      usualAccounts: record ? undefined : usualAccounts(sqlite, accounts),
+      initial: { version: options.paymentId && recordVersion(businessId, userId, "salary_payments", options.paymentId), date: record?.payment.date ?? options.date ?? openDate(today, today, lockDate), bankAccountId: record?.payment.bankAccountId ?? accounts.find((account) => account.id === options.bankAccountId)?.id ?? "", reference: record?.payment.reference ?? options.reference ?? "", notes: record?.payment.notes ?? "" },
     },
   };
 }

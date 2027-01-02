@@ -146,7 +146,7 @@ test("bank accounts keep a currency that is locked once used, on a dedicated led
   assert.equal(account.book_balance_minor, 0);
   assert.throws(
     () => saveOpeningBalances(businessId, adminId, "2035-12-31", [{ accountId: usdBank.ledgerAccountId, debitMinor: 100, creditMinor: 0 }]),
-    /bank transaction in USD/i,
+    /on the account itself, in USD/,
   );
 });
 
@@ -179,8 +179,9 @@ test("a receipt into a USD bank books the bank in USD and base, with realized FX
   }), /USD bank account can only receive payments in USD/);
 
   const account = getBankAccount(businessId, adminId, usdBank.id)!;
-  assert.equal(account.book_balance_minor, 101_000, "balance in USD");
-  assert.equal(account.base_balance_minor, 368_600, "GL balance in AED");
+  assert.deepEqual([account.book_balance_minor, account.later_balance_minor], [0, 101_000], "all of it is dated ahead");
+  assert.equal(account.base_balance_minor, 0);
+  assert.equal(sqlite.prepare("SELECT SUM(debit_minor - credit_minor) FROM journal_lines WHERE account_id = ?").pluck().get(account.ledger_account_id), 368_600, "ledger balance in AED");
   assert.throws(() => saveBankAccount(businessId, adminId, {
     name: "USD Account", accountCode: "", bankName: "", accountNumberMasked: "", currencyCode: "EUR",
     ledgerAccountId: usdBank.ledgerAccountId, isCashAccount: false, isActive: true,
@@ -214,14 +215,13 @@ test("a bank transaction on a USD bank is entered in USD and posted in base at t
   assert.deepEqual(lineFor(lines, usdBank.ledgerAccountId), { account_id: usdBank.ledgerAccountId, debit_minor: 0, credit_minor: 18_250, currency_amount_minor: -5_000 });
   assert.equal(lineFor(lines, settings.expense)?.debit_minor, 18_250);
 
-  // Voiding reverses the bank-currency amount along with the base amount.
+  // Voiding takes the bank-currency amount out along with the base amount.
   const voided = saveBankTransaction(businessId, adminId, {
     bankAccountId: usdBank.id, date: "2036-01-15", taxDate: "2036-01-15", type: "money_in", description: "Posted in error",
     lines: [{ accountId: settings.sales, taxCodeId: "tax-out-of-scope", description: "Error", amount: "20.00" }],
   }, "post");
   voidBankTransaction(businessId, adminId, voided);
-  assert.deepEqual(lineFor(journalLines("bank_transaction_void", voided), usdBank.ledgerAccountId),
-    { account_id: usdBank.ledgerAccountId, debit_minor: 0, credit_minor: 7_300, currency_amount_minor: -2_000 });
+  assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?").pluck().get(voided), 0);
 });
 
 test("transfers between currencies take both amounts and book the conversion difference as realized FX", () => {
@@ -253,7 +253,7 @@ test("transfers between currencies take both amounts and book the conversion dif
   const last = history.at(-1)!;
   // 1,000 + 10 − 400 − 50 + 1,000 − 100 = 1,460 USD
   assert.equal(last.balance_minor, 146_000);
-  assert.equal(getBankAccount(businessId, adminId, eurBank.id)!.book_balance_minor, 9_000);
+  assert.equal(getBankAccount(businessId, adminId, eurBank.id)!.later_balance_minor, 9_000);
 });
 
 test("statement import, matching and reconciliation run in the bank account's currency", () => {
@@ -281,7 +281,7 @@ test("statement import, matching and reconciliation run in the bank account's cu
   assert.equal(getBankAccount(businessId, adminId, usdBank.id)!.statement_balance_minor, 61_000);
 });
 
-test("FX revaluation restates open AR, AP, advances and foreign bank balances, then reverses next day", () => {
+test("FX revaluation restates open AR, AP, advances and foreign bank balances; only the documents are taken back the next day", () => {
   ids.invoiceB = usdInvoice("500.00", "2036-01-10", "FXB-INV-B");
   ids.advance = createReceipt(businessId, adminId, {
     ...usdRate("2036-01-15", "3.650000"),
@@ -335,7 +335,7 @@ test("FX revaluation restates open AR, AP, advances and foreign bank balances, t
   assert.equal(glBalance(unrealized.id, "2036-01-31"), -preview.netAdjustmentMinor, "net gain is a credit to Unrealized FX");
   assert.equal(glBalance(usdBank.ledgerAccountId, "2036-01-31") - usdBankBaseBefore, usdBankLine.adjustmentMinor);
   assert.equal(glBalance(usdBank.ledgerAccountId, "2036-01-31"), 614_200, "bank carried at the closing rate");
-  assert.equal(getBankAccount(businessId, adminId, usdBank.id)!.book_balance_minor, 166_000, "USD balance unchanged");
+  assert.equal(getBankAccount(businessId, adminId, usdBank.id)!.later_balance_minor, 166_000, "USD balance unchanged");
 
   // At the revaluation date GL departs from the subledger by exactly the revaluation…
   const arGapAt = glBalance(settings.ar, "2036-01-31") - arSubledger();
@@ -344,7 +344,9 @@ test("FX revaluation restates open AR, AP, advances and foreign bank balances, t
   assert.deepEqual({ ar: arGap(), ap: apGap() }, gapsBefore);
   assert.equal(glBalance(settings.ar, "2036-02-01") - glBalance(settings.ar, "2036-01-31"), -arAdjustment);
   assert.equal(glBalance(settings.ap, "2036-02-01") - glBalance(settings.ap, "2036-01-31"), -apAdjustment);
-  assert.equal(glBalance(unrealized.id), 0);
+  const bankAdjustment = usdBankLine.adjustmentMinor + 900;
+  assert.equal(glBalance(unrealized.id), -bankAdjustment, "the bank accounts keep their new value");
+  assert.equal(glBalance(usdBank.ledgerAccountId, "2036-02-01"), 614_200);
 
   const reversal = sqlite.prepare("SELECT date FROM journal_entries WHERE source_type = 'fx_revaluation_reversal' AND source_id = ?").get(posted.id);
   assert.deepEqual(reversal, { date: "2036-02-01" });
@@ -359,7 +361,7 @@ test("FX revaluation restates open AR, AP, advances and foreign bank balances, t
 
   // The register shows the revaluation as a base-only movement.
   const register = getBankTransactionHistory(businessId, adminId, usdBank.id);
-  const revaluationRow = register.find((row) => row.source_type === "fx_revaluation")!;
+  const revaluationRow = register.find((row) => row.source_type === "fx_revaluation_bank")!;
   assert.equal(revaluationRow.money_in_minor + revaluationRow.money_out_minor, 0);
   assert.equal(revaluationRow.base_amount_minor, usdBankLine.adjustmentMinor);
 });
@@ -399,7 +401,7 @@ test("realized FX after a revaluation equals the total economic FX of the docume
   assert.equal(glBalance(settings.fx_loss) - lossBefore, 4_500, "300 × 0.15 realized loss on the payable");
   assert.equal(lineFor(journalLines("supplier_payment", payment.id), settings.ap)?.debit_minor, 108_000);
   const unrealized = (sqlite.prepare("SELECT unrealized_fx_account_id AS id FROM business_accounting_settings WHERE id = 'default'").get() as { id: string }).id;
-  assert.equal(glBalance(unrealized), 0, "unrealized FX nets to zero once reversed");
+  assert.equal(glBalance(unrealized), -(614_200 - 605_850 + 900), "unrealized FX of documents nets to zero once reversed; the bank accounts' stays");
   assert.deepEqual({ ar: arGap(), ap: apGap() }, gapsBefore);
   const posted = sqlite.prepare("SELECT COUNT(*) AS n FROM journal_entries je LEFT JOIN journal_lines jl ON jl.journal_entry_id = je.id GROUP BY je.id HAVING SUM(jl.debit_minor) <> SUM(jl.credit_minor)").all();
   assert.deepEqual(posted, [], "every journal balances");

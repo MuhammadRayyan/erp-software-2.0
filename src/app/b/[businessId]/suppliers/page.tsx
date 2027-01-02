@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { Plus, Truck } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { ListPagination } from "@/components/list-pagination";
@@ -93,9 +93,8 @@ export default async function SuppliersPage({
         />
       ) : (
         <EmptyState
-          icon={<Truck className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/suppliers"
           title="No suppliers yet"
-          description="Add your first supplier."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/suppliers/new`}>

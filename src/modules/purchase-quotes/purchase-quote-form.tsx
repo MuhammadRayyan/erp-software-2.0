@@ -1,13 +1,18 @@
 "use client";
 
+import { useState } from "react";
+import { CheckboxField } from "@/components/ui/checkbox-field";
+import { withoutPrices } from "@/modules/purchase-quotes/price-request";
 import {
   TradeDocumentForm,
+  type RevisionState,
   type TradeDocumentFormConfig,
   type TradeDocumentItem,
   type TradeDocumentParty,
   type TradeDocumentProject,
   type TradeDocumentTaxCode,
 } from "@/components/documents/trade-document-form";
+import type { TaxDefaults } from "@/modules/tax/default-tax-code";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
@@ -38,10 +43,10 @@ export function PurchaseQuoteForm({
 }: {
   businessId: string;
   quoteId?: string;
-  isPrefilled?: boolean;
   status?: PurchaseQuoteStatus;
   suppliers: TradeDocumentParty[];
   taxCodes: TradeDocumentTaxCode[];
+  taxDefaults?: TaxDefaults;
   projects: TradeDocumentProject[];
   items: TradeDocumentItem[];
   currency: string;
@@ -51,7 +56,12 @@ export function PurchaseQuoteForm({
   lineCustomFields?: CustomFieldInputDefinition[];
   termsOptions?: TermsSectionOption[];
   formExtras?: DocumentFormExtras;
+  state?: RevisionState;
+  /** Accepted: only its reference, validity and wording. */
+  wordsOnly?: boolean;
 }) {
+  // A saved quote without prices is a request; the tick makes a new one.
+  const [request, setRequest] = useState(Boolean(quoteId) && props.initial.lines.every((line) => !Number(line.unitPrice)));
   return (
     <TradeDocumentForm
       {...props}
@@ -60,7 +70,9 @@ export function PurchaseQuoteForm({
       businessId={businessId}
       documentId={quoteId}
       parties={suppliers}
-      onSave={(values, intent) => savePurchaseQuoteAction(businessId, quoteId ?? null, values, intent)}
+      withoutPrices={request}
+      slots={{ afterParty: () => (props.wordsOnly ? null : <CheckboxField className="self-end pb-2" label="Request for prices" checked={request} onCheckedChange={(checked) => setRequest(checked === true)} />) }}
+      onSave={(values, intent) => savePurchaseQuoteAction(businessId, quoteId ?? null, request ? withoutPrices({ ...values, reference: "" }) : values, intent)}
     />
   );
 }

@@ -16,7 +16,6 @@ import { ListRowActions } from "@/components/list-row-actions";
 import { ReorderList } from "@/components/reorder-list";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import {
-  APPROVAL_QUEUE_PATH,
   completeNavGroups,
   getNavGroupLabel,
   getNavItemLabel,
@@ -29,9 +28,9 @@ import {
   type NavCustomization,
   type NavLayoutGroup,
 } from "@/components/app-shell/nav-customization";
-import { useApprovalPolicy } from "@/components/permissions-provider";
 import { sameOrder } from "@/components/reorder-list-model";
 import { saveNavCustomizationAction } from "@/modules/preferences/nav-customization-actions";
+import { saveAnswer } from "@/lib/action-result";
 
 const moveButtonId = (path: string) => `move-item-${path}`;
 
@@ -39,16 +38,17 @@ const moveButtonId = (path: string) => `move-item-${path}`;
 export function NavCustomizationForm({
   businessId,
   initial,
+  switchedOff,
   canEdit,
 }: {
   businessId: string;
   initial: NavCustomization;
+  /** Pages of what is switched off (e-invoicing, other currencies): not offered here; saving puts them back in their default place. */
+  switchedOff: readonly string[];
   canEdit: boolean;
 }) {
   const router = useRouter();
-  const { approvalsEnabled } = useApprovalPolicy();
-  // The approval queue can't be arranged while approvals are off; saving puts it back in its default place.
-  const isOffered = (path: string) => approvalsEnabled || path !== APPROVAL_QUEUE_PATH;
+  const isOffered = (path: string) => !switchedOff.includes(path);
   const layoutOf = (layout: readonly NavLayoutGroup[] | null) => completeNavGroups(layout).map((group) => ({ ...group, items: group.items.filter(isOffered) }));
   const [saved, setSaved] = useState<NavCustomization>(initial);
   const [hiddenSet, setHiddenSet] = useState<Set<string>>(() => new Set(initial.hiddenPaths));
@@ -126,7 +126,7 @@ export function NavCustomizationForm({
     if (!canEdit || saving) return;
     setSaving(true);
     try {
-      const result = await saveNavCustomizationAction(businessId, { hiddenPaths, groups });
+      const result = await saveAnswer(saveNavCustomizationAction(businessId, { hiddenPaths, groups }));
       if (result.error) {
         toast.error(result.error);
         return;
@@ -262,7 +262,7 @@ export function NavCustomizationForm({
               </FormField>
               <div className="flex justify-end gap-2">
                 <Button type="button" press variant="ghost" onClick={() => setGroupDraft(null)}>Cancel</Button>
-                <Button type="submit">{groupDraft.key ? "Rename group" : "Add group"}</Button>
+                <Button type="submit">Save</Button>
               </div>
             </form>
           ) : null}

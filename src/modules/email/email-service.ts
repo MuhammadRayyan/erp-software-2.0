@@ -6,6 +6,9 @@ import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getEmailDriver, joinMailboxes } from "./email-driver";
 import { openSecret, secretOwnerForBusiness } from "@/core/security/secret-box";
+import { emailHtmlToText } from "./email-html";
+import { leftoverField, leftoverMessage } from "./email-template-types";
+import type { SentEmailRelatedEntityType } from "@/core/db/business-schema";
 import type {
   EmailRecipient,
   SendEmailInput,
@@ -92,6 +95,8 @@ export async function sendEmail(
   if (input.to.length === 0) throw new Error("At least one recipient is required.");
   if (!input.subject.trim()) throw new Error("Email subject is required.");
   if (!input.bodyHtml.trim()) throw new Error("Email body is required.");
+  const leftover = leftoverField(input.subject) ?? leftoverField(emailHtmlToText(input.bodyHtml));
+  if (leftover) throw new Error(leftoverMessage(leftover));
 
   const { sqlite } = getBusinessDb(businessId, userId);
   const id = randomUUID();
@@ -244,7 +249,7 @@ export async function sendEmail(
 export function listSentEmails(
   businessId: string,
   userId: string,
-  filter?: { relatedEntityType?: string; relatedEntityId?: string },
+  filter?: { relatedEntityType?: string; relatedEntityId?: string; /** Only the newest few. */ take?: number },
 ): SentEmailRow[] {
   const { sqlite } = getBusinessDb(businessId, userId);
   const where: string[] = [];
@@ -269,8 +274,13 @@ export function listSentEmails(
        ORDER BY created_at DESC
        LIMIT 200`,
     )
-    .all(...values) as SentEmailSqlRow[];
-  return rows.filter(row => canReadEmail(businessId, userId, row)).map(toRow);
+    .iterate(...values) as Iterable<SentEmailSqlRow>;
+  const readable: SentEmailRow[] = [];
+  for (const row of rows) {
+    if (canReadEmail(businessId, userId, row)) readable.push(toRow(row));
+    if (readable.length === filter?.take) break;
+  }
+  return readable;
 }
 
 /**
@@ -321,3 +331,15 @@ export function parseRecipientList(raw: string): EmailRecipient[] {
   }
   return out;
 }
+
+/** The last email this document went out with, and how many there were; null when it never was. One question, on the index. */
+export function lastEmailOf(businessId: string, userId: string, type: string, documentId: string): { id: string; at: string; to: string; count: number } | null {
+  return (getBusinessDb(businessId, userId).sqlite
+    .prepare(`SELECT id, COALESCE(sent_at, created_at) AS at, to_addresses AS "to", COUNT(*) OVER () AS count FROM sent_emails
+      WHERE related_entity_type = ? AND related_entity_id = ? AND status IN ('sent', 'delivered') ORDER BY at DESC, rowid DESC LIMIT 1`)
+    .get(type.replaceAll("-", "_"), documentId) as { id: string; at: string; to: string; count: number } | undefined) ?? null;
+}
+
+/** When this document was last emailed (the send went through), or null. */
+export const lastEmailedAt = (businessId: string, userId: string, type: SentEmailRelatedEntityType, documentId: string): string | null =>
+  lastEmailOf(businessId, userId, type, documentId)?.at ?? null;

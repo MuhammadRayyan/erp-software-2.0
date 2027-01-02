@@ -1,6 +1,5 @@
 "use client";
 
-import { PermissionDenied } from "@/components/permission-denied";
 import { Button } from "@/components/ui/button";
 import type { MonthlyFinancialTrend, ReceivablesAgingSummary } from "@/modules/reports/report-service";
 import type { CashFlowForecastOverview } from "@/modules/reports/cash-flow-forecast-service";
@@ -56,15 +55,8 @@ export function OverviewChartsPanel({
     );
   }
 
-  if (!data.canViewReports || !data.aging) {
-    return (
-      <PermissionDenied
-        module="reports"
-        returnHref={`/b/${businessId}/overview`}
-        returnLabel="Return to overview"
-      />
-    );
-  }
+  // Only who may see reports gets this tab; the right may have gone since.
+  if (!data.canViewReports || !data.aging) return null;
 
   return (
     <div className="space-y-6">

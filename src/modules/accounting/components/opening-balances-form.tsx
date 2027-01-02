@@ -1,5 +1,8 @@
 "use client";
 
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useUnfinished } from "@/hooks/use-unfinished";
+import { CHANGES_SAVED } from "@/lib/saved-notice";
 import { useMemo, useState } from "react";
 import { Scale, CheckCircle2, AlertCircle, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -7,12 +10,14 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StatusBadge } from "@/components/status-badge";
 import { FormError } from "@/components/form-error";
 import { formatMoney, getBusinessTodayIso, getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { saveOpeningBalancesAction } from "../actions";
 import type { OpeningBalancesData } from "../services/opening-balances-service";
 import { InfoTip } from "@/components/ui/info-tip";
+import { saveAnswer } from "@/lib/action-result";
 
 export function OpeningBalancesForm({
   businessId,
@@ -25,7 +30,6 @@ export function OpeningBalancesForm({
 }) {
   const router = useRouter();
   const minorUnit = getCurrencyMinorUnit(currency);
-  const amountStep = minorUnit === 0 ? "1" : minorUnit === 3 ? "0.001" : "0.01";
   const [openingDate, setOpeningDate] = useState<string>(
     initialData.openingDate || getBusinessTodayIso(),
   );
@@ -38,6 +42,16 @@ export function OpeningBalancesForm({
       };
     }
     return map;
+  });
+
+  const [saved, setSaved] = useState({ openingDate, entries });
+  const unfinished = useUnfinished({
+    dirty: JSON.stringify({ openingDate, entries }) !== JSON.stringify(saved),
+    values: { openingDate, entries },
+    restore: (typed) => {
+      setOpeningDate(typed.openingDate);
+      setEntries(typed.entries);
+    },
   });
 
   const [pending, setPending] = useState(false);
@@ -107,14 +121,15 @@ export function OpeningBalancesForm({
     setPending(true);
     setError("");
 
-    const res = await saveOpeningBalancesAction(businessId, openingDate, payload);
+    const res = await saveAnswer(saveOpeningBalancesAction(businessId, openingDate, payload));
     setPending(false);
     if (res.error) {
       setError(res.error);
       return;
     }
 
-    toast.success("Opening balances saved");
+    setSaved({ openingDate, entries });
+    toast.success(CHANGES_SAVED);
     router.refresh();
   }
 
@@ -144,6 +159,7 @@ export function OpeningBalancesForm({
 
   return (
     <div className="space-y-6">
+      <UnfinishedBanner unfinished={unfinished} />
       <div className="data-panel p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-md space-y-1">
@@ -213,18 +229,21 @@ export function OpeningBalancesForm({
                       // Control accounts: customer and supplier balances are entered as invoices
                       // and bills (an old balance here can still be cleared).
                       const control = acct.subtype === "accounts_receivable" || acct.subtype === "accounts_payable";
-                      const locked = control && !row.debit.trim() && !row.credit.trim();
+                      const locked = Boolean(acct.foreignCurrency) || (control && !row.debit.trim() && !row.credit.trim());
                       return (
                         <tr key={acct.accountId}>
                           <td className="font-medium">
                             <span className="inline-flex items-center gap-1.5">
                               {acct.name}
+                              {!acct.isActive && <StatusBadge status="inactive" />}
+                              {acct.foreignCurrency && <InfoTip label={`About ${acct.name}`}>Typed on the account itself, in {acct.foreignCurrency}.</InfoTip>}
                               {control && (
                                 <InfoTip label={`About ${acct.name}`}>
-                                  {acct.subtype === "accounts_receivable"
-                                    ? "Enter what each customer owed as a sales invoice dated on or before the opening date."
-                                    : "Enter what you owed each supplier as a purchase invoice dated on or before the opening date."}
+                                  Enter each unpaid invoice with tax No VAT and the full amount; its VAT is already in the balances above.
                                 </InfoTip>
+                              )}
+                              {acct.accountId === "acct-payroll-payable-2200" && (
+                                <InfoTip label={`About ${acct.name}`}>Salaries you still owe can only be paid from payslips. Leave this empty, and make their payslips for that month, dated on the opening date.</InfoTip>
                               )}
                             </span>
                           </td>
@@ -232,8 +251,6 @@ export function OpeningBalancesForm({
                           <td>
                             <Input
                               type="number"
-                              step={amountStep}
-                              min="0"
                               aria-label={`${acct.name} debit`}
                               value={row.debit}
                               disabled={locked}
@@ -244,8 +261,6 @@ export function OpeningBalancesForm({
                           <td>
                             <Input
                               type="number"
-                              step={amountStep}
-                              min="0"
                               aria-label={`${acct.name} credit`}
                               value={row.credit}
                               disabled={locked}
@@ -264,7 +279,7 @@ export function OpeningBalancesForm({
         })}
       </div>
 
-      <div className="sticky bottom-0 z-20 flex items-center justify-between border-t border-border bg-surface/95 p-4 backdrop-blur-sm">
+      <div data-toast-clear="" className="sticky bottom-0 z-20 flex items-center justify-between border-t border-border bg-surface/95 p-4 backdrop-blur-sm">
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           {!isBalanced && (
             <span>

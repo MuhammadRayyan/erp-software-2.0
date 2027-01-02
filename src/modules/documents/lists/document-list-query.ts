@@ -10,7 +10,7 @@ import { DOCUMENT_LIST_FILTERS, type DocumentListQuery } from "@/lib/list-query-
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import type { CustomFieldColumn } from "@/modules/custom-fields/custom-field-display";
 import { customFieldValuesForEntitiesInDb, listedCustomFields } from "@/modules/custom-fields/custom-field-service";
-import { buildLikePattern, resolvePage, resolveSortSql } from "@/modules/shared/list-query-helpers";
+import { amountSearch, buildLikePattern, resolvePage, versionSearch, resolveSortSql } from "@/modules/shared/list-query-helpers";
 
 /**
  * One page of a document list, filtered, sorted, totalled and paged by the
@@ -22,20 +22,29 @@ import { buildLikePattern, resolvePage, resolveSortSql } from "@/modules/shared/
 type Sqlite = Database.Database;
 type FilterKey = (typeof DOCUMENT_LIST_FILTERS)[number];
 
+/** Whether the person may view (for the CSV: export) what belongs to a module. */
+type May = (module: ModuleKey) => boolean;
+
 export type DocumentListSource<Row extends { id: string }> = {
   /** Whose view right opens the list (and export right its CSV). */
   scope: PermissionScope;
   /** The rows, as `d`: a table or a subquery. A function where the person sees only what their own modules (`may`) allow. */
-  table: string | ((may: (module: ModuleKey) => boolean) => string);
+  table: string | ((may: May, userId: string) => string);
   joins?: string;
   /** Figures worked out in code, joined as tables of a WITH clause. */
-  lookup?: (sqlite: Sqlite) => { sql: string; params: unknown[] };
+  lookup?: (sqlite: Sqlite, may: May) => { sql: string; params: unknown[] };
   /** Row field → SQL. */
   columns: Record<string, string>;
   /** Turns a database row into the table's row. */
   toRow?: (row: Record<string, unknown>) => Row;
+  /** Adds what is worked out for the rows of the page only (not for the CSV), all at once. */
+  complete?: (sqlite: Sqlite, rows: Record<string, unknown>[]) => Record<string, unknown>[];
   /** What the search box matches, joined with spaces. */
   search: readonly string[];
+  /** Amounts the search box finds by a typed figure. */
+  searchAmounts?: readonly string[];
+  /** Has versions ("SQ-0004-R1"): its number column. */
+  versions?: string;
   /** URL filter → SQL condition with one parameter. */
   filters: Partial<Record<FilterKey, string>>;
   /** Left out unless a status is asked for. */
@@ -83,8 +92,12 @@ function whereOf(source: DocumentListSource<never>, query: DocumentListQuery) {
   if (source.hidden && !query.status) conditions.push(source.hidden);
   const pattern = buildLikePattern(query.q);
   if (pattern) {
-    conditions.push(`lower(CONCAT_WS(' ', ${source.search.join(", ")})) LIKE ? ESCAPE '\\'`);
-    params.push(pattern);
+    const more = [
+      source.searchAmounts && source.currency ? amountSearch(query.q, source.searchAmounts, source.currency.minorUnit) : null,
+      source.versions ? versionSearch(query.q, source.versions) : null,
+    ].filter((entry) => entry !== null);
+    conditions.push(`(${[`lower(CONCAT_WS(' ', ${source.search.join(", ")})) LIKE ? ESCAPE '\\'`, ...more.map((entry) => entry.sql)].join(" OR ")})`);
+    params.push(pattern, ...more.flatMap((entry) => entry.values as unknown[]));
   }
   return { where: conditions.length ? `WHERE ${conditions.join(" AND ")}` : "", params };
 }
@@ -100,8 +113,9 @@ export function queryDocumentList<Row extends { id: string }>(
   const action = options.all ? "export" : "view";
   assertMutationPermission(businessId, userId, source.scope, action);
   const { sqlite } = getBusinessDb(businessId, userId);
-  const lookup = source.lookup?.(sqlite) ?? { sql: "", params: [] };
-  const table = typeof source.table === "string" ? source.table : source.table((module) => hasActionPermission(businessId, userId, module, action));
+  const may: May = (module) => hasActionPermission(businessId, userId, module, action);
+  const lookup = source.lookup?.(sqlite, may) ?? { sql: "", params: [] };
+  const table = typeof source.table === "string" ? source.table : source.table(may, userId);
   const from = `FROM ${table} d ${source.joins ?? ""}`;
   const { where, params } = whereOf(source as DocumentListSource<never>, query);
 
@@ -116,9 +130,10 @@ export function queryDocumentList<Row extends { id: string }>(
   const total = groups.reduce((sum, group) => sum + group.n, 0);
   const { offset, ...info } = resolvePage(total, query);
 
-  const raw = sqlite.prepare(`${lookup.sql} SELECT ${as(source.columns)} ${from} ${where}
+  const read = sqlite.prepare(`${lookup.sql} SELECT ${as(source.columns)} ${from} ${where}
     ORDER BY ${resolveSortSql(query.sort, query.dir, source.sort, source.orderBy)} ${options.all ? "" : "LIMIT ? OFFSET ?"}`)
     .all(...lookup.params, ...params, ...(options.all ? [] : [info.pageSize, offset])) as Record<string, unknown>[];
+  const raw = source.complete && !options.all ? source.complete(sqlite, read) : read;
   const rows = source.toRow ? raw.map(source.toRow) : (raw as unknown as Row[]);
 
   // The list of one employee counts theirs alone.

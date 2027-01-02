@@ -16,7 +16,7 @@
   --container-table-md: 40rem;    /* 640px */
   --container-table-lg: 47.5rem;  /* 760px: typical document line table */
   --container-table-xl: 56.25rem; /* 900px */
-  --container-table-2xl: 67.5rem; /* 1080px: wide registers and reports */
+  --container-table-2xl: 60rem;    /* 960px: wide registers and reports; fits a 1280 px window beside the menu */
 }
 
 @theme inline {
@@ -203,6 +203,10 @@ html[data-nav="colour"] .nav-surface {
 /* One neutral border colour everywhere (deliberately outside @layer, so it also
    overrides tinted border utilities). Use a shadow for a coloured indicator. */
 * { border-color: var(--border); }
+/* Except what one has to find to use it: tick boxes (>=3:1 around an empty one) and the edge of a field. */
+[role="checkbox"][data-state="unchecked"], [role="radio"][data-state="unchecked"] { border-color: var(--input); }
+[role="checkbox"]:is([data-state="checked"], [data-state="indeterminate"]) { border-color: var(--primary); }
+input, textarea, button[role="combobox"] { border-color: var(--border-strong); }
 
 html {
   overflow-x: clip;
@@ -272,7 +276,6 @@ body {
 }
 h1, h2 { font-variant-numeric: normal; }
 
-button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 
 ::selection { background: color-mix(in srgb, var(--primary) 25%, transparent); }
@@ -407,6 +410,29 @@ button, a { -webkit-tap-highlight-color: transparent; }
   background: var(--surface-raised);
 }
 
+/* "-AED 5.00" never breaks after its minus. */
+.data-table .money { white-space: nowrap; }
+
+/* The name of a record: see `name` in ui/data-table.tsx. */
+.data-table .col-name { min-width: 11.25rem; max-width: 20rem; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.data-table td.col-name { padding-block: 3px; }
+
+/* The row menu stays at the right edge, whatever is scrolled away behind it. */
+.data-table .col-actions { position: sticky; right: 0; z-index: 2; }
+.data-table th.col-actions { z-index: 3; }
+.data-table td.col-actions { background: var(--surface-raised); }
+
+/* A soft shadow at the right edge while a table or a row of tabs goes on there (browsers without scroll timelines show none). */
+@property --more { syntax: "<number>"; inherits: true; initial-value: 0; }
+@keyframes erp-more { from { --more: 1; } 96% { --more: 1; } to { --more: 0; } }
+@supports (animation-timeline: scroll()) {
+  .data-panel, .table-scroll, .data-panel > .overflow-x-auto, .tab-scroll { animation: erp-more linear both; animation-timeline: scroll(self inline); }
+  .data-table .col-actions { box-shadow: -10px 0 10px -10px rgb(15 23 42 / calc(0.28 * var(--more))); }
+  :is(.data-panel, .table-scroll, .data-panel > .overflow-x-auto):not(:has(.col-actions)), .tab-scroll {
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px * var(--more)), rgb(0 0 0 / calc(1 - 0.75 * var(--more))));
+  }
+}
+
 /* Single hairline & hover (no zebra) */
 .data-table tbody tr { transition: background-color 120ms ease; }
 .data-table tbody tr:hover td { background: var(--surface-muted); }
@@ -438,6 +464,47 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .data-table th { height: 34px; }
   .data-table td { height: 40px; }
   .form-section { padding: 14px 16px; }
+}
+
+/* Small tables and statements have no least width on a phone: names wrap, figures stay in view. */
+@media (max-width: 639px) {
+  .min-w-table-sm, .min-w-table-md { min-width: 0; }
+  .data-table:not(.phone-rows) { font-size: 12.5px; }
+  .data-table:not(.phone-rows) :is(th, td) { padding-inline: 6px; }
+  .data-table:not(.phone-rows) td { padding-block: 5px; }
+  .data-table:not(.phone-rows) th { height: auto; padding-block: 6px; }
+}
+
+/* A list on a phone: every row as two lines (see phonePlaces in ui/data-table.tsx). */
+@media (max-width: 639px) {
+  .data-table.phone-rows { display: block; min-width: 0; font-size: 14px; }
+  .phone-rows thead { display: none; }
+  .phone-rows tbody { display: block; }
+  .phone-rows tbody tr {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 3px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--border);
+  }
+  .phone-rows tbody tr:first-child { border-top: 0; }
+  .phone-rows tbody tr:is(:hover, :active) td { background: transparent; }
+  .phone-rows tbody td { display: none; height: auto !important; min-width: 0; max-width: none; width: auto; padding: 0 !important; border: 0; text-align: left; }
+  .phone-rows tbody td[data-place] { display: block; }
+  .phone-rows td[data-place="detail2"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .phone-rows td[data-place="select"] { grid-area: 1 / 1 / 3 / 2; }
+  .phone-rows tbody td.col-name { min-width: 0; max-width: none; }
+  .phone-rows td[data-place="name"] { grid-area: 1 / 2 / 2 / 4; font-weight: 500; }
+  .phone-rows td[data-place="amount"] { grid-area: 1 / 4 / 2 / 5; text-align: right; font-weight: 500; }
+  .phone-rows td[data-place="detail"] { grid-area: 2 / 2 / 3 / 3; max-width: 45vw; font-size: 12.5px; }
+  .phone-rows td[data-place="detail2"] { grid-area: 2 / 3 / 3 / 4; color: var(--muted-foreground); font-size: 12.5px; }
+  .phone-rows td[data-place="status"] { grid-area: 2 / 4 / 3 / 5; justify-self: end; }
+  .phone-rows td[data-place="actions"] { grid-area: 1 / 5 / 3 / 6; position: static; box-shadow: none; }
+  .phone-rows td[data-place="wide"] { grid-area: 3 / 2 / 4 / 6; position: static; box-shadow: none; margin-top: 6px; }
+  .phone-rows td[data-place="wide"]:empty { display: none; }
 }
 
 @media (max-width: 479px) {
@@ -567,6 +634,8 @@ html[data-grabbing], html[data-grabbing] * { cursor: grabbing !important; user-s
   60% { scale: 1.01; }
   to { scale: 1; }
 }
+/* The font chosen in Appearance, not the one of the library. */
+[data-sonner-toaster] { font-family: inherit !important; }
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"].erp-toast {
   --erp-toast-drop: 0 10px 28px rgb(15 23 42 / 0.12), 0 1px 3px rgb(15 23 42 / 0.06);
   padding: 12px 14px;
@@ -611,6 +680,8 @@ html[data-grabbing], html[data-grabbing] * { cursor: grabbing !important; user-s
   background: var(--surface-raised);
   padding: 16px 20px;
 }
+/* In a window the window is the card. */
+[role="dialog"] .form-section { border-width: 0 0 1px; border-radius: 0; background: none; padding: 0 0 20px; }
 
 input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"], button[role="combobox"][aria-invalid="true"] {
   border-color: var(--danger) !important;
@@ -648,6 +719,10 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
   border-collapse: separate;
   border-spacing: 0 4px;
   font-size: 13px;
+}
+/* The fields of a form never push its grid past the screen: a long name in one of them is cut with dots. */
+@layer base {
+  form .grid > *, .form-section .grid > *, [role="dialog"] .grid > * { min-width: 0; }
 }
 /* In the base layer so a column's text-right / text-center utility wins. */
 @layer base {
@@ -716,50 +791,89 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
   font-size: 13px;
 }
 
+/* The lines of a document on a phone: every line a small block, the description over the full width, under it quantity, price and total side by side. */
+@media (max-width: 639px) {
+  .stacked-lines { display: block; min-width: 0 !important; border-spacing: 0; }
+  .stacked-lines :is(thead, colgroup) { display: none; }
+  .stacked-lines tbody { display: block; }
+  .stacked-lines tbody tr[data-line-index] { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; align-items: end; padding: 10px; border-bottom: 1px solid var(--border); background: var(--surface-raised); box-shadow: none; }
+  .stacked-lines tbody tr:last-child { border-bottom: 0; }
+  .stacked-lines tr[data-line-index] > td { grid-column: span 3; order: 7; min-width: 0; padding: 0; border: 0; background: transparent; }
+  .stacked-lines td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 3px; color: var(--muted-foreground); font-size: 11px; font-weight: 500; }
+  .stacked-lines tr > td:is([data-col-id="item"], [data-col-id="description"], [data-col-id="actions"])::before { content: none; }
+  .stacked-lines tr > td[data-col-id="lineNumber"] { display: none; }
+  .stacked-lines tr > td:is([data-col-id="item"], [data-col-id="accountId"]) { grid-column: span 5; order: 1; }
+  .stacked-lines tr > td[data-col-id="actions"] { grid-column: span 1; order: 2; justify-self: end; }
+  .stacked-lines tr > td[data-col-id="description"] { grid-column: 1 / -1; order: 3; }
+  .stacked-lines tr:not(:has(> :is([data-col-id="item"], [data-col-id="accountId"]))) > td[data-col-id="description"] { grid-column: span 5; order: 1; }
+  .stacked-lines tr > td:is([data-col-id="quantity"], [data-col-id="unitPrice"], [data-col-id="total"]) { grid-column: span 2; order: 4; }
+  .stacked-lines tr > td:is([data-col-id="project"], [data-col-id="projectId"]) { order: 8; }
+  .stacked-lines tr > td[data-col-id="total"] { padding-bottom: 8px; }
+}
+
+/* An iPhone zooms into the page when the letters of a tapped field are smaller than 16 px. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), textarea, select, .ProseMirror { font-size: 16px !important; }
+}
+
+/*
+ * Printing from the browser (Ctrl+P). A document page prints its paper and
+ * nothing else; every other page prints what it says, without what only works
+ * on a screen. Buttons that are words of the page (an amount that opens its
+ * entries, a column title, a name) stay.
+ */
+@page { size: auto; margin: 10mm; }
+@page paper { size: A4; margin: 0; }
 @media print {
-  @page {
-    size: auto;
-    margin: 8mm;
-  }
-  body {
-    background: #ffffff !important;
-    color: #000000 !important;
-  }
-  .no-print,
-  nav,
-  aside,
-  header:not(.print-include),
-  footer:not(.print-include),
-  .page-breadcrumbs,
-  .toast,
-  [data-sonner-toaster],
-  button:not(.print-include) {
+  html, body { background: #ffffff !important; color: #000000 !important; }
+  .no-print, .row-actions, nav, aside, header:not(.print-include), footer:not(.print-include),
+  [data-sonner-toaster], [data-toast-clear],
+  button:not(:where(td, th, h1, h2, .print-include) *, .print-include),
+  :is(td, th) button[aria-label],
+  [data-actions-col], [role="checkbox"], [role="tablist"], [role="radiogroup"], .list-toolbar, .page-header-actions {
     display: none !important;
   }
-  .print-document-container {
-    padding: 0 !important;
-    margin: 0 !important;
-    background: transparent !important;
-    border: none !important;
-    box-shadow: none !important;
-    width: 100% !important;
-    max-width: 100% !important;
+  .page-container { max-width: none; padding: 0; }
+  main { overflow: visible !important; }
+  .data-panel, .data-panel > div, .overflow-hidden:has(.data-table), .overflow-x-auto:has(.data-table) { overflow: visible !important; max-height: none !important; }
+  .data-table { min-width: 0 !important; font-size: 10px; }
+  .data-table th, .data-table td { position: static !important; height: auto !important; padding: 4px 6px !important; background: transparent !important; }
+  .data-table :is(td, th):is(.col-name, .col-wrap, [class*="max-w"]) { max-width: none !important; white-space: normal !important; }
+  .data-table :is(th, td).col-numeric { min-width: 0 !important; white-space: nowrap !important; }
+  .data-table :is(.truncate, .line-clamp-2) { overflow: visible; white-space: normal; -webkit-line-clamp: unset; }
+  .data-table thead { display: table-header-group; }
+  .data-table tr { break-inside: avoid; }
+
+  /* The filters of a report print as the period and what it is narrowed to. */
+  .report-filters label:has(input[data-date]:is(:not([value]), [value=""]), button[data-value=""]) { display: none; }
+  .report-filters button[role="combobox"][data-value] { display: flex !important; }
+  .report-filters :is(input, button) { border: 0 !important; box-shadow: none !important; padding: 0 !important; background: transparent !important; }
+  .report-filters button svg { display: none !important; }
+
+  main:has(.print-document-paper) :not(:has(.print-document-paper), .print-document-paper, .print-document-paper *) { display: none !important; }
+  body:has(.print-document-paper), body:has(.print-document-paper) *:has(.print-document-paper) {
+    display: block !important; width: 100% !important; max-width: none !important; min-height: 0 !important; height: auto !important;
+    margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; transform: none !important; overflow: visible !important;
   }
+  /* The whole page: what comes after the paper would else start a new, empty one. */
+  body:has(.print-document-paper) { page: paper; }
   .print-document-paper {
-    border: none !important;
+    width: 794px !important;
+    max-width: none !important;
+    /* A hair less than the page, or rounding adds an empty one. */
+    margin: 0 0 -6px !important;
+    overflow: hidden !important;
     box-shadow: none !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    margin: 0 !important;
-    background: transparent !important;
-    -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+  .print-document-paper > * { width: 794px !important; transform: none !important; }
 }
 
 
 /* Rich-text editor content (emails and signatures). */
 .rich-text-content p { margin: 0 0 0.6em; }
+/* Arabic runs from the right, line by line. */
+.rich-text-content :is(p, h1, h2, h3) { unicode-bidi: plaintext; }
 .rich-text-content p:last-child { margin-bottom: 0; }
 .rich-text-content ul { list-style: disc; padding-left: 1.4em; margin: 0 0 0.6em; }
 .rich-text-content ol { list-style: decimal; padding-left: 1.4em; margin: 0 0 0.6em; }
@@ -801,7 +915,7 @@ ul[data-bullet-style="dash"] { list-style-type: "\2013\00a0\00a0"; }
 /* "Show as table": the tables in the text reach the sides of its box, as on the PDF. */
 [data-as-table] .rich-text-content > .tableWrapper { margin-inline: -0.75rem; }
 .rich-text-content table { width: 100%; table-layout: fixed; border-collapse: collapse; counter-reset: table-row; }
-.rich-text-content :is(th, td) { position: relative; padding: 0.3rem 0.5rem; border: 1px solid var(--border-strong); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.rich-text-content :is(th, td) { position: relative; padding: 0.3rem 0.5rem; border: 1px solid var(--border-strong); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
 .rich-text-content th { background: var(--surface-muted); font-weight: 600; }
 .rich-text-content th[data-fill] { background: var(--fill); }
 .rich-text-content :is(th, td) > :last-child { margin-bottom: 0; }

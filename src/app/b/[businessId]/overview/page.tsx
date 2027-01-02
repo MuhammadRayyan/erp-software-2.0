@@ -1,19 +1,13 @@
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
-import { Button } from "@/components/ui/button";
-import { Callout } from "@/components/ui/callout";
-import { PermissionDenied } from "@/components/permission-denied";
-import { notFound } from "next/navigation";
-import { ArrowRight, Landmark, Mail, ShieldCheck } from "lucide-react";
-import { NoticeToast } from "@/components/notice-toast";
+import { notFound, redirect } from "next/navigation";
+import { ArrowRight, Landmark, Mail } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
 import { getPdcMaturitySummary } from "@/modules/banking/pdc-service";
-import { listApprovalRequests } from "@/modules/approvals/approval-service";
-import { approvalsEnabled } from "@/modules/approvals/approvals-switch";
+import { chequeStatus } from "@/modules/banking/pdc-input";
 import { requireUser } from "@/core/auth/session";
-import { getBusinessForUser } from "@/core/businesses/business-service";
 import { countLabel, formatDate, formatDateTime, formatMoney, getBusinessTodayIso } from "@/core/format";
-import { hasActionPermission } from "@/core/permissions/permissions";
+import { getBusinessAccess, hasActionPermission } from "@/core/permissions/permissions";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import {
@@ -29,57 +23,66 @@ import { parseMailboxes } from "@/modules/email/email-driver";
 import { KpiCards, type KpiCardData } from "./kpi-cards";
 import { CardCustomization, CardCustomizeMenu, CardGate, CustomizableSection } from "@/components/card-customization";
 import { getPayablesDueSummary } from "@/modules/purchase-invoices/purchase-invoice-service";
+import { BANK_LINES_TO_CHECK } from "@/modules/banking/words";
 import { getNextVatReturn, getUnreconciledStatementSummary } from "@/modules/reports/overview-metrics-service";
-import { OverviewControls, type ServerDateRange } from "./overview-controls";
+import { OverviewControls } from "./overview-controls";
+import { OVERVIEW_PERIOD_KEY, storedPeriod } from "@/lib/period-presets";
+import { periodText } from "@/modules/reports/report-periods";
 import { getCashFlowForecastOverview } from "@/modules/reports/cash-flow-forecast-service";
 import type { OverviewChartsPayload } from "./overview-charts-panel";
 import { OverviewTabsLayout } from "./overview-tabs-layout";
+import { EmptyState } from "@/components/empty-state";
+import { shownNumber } from "@/lib/document-name";
+import { GetStarted } from "@/modules/onboarding/get-started";
+import { getStartedFor, hasOpeningBalances, hasPostedAnything } from "@/modules/onboarding/setup-checklist-service";
 import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-service";
-import { isNavPathVisible } from "@/components/app-shell/nav-customization";
+import { isNavPathVisible, resolveDefaultLandingPath } from "@/components/app-shell/nav-customization";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 /** KPI cards and sections whose figures depend on the selected period. */
 const PERIOD_CARD_IDS = ["posted-sales"] as const;
 const PERIOD_SECTION_IDS = ["financial-summary"] as const;
 
-function decodeServerRange(preferences: Record<string, string>): ServerDateRange | undefined {
-  const raw = preferences["overview.range"];
-  if (!raw) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
-    const record = parsed as Record<string, unknown>;
-    const from = typeof record.from === "string" && (record.from === "" || DATE_PATTERN.test(record.from)) ? record.from : "";
-    const to = typeof record.to === "string" && (record.to === "" || DATE_PATTERN.test(record.to)) ? record.to : "";
-    if (!from && !to) return undefined;
-    return { from, to };
-  } catch {
-    return undefined;
-  }
-}
-
 export default async function OverviewPage({
   params,
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ notice?: string; from?: string; to?: string; view?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; view?: string }>;
 }) {
   const { businessId } = await params;
-  const { notice, from: rawFrom, to: rawTo, view: rawView } = await searchParams;
+  const { from: rawFrom, to: rawTo, view: rawView } = await searchParams;
   const user = await requireUser();
-  const access = getBusinessForUser(businessId, user.id);
+  const access = getBusinessAccess(businessId, user.id);
   if (!access) notFound();
 
-  const from = DATE_PATTERN.test(rawFrom ?? "") ? rawFrom : undefined;
-  const to = DATE_PATTERN.test(rawTo ?? "") ? rawTo : undefined;
-  const initialView = rawView === "charts" || rawView === "operations" ? "charts" : "financial";
+  const preferences = listPreferences(businessId, user.id);
+  const today = getBusinessTodayIso();
+  // Without dates in the address: what was chosen last, else this financial year.
+  const period = rawFrom === undefined && rawTo === undefined ? storedPeriod(preferences[OVERVIEW_PERIOD_KEY], today, access.business.financialYearStartMonth) : { from: rawFrom ?? "", to: rawTo ?? "" };
+  const from = DATE_PATTERN.test(period.from) ? period.from : undefined;
+  const to = DATE_PATTERN.test(period.to) ? period.to : undefined;
   const currency = access.business.currency;
 
   const canViewBanking = hasActionPermission(businessId, user.id, "banking", "view");
   const canViewSales = hasActionPermission(businessId, user.id, "sales", "view");
   const canViewReports = hasActionPermission(businessId, user.id, "reports", "view");
   const canViewPurchases = hasActionPermission(businessId, user.id, "purchases", "view");
+  if (!canViewBanking && !canViewSales && !canViewReports && !canViewPurchases) {
+    // Nothing on this page is for them: they start on the first page that is.
+    redirect(`/b/${businessId}${resolveDefaultLandingPath([...getHiddenNavPaths(businessId, user.id), "/overview"], new Set(access.modules), access.features)}`);
+  }
+  const started = getStartedFor(businessId, user.id);
+  // Seven zeros tell nobody anything: the figures come with the first posted document (or with the balances brought over).
+  if (!hasPostedAnything(businessId, user.id) && (started || !hasOpeningBalances(businessId, user.id))) {
+    return (
+      <div className="page-container">
+        <PageHeader title="Overview" />
+        {started ? <GetStarted businessId={businessId} list={started} /> : <EmptyState title="No figures yet" />}
+      </div>
+    );
+  }
+  const initialView = canViewReports && (rawView === "charts" || rawView === "operations") ? "charts" : "financial";
   // VAT pages are part of the Reports module.
   const canViewTax = canViewReports;
   const hiddenNavPaths = getHiddenNavPaths(businessId, user.id);
@@ -87,9 +90,7 @@ export default async function OverviewPage({
   const showPdcsNav = canViewBanking && isNavPathVisible("/banking/pdcs", hiddenNavPaths);
   const isChartView = initialView === "charts";
 
-  const periodLabel = from || to
-    ? `${from ? formatDate(from, { day: "numeric", month: "short", year: "numeric" }) : "start"} – ${to ? formatDate(to, { day: "numeric", month: "short", year: "numeric" }) : "today"}`
-    : "all time";
+  const periodLabel = periodText(from, to);
 
   // Defer off-tab work: initial financial view never computes charts/trend/aging/forecast,
   // and chart view never queries financial KPIs or recent lists.
@@ -98,27 +99,25 @@ export default async function OverviewPage({
     : null;
   const recentInvoices = invoiceMetrics?.recentInvoices ?? [];
   const bankBalance = !isChartView && canViewBanking ? getBankBalance(businessId, user.id) : null;
-  const recentEmails = !isChartView && showEmailsWidget ? listSentEmails(businessId, user.id).slice(0, 4) : [];
-  const preferences = !isChartView ? listPreferences(businessId, user.id) : {};
-  const serverRange = !isChartView ? decodeServerRange(preferences) : undefined;
+  const recentEmails = !isChartView && showEmailsWidget ? listSentEmails(businessId, user.id, { take: 4 }) : [];
 
-  // All 4 primary cards: Posted Sales, Outstanding Receivables, Overdue, and Bank & Cash
+  // All 4 primary cards: posted sales, what customers owe, overdue, and Bank & Cash
   const allCards: KpiCardData[] = !isChartView
     ? [
         {
           id: "posted-sales",
           icon: "sales",
-          label: "Posted sales",
-          value: formatMoney(invoiceMetrics?.postedSalesBaseMinor ?? 0, currency),
-          note: countLabel(invoiceMetrics?.postedSalesCount ?? 0, "posted invoice"),
+          label: "Sales",
+          value: formatMoney(invoiceMetrics?.salesBaseMinor ?? 0, currency),
+          note: countLabel(invoiceMetrics?.salesCount ?? 0, "invoice"),
           caption: periodLabel,
-          tooltip: "Sales invoices less credit notes, dated in the selected period.",
-          href: `/b/${businessId}/sales/invoices`,
+          tooltip: "Sales invoices less credit notes, before VAT.",
+          href: `/b/${businessId}/reports/sales-by-customer?${new URLSearchParams({ dateFrom: from ?? "", dateTo: to ?? "" })}`,
         },
         {
           id: "outstanding",
           icon: "receivables",
-          label: "Outstanding receivables",
+          label: "Customers owe you",
           value: formatMoney(invoiceMetrics?.outstandingBaseMinor ?? 0, currency),
           note: countLabel(invoiceMetrics?.openCount ?? 0, "open invoice"),
           caption: "as of today",
@@ -148,23 +147,20 @@ export default async function OverviewPage({
       ]
     : [];
 
-  const today = getBusinessTodayIso();
   const payablesDue = !isChartView && canViewPurchases ? getPayablesDueSummary(businessId, user.id, today, 7) : null;
   const nextVat = !isChartView && canViewTax ? getNextVatReturn(businessId, user.id, today) : null;
   const unreconciled = !isChartView && canViewBanking ? getUnreconciledStatementSummary(businessId, user.id) : null;
-  const pendingApprovals = !isChartView ? listApprovalRequests(businessId, user.id, { status: "pending" }) : [];
-  const actionableApprovals = pendingApprovals.filter((r) => r.canApprove);
   const attentionCards: KpiCardData[] = [
     ...(payablesDue ? [{
       id: "payables-due",
       icon: "payables" as const,
-      label: "Purchase invoices due (7 days)",
-      value: formatMoney(payablesDue.dueBaseMinor, currency),
+      label: "You owe suppliers",
+      value: formatMoney(payablesDue.openBaseMinor, currency),
       note: payablesDue.overdueCount > 0
-        ? `${countLabel(payablesDue.dueCount, "invoice")} · ${payablesDue.overdueCount} overdue`
-        : `${countLabel(payablesDue.dueCount, "invoice")} due`,
+        ? `${countLabel(payablesDue.openCount, "invoice")} · ${payablesDue.overdueCount} overdue`
+        : `${countLabel(payablesDue.openCount, "invoice")} · ${payablesDue.dueCount} due in 7 days`,
       caption: "as of today",
-      tooltip: "Unpaid purchase invoices due in the next 7 days, including overdue ones.",
+      tooltip: "Unpaid amounts on all purchase invoices, whatever the period.",
       href: `/b/${businessId}/purchases/invoices?status=unpaid`,
       attention: payablesDue.overdueCount > 0,
     }] : []),
@@ -192,27 +188,14 @@ export default async function OverviewPage({
     ...(unreconciled ? [{
       id: "unreconciled",
       icon: "reconcile" as const,
-      label: "Unreconciled bank lines",
+      label: BANK_LINES_TO_CHECK,
       value: String(unreconciled.count),
-      note: unreconciled.count === 1 ? "statement line to match" : "statement lines to match",
-      tooltip: "Imported bank statement lines not yet matched.",
-      href: unreconciled.busiestAccountId
-        ? `/b/${businessId}/banking/accounts/${unreconciled.busiestAccountId}?section=reconciliation`
+      note: "from imported statements",
+      tooltip: "Lines of your bank statement that nothing in your books is matched with yet.",
+      href: unreconciled.onlyAccountId
+        ? `/b/${businessId}/banking/accounts/${unreconciled.onlyAccountId}?section=imported&status=unmatched`
         : `/b/${businessId}/banking/accounts`,
       attention: unreconciled.count > 0,
-    }] : []),
-    // Approvals concern sales/purchase documents; users without either module
-    // (e.g. warehouse-only) keep the "Module access required" state.
-    ...(approvalsEnabled() && !isChartView && (canViewSales || canViewPurchases) ? [{
-      id: "approvals",
-      icon: "approvals" as const,
-      label: "Approvals",
-      value: String(actionableApprovals.length),
-      note: actionableApprovals.length === 1 ? "document awaiting you" : "documents awaiting you",
-      caption: pendingApprovals.length > actionableApprovals.length ? `${pendingApprovals.length} pending in total` : undefined,
-      tooltip: "Documents waiting for your approval.",
-      href: `/b/${businessId}/approvals`,
-      attention: actionableApprovals.length > 0,
     }] : []),
   ];
 
@@ -240,7 +223,6 @@ export default async function OverviewPage({
 
 
   const overviewSections = [
-    ...(pendingApprovals.length > 0 ? [{ id: "approvals-banner", label: "Approval reminder" }] : []),
     ...(canViewReports ? [{ id: "financial-summary", label: "Financial summary" }] : []),
     ...(canViewSales ? [{ id: "recent-invoices", label: "Recent invoices" }] : []),
     ...(showEmailsWidget ? [{ id: "recent-emails", label: "Recent emails" }] : []),
@@ -250,12 +232,13 @@ export default async function OverviewPage({
 
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <PageHeader title="Overview" />
+      {started && <GetStarted businessId={businessId} list={started} />}
 
       <OverviewTabsLayout
         businessId={businessId}
         initialView={initialView}
+        charts={canViewReports}
         initialChartData={initialChartData}
         financialView={
           isChartView ? null : (
@@ -269,32 +252,15 @@ export default async function OverviewPage({
             sectionSnapshot={columnSnapshots["overview-sections"]}
           >
           <div className="space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
               {/* The picker goes when nothing shown depends on the period. */}
               <CardGate ids={PERIOD_CARD_IDS} sectionIds={PERIOD_SECTION_IDS}>
-                <OverviewControls from={from} to={to} serverRange={serverRange} businessId={businessId} />
+                <OverviewControls from={from} to={to} businessId={businessId} />
               </CardGate>
               <div className="ml-auto"><CardCustomizeMenu /></div>
             </div>
-            {pendingApprovals.length > 0 && <CustomizableSection id="approvals-banner">
-              <Callout tone="warning" icon={ShieldCheck}>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="font-medium text-foreground">
-                    {actionableApprovals.length > 0
-                      ? `${actionableApprovals.length} ${actionableApprovals.length === 1 ? "document" : "documents"} awaiting your approval`
-                      : `${pendingApprovals.length} ${pendingApprovals.length === 1 ? "document" : "documents"} pending approval`}
-                  </p>
-                  <Button asChild size="sm">
-                    <Link href={`/b/${businessId}/approvals`}>
-                      Open approval queue <ArrowRight className="size-3.5" />
-                    </Link>
-                  </Button>
-                </div>
-              </Callout>
-            </CustomizableSection>}
             <KpiCards cards={cards} />
             {canViewReports && <CustomizableSection id="financial-summary"><FinancialSummary businessId={businessId} userId={user.id} currency={currency} from={from} to={to} /></CustomizableSection>}
-            {!cards.length && !canViewReports && <PermissionDenied module="reports" returnHref={`/b/${businessId}/settings/profile`} returnLabel="Open your profile" />}
             <div className="flex flex-col gap-5 lg:flex-row">
               {canViewSales && <CustomizableSection id="recent-invoices" className="min-w-0 lg:flex-[2]"><section className="data-panel h-full">
                 <div className="flex h-12 items-center justify-between border-b border-border px-4">
@@ -305,7 +271,7 @@ export default async function OverviewPage({
                 </div>
                 {recentInvoices.length ? (
                   <div className="overflow-x-auto">
-                    <table className="data-table min-w-table-lg">
+                    <table className="data-table phone-rows min-w-table-md">
                       <thead>
                         <tr>
                           <th>Invoice</th>
@@ -318,21 +284,18 @@ export default async function OverviewPage({
                       <tbody>
                         {recentInvoices.map((invoice) => (
                           <tr key={invoice.id} className="hover:bg-surface-muted/40">
-                            <td>
+                            <td data-place="detail">
                               <Link href={`/b/${businessId}/sales/invoices/${invoice.id}`} className="tabular font-medium text-primary hover:underline">
-                                {invoice.invoiceNumber}
+                                {shownNumber(invoice.invoiceNumber)}
                               </Link>
                             </td>
-                            <td>{invoice.customerName}</td>
-                            <td>{formatDate(invoice.invoiceDate, { day: "2-digit", month: "short" })}</td>
-                            <td className="money text-right">
+                            <td className="col-name" data-place="name"><div className="line-clamp-2">{invoice.customerName}</div></td>
+                            <td data-place="detail2">{formatDate(invoice.invoiceDate, { day: "2-digit", month: "short" })}</td>
+                            <td className="money text-right" data-place="amount">
                               {formatMoney(invoice.totalMinor, invoice.currencyCode, invoice.currencyMinorUnit)}
                             </td>
-                            <td>
-                              <div className="flex gap-1.5">
-                                <DocumentStatusBadge status={invoice.documentStatus} />
-                                {invoice.paymentStatus && <PaymentStatusBadge status={invoice.paymentStatus} />}
-                              </div>
+                            <td data-place="status">
+                              {invoice.paymentStatus ? <PaymentStatusBadge status={invoice.paymentStatus} /> : <DocumentStatusBadge status={invoice.documentStatus} />}
                             </td>
                           </tr>
                         ))}
@@ -342,7 +305,6 @@ export default async function OverviewPage({
                 ) : (
                   <div className="p-8 text-center">
                     <p className="font-medium">No recent invoices</p>
-                    <p className="mt-1 text-sm text-muted-foreground">Create an invoice to see it listed here.</p>
                   </div>
                 )}
               </section></CustomizableSection>}
@@ -378,7 +340,6 @@ export default async function OverviewPage({
                   ) : (
                     <div className="px-4 py-8 text-center">
                       <p className="text-sm font-medium">No emails sent yet</p>
-                      <p className="mt-1 text-sm text-muted-foreground">Open an invoice and use the Email action.</p>
                     </div>
                   )}
                 </section></CustomizableSection>
@@ -412,7 +373,7 @@ export default async function OverviewPage({
                   </div>
                   {pdcSummary.upcomingCheques.length > 0 ? (
                     <div className="overflow-x-auto">
-                      <table className="data-table min-w-table-md">
+                      <table className="data-table phone-rows min-w-table-md">
                         <thead>
                           <tr>
                             <th>Number</th>
@@ -426,12 +387,12 @@ export default async function OverviewPage({
                         <tbody>
                           {pdcSummary.upcomingCheques.map((pdc) => (
                             <tr key={pdc.id}>
-                              <td><Link href={`/b/${businessId}/banking/pdcs/${pdc.id}`} className="tabular font-medium text-primary hover:underline">{pdc.pdcNumber}</Link></td>
+                              <td data-place="detail"><Link href={`/b/${businessId}/banking/pdcs/${pdc.id}`} className="tabular font-medium text-primary hover:underline">{pdc.pdcNumber}</Link></td>
                               <td className="text-xs">{pdc.direction === "receivable" ? "To receive" : "To pay"}</td>
-                              <td>{pdc.customerName || pdc.supplierName || "—"}</td>
-                              <td className={pdc.maturityDate < pdcSummary.today ? "text-danger font-medium" : ""}>{formatDate(pdc.maturityDate)}</td>
-                              <td className="money text-right">{formatMoney(pdc.amountMinor, pdc.currencyCode)}</td>
-                              <td><StatusBadge status={pdc.status} /></td>
+                              <td className="col-name" data-place="name"><div className="line-clamp-2">{pdc.customerName || pdc.supplierName || "—"}</div></td>
+                              <td data-place="detail2" className={pdc.maturityDate < pdcSummary.today ? "text-danger font-medium" : ""}>{formatDate(pdc.maturityDate)}</td>
+                              <td className="money text-right" data-place="amount">{formatMoney(pdc.amountMinor, pdc.currencyCode)}</td>
+                              <td data-place="status"><StatusBadge status={chequeStatus(pdc)} /></td>
                             </tr>
                           ))}
                         </tbody>

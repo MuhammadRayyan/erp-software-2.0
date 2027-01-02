@@ -1,7 +1,7 @@
 import Link from "@/components/ui/link";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
-import { FileMinus2, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -26,23 +26,28 @@ export default async function CreditNotesPage({
   const list = listDocuments("sales-credit-note", businessId, user.id, await loadDocumentListParams(searchParams));
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
+  const add = (
+    <Button permission="create" asChild>
+      <Link href={`/b/${businessId}/sales/credit-notes/new`}>
+        <Plus className="size-4" /> New credit note
+      </Link>
+    </Button>
+  );
+
   return (
     <div className="page-container">
       <LiveRefresh />
       <PageHeader title="Sales credit notes">
-        <Button permission="create" asChild>
-          <Link href={`/b/${businessId}/sales/credit-notes/new`}>
-            <Plus className="size-4" /> New credit note
-          </Link>
-        </Button>
+        {add}
       </PageHeader>
       {list.unfilteredTotal ? (
         <CreditNoteTable businessId={businessId} serverSnapshot={columnSnapshots["sales-credit-notes"]} list={list} eInvoiceStatuses={eInvoiceStatusesForList(businessId, user.id, "sales_credit_note", list.rows.map((note) => note.id))} />
       ) : (
         <EmptyState
-          icon={<FileMinus2 className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          page="/sales/credit-notes"
           title="No sales credit notes yet"
           description="Create one from a posted invoice when a customer needs a credit."
+          action={add}
         />
       )}
     </div>

@@ -75,12 +75,12 @@ test("columnsTheLinesNeed: tax code column only when the lines' codes differ", (
   assert.equal(columnsTheLinesNeed([line("novat"), line("vat5")]).lineTaxCodes, true);
   assert.equal(columnsTheLinesNeed([line("vat5"), line("")]).lineTaxCodes, true, "a blank code must be visible to be fixed");
   assert.equal(columnsTheLinesNeed([]).lineTaxCodes, false);
-  assert.deepEqual(columnsTheLinesNeed(undefined), { discounts: false, projects: false, lineTaxCodes: false });
+  assert.deepEqual(columnsTheLinesNeed(undefined), { accounts: false, discounts: false, projects: false, lineTaxCodes: false });
 });
 
 test("columnsTheLinesNeed: discount and project columns follow the lines", () => {
   const needs = columnsTheLinesNeed([line("vat5"), line("vat5", "10.00", "1", { discountType: "percentage", discountValue: "5", projectId: "p1" })]);
-  assert.deepEqual(needs, { discounts: true, projects: true, lineTaxCodes: false });
+  assert.deepEqual(needs, { accounts: false, discounts: true, projects: true, lineTaxCodes: false });
   assert.equal(columnsTheLinesNeed([line("vat5", "1", "1", { discountType: "none", projectId: "" })]).discounts, false);
 });
 
@@ -161,4 +161,15 @@ test("zero quantity and a line with no code add nothing and charge no VAT", () =
   const doc = totals([line("vat5", "100.00", "0"), line("", "50.00"), line("vat5", "20.00")]);
   assert.deepEqual(doc.previews.map((p) => p.taxMinor), [0, 0, 100]);
   assert.deepEqual(doc.figures, [7_000, 100, 7_100]);
+});
+
+test("columnsTheLinesNeed: the sales account shows only when a line posts elsewhere than the default", () => {
+  const on = (salesAccountId: string, more: object = {}) => ({ ...line("vat5"), salesAccountId, ...more });
+  assert.equal(columnsTheLinesNeed([on("sales"), on("sales")], "sales").accounts, false);
+  assert.equal(columnsTheLinesNeed([on("sales"), on("rent")], "sales").accounts, true);
+  assert.equal(columnsTheLinesNeed([on("")], "sales").accounts, true, "a blank account must be visible to be fixed");
+  assert.equal(columnsTheLinesNeed([on("goods", { itemId: "i1" })], "sales").accounts, false, "an item posts to its own account");
+  assert.equal(columnsTheLinesNeed([on("sales")], "").accounts, true, "no default to fall back on");
+  assert.equal(columnsTheLinesNeed([on("rent")]).accounts, false, "purchases, quotes and orders don't ask");
+  assert.equal(columnsTheLinesNeed(undefined, "sales").accounts, false);
 });

@@ -5,6 +5,10 @@ import { getBusinessDb } from "@/core/db/business";
 import { minorToDecimalString } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { saveBankTransaction } from "./bank-transaction-service";
+import { directEntryRefusal } from "@/modules/accounting/direct-accounts";
+import { isSelfAssessedVatCategory, taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
+import { actionErrorMessage } from "@/lib/action-result";
+import { findProbableEntries } from "./matching-service";
 import type { StatementLineRow } from "./statement-service";
 
 export type BankRuleDirection = "money_in" | "money_out" | "both";
@@ -29,6 +33,8 @@ export type BankRule = {
   bank_account_name?: string | null;
   target_account_name?: string | null;
   target_tax_code_name?: string | null;
+  /** Why the rule can't record anything with its account; null when it can. */
+  account_refusal?: string | null;
 };
 
 export const bankRuleInputSchema = z.object({
@@ -58,6 +64,8 @@ export function listBankRules(
       br.*,
       ba.name AS bank_account_name,
       a.name AS target_account_name,
+      a.subtype AS target_account_subtype,
+      a.is_active AS target_account_active,
       tc.name AS target_tax_code_name
     FROM bank_rules br
     LEFT JOIN bank_accounts ba ON ba.id = br.bank_account_id
@@ -65,9 +73,37 @@ export function listBankRules(
     LEFT JOIN tax_codes tc ON tc.id = br.target_tax_code_id
     WHERE (? IS NULL OR br.bank_account_id IS NULL OR br.bank_account_id = ?)
     ORDER BY br.rule_order ASC, br.created_at ASC
-  `).all(bankAccountId ?? null, bankAccountId ?? null) as BankRule[];
+  `).all(bankAccountId ?? null, bankAccountId ?? null) as (BankRule & { target_account_subtype: string; target_account_active: number })[];
 
-  return rows;
+  return rows.map(({ target_account_subtype: subtype, target_account_active: active, ...rule }) => ({
+    ...rule, account_refusal: active ? directEntryRefusal({ subtype }) : "The account is inactive.",
+  }));
+}
+
+/** The accounts and tax code of a rule, refused when it could never record anything with them. */
+function checkedTargets(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], data: z.output<typeof bankRuleInputSchema>) {
+  const account = sqlite.prepare("SELECT subtype, is_active FROM accounts WHERE id = ?")
+    .get(data.targetAccountId) as { subtype: string; is_active: number } | undefined;
+  if (!account || !account.is_active) throw new Error("Choose an active account.");
+  const refusal = directEntryRefusal(account);
+  if (refusal) throw new Error(`Choose another account. ${refusal}`);
+
+  const taxCodeId = data.targetTaxCodeId?.trim() || null;
+  if (taxCodeId) {
+    const tax = sqlite.prepare("SELECT name, is_active, direction, vat_category FROM tax_codes WHERE id = ?")
+      .get(taxCodeId) as { name: string; is_active: number; direction: string; vat_category: string | null } | undefined;
+    if (!tax || !tax.is_active) throw new Error("Choose an active tax code.");
+    if (isSelfAssessedVatCategory(tax.vat_category)) throw new Error(`Choose another tax code. ${tax.name} belongs on a purchase invoice.`);
+    if (data.direction !== "both" && !taxCodeUsableFor(tax, data.direction === "money_in" ? "sales" : "purchases")) {
+      throw new Error(`Choose another tax code. ${tax.name} is not for ${data.direction === "money_in" ? "money in" : "money out"}.`);
+    }
+  }
+
+  const bankAccountId = data.bankAccountId?.trim() || null;
+  if (bankAccountId && !sqlite.prepare("SELECT 1 FROM bank_accounts WHERE id = ? AND is_active = 1").get(bankAccountId)) {
+    throw new Error("Choose an active bank account.");
+  }
+  return { taxCodeId, bankAccountId };
 }
 
 export function getBankRule(
@@ -81,6 +117,8 @@ export function getBankRule(
       br.*,
       ba.name AS bank_account_name,
       a.name AS target_account_name,
+      a.subtype AS target_account_subtype,
+      a.is_active AS target_account_active,
       tc.name AS target_tax_code_name
     FROM bank_rules br
     LEFT JOIN bank_accounts ba ON ba.id = br.bank_account_id
@@ -101,35 +139,7 @@ export function createBankRule(
   const id = randomUUID();
   const now = new Date().toISOString();
 
-  // Validate target account
-  const account = context.sqlite.prepare(
-    "SELECT id, is_active FROM accounts WHERE id = ?"
-  ).get(data.targetAccountId) as { id: string; is_active: number } | undefined;
-  if (!account || !account.is_active) {
-    throw new Error("Target account not found or is inactive.");
-  }
-
-  // Validate target tax code if provided
-  const taxCodeId = data.targetTaxCodeId?.trim() || null;
-  if (taxCodeId) {
-    const tax = context.sqlite.prepare(
-      "SELECT id, is_active FROM tax_codes WHERE id = ?"
-    ).get(taxCodeId) as { id: string; is_active: number } | undefined;
-    if (!tax || !tax.is_active) {
-      throw new Error("Target tax code not found or is inactive.");
-    }
-  }
-
-  // Validate bank account if specified
-  const bankAccountId = data.bankAccountId?.trim() || null;
-  if (bankAccountId) {
-    const bank = context.sqlite.prepare(
-      "SELECT id, is_active FROM bank_accounts WHERE id = ?"
-    ).get(bankAccountId) as { id: string; is_active: number } | undefined;
-    if (!bank || !bank.is_active) {
-      throw new Error("Specified bank account not found or is inactive.");
-    }
-  }
+  const { taxCodeId, bankAccountId } = checkedTargets(context.sqlite, data);
 
   // Determine rule order if 0
   let order = data.ruleOrder;
@@ -193,33 +203,7 @@ export function updateBankRule(
   ).get(ruleId);
   if (!existing) throw new Error("Bank rule not found.");
 
-  // Validate target account
-  const account = context.sqlite.prepare(
-    "SELECT id, is_active FROM accounts WHERE id = ?"
-  ).get(data.targetAccountId) as { id: string; is_active: number } | undefined;
-  if (!account || !account.is_active) {
-    throw new Error("Target account not found or is inactive.");
-  }
-
-  const taxCodeId = data.targetTaxCodeId?.trim() || null;
-  if (taxCodeId) {
-    const tax = context.sqlite.prepare(
-      "SELECT id, is_active FROM tax_codes WHERE id = ?"
-    ).get(taxCodeId) as { id: string; is_active: number } | undefined;
-    if (!tax || !tax.is_active) {
-      throw new Error("Target tax code not found or is inactive.");
-    }
-  }
-
-  const bankAccountId = data.bankAccountId?.trim() || null;
-  if (bankAccountId) {
-    const bank = context.sqlite.prepare(
-      "SELECT id, is_active FROM bank_accounts WHERE id = ?"
-    ).get(bankAccountId) as { id: string; is_active: number } | undefined;
-    if (!bank || !bank.is_active) {
-      throw new Error("Specified bank account not found or is inactive.");
-    }
-  }
+  const { taxCodeId, bankAccountId } = checkedTargets(context.sqlite, data);
 
   context.sqlite.prepare(`
     UPDATE bank_rules SET
@@ -294,10 +278,13 @@ export function toggleBankRuleActive(
 ): void {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const now = new Date().toISOString();
-  sqlite.prepare(
-    "UPDATE bank_rules SET is_active = ?, updated_at = ? WHERE id = ?"
-  ).run(isActive ? 1 : 0, now, ruleId);
+  const rule = sqlite.prepare("SELECT name FROM bank_rules WHERE id = ?").get(ruleId) as { name: string } | undefined;
+  if (!rule) throw new Error("Bank rule not found.");
+  sqlite.prepare("UPDATE bank_rules SET is_active = ?, updated_at = ? WHERE id = ?").run(isActive ? 1 : 0, new Date().toISOString(), ruleId);
+  recordActivity(businessId, {
+    userId, action: "updated", entityType: "bank_rule", entityId: ruleId, entityNumber: rule.name,
+    summary: `${isActive ? "Activated" : "Deactivated"} bank rule "${rule.name}"`, sqlite,
+  });
 }
 
 export function matchRuleAgainstLine(
@@ -443,78 +430,73 @@ export function applyBankRule(
   return { transactionId };
 }
 
+export type BankRuleRun = {
+  appliedCount: number;
+  matchedLines: { lineId: string; ruleName: string; transactionId: string }[];
+  /** Lines that are probably in the books already, with the number of the entry. */
+  leftAlone: { lineId: string; entryNumber: string }[];
+  /** Lines that couldn't be recorded, by reason. */
+  refused: { reason: string; count: number; ruleNames: string[] }[];
+};
+
+/** The open lines of an account that a rule fits, and which of them are probably in the books already. */
+function linesOfRules(businessId: string, userId: string, bankAccountId: string) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const rules = listBankRules(businessId, userId, bankAccountId).filter((rule) => rule.is_active);
+  if (!rules.length) return { lines: [], probable: new Map<string, string>() };
+  const open = sqlite.prepare(`
+    SELECT id, bank_account_id, transaction_date, description, reference, amount_minor FROM bank_statement_lines
+    WHERE bank_account_id = ? AND match_status = 'unmatched'
+    ORDER BY transaction_date ASC, created_at ASC, rowid
+  `).all(bankAccountId) as Pick<StatementLineRow, "id" | "bank_account_id" | "transaction_date" | "description" | "reference" | "amount_minor">[];
+  const lines = open.flatMap((line) => {
+    const rule = findMatchingBankRule(rules, line);
+    return rule ? [{ line, rule }] : [];
+  });
+  return { lines, probable: findProbableEntries(sqlite, bankAccountId, lines.map(({ line }) => line)) };
+}
+
+/**
+ * Records every open line a rule fits. A line that is probably in the books
+ * already is left for the person to match: recording it again would count the
+ * money, and its VAT, twice.
+ */
 export function batchApplyBankRules(
   businessId: string,
   userId: string,
   bankAccountId: string,
-): {
-  appliedCount: number;
-  matchedLines: { lineId: string; ruleName: string; transactionId: string }[];
-} {
+): BankRuleRun {
   assertMutationPermission(businessId, userId, "banking", "edit");
-  const context = getBusinessDb(businessId, userId);
-  const rules = listBankRules(businessId, userId, bankAccountId).filter((r) => r.is_active);
-  if (rules.length === 0) return { appliedCount: 0, matchedLines: [] };
-
-  const unmatchedLines = context.sqlite.prepare(`
-    SELECT * FROM bank_statement_lines
-    WHERE bank_account_id = ? AND match_status = 'unmatched'
-    ORDER BY transaction_date ASC, created_at ASC
-  `).all(bankAccountId) as StatementLineRow[];
-
-  const matchedLines: { lineId: string; ruleName: string; transactionId: string }[] = [];
-
-  for (const line of unmatchedLines) {
-    const matchedRule = findMatchingBankRule(rules, line);
-    if (matchedRule) {
-      try {
-        const { transactionId } = applyBankRule(businessId, userId, matchedRule.id, line.id);
-        matchedLines.push({
-          lineId: line.id,
-          ruleName: matchedRule.name,
-          transactionId,
-        });
-      } catch (err) {
-        // Individual line error (e.g. locked date) doesn't abort the entire batch
-        console.warn(`[bank-rules] failed applying rule to line ${line.id}:`, err);
+  const run: BankRuleRun = { appliedCount: 0, matchedLines: [], leftAlone: [], refused: [] };
+  // Worked out once, before anything is recorded: what a rule records is no reason to leave the next line alone.
+  const { lines, probable } = linesOfRules(businessId, userId, bankAccountId);
+  for (const { line, rule } of lines) {
+    const entryNumber = probable.get(line.id);
+    if (entryNumber) {
+      run.leftAlone.push({ lineId: line.id, entryNumber });
+      continue;
+    }
+    try {
+      const { transactionId } = applyBankRule(businessId, userId, rule.id, line.id);
+      run.matchedLines.push({ lineId: line.id, ruleName: rule.name, transactionId });
+    } catch (error) {
+      // One line in a closed month doesn't stop the others.
+      const reason = actionErrorMessage(error, "The line could not be recorded.");
+      const known = run.refused.find((entry) => entry.reason === reason);
+      if (!known) run.refused.push({ reason, count: 1, ruleNames: [rule.name] });
+      else {
+        known.count += 1;
+        if (!known.ruleNames.includes(rule.name)) known.ruleNames.push(rule.name);
       }
     }
   }
-
-  return { appliedCount: matchedLines.length, matchedLines };
+  run.appliedCount = run.matchedLines.length;
+  return run;
 }
 
-export function getRuleMatchesCount(
-  businessId: string,
-  userId: string,
-  bankAccountId: string,
-): { totalUnmatched: number; ruleMatchesCount: number; matchedLineIds: string[] } {
-  const context = getBusinessDb(businessId, userId);
-  const rules = listBankRules(businessId, userId, bankAccountId).filter((r) => r.is_active);
-
-  const unmatchedLines = context.sqlite.prepare(`
-    SELECT * FROM bank_statement_lines
-    WHERE bank_account_id = ? AND match_status = 'unmatched'
-  `).all(bankAccountId) as StatementLineRow[];
-
-  if (rules.length === 0 || unmatchedLines.length === 0) {
-    return {
-      totalUnmatched: unmatchedLines.length,
-      ruleMatchesCount: 0,
-      matchedLineIds: [],
-    };
-  }
-
-  const matchedLineIds: string[] = [];
-  for (const line of unmatchedLines) {
-    if (findMatchingBankRule(rules, line)) {
-      matchedLineIds.push(line.id);
-    }
-  }
-
-  return {
-    totalUnmatched: unmatchedLines.length,
-    ruleMatchesCount: matchedLineIds.length,
-    matchedLineIds,
-  };
+/** How many lines "Apply rules" would record: without those that are probably in the books already. */
+export function getRuleMatchesCount(businessId: string, userId: string, bankAccountId: string): { ruleMatchesCount: number; matchedLineIds: string[] } {
+  const { lines, probable } = linesOfRules(businessId, userId, bankAccountId);
+  const matchedLineIds = lines.filter(({ line }) => !probable.has(line.id)).map(({ line }) => line.id);
+  return { ruleMatchesCount: matchedLineIds.length, matchedLineIds };
 }

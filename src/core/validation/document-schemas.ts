@@ -23,6 +23,11 @@ export const moneySchema = z
   .trim()
   .regex(/^\d{1,10}(?:\.\d{1,4})?$/, "Enter a valid amount");
 
+/** The price on a line of a quote, order or invoice: what comes off is a discount, not a line of its own. */
+export const unitPriceSchema = z.string().trim()
+  .refine((value) => !/^-\d/.test(value), "For a deduction use Discount on total.")
+  .regex(/^\d{1,10}(?:\.\d{1,4})?$/, "Enter a valid amount");
+
 /** Positive money input (settlement amounts, receipt/payment totals). */
 export const positiveMoneySchema = moneySchema.refine(
   (value) => Number(value) > 0,

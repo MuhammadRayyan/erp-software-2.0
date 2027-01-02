@@ -30,7 +30,7 @@ export async function completeInvitationAction(input: {
 
   try {
     const res = await completeInvitation(token, name, password);
-    return { email: res.email };
+    return { businessId: res.businessId };
   } catch (err) {
     return {
       error: actionErrorMessage(err, "Failed to complete account registration."),

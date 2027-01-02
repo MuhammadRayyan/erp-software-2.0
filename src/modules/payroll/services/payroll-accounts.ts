@@ -1,7 +1,9 @@
 import type Database from "better-sqlite3";
 import { insertAccountRow } from "@/modules/accounting/services/account-group-service";
 import { controlAccountKind } from "@/modules/accounting/services/opening-balances-service";
+import { moneyAccounts } from "@/modules/banking/money-accounts";
 import { getBaseCurrency } from "@/modules/currency/currency";
+import type { PayMethod } from "../payroll-input";
 
 /** The ledger accounts payroll itself keeps: what is owed to employees, and what they owe. */
 
@@ -52,12 +54,21 @@ export type PayrollBankAccount = { id: string; name: string; isCash: boolean };
 
 /** Salaries are in the business's own currency, so only accounts kept in it can pay them. */
 export function listPayrollBankAccounts(sqlite: Database.Database, include?: string | null): PayrollBankAccount[] {
-  return (sqlite.prepare(`
-    SELECT ba.id, ba.name, ba.is_cash_account AS isCash FROM bank_accounts ba
-    INNER JOIN accounts a ON a.id = ba.ledger_account_id
-    WHERE ba.currency_code = ? AND ((ba.is_active = 1 AND a.is_active = 1) OR ba.id = ?)
-    ORDER BY ba.is_cash_account, ba.name COLLATE NOCASE
-  `).all(getBaseCurrency(sqlite).code, include ?? "") as { id: string; name: string; isCash: number }[]).map((row) => ({ ...row, isCash: Boolean(row.isCash) }));
+  return moneyAccounts(sqlite, include).filter((account) => !account.currencyCode).map(({ id, name, isCash }) => ({ id, name, isCash }));
+}
+
+/**
+ * The account a form starts with, "" when there is a choice to make: the one
+ * used last, else the only one of the right kind. WPS and transfers leave from
+ * a bank account, never from the cash box.
+ */
+export function startAccount(accounts: readonly PayrollBankAccount[], method: PayMethod, last?: string | null) {
+  const used = accounts.find((account) => account.id === last && (method === "cash" || !account.isCash));
+  if (used) return used.id;
+  const ofKind = accounts.filter((account) => account.isCash === (method === "cash"));
+  if (ofKind.length === 1) return ofKind[0].id;
+  // Cash is taken out of the bank where there is no cash box.
+  return method === "cash" && accounts.length === 1 ? accounts[0].id : "";
 }
 
 /** The ledger account behind a bank or cash account that payroll may use. */

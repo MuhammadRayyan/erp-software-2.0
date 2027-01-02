@@ -1,3 +1,4 @@
+import { assertUnchanged } from "@/modules/shared/record-version";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
@@ -7,7 +8,7 @@ import { suppliers } from "@/core/db/business-schema";
 import { saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { supplierInputSchema, type SupplierInput } from "./supplier-input";
 import { partyIdentityColumns } from "@/core/validation/party-schemas";
-import { getBaseCurrency } from "@/modules/currency/currency";
+import { partyCurrencyCode } from "@/modules/currency/currency";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import type { ListSortDir } from "@/lib/list-query-params";
 import {
@@ -17,28 +18,12 @@ import {
   MAX_LIST_PAGE_SIZE,
   resolveSortSql,
 } from "@/modules/shared/list-query-helpers";
+import { agreedTermColumns } from "@/modules/payment-terms/payment-terms-service";
 import { runBatch } from "@/modules/shared/batch";
+import { partyBalancesSql } from "@/modules/shared/party-balances";
 
-const SUPPLIER_TOTALS_CTE = `
-  purchase_totals AS (
-    SELECT supplier_id, SUM(base_total_minor) AS total_purchased_minor
-    FROM purchase_invoices
-    WHERE document_status = 'posted'
-    GROUP BY supplier_id
-  ),
-  -- Net of debit notes and refunds, the same balance as the supplier statement
-  -- and getSupplierAccountingSummary (payments − refunds + debit notes).
-  payment_totals AS (
-    SELECT supplier_id, SUM(amount_minor) AS total_paid_minor FROM (
-      SELECT supplier_id, base_amount_minor AS amount_minor FROM supplier_payments WHERE document_status = 'posted'
-      UNION ALL
-      SELECT supplier_id, base_total_minor FROM debit_notes WHERE document_status = 'posted'
-      UNION ALL
-      SELECT supplier_id, -released_carrying_amount_minor FROM supplier_refunds WHERE document_status = 'posted'
-    )
-    GROUP BY supplier_id
-  )
-`;
+/** What we owe each supplier, as on its page. */
+const SUPPLIER_BALANCES = `balances AS (${partyBalancesSql("supplier")})`;
 
 export interface SupplierListRow {
   id: string;
@@ -53,20 +38,18 @@ export interface SupplierListRow {
   paymentTermsDays: number;
   created_at: string;
   updated_at: string;
-  total_purchased_minor: number;
-  total_paid_minor: number;
+  /** What we owe the supplier in the business's own currency; below zero when they owe us. */
+  balance_minor: number;
 }
 
 export function listSuppliers(businessId: string, userId: string): SupplierListRow[] {
   const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite.prepare(`
-    WITH ${SUPPLIER_TOTALS_CTE}
+    WITH ${SUPPLIER_BALANCES}
     SELECT s.*, s.payment_terms_days AS paymentTermsDays,
-      COALESCE(pt.total_purchased_minor, 0) AS total_purchased_minor,
-      COALESCE(pay.total_paid_minor, 0) AS total_paid_minor
+      COALESCE(b.balance_minor, 0) AS balance_minor
     FROM suppliers s
-    LEFT JOIN purchase_totals pt ON pt.supplier_id = s.id
-    LEFT JOIN payment_totals pay ON pay.supplier_id = s.id
+    LEFT JOIN balances b ON b.party_id = s.id
     ORDER BY s.name ASC
   `).all() as SupplierListRow[];
 }
@@ -75,7 +58,7 @@ export type SupplierListSummary = {
   unfilteredTotal: number;
   filteredTotal: number;
   activeCount: number;
-  totalOutstandingMinor: number;
+  totalOwedMinor: number;
 };
 
 /** Result of `listSuppliersPaginated`. The `rows` slice is just the rows for the
@@ -93,7 +76,7 @@ export type PaginatedSuppliers = {
 };
 
 /**
- * Paginated supplier list with SQL filtering, sorting, and DB-wide outstanding balance totals.
+ * Paginated supplier list with SQL filtering, sorting, and what we owe all of them together.
  */
 export function listSuppliersPaginated(
   businessId: string,
@@ -125,20 +108,19 @@ export function listSuppliersPaginated(
   const unfilteredRow = sqlite.prepare(`SELECT COUNT(*) AS total FROM suppliers`).get() as { total: number };
   const summaryRow = sqlite
     .prepare(`
-      WITH ${SUPPLIER_TOTALS_CTE}
+      WITH ${SUPPLIER_BALANCES}
       SELECT
         COUNT(*) AS filtered_total,
         COALESCE(SUM(CASE WHEN s.is_active = 1 THEN 1 ELSE 0 END), 0) AS active_count,
-        COALESCE(SUM(COALESCE(pt.total_purchased_minor, 0) - COALESCE(pay.total_paid_minor, 0)), 0) AS total_outstanding_minor
+        COALESCE(SUM(b.balance_minor), 0) AS total_owed_minor
       FROM suppliers s
-      LEFT JOIN purchase_totals pt ON pt.supplier_id = s.id
-      LEFT JOIN payment_totals pay ON pay.supplier_id = s.id
+      LEFT JOIN balances b ON b.party_id = s.id
       ${where}
     `)
     .get(...values) as {
     filtered_total: number;
     active_count: number;
-    total_outstanding_minor: number;
+    total_owed_minor: number;
   };
 
   const total = summaryRow.filtered_total;
@@ -149,7 +131,7 @@ export function listSuppliersPaginated(
   const sortColumns: Record<string, string> = {
     name: "s.name",
     email: "lower(COALESCE(s.email, ''))",
-    outstanding: "COALESCE(pt.total_purchased_minor, 0) - COALESCE(pay.total_paid_minor, 0)",
+    outstanding: "COALESCE(b.balance_minor, 0)",
     status: "s.is_active",
   };
   const orderByClause = resolveSortSql(
@@ -160,13 +142,11 @@ export function listSuppliersPaginated(
   );
 
   const rows = sqlite.prepare(`
-    WITH ${SUPPLIER_TOTALS_CTE}
+    WITH ${SUPPLIER_BALANCES}
     SELECT s.*, s.payment_terms_days AS paymentTermsDays,
-      COALESCE(pt.total_purchased_minor, 0) AS total_purchased_minor,
-      COALESCE(pay.total_paid_minor, 0) AS total_paid_minor
+      COALESCE(b.balance_minor, 0) AS balance_minor
     FROM suppliers s
-    LEFT JOIN purchase_totals pt ON pt.supplier_id = s.id
-    LEFT JOIN payment_totals pay ON pay.supplier_id = s.id
+    LEFT JOIN balances b ON b.party_id = s.id
     ${where}
     ORDER BY ${orderByClause}
     LIMIT ? OFFSET ?
@@ -179,7 +159,7 @@ export function listSuppliersPaginated(
       unfilteredTotal: unfilteredRow.total,
       filteredTotal: total,
       activeCount: summaryRow.active_count,
-      totalOutstandingMinor: summaryRow.total_outstanding_minor,
+      totalOwedMinor: summaryRow.total_owed_minor,
     },
     page: effectivePage,
     pageSize,
@@ -201,8 +181,7 @@ export function createSupplier(
   assertMutationPermission(businessId, userId, "purchases", "create");
   const data = supplierInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
-  // Kept up to date by the database: the currency of the supplier's latest document (base until then).
-  const defaultCurrencyCode = getBaseCurrency(context.sqlite).code;
+  const defaultCurrencyCode = partyCurrencyCode(context.sqlite, data.defaultCurrencyCode);
   const id = randomUUID();
   const now = new Date().toISOString();
   const insertSupplier = () =>
@@ -213,7 +192,7 @@ export function createSupplier(
       phone: data.phone || null,
       ...partyIdentityColumns(data),
       defaultCurrencyCode,
-      paymentTermsDays: data.paymentTermsDays ?? 0,
+      ...agreedTermColumns(context.sqlite, data),
       notes: data.notes || null,
       isActive: data.isActive,
       createdAt: now,
@@ -261,19 +240,17 @@ export function updateSupplier(
       email: data.email || null,
       phone: data.phone || null,
       ...partyIdentityColumns(data),
-      paymentTermsDays: data.paymentTermsDays !== undefined ? data.paymentTermsDays : current.paymentTermsDays,
+      defaultCurrencyCode: partyCurrencyCode(context.sqlite, data.defaultCurrencyCode, current.defaultCurrencyCode),
+      ...agreedTermColumns(context.sqlite, data),
       notes: data.notes || null,
       isActive: data.isActive,
       updatedAt: new Date().toISOString(),
     }).where(eq(suppliers.id, supplierId)).run();
-  if (customFieldValues) {
-    context.sqlite.transaction(() => {
-      updateSupplierRow();
-      saveCustomFieldValuesInTransaction(context.sqlite, "supplier", supplierId, customFieldValues);
-    }).immediate();
-  } else {
+  context.sqlite.transaction(() => {
+    assertUnchanged(context.sqlite, "suppliers", supplierId, data.version, "supplier");
     updateSupplierRow();
-  }
+    if (customFieldValues) saveCustomFieldValuesInTransaction(context.sqlite, "supplier", supplierId, customFieldValues);
+  }).immediate();
 
   recordActivity(businessId, {
     userId,
@@ -290,6 +267,10 @@ export const listActiveSuppliers = cache((businessId: string, userId: string) =>
   return getBusinessDb(businessId, userId).db.select().from(suppliers)
     .where(eq(suppliers.isActive, true)).orderBy(asc(suppliers.name)).all();
 });
+
+/** Active and inactive ones, by name, for the forms that pick a supplier (`partyOptions`). */
+export const listAllSuppliers = cache((businessId: string, userId: string) =>
+  getBusinessDb(businessId, userId).db.select().from(suppliers).orderBy(asc(suppliers.name)).all());
 
 /** Activates or deactivates several suppliers at once (inactive suppliers are hidden from pickers). */
 export function setSuppliersActive(businessId: string, userId: string, ids: readonly string[], active: boolean) {

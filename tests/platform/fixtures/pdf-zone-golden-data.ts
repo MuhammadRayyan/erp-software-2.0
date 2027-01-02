@@ -22,12 +22,12 @@ const profile = {
 
 const bank = { bankName: "Emirates NBD", accountName: "Golden Trading LLC", accountNumber: "1012345678901", iban: "AE070331234567890123456", swiftBic: "EBILAEAD" };
 
-/** Sample data as captured: without the values samples gained later (the place of supply, the date of supply on every type that prints it, sections, a formatted line). */
+/** Sample data as captured: without the values samples gained later (the place of supply, the date of supply on every type that prints it, sections, a formatted line, what was received). */
 const sample = (...args: Parameters<typeof getSampleData>): DocumentTemplateData => {
   const data = getSampleData(...args);
   return {
     ...data,
-    supplyDate: undefined, supplyDateLabel: undefined, supplyEmirate: undefined, contentSections: undefined,
+    supplyDate: undefined, supplyDateLabel: undefined, supplyEmirate: undefined, contentSections: undefined, extraTotals: undefined,
     lines: data.lines.map((line) => ({ ...line, description: line.description.split("\n")[0], descriptionRich: undefined })),
   };
 };

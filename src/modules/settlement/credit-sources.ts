@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
-import { formatDate, minorToDecimalString } from "@/core/format";
+import { formatDate, moneyText } from "@/core/format";
+import type { DocumentLink } from "@/lib/document-links";
 import { getCurrency } from "@/modules/currency/currency";
 import { REFUND_LINES } from "./refund-sql";
 
@@ -118,6 +119,9 @@ type CreditRow = {
   allocated_base_minor: number;
   refunded_minor: number;
   refunded_base_minor: number;
+  /** Of a closed rest: it is in what is allocated, and never came. */
+  closed_minor: number;
+  base_closed_minor: number;
 };
 
 export type CreditState = {
@@ -145,6 +149,7 @@ function creditRows(sqlite: Database.Database, side: PartySide, kind: CreditSour
   const rows = `
     SELECT n.id, n.${s.numberColumn} AS number, n.${t.partyColumn} AS party_id, n.${s.dateColumn} AS date,
       n.document_status, n.currency_code, n.${s.totalColumn} AS total_minor, n.${s.baseTotalColumn} AS base_total_minor,
+      ${kind === "payment" ? "n.closed_minor AS closed_minor, n.base_closed_minor" : "0 AS closed_minor, 0"} AS base_closed_minor,
       COALESCE((SELECT SUM(${s.allocationForeignExpr}) FROM ${s.allocationTable} a WHERE a.${s.allocationColumn} = n.id), 0) AS allocated_minor,
       COALESCE((SELECT SUM(${s.allocationBaseExpr}) FROM ${s.allocationTable} a WHERE a.${s.allocationColumn} = n.id), 0) AS allocated_base_minor,
       COALESCE((SELECT SUM(r.amount_minor) FROM ${REFUND_LINES[side]} r WHERE r.${s.refundColumn} = n.id AND r.document_status = 'posted'), 0) AS refunded_minor,
@@ -152,7 +157,7 @@ function creditRows(sqlite: Database.Database, side: PartySide, kind: CreditSour
     FROM ${s.table} n
     WHERE ${where}
     ORDER BY n.${s.dateColumn}, n.created_at`;
-  return sqlite.prepare(onlyOpen ? `SELECT * FROM (${rows}) WHERE total_minor > allocated_minor + refunded_minor` : rows).all(...params) as CreditRow[];
+  return sqlite.prepare(onlyOpen ? `SELECT * FROM (${rows}) WHERE total_minor + closed_minor > allocated_minor + refunded_minor` : rows).all(...params) as CreditRow[];
 }
 
 function toState(kind: CreditSourceKind, row: CreditRow): CreditState {
@@ -168,8 +173,8 @@ function toState(kind: CreditSourceKind, row: CreditRow): CreditState {
     baseTotalMinor: row.base_total_minor,
     allocatedMinor: row.allocated_minor,
     refundedMinor: row.refunded_minor,
-    unallocatedMinor: Math.max(0, row.total_minor - row.allocated_minor - row.refunded_minor),
-    unallocatedBaseMinor: Math.max(0, row.base_total_minor - row.allocated_base_minor - row.refunded_base_minor),
+    unallocatedMinor: Math.max(0, row.total_minor + row.closed_minor - row.allocated_minor - row.refunded_minor),
+    unallocatedBaseMinor: Math.max(0, row.base_total_minor + row.base_closed_minor - row.allocated_base_minor - row.refunded_base_minor),
   };
 }
 
@@ -190,6 +195,30 @@ export function listOpenCredits(sqlite: Database.Database, side: PartySide, part
     .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
 }
 
+/** What stands on a document of money and notes, the newest first. */
+export type DocumentShare = { kind: CreditSourceKind; allocationId: string; sourceId: string; number: string; amountMinor: number; /** A note issued against this very document. */ own: number; /** It closed the rest of another document, so all of it has to stay in use. */ held: number };
+export function listDocumentShares(sqlite: Database.Database, side: PartySide, documentId: string): DocumentShare[] {
+  const t = sideSql[side];
+  const payment = sourceSql(side, "payment");
+  return sqlite.prepare(`
+    SELECT * FROM (
+      SELECT 'payment' AS kind, a.id AS allocationId, p.id AS sourceId, p.${t.paymentNumberColumn} AS number, ${payment.allocationForeignExpr} AS amountMinor, 0 AS own,
+        p.closed_minor > 0 AND p.closed_document_id IS NOT @id AS held, p.date AS date, p.created_at AS made
+      FROM ${t.paymentAllocationTable} a INNER JOIN ${t.paymentTable} p ON p.id = a.${t.paymentAllocationColumn} AND p.document_status = 'posted' WHERE a.${t.allocationDocumentColumn} = @id
+      UNION ALL
+      SELECT 'note', a.id, n.id, n.${t.noteNumberColumn}, a.amount_minor, n.${t.noteSourceColumn} IS @id, 0, n.${t.noteDateColumn}, n.created_at
+      FROM ${t.noteAllocationTable} a INNER JOIN ${t.noteTable} n ON n.id = a.${t.noteAllocationColumn} AND n.document_status = 'posted' WHERE a.${t.allocationDocumentColumn} = @id
+    ) ORDER BY date DESC, made DESC, allocationId
+  `).all({ id: documentId }) as DocumentShare[];
+}
+
+/** What the posted notes issued against an invoice have left together. */
+export function ownNoteCreditMinor(sqlite: Database.Database, side: PartySide, documentId: string): number {
+  const t = sideSql[side];
+  const notes = sqlite.prepare(`SELECT id FROM ${t.noteTable} WHERE ${t.noteSourceColumn} = ? AND document_status = 'posted'`).pluck().all(documentId) as string[];
+  return notes.reduce((sum, noteId) => sum + Math.max(0, getCreditState(sqlite, side, "note", noteId)!.unallocatedMinor), 0);
+}
+
 /**
  * A refund voided later still counts on the days before that, taken from this
  * receipt, payment or note. Dated after the refund, the source would not be
@@ -206,9 +235,31 @@ export function assertNotAfterVoidedRefund(sqlite: Database.Database, side: Part
   if (!refund) return;
   const noun = (kind === "note" ? t.noteEntityType : t.paymentEntityType).replace("sales_", "").replace("supplier_", "").replace("_", " ");
   const on = formatDate(refund.date);
-  throw new Error(`Refund ${refund.number} was taken from this ${noun} on ${on} and voided later, so the ${noun} can't be dated after that. Choose ${on} or earlier.`);
+  throw new Error(`Refund ${refund.number} was taken from this ${noun} on ${on} and cancelled later, so the ${noun} can't be dated after that. Choose ${on} or earlier.`);
 }
 
 export function formatMinor(sqlite: Database.Database, amountMinor: number, currencyCode: string) {
-  return `${currencyCode} ${minorToDecimalString(amountMinor, currencyCode, getCurrency(sqlite, currencyCode, false).minor_unit)}`;
+  return moneyText(amountMinor, currencyCode, getCurrency(sqlite, currencyCode, false).minor_unit);
+}
+
+/** Where part of a note's credit went: another document it was applied to, or a refund. */
+export type CreditUse = { kind: "document" | "refund"; amountMinor: number; baseMinor: number; /** Of the refund, or of the document. */ date: string; link: DocumentLink };
+
+type UseRow = { id: string; number: string; date: string; amount: number; base: number };
+
+/** What of a posted note is used beyond the document it was issued against. */
+export function noteCreditUses(sqlite: Database.Database, side: PartySide, noteId: string, sourceDocumentId: string | null): CreditUse[] {
+  const t = sideSql[side];
+  const applied = sqlite.prepare(`
+    SELECT d.id, d.${t.documentNumberColumn} AS number, d.invoice_date AS date, a.amount_minor AS amount, ${t.noteAllocationBaseExpr} AS base
+    FROM ${t.noteAllocationTable} a INNER JOIN ${t.documentTable} d ON d.id = a.${t.allocationDocumentColumn}
+    WHERE a.${t.noteAllocationColumn} = ? AND (? IS NULL OR d.id <> ?) ORDER BY d.invoice_date, d.created_at
+  `).all(noteId, sourceDocumentId, sourceDocumentId) as UseRow[];
+  const refunded = sqlite.prepare(`
+    SELECT id, refund_number AS number, date, amount_minor AS amount, released_carrying_amount_minor AS base
+    FROM ${REFUND_LINES[side]} WHERE ${t.refundNoteColumn} = ? AND document_status = 'posted' ORDER BY date, created_at
+  `).all(noteId) as UseRow[];
+  const usedBy = (kind: CreditUse["kind"], section: string) => (row: UseRow): CreditUse =>
+    ({ kind, date: row.date, amountMinor: row.amount, baseMinor: row.base, link: { number: row.number, path: `${t.module}/${section}/${row.id}` } });
+  return [...applied.map(usedBy("document", "invoices")), ...refunded.map(usedBy("refund", "refunds"))];
 }

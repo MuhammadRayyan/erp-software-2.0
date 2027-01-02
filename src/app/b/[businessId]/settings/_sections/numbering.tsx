@@ -1,59 +1,24 @@
 import { NumberingForm } from "@/modules/accounting/components/numbering-form";
 import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
+import { keepsStock } from "@/modules/inventory/stock-use";
 
-/** Prefix, next number and padding for every numbered document; a tab of Document defaults. */
+/** Prefix, next number and padding for every numbered document. */
 export function NumberingSection({ businessId, userId }: { businessId: string; userId: string }) {
   const settings = getAccountingSettings(businessId, userId);
   return (
-    <NumberingForm businessId={businessId} initial={{
+    <NumberingForm businessId={businessId} showStock={keepsStock(businessId, userId)} initial={{
       prefix: settings.invoicePrefix,
       nextNumber: settings.invoiceNextNumber,
       padding: settings.invoicePadding,
       creditNotePrefix: settings.creditNotePrefix,
       creditNoteNextNumber: settings.creditNoteNextNumber,
       creditNotePadding: settings.creditNotePadding ?? 4,
-      invoiceDraftPrefix: settings.invoiceDraftPrefix,
-      invoiceDraftNextNumber: settings.invoiceDraftNextNumber,
-      invoiceDraftPadding: settings.invoiceDraftPadding,
-      creditNoteDraftPrefix: settings.creditNoteDraftPrefix,
-      creditNoteDraftNextNumber: settings.creditNoteDraftNextNumber,
-      creditNoteDraftPadding: settings.creditNoteDraftPadding,
-      purchaseInvoiceDraftPrefix: settings.purchaseInvoiceDraftPrefix,
-      purchaseInvoiceDraftNextNumber: settings.purchaseInvoiceDraftNextNumber,
-      purchaseInvoiceDraftPadding: settings.purchaseInvoiceDraftPadding,
-      debitNoteDraftPrefix: settings.debitNoteDraftPrefix,
-      debitNoteDraftNextNumber: settings.debitNoteDraftNextNumber,
-      debitNoteDraftPadding: settings.debitNoteDraftPadding,
-      receiptDraftPrefix: settings.receiptDraftPrefix,
-      receiptDraftNextNumber: settings.receiptDraftNextNumber,
-      receiptDraftPadding: settings.receiptDraftPadding,
-      supplierPaymentDraftPrefix: settings.supplierPaymentDraftPrefix,
-      supplierPaymentDraftNextNumber: settings.supplierPaymentDraftNextNumber,
-      supplierPaymentDraftPadding: settings.supplierPaymentDraftPadding,
-      salesQuoteDraftPrefix: settings.salesQuoteDraftPrefix,
-      salesQuoteDraftNextNumber: settings.salesQuoteDraftNextNumber,
-      salesQuoteDraftPadding: settings.salesQuoteDraftPadding,
-      salesOrderDraftPrefix: settings.salesOrderDraftPrefix,
-      salesOrderDraftNextNumber: settings.salesOrderDraftNextNumber,
-      salesOrderDraftPadding: settings.salesOrderDraftPadding,
-      purchaseQuoteDraftPrefix: settings.purchaseQuoteDraftPrefix,
-      purchaseQuoteDraftNextNumber: settings.purchaseQuoteDraftNextNumber,
-      purchaseQuoteDraftPadding: settings.purchaseQuoteDraftPadding,
-      purchaseOrderDraftPrefix: settings.purchaseOrderDraftPrefix,
-      purchaseOrderDraftNextNumber: settings.purchaseOrderDraftNextNumber,
-      purchaseOrderDraftPadding: settings.purchaseOrderDraftPadding,
       salesProformaPrefix: settings.salesProformaPrefix ?? "PF-",
       salesProformaNextNumber: settings.salesProformaNextNumber ?? 1,
       salesProformaPadding: settings.salesProformaPadding ?? 4,
-      salesProformaDraftPrefix: settings.salesProformaDraftPrefix ?? "DRAFT-PF-",
-      salesProformaDraftNextNumber: settings.salesProformaDraftNextNumber ?? 1,
-      salesProformaDraftPadding: settings.salesProformaDraftPadding ?? 4,
       purchaseProformaPrefix: settings.purchaseProformaPrefix ?? "PPF-",
       purchaseProformaNextNumber: settings.purchaseProformaNextNumber ?? 1,
       purchaseProformaPadding: settings.purchaseProformaPadding ?? 4,
-      purchaseProformaDraftPrefix: settings.purchaseProformaDraftPrefix ?? "DRAFT-PPF-",
-      purchaseProformaDraftNextNumber: settings.purchaseProformaDraftNextNumber ?? 1,
-      purchaseProformaDraftPadding: settings.purchaseProformaDraftPadding ?? 4,
       salesQuotePrefix: settings.salesQuotePrefix ?? "SQ-",
       salesQuoteNextNumber: settings.salesQuoteNextNumber ?? 1,
       salesQuotePadding: settings.salesQuotePadding ?? 4,

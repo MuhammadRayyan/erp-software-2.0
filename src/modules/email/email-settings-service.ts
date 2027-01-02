@@ -2,7 +2,8 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { assertAccountFeature } from "@/core/permissions/permissions";
 import { getBusinessDb, getBusinessDbForSystem } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { createNodemailerTransporter, formatMailbox } from "./email-driver";
+import { whatChanged } from "@/modules/activity-log/what-changed";
+import { createNodemailerTransporter, formatMailbox, getGlobalEmailConfigStatus } from "./email-driver";
 import { resolvePublicSmtpHost } from "./smtp-host-guard";
 import { describeSmtpError, type SmtpTestStage } from "./smtp-errors";
 import { isSealedSecret, openSecret, sealSecret, secretOwnerForBusiness } from "@/core/security/secret-box";
@@ -67,6 +68,13 @@ export function sanitizeEmailSettingsForClient(
     smtpPass: null,
     hasPassword: Boolean(settings.smtpPass || settings.hasPassword),
   };
+}
+
+/** Whether an email would leave at all: through the business's own account, or the platform's. */
+export function isEmailConnected(businessId: string, userId: string): boolean {
+  const own = getBusinessDb(businessId, userId).sqlite
+    .prepare("SELECT is_active AND smtp_host IS NOT NULL AND smtp_host <> '' AND smtp_port IS NOT NULL FROM email_settings WHERE id = 'default'").pluck().get();
+  return Boolean(own) || getGlobalEmailConfigStatus().driverName !== "disabled";
 }
 
 /**
@@ -216,7 +224,16 @@ export function saveEmailSettings(
   // Never the password, only whether one was entered.
   recordActivity(businessId, {
     userId, action: "settings_changed", entityType: "email_settings", entityId: "default",
-    summary: `Updated email settings${isActive ? "" : " (email off)"}`,
+    summary: `Updated email settings: ${whatChanged([
+      { label: "Sender name", from: existing.senderName, to: senderName },
+      { label: "Sender email", from: existing.senderEmail, to: senderEmail },
+      { label: "Replies go to", from: existing.replyToEmail, to: replyToEmail },
+      { label: "Mail server", from: existing.smtpHost, to: smtpHost },
+      { label: "Port", from: existing.smtpPort, to: smtpPort },
+      { label: "Sign-in name", from: existing.smtpUser, to: smtpUser },
+      { label: "Password", from: "before", to: typedPass ? "changed" : "before" },
+      { label: "Email on", from: Boolean(existing.isActive), to: Boolean(isActive) },
+    ], 8) || "nothing changed"}`,
     details: { senderEmail, smtpHost, smtpPort, smtpUser, isActive: Boolean(isActive), passwordChanged: Boolean(typedPass) }, sqlite,
   });
 

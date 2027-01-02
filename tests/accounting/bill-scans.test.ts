@@ -21,6 +21,8 @@ const scans = await import("../../src/modules/bill-scans/bill-scan-service");
 const { buildBillPrefill, matchSupplier } = await import("../../src/modules/bill-scans/bill-prefill");
 const { billExtractionSchema } = await import("../../src/modules/bill-scans/bill-extraction");
 
+const { getTaxDefaults } = await import("../../src/modules/tax/tax-defaults-service");
+
 const seeded = await seedDemoData();
 const businessId = seeded.business.id;
 const userId = seeded.admin.id;
@@ -64,8 +66,8 @@ const context = () => ({
   taxes,
   items: [seededItem],
   defaultExpenseAccountId: expenseAccount,
-  defaultTaxCodeId: purchaseVat,
-  defaultPaymentTermDays: 30,
+  taxDefaults: getTaxDefaults(businessId, userId, "purchases", purchaseVat),
+  paymentTerms: { terms: [], fallback: { id: null, name: "30 days", days: 30, isEom: false } },
 });
 
 test("the supplier is matched by TRN whatever its punctuation, else by name without LLC", () => {
@@ -100,6 +102,7 @@ test("a whole-document discount, a PO number and a missing date", () => {
   assert.equal(bill.purchaseOrderId, orderId);
   assert.equal(bill.invoiceDate, "2026-12-10", "an unreadable date becomes today");
   assert.equal(bill.dueDate, "2027-01-02");
+  assert.equal(bill.dueDatePrinted, true);
   assert.ok(bill.warnings.some((warning) => /invoice date couldn't be read/.test(warning)));
 });
 
@@ -218,7 +221,7 @@ test("without a server key the switch can't make Upload bill appear", () => {
 // --- Units, line numbers, terms, attachments ---------------------------------------------------------
 
 const attachments = await import("../../src/modules/attachments/document-attachment-service");
-const { matchUnit } = await import("../../src/modules/bill-scans/bill-prefill");
+const { matchUnit } = await import("../../src/modules/units-of-measure/unit-words");
 const units = sqlite.prepare("SELECT id, code, name FROM units_of_measure WHERE is_active = 1").all() as { id: string; code: string; name: string }[];
 const unitId = (code: string) => units.find((unit) => unit.code === code)!.id;
 

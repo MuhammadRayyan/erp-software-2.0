@@ -60,6 +60,7 @@ export function AutoGrowTextarea({ className, rows = 1, watchValue, ref, onInput
     <textarea
       ref={setRefs}
       rows={rows}
+      dir="auto"
       onInput={(event) => {
         fit();
         onInput?.(event);

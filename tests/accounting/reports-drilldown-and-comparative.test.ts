@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-reports-drilldown-")),
@@ -12,23 +13,15 @@ Object.assign(process.env, {
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { closeAllBusinessConnections } = await import("../../src/core/db/business");
-const { createAndAddBusinessUser } = await import("../../src/core/permissions/membership-service");
 const {
   getProfitAndLoss,
   getTrialBalance,
   getComparativeProfitAndLoss,
   getComparativeBalanceSheet,
-  resolveComparativePnlPeriods,
-  resolveComparativeBalanceDates,
   computeVariance,
 } = await import("../../src/modules/reports/report-service");
+const { resolveComparativePnlPeriods, resolveComparativeBalanceDates } = await import("../../src/modules/reports/report-periods");
 const { getReportDrilldown } = await import("../../src/modules/reports/drilldown-service");
-const {
-  saveCustomReportView,
-  listSavedReports,
-  deleteCustomReportView,
-  buildSavedReportHref,
-} = await import("../../src/modules/reports/saved-report-service");
 const { listVatPeriods } = await import("../../src/modules/tax/vat-period-service");
 
 const seeded = await seedDemoData();
@@ -36,8 +29,9 @@ const businessId = seeded.business.id;
 const adminId = seeded.admin.id;
 
 test("comparative P&L periods and variance math match underlying single-period reports", () => {
-  const dateFrom = "2026-01-01";
-  const dateTo = "2026-12-31";
+  // The demo data is dated around today: a fixed year is empty sooner or later.
+  const dateFrom = businessDay(-364);
+  const dateTo = businessDay();
   const periods = resolveComparativePnlPeriods({ dateFrom, dateTo, compareMode: "prior_period" });
   assert.equal(periods.length, 2);
 
@@ -66,8 +60,9 @@ test("comparative Balance Sheet resolves comparison dates cleanly", () => {
     ["2026-12-31", "2025-12-31"],
   );
 
-  const compBs = getComparativeBalanceSheet(businessId, adminId, dates);
-  const tb = getTrialBalance(businessId, adminId, "2026-12-31");
+  const now = resolveComparativeBalanceDates({ throughDate: businessDay(), compareMode: "prior_year" });
+  const compBs = getComparativeBalanceSheet(businessId, adminId, now);
+  const tb = getTrialBalance(businessId, adminId, businessDay());
   const assetAcc = tb.accounts.find((a) => a.type === "asset" && (a.debit_total - a.credit_total) !== 0);
   assert.ok(assetAcc);
   const compAcc = compBs.accounts.find((a) => a.id === assetAcc.id)!;
@@ -86,7 +81,7 @@ test("financial report drill-down returns ledger transactions matching P&L/BS/VA
     dateTo: "2099-12-31",
   });
   assert.ok(drill.rows.length > 0);
-  assert.ok(drill.rows.some((r) => Boolean(r.sourceHref)), "Expected navigable source voucher href");
+  assert.ok(drill.rows.some((r) => Boolean(r.href)), "Expected navigable source voucher href");
   assert.ok(drill.fullReportHref.includes(incomeAcct.id));
 
   const periods = listVatPeriods(businessId, adminId);
@@ -98,38 +93,6 @@ test("financial report drill-down returns ledger transactions matching P&L/BS/VA
     });
     assert.ok(vatDrill.fullReportHref.includes("vat-transactions"));
   }
-});
-
-test("saved custom report views persist, build navigable hrefs, and enforce permissions", async () => {
-  const saved = saveCustomReportView(businessId, adminId, {
-    name: "FY2026 YoY P&L",
-    reportType: "profit_loss",
-    description: "Comparative annual income view",
-    config: { dateFrom: "2026-01-01", dateTo: "2026-12-31", compareMode: "prior_year", basis: "accrual" },
-    isShared: true,
-  });
-
-  const list = listSavedReports(businessId, adminId, "profit_loss");
-  assert.ok(list.some((r) => r.id === saved.id && r.name === "FY2026 YoY P&L"));
-
-  const href = buildSavedReportHref(businessId, saved);
-  assert.ok(href.includes(`/b/${businessId}/reports/profit-loss?`));
-  assert.ok(href.includes("compareMode=prior_year"));
-
-  const salesOnly = await createAndAddBusinessUser(businessId, adminId, {
-    name: "Sales No Reports",
-    email: "sales-no-reports@example.com",
-    role: "standard",
-    capabilities: { sales: ["view"] },
-  });
-  assert.throws(
-    () => saveCustomReportView(businessId, salesOnly.userId, { name: "Blocked", reportType: "profit_loss", config: {} }),
-    /PERMISSION_DENIED/,
-  );
-
-  deleteCustomReportView(businessId, adminId, saved.id);
-  const afterDelete = listSavedReports(businessId, adminId, "profit_loss");
-  assert.equal(afterDelete.some((r) => r.id === saved.id), false);
 });
 
 after(() => {

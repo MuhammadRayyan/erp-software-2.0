@@ -1,3 +1,6 @@
+import { nameDraft } from "@/lib/document-name";
+import { connectionFailure } from "@/lib/save-failure";
+
 /**
  * The one result shape for server actions: success is the absence of
  * `error`. Extra data rides along on success (`ActionResult<{ id: string }>`).
@@ -35,12 +38,6 @@ function reportUnexpected(error: unknown): void {
 }
 
 /**
- * The message to show for a thrown error. Internal codes
- * ("PERMISSION_DENIED: …") stay in logs and tests, not on screen; anything
- * that is not an Error, or reads as a technical failure (network, JSON,
- * database, runtime), gets `fallback` and is recorded in the error log.
- */
-/**
  * A server action that ends by opening another page (redirect) can surface the
  * redirect to the caller while the browser moves on: that is success, not an
  * error, so callers skip their error message for it.
@@ -49,21 +46,38 @@ export function isRedirectError(error: unknown) {
   return error instanceof Error && (error.message === "NEXT_REDIRECT" || String((error as { digest?: unknown }).digest ?? "").startsWith("NEXT_REDIRECT"));
 }
 
+type AnyKeyOf<T> = T extends unknown ? keyof T : never;
+/** A refusal in the shape of an action's own answers, so `result.id` can be read after `if (result.error)`. */
+type Refused<T> = { error: string; fieldErrors?: undefined } & { [K in Exclude<AnyKeyOf<T>, "error" | "fieldErrors">]?: undefined };
+
 /**
- * The answer to a form's save. When the request itself fails (no connection, a
- * document too large to send) that is a refusal like any other: the form says
- * so and keeps what was typed.
+ * The answer of a server action called from the browser. When the request
+ * itself fails (no connection, signed out, too large to send) that is a
+ * refusal like any other: the form or window says so, keeps what was typed and
+ * works again. Every form and window asks its action through this.
  */
-export async function saveAnswer<T>(save: Promise<T>): Promise<T | { error: string; fieldErrors?: undefined }> {
+export async function saveAnswer<T>(save: Promise<T>): Promise<T | Refused<T>> {
   try {
     return await save;
   } catch (error) {
     if (isRedirectError(error)) throw error;
-    return { error: actionErrorMessage(error, "The document could not be sent. Check your connection and try again; if it has very long tables, split it into two documents.") };
+    return { error: actionErrorMessage(error, "This could not be sent. Try again; if a document has very long tables, split it into two.") } as Refused<T>;
   }
 }
 
+/** For somebody suspended from a business, on its page and when a form they had open is saved. */
+export const NO_LONGER_ACCESS = "You no longer have access to this business. Ask its owner.";
+
+/**
+ * The message to show for a thrown error. Internal codes
+ * ("PERMISSION_DENIED: …") stay in logs and tests, not on screen; anything
+ * that is not an Error, or reads as a technical failure (JSON, database,
+ * runtime), gets `fallback` and is recorded in the error log. A lost
+ * connection or an ended session has its own text.
+ */
 export function actionErrorMessage(error: unknown, fallback: string): string {
+  const failure = connectionFailure(error);
+  if (failure) return failure;
   if (
     !(error instanceof Error) ||
     error instanceof TypeError ||
@@ -74,8 +88,9 @@ export function actionErrorMessage(error: unknown, fallback: string): string {
     reportUnexpected(error);
     return fallback;
   }
+  if (error.message === "BUSINESS_ACCESS_DENIED") return NO_LONGER_ACCESS;
   const message = error.message.replace(/^[A-Z][A-Z_]+:\s*/, "").trim();
-  return message || fallback;
+  return nameDraft(message).text || fallback;
 }
 
 /**

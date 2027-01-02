@@ -4,6 +4,163 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## Unreleased (Walk through the whole app: every path from a new business to the first closed month; edits overwrite and keep a History; business schema v105)
+
+Where a line here differs from an older entry below, this one counts. In short: *Cancel* and *Credit note* replace *Cancel or correct*, a document is *cancelled*, no longer *void*, *Convert* opens the next form instead of a window, refunds take the payment and receipt numbers, and other currencies are off until someone switches them on.
+
+### After the owner's test of 2 January 2027
+
+Where a line here differs from one below, this one counts.
+
+- **Overview:** *This month*, *Last month*, *This quarter*, *This year* and *All dates* stand on the page again, with the date button beside them for other periods.
+- **Accounts** is the name of the bank and cash accounts again, in the menu and on the page. The lists of accounts show one balance; what it becomes *with later entries* stands on the account's own page. Its Details are fields under each other.
+- **Ticked rows:** in a salary payment, and in a receipt or payment with many invoices, the buttons float at the bottom of the window while something is ticked, and settle in their place at the end of the form.
+- **An expense is described on its lines only.** The text above the lines is gone.
+- **Document pages** start with the paper: customer, dates and total no longer stand above it. They are in *Details*, with the project, the reference and when it was emailed. An invoice says its *Balance due* beside its status. *Made by* is gone; the activity log has it.
+- **Convert** is a button of its own on every document that leads to another one, never an entry under *More*. Linking a delivery note (goods receipt) that exists already is in *Details*: *Add delivery notes*.
+- **Credits** is a tab of customers and suppliers again: each receipt, payment or note with something unused, with *Use on an invoice* and *Refund*.
+- **A cancelled document can be deleted:** invoices, credit and debit notes, delivery notes, goods receipts and stock adjustments. Its links go with it, and its number isn't given out again. It stays when it was emailed or sent as an e-invoice, when a note or refund is made for it, or when it left the books or the stock on a later day.
+- **Deleted documents** is a tab of the activity log: everything deleted after it was posted, each with the full copy its history keeps. Shortening the activity log doesn't touch it.
+- **Inventory items** have one *Stock* button: Receive, Deliver, Adjust, Transfer. A location has *Adjust stock* once, and *Transfer* on its items.
+- **Email templates:** the look, the text for each document and the signature are on one page, beside the email as it will arrive.
+- **The logo** is uploaded in *Business details → Details*. PDF templates and email signatures take it from there.
+
+### Editing, History and closed months
+
+- **One document, one journal entry.** Editing a posted document overwrites its entry, which keeps its number. No more *earlier version* and *reversal* lines in the journal, the ledger and the VAT lists. Old ones move into the history; no figure changes.
+- **History** on every posted document: who changed what and when, from what to what. *Earlier versions* shows the document in full as it was. Nobody can change or delete it, and nothing is saved when it can't be written.
+- **Delete** for receipts, payments, refunds, other money, transfers and journal entries, one or many. Invoices, credit and debit notes, payslips and stock papers keep their number and are marked *Cancelled*.
+- **The day something is cancelled** is its own day while that month and its VAT return are open, else today. The window shows the day and lets it be changed. VAT is never taken back before the tax date, and stock goes back on the same day as its cost.
+- **An invoice the customer has by email** asks once on *Save* when its total, VAT, customer or date changed: *Correct it with a credit note* or *Just change it and email it again*. Words, reference and due date never ask.
+- **A paid invoice can be lowered,** sales and purchases; what was paid above it becomes unused money. When it goes to another customer or supplier, the form asks whether the money moves too.
+- **Words can always be changed:** reference, description, files and due date, also in a closed month or after a filed VAT return. What is held is grey before you type, with one line that says why and what to do.
+- **A supplier's invoice of a closed month** asks "Book it on 1 Dec 2026?" It keeps its own date; books, ageing, statement and VAT take the first open day, and its page says *Booked on*.
+- **Open for a while** (*Settings → Close the books*): an administrator opens closed months with a reason, for themselves or for everyone, until the end of today or for 3 or 7 days. They close by themselves, and the page lists what was changed meanwhile.
+- **Two people on one record:** the second save no longer undoes the first. It says who changed what, and *Show the new version* and *Continue* keep both changes.
+
+### Sales and purchases
+
+- **Cancel** and **Credit note** are two entries on a posted invoice. *Cancel* takes it out, or issues a credit note for all of it when the customer has it, it is paid or its month is closed; it says which before it does it. Its tick *Make a corrected copy* opens a draft to correct. *Credit note* (*Debit note*) opens the normal form filled in with what is left, for goods that came back or a lower price. A **refund** is an ordinary payment: money that is left over stands on the note with *Refund* and *Use on an invoice*.
+- **Convert** on quotes, orders, pro formas, delivery notes and goods receipts opens the next form with what is left. *Everything left*, *Percentage* or *Amount* stands on top of the new invoice. Nothing is stored before you save.
+- **Nothing is billed twice.** Quotes, orders and pro formas count what was already invoiced and delivered. When two people invoice the same order, the second save says so. An order made after its quote was invoiced takes that along.
+- **A part invoice says its part** under each line, "30% of 5 at AED 2,750.00", on the form, the paper and in the e-invoice. *Less: already invoiced* is a line of its own.
+- **Quotes** can be declined, reopened and revised; a quote the customer holds stays in force until its revision is issued. *Expired* shows by itself.
+- **Numbers:** quotes, orders and pro formas have their final number from the first save; an invoice, note, receipt or payment that is not posted is simply *Draft*. Supplier's papers go by the supplier's own number, with ours small beside it. Money and pay have names, such as *Receipt from Palm Court*.
+- **Credit notes have a reason,** as the VAT law asks. The e-invoice gets its code by itself.
+- **Purchase quotes** are the offers you received; the tick *Request for prices* prints a request for quotation instead.
+- **Purchase invoices:** goods used before their invoice came at another price no longer leave a rest in Inventory. A goods receipt of the order that isn't on the invoice is named, with one click to add it. Files can be attached while typing. An invoice line can go to an asset account.
+- **Debit notes** have the supplier's own credit note number and know whether the goods arrived or went back.
+- **Payment status** is the same in badge, list, filter and Details: *Unpaid*, *Partially paid*, *Overdue*, *Paid*.
+- **VAT question:** a business that isn't registered for VAT starts with *No VAT* everywhere, and new documents ask until an administrator has answered. A supplier abroad without a TRN starts with reverse charge. VAT claimed from a supplier without a TRN is pointed out.
+- Payment terms are chosen from the list on customers and suppliers. A customer over the credit limit is named on the form; nothing is refused.
+- Emails say what is true: what is still open, or that it is paid. Drafts and cancelled documents have no *Email*. Every document shows when it was emailed.
+
+### Printed documents
+
+- Plain words on paper and forms: *Amount incl. VAT*, *Total before VAT*, *Balance due*. *TAX INVOICE* and *TAX CREDIT NOTE* only where the VAT law asks for it.
+- *Received* and *Balance due* print whenever something was paid. Bank details print as soon as the chosen account has an IBAN. Our own quote and order numbers print only when ticked.
+- *Terms & conditions* have one tick for all sales documents; a document made from another keeps that one's terms.
+- Cancelled papers print CANCELLED. Totals stay together on one page. Arabic runs from the right, also in the PDF.
+- A posted invoice prints the customer details it was posted with, until someone takes the new ones.
+
+### Money and bank
+
+- **Expense** and **Other income** are choices of *Record payment* and *Record receipt*, also under *New transaction* on an account, with *Duplicate* for the monthly rent. An expense with VAT asks for the supplier's TRN.
+- **Owner's own money** can be chosen under *Paid from* and *Paid into*.
+- **A typed amount fills the oldest invoices by itself.** Money that pays nothing yet has one word, *Unused*, and one step, *Use it here*, with *Undo*.
+- **When a little less was paid:** *Still owed*, *Bank charge* or *Not worth chasing*. The rest is booked as a cost; VAT stays as it is.
+- **Came back from the bank:** a returned payment is recorded on its day, and the invoice is open again from then on.
+- **Refunds** take the next payment or receipt number. Old CRF- and SRF- numbers stay and are found.
+- **A receipt without an invoice** offers *Make the invoice*, because VAT is due when an advance comes in.
+- **Bank statements** are read as the bank gives them, with a preview of every row that is left out and why. *Delete import* takes a wrong file back. Bank rules never book money a second time.
+- **Reconciliation** works without a file too: type the balance, tick the entries. *Undo* opens the newest completed one again. An account that had money in it before can be reconciled.
+- **Accounts:** a new business starts with *Bank* and *Cash*. Every bank account has a *Starting balance* with its day. The IBAN is optional, and stands on one account only. Balances count up to today, with later entries named below.
+- **Cheques** have their own words and one next step.
+
+### Other currencies
+
+- **Off for every business,** with one switch under *Settings → Currencies*. Documents that are already in another currency can still be opened, edited, paid and refunded. No figure changes either way.
+- While they are on: the rate stands beside the currency and can be typed; a typed rate stays on its document; a rate more than 2% from the last one asks once; a receipt shows the dirhams that arrived; an emptied foreign account closes its rest as exchange gain or loss.
+
+### Employees and payroll
+
+- **Leave shows in the balance at once,** also a balance entered for a day still to come. Maternity, parental, bereavement and study leave are kinds of their own, and the tab counts sick days at full, half and no pay.
+- **Overtime in hours:** normal, at night, on a rest day or holiday, worked out on the basic salary.
+- **Paid too much** in an earlier month comes off by at most 20% of the pay a month.
+- **One final payslip per person** with gratuity and unused leave, checked again when it is posted. *Left* begins the day after the leaving date.
+- **Pay stays with payroll:** without that right the books show one line *Payroll* for each day and account, with the same totals.
+- UAE and GCC nationals start without gratuity, because they come under the pension law. The import takes more columns.
+- A deduction that stands under Earnings, or the other way round, is no longer posted.
+
+### Stock, items and projects
+
+- **Track stock** is a tick on each item. Without it, buying the item is a cost at once and nothing speaks of its stock; delivery notes and goods receipts work as papers. Items that ever moved are ticked already; no figure changes.
+- Services never ask for stock. Where no stock is kept, no screen mentions it.
+- A cancelled stock paper no longer holds the ones before it.
+- **Projects:** *Collected* and *Paid* are less refunds, credit notes count for the project on their own lines, and *Income* and *Expenses* open every entry behind them.
+
+### Accounts, VAT and reports
+
+- **VAT return:** *Documents* counts documents, sales without an emirate have a row of their own, and only sales and purchases are in the VAT records. After reopening a filed return the page shows what was filed and what differs now. VAT periods can be changed until they are finalized for the first time.
+- **VAT emirate:** a posted invoice keeps its emirate. Saving one in the VAT details gives it to sales in open returns that have none.
+- **FTA audit file:** purchases carry the supplier's number and the date on the paper.
+- **Reports** stand in four groups, open on *this year* and have one date button that remembers your choice. Everything counts up to today and says when later entries are left out. The CSV is the report, with totals. Saved views are gone.
+- **General ledger, receivables, payables and statements** have balances brought forward, totals for each customer and supplier, and a link to each document.
+- *Change accounts in bulk* (was Find & recode) and *Exchange rates at month end* (was FX revaluation) open from the chart of accounts and the journal.
+- The balance sheet says *Profit this year* and *Profit of earlier years*. The financial year counts everywhere.
+- Accounts with something on them can't be made inactive, and no two can have the same name.
+
+### Users, settings and the first day
+
+- **Ready-made roles:** Sales, Purchasing, Bookkeeper, HR & payroll, Storekeeper, Outside accountant. People who are in already keep exactly the rights they have. The bookkeeper makes the VAT return; marking it as filed stays with administrators. Purchase prices are hidden from whoever has no right to them, also on paper and in the history.
+- Nothing leads to a refusal any more: where somebody may not go, there is no link or button.
+- **Settings** has four groups: Business, Documents, Money and tax, Payroll. *Defaults* is one page. Old links still work.
+- **Get started:** a new business shows six steps on its Overview, a short menu, plain account names and ten accounts for everyday costs. Existing businesses keep theirs.
+- **E-invoicing** shows nowhere while it is off. When it is on, everything missing is named at once, with a link to the field. *Private person* takes a customer out of it.
+- **Signing in:** 100 sign-ins from one address in 15 minutes; five wrong passwords stop that one account, no longer the whole office.
+- **Approvals are gone for good.** Hidden since 28 December, the process is now out of the program: queue, rules, *Always needs approval*, its emails and the bell. Who may post does so alone; who may not keeps a draft. What still waited is a draft.
+- **Activity log** says from what to what for changes of settings. Old activity is deleted only by hand, by an administrator.
+
+### Forms, lists and words
+
+- **Nothing typed is lost:** every form keeps its text until it is saved, after Back, a refresh, a lost connection or an ended session. Forms lead back to where they were opened.
+- **Numbers and dates are easy to type.** "8,665.25" and "AED 8,665.25" are understood; every date field shows 29 Dec 2026 and takes the day first.
+- Forms stand in white cards, and empty lines go by themselves. The first customer or supplier can be added from the form.
+- Lists fit a laptop, keep long names in their column, and offer in the row what the page offers. Every list has *Export*, for all that matches.
+- **Search** finds the customer's PO number, the supplier's number, a total, a bank account by IBAN, reports and settings.
+- **Overview:** each card opens a list with the same total.
+- One word for one thing: *Cancelled*, *Issued*, *Bank & cash*, *Save*, *Export*, *Keep it*.
+- On a phone, lists and document lines show what matters, and forms stay on the screen.
+
+### Speed
+
+- **The forms for receipts, payments, credit and debit notes, delivery notes and goods receipts** load the documents of the chosen customer or supplier only. With 5,000 open invoices the receipt form is 0.1 MB instead of 1.6 MB.
+- The email window, and the new-supplier form of an uploaded bill, load when they are opened. Every document page loads less, and all pages are within their limits.
+- The Overview and the search ask the database less.
+
+### Fixed on the way
+
+- A page could load itself a second time just after it opened, and a list opened while a new form was still starting closed again.
+- A refused save could empty the VAT registration form, and saving again then stored *Not VAT registered*.
+- A reopened VAT return couldn't be corrected while a later one was finalized, and one that was filed and reopened counted as overdue.
+- *Change accounts in bulk* lost the project of an invoice when only an account was changed.
+- In the side window *Record receipt* or *Record payment* the money always went to the main bank account, whatever was chosen.
+- Equal payments on one day in a bank file: only the first was imported.
+
+### Database
+
+- Business schema v104 and system schema v19 take the tables and the mark of the approval process out, v105 the five empty tables that were meant for receiving e-invoices.
+- Business schema v96 to v103: VAT rows of other money without VAT are taken out (v96), history and opened months (v97), employees (v98), parts of sales documents (v99), closed rests of invoices (v100), *Track stock* (v101), the switch for other currencies (v102), the date on a supplier's paper (v103). Sales without an emirate in open returns get the one of the VAT details (v97). No account balance or VAT total changes.
+- Steps 66 to 85 are folded into the starting schema. Backups since the release of 25 December 2026 still open; older ones need the release of 28 December first.
+
+### Tests
+
+- Sixteen browser test files that repeated others are gone. What only they checked is tested without a browser.
+
+### Known
+
+- A Manager.io import reads every amount as AED.
+
 ## 2026-12-28 (One form for receipts and payments, refunds, delivery notes linked from the invoice, Cancel or correct; business schema v95)
 
 - **Approvals are put away for now.** The approval queue, the approval rules, *Always needs approval* and every "Submit for approval" are gone from the screens, and nothing asks for an approver any more, whatever the lines below say about it. Rights stay: whoever may not post keeps a draft. Documents that were waiting are drafts again. The notification bell is hidden too: every notification was about an approval. In *Users*, the right called *Approve* is now called *Post*, which is what it does: post and issue. The process can be switched on again later.

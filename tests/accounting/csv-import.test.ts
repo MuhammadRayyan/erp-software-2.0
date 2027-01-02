@@ -87,7 +87,7 @@ test("customers: every problem is listed by row in plain words, and one bad row 
     "Good Co,,,,,,",
     ",x@y.ae,,,,,",
     "Bad Co,not-an-email,9.7150E+11,1.00235E+14,Atlantis,,soon",
-    `${"N".repeat(101)},,,12345,,Dubay,400`,
+    `${"N".repeat(161)},,,12345,,Dubay,400`,
   ].join("\n"));
   assert.deepEqual([result.added, result.problems, result.imported], [1, 3, false]);
   assert.equal(count("customers"), before);
@@ -96,7 +96,7 @@ test("customers: every problem is listed by row in plain words, and one bad row 
   assert.match(bad.join("\n"), /Phone “9.7150E\+11”: Excel shortened this number[\s\S]*TRN “1.00235E\+14”: Excel shortened[\s\S]*Country “Atlantis”: No country has this name or code[\s\S]*Payment terms \(days\) “soon”: Enter a number of days[\s\S]*Email “not-an-email”: Enter a valid email/);
   assert.equal(bad.length, 5);
   assert.deepEqual(long.map((note) => note.replace(/“.*”/, "“”")), [
-    "Customer name “”: Use at most 100 characters", "Payment terms (days) “”: Use 365 or less",
+    "Customer name “”: Use at most 160 characters", "Payment terms (days) “”: Use 365 or less",
     "TRN “”: UAE TRN must be exactly 15 numeric digits starting with 1", "Emirate or region “”: Choose an emirate",
   ]);
 });
@@ -145,7 +145,7 @@ test("items: SKU or name in use skips; unknown units and accounts, bad quantitie
     "N-4,No cost,,,,5,,",
   ].join("\n"));
   assert.deepEqual(notes(result).slice(0, 4), [[2, "skip", "SKU is already in your items"], [3, "skip", "Item name is already in your items"], [4, "add"], [5, "skip", "Same SKU as row 4"]]);
-  assert.deepEqual(result.rows[4].notes, ["Unit “crate-x”: No active unit has this code or name", "Sales account “Nowhere”: No active income account has this name", "Sales price “12.345”: Enter an amount with up to 2 decimals"]);
+  assert.deepEqual(result.rows[4].notes, ["Unit “crate-x”: Choose what this unit is", "Sales account “Nowhere”: No active income account has this name", "Sales price “12.345”: Enter an amount with up to 2 decimals"]);
   assert.deepEqual(result.rows[5].notes, ["Sales price “1.234,50”: Enter an amount in AED, such as 1234.50", "Opening date “31/02/2026”: Enter a date as DD/MM/YYYY or YYYY-MM-DD", "Opening quantity “-3”: Enter a quantity with up to 4 decimals"]);
   assert.deepEqual(result.rows[6].notes, ["Opening unit cost: Enter a unit cost greater than zero"]);
   // The good row's stock adjustment, its number and its journal went with it.
@@ -205,7 +205,7 @@ test("opening balances: the page's rules are listed by row", () => {
   assert.equal(db.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_type = 'opening_balance'").pluck().get(), 0);
   assert.throws(() => run("opening_balances", `Account,Debit\n${cash},5`, { business: other, date: "31/12/2025" }), /Choose the opening balances date/);
   setFinancialLockDate(other, owner, "2026-01-31");
-  assert.throws(() => run("opening_balances", `Account,Debit\n${cash},5`, { business: other }), /financial period on or before 31 Jan 2026 is closed/);
+  assert.throws(() => run("opening_balances", `Account,Debit\n${cash},5`, { business: other }), /Books are closed up to 31 Jan 2026/);
   // And the other way round: opening stock on an account the balances page has.
   const third = newBusiness("Balances First LLC");
   assert.equal(run("opening_balances", `Account,Debit\n${inventory},5`, { business: third }).imported, true);

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { setActor } from "./actor";
 import { mkdirSync } from "node:fs";
 import { cache } from "react";
 import Database from "better-sqlite3";
@@ -13,7 +14,6 @@ import { memoLookup } from "./lookup-memo";
 import { migrateBusinessDatabase } from "./business-migrations";
 import { applyStandardSqlitePragmas, checkpointAndOptimizeSqlite } from "./pragmas";
 import { moduleKeys } from "@/core/permissions/module-access";
-import { returnWaitingDocumentsToDraft } from "@/modules/approvals/approvals-switch";
 import { resolveAccountState } from "@/core/admin/plans";
 import * as schema from "./business-schema";
 import { businessMigrations } from "./business-migrations";
@@ -120,7 +120,6 @@ export function openBusinessDatabase(directoryKey: string, options: { create?: b
     if (external) {
       if (!readMigrationState(sqlite, businessMigrations, `business database ${directoryKey}`).current) throw new Error("Business migrations are pending.");
     } else migrateBusinessDatabase(sqlite, `business database ${directoryKey}`);
-    returnWaitingDocumentsToDraft(sqlite);
     const statementStats = installStatementCache(sqlite);
     const db = drizzle(sqlite, { schema });
     conn = { sqlite, db, paths, lastUsed: Date.now(), idleTimer: null, statementStats };
@@ -207,6 +206,7 @@ const resolveBusinessDbAccess = memoLookup("business-db", cache((businessId: str
  */
 export function getBusinessDb(businessId: string, userId: string) {
   const resolved = resolveBusinessDbAccess(businessId, userId);
+  setActor(userId);
   return {
     ...openBusinessDatabase(resolved.directoryKey),
     business: resolved.business,
@@ -227,6 +227,7 @@ export function getBusinessDbForSystem(businessId: string) {
     .get();
   if (!b || b.status === "trash") throw new Error("BUSINESS_NOT_FOUND");
   if (b.maintenanceReason) throw new Error(`BUSINESS_MAINTENANCE: ${b.maintenanceReason}`);
+  setActor(null);
   return { ...openBusinessDatabase(b.directoryKey), business: b };
 }
 

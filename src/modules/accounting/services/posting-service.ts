@@ -3,6 +3,8 @@ import type Database from "better-sqlite3";
 import { addMinor } from "../calculations/money";
 import { allocateNumber } from "./numbering-service";
 import { assertDateNotLocked } from "./financial-lock-service";
+import { closeEmptiedAccounts, FIRST_POSITION } from "./emptied-account-service";
+import { assertVersionKept } from "@/modules/history/history-service";
 
 export type JournalLineInput = {
   accountId: string;
@@ -137,9 +139,11 @@ export function postTransaction(sqlite: Database.Database, input: PostTransactio
         "SELECT id, entry_number FROM journal_entries WHERE source_type = ? AND source_id = ?",
       )
       .get(input.sourceType, input.sourceId) as { id: string; entry_number: string } | undefined;
-    if (existing && !input.replace) throw new Error("This transaction has already been posted.");
     // Posted again, it may stay on the accounts it had.
     const ownAccountIds = existing ? (sqlite.prepare("SELECT account_id FROM journal_lines WHERE journal_entry_id = ?").pluck().all(existing.id) as string[]) : [];
+    // One without lines was emptied by `takeBackPosting` and waits for its new version.
+    if (existing && ownAccountIds.length && !input.replace) throw new Error("This transaction has already been posted.");
+    if (existing && ownAccountIds.length) assertVersionKept(sqlite, input.sourceType, input.sourceId, existing.entry_number);
     validateLines(sqlite, input.lines, [...ownAccountIds, ...(input.keptAccountIds ?? [])]);
 
     const now = new Date().toISOString();
@@ -195,6 +199,7 @@ export function postTransaction(sqlite: Database.Database, input: PostTransactio
         line.currencyAmountMinor ?? null,
       );
     });
+    closeEmptiedAccounts(sqlite, foreignBankLedgers(sqlite, input.lines.map((line) => line.accountId)).keys(), input.date);
     return { id: journalEntryId, entryNumber };
   };
 
@@ -226,9 +231,10 @@ export function reverseTransaction(
     .prepare(`
       SELECT account_id, description, debit_minor, credit_minor, customer_id, supplier_id,
              project_id, reference, currency_amount_minor
-      FROM journal_lines WHERE journal_entry_id = ? ORDER BY position
+      FROM journal_lines WHERE journal_entry_id = ? AND position < ? ORDER BY position
     `)
-    .all(original.id) as {
+    // What closed an emptied account belongs to the day, not to the document: worked out anew for both days.
+    .all(original.id, FIRST_POSITION) as {
       account_id: string;
       description: string;
       debit_minor: number;

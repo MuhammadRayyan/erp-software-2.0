@@ -45,6 +45,9 @@ export function TabIndicator({ variant, className }: { variant: "pill" | "underl
           cancelAnimationFrame(frame);
           frame = requestAnimationFrame(() => setAnimate(true));
         }
+        // The open tab is in view where the bar is wider than its room (a phone).
+        const scroller = container.scrollWidth > container.clientWidth + 1 ? container : container.parentElement;
+        if (scroller && (next.left < scroller.scrollLeft || next.left + next.width > scroller.scrollLeft + scroller.clientWidth)) scroller.scrollLeft = Math.max(0, next.left - 24);
         return next;
       });
     };
@@ -129,7 +132,7 @@ export function TabNav({
   const current = pending ?? active;
 
   return (
-    <nav aria-label={ariaLabel} className={cn("no-scrollbar overflow-x-auto border-b border-border", className)}>
+    <nav aria-label={ariaLabel} className={cn("tab-scroll no-scrollbar overflow-x-auto border-b border-border", className)}>
       <div role={items.some((item) => item.href) ? undefined : "tablist"} className={cn("group/tabnav relative flex min-w-max gap-6", innerClassName)}>
         {items.map((item) => {
           const isActive = item.key === current;

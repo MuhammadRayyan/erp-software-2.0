@@ -1,14 +1,17 @@
 "use client";
 
+import { useOtherCurrencies } from "@/components/other-currencies-provider";
 import { useMemo, useState, useTransition } from "react";
 import { ListChecks, LoaderCircle, X } from "lucide-react";
+import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useActionPermission, useMayOpen, usePermissionChecker } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { setDocumentFieldOverridesAction } from "../actions";
 import type { FieldChoices } from "../field-overrides";
 import {
+  CURRENCY_PRINT_FIELD,
   PRINT_FIELDS,
   PRINT_FIELDS_VERSION,
   PRINT_OPTIONS,
@@ -23,10 +26,11 @@ import {
 } from "../print-fields";
 import { applyGaps, pageSections, type GapChoices, type PageSection } from "../layout/spacing";
 import type { TemplateSettings } from "../template-settings";
-import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
+import type { DocumentTemplateData, DocumentTemplateVariant, MissingBankDetails } from "../types";
 import type { DocumentTemplatePickerData } from "./document-template-picker";
 import { CollapsibleGroup, PrintFieldChecklist } from "./print-field-checklist";
 import { SpacingControls } from "./print-spacing";
+import { saveAnswer } from "@/lib/action-result";
 
 /** A document's spacing: its row height, how it fills the page, and the space above (and between the sections of) each part that prints on it. */
 export type DocumentSpacingModel = {
@@ -42,6 +46,8 @@ export type DocumentSpacingModel = {
 /** What a document's Fields button, list and side panel share. */
 export type DocumentFieldsModel = {
   documentType: string;
+  /** Why ticking "Bank details" prints nothing, with the way to put it right. */
+  bankNote: React.ReactNode;
   /** The fields this document can print, in registry order. */
   list: PrintField[];
   shown: (key: string) => boolean;
@@ -85,6 +91,7 @@ export function useDocumentFieldOverrides(
   /** Shows the paper view with unsaved choices (null: as the server sent it). */
   onPreview: (settings: TemplateSettings | null) => void,
 ): DocumentFieldsModel | null {
+  const otherCurrencies = useOtherCurrencies();
   const canEdit = useActionPermission("edit", picker?.module ?? undefined);
   const template = picker?.templateFields ?? {};
   const templateOptions = picker?.templateOptions ?? {};
@@ -127,7 +134,7 @@ export function useDocumentFieldOverrides(
   const sections = useMemo(() => (isLayout ? pageSections(printing, { data, variant, settings: printing }) : []), [isLayout, printing, data, variant]);
 
   if (!picker || picker.templates.length === 0 || !isLayout) return null;
-  const list = PRINT_FIELDS.filter((field) => fieldForType(field, picker.documentType) && Object.hasOwn(template, field.key));
+  const list = PRINT_FIELDS.filter((field) => fieldForType(field, picker.documentType) && Object.hasOwn(template, field.key) && (otherCurrencies || field.key !== CURRENCY_PRINT_FIELD));
   if (!list.length) return null;
 
   const shown = (key: string) => (Object.hasOwn(choices.fields, key) ? choices.fields[key] : template[key]);
@@ -143,14 +150,14 @@ export function useDocumentFieldOverrides(
     setChoices(next);
     onPreview(applied(next));
     startTransition(async () => {
-      const result = await setDocumentFieldOverridesAction(
+      const result = await saveAnswer(setDocumentFieldOverridesAction(
         picker!.businessId,
         picker!.documentType,
         picker!.documentId,
         Object.keys(next.fields).length ? next.fields : null,
         Object.keys(next.options).length ? next.options : null,
         Object.keys(next.gaps).length ? next.gaps : null,
-      );
+      ));
       if (result.error) {
         setChoices(previous);
         onPreview(applied(previous));
@@ -185,6 +192,7 @@ export function useDocumentFieldOverrides(
 
   return {
     documentType: picker.documentType,
+    bankNote: picker.missingBank ? <BankNote businessId={picker.businessId} missing={picker.missingBank} /> : null,
     list,
     shown,
     isChanged,
@@ -202,6 +210,25 @@ export function useDocumentFieldOverrides(
     toggle,
     reset: () => save({ fields: {}, options: {}, gaps: {} }),
   };
+}
+
+/** The reason, and the way out for who may take it. */
+function BankNote({ businessId, missing }: { businessId: string; missing: MissingBankDetails }) {
+  const can = usePermissionChecker();
+  const mayOpen = useMayOpen();
+  const base = `/b/${businessId}`;
+  const { text, link, href, allowed } = {
+    "no-iban": { text: `${missing.name} has no IBAN yet.`, link: "Add it", href: `${base}/banking/accounts/${missing.id}/edit`, allowed: can("edit", "banking") },
+    "none-chosen": { text: "No bank account is chosen to pay into.", link: "Choose one", href: `${base}/settings/einvoicing`, allowed: can("configure", "einvoicing") },
+    inactive: { text: `${missing.name} is inactive.`, link: "Activate it", href: `${base}/banking/accounts/${missing.id}`, allowed: can("edit", "banking") },
+    "no-account": { text: "There is no bank account yet.", link: "Add one", href: `${base}/banking/accounts/new`, allowed: can("create", "banking") },
+  }[missing.reason];
+  return (
+    <p className="pl-6 text-xs text-muted-foreground">
+      {text}
+      {allowed && mayOpen(href) ? <> <Link className="text-primary hover:underline" href={href}>{link}</Link></> : null}
+    </p>
+  );
 }
 
 /** The document's spacing as the last group of its Fields list: closed unless the document's spacing differs from its template. */
@@ -235,6 +262,7 @@ export function DocumentFieldsList({ model }: { model: DocumentFieldsModel }) {
           changed={model.isChanged}
           disabled={() => !model.canEdit}
           onChange={model.toggle}
+          note={(key) => (key === "body.bank" ? model.bankNote : null)}
         />
         <SpacingGroup model={model} />
       </div>

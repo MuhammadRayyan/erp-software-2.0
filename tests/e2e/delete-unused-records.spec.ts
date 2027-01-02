@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 async function addCustomer(page: Page, name: string) {
   await page.goto(`/b/${demoBusinessId()}/customers/new`);
   await page.getByLabel(/^Customer name/).fill(name);
-  await page.getByRole("button", { name: /^(Create|Save) customer$/ }).click();
+  await page.getByRole("button", { name: /^(Create|Save)( customer)?$/ }).click();
   await expect(page).toHaveURL(/\/customers\/[a-f0-9-]{36}/);
 }
 

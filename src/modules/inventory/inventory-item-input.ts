@@ -1,3 +1,4 @@
+import { versionInput } from "@/modules/shared/record-version-input";
 import { z } from "zod";
 import { quantitySchema } from "@/core/validation/document-schemas";
 
@@ -7,6 +8,7 @@ const optionalMoney = z.union([
 ]).optional().default("");
 
 export const inventoryItemInputSchema = z.object({
+  version: versionInput,
   sku: z.string().trim().max(60).optional().default(""),
   name: z.string().trim().min(1, "Enter an item name").max(160),
   description: z.string().trim().max(1_000).optional().default(""),
@@ -24,7 +26,9 @@ export const inventoryItemInputSchema = z.object({
   inventoryAssetAccountId: z.string().min(1, "Choose an Inventory Asset account"),
   costOfSalesAccountId: z.string().min(1, "Choose a Cost of Sales account"),
   isActive: z.boolean().default(true),
-  /** Stock a new item starts with: posted with it as an "Opening Balance" adjustment. Blank quantity: none. */
+  /** Off: buying it is a cost at once and it is in no stock. Left out: as it is; a new one is tracked when it has opening stock. */
+  trackStock: z.boolean().optional(),
+  /** Stock an item starts with when it begins to be tracked: posted with it as an "Opening Balance" adjustment. Blank quantity: none. */
   openingQuantity: z.union([z.literal(""), quantitySchema]).optional().default(""),
   openingUnitCost: z.union([z.literal(""), z.string().trim().regex(/^\d{1,10}(?:\.\d{1,2})?$/, "Enter a unit cost with up to 2 decimals")]).optional().default(""),
   /** Blank: the opening balances date while it is open, else today. */
@@ -36,6 +40,8 @@ export const inventoryItemInputSchema = z.object({
     if (value.openingUnitCost) context.addIssue({ code: "custom", path: ["openingQuantity"], message: "Enter a quantity" });
     return;
   }
+  if (value.itemType === "S") context.addIssue({ code: "custom", path: ["openingQuantity"], message: "A service has no stock" });
+  else if (value.trackStock === false) context.addIssue({ code: "custom", path: ["openingQuantity"], message: "Track stock is off for this item" });
   if (!(Number(value.openingUnitCost) > 0)) context.addIssue({ code: "custom", path: ["openingUnitCost"], message: "Enter a unit cost greater than zero" });
   if (!value.isActive) context.addIssue({ code: "custom", path: ["openingQuantity"], message: "An inactive item can't have opening stock" });
 });

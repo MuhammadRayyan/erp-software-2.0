@@ -172,7 +172,7 @@ test("a locked period refuses opening stock dated in it, not the item on its own
   setFinancialLockDate(businessId, userId, addDaysIso(today, -1));
   try {
     const before = [count("inventory_items"), count("stock_adjustments")];
-    assert.throws(() => newItem({ openingQuantity: "1", openingUnitCost: "1", openingDate: addDaysIso(today, -1) }), /is closed/);
+    assert.throws(() => newItem({ openingQuantity: "1", openingUnitCost: "1", openingDate: addDaysIso(today, -1) }), /Books are closed/);
     assert.deepEqual([count("inventory_items"), count("stock_adjustments")], before);
     assert.ok(newItem({ openingQuantity: "1", openingUnitCost: "1", openingDate: today }));
     assert.ok(newItem());
@@ -185,7 +185,7 @@ test("the same request twice posts opening stock once, and an existing item take
   const input = itemInput({ openingQuantity: "4", openingUnitCost: "2.50" });
   const id = items.saveInventoryItem(businessId, userId, input);
   assert.throws(() => items.saveInventoryItem(businessId, userId, input), /SKU already exists/);
-  assert.throws(() => items.saveInventoryItem(businessId, userId, input, id), /for a new item/);
+  assert.throws(() => items.saveInventoryItem(businessId, userId, input, id), /tracked already/);
   assert.deepEqual([items.getInventoryItem(businessId, userId, id)!.quantityMicros, one<{ n: number }>("SELECT COUNT(*) AS n FROM stock_adjustments WHERE item_id = ?", id).n], [40_000, 1]);
   assert.equal(items.saveInventoryItem(businessId, userId, { ...input, name: "Renamed", openingQuantity: "", openingUnitCost: "" }, id), id, "an ordinary edit still works");
 });

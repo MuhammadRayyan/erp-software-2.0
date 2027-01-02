@@ -1,5 +1,6 @@
 "use client";
 
+import { useOnlyOwnCurrency } from "@/components/other-currencies-provider";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useMemo } from "react";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
@@ -15,9 +16,10 @@ import { ClientListPagination } from "@/components/list-pagination";
 import { renderMultiCurrencyString, TableTotalsBar } from "@/components/table-totals-bar";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
 import { useUrlListState } from "@/hooks/use-url-list-state";
+import { cn } from "@/lib/cn";
 import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import type { PdcMaturitySummary, PdcRecord } from "@/modules/banking/pdc-service";
-import { CHEQUE_TYPE_LABELS, type ChequeType } from "@/modules/banking/pdc-input";
+import { chequeStatus } from "@/modules/banking/pdc-input";
 import { ChequeActions } from "@/modules/banking/cheque-actions";
 
 interface PdcsClientProps {
@@ -36,10 +38,10 @@ export function PdcsClient({
   serverSnapshot,
 }: PdcsClientProps) {
   const { density } = useTableDensity();
+  const onlyOwnCurrency = useOnlyOwnCurrency();
   const {
     query,
     direction: directionFilter,
-    type: typeFilter,
     status: statusFilter,
     fromDate,
     toDate,
@@ -58,8 +60,7 @@ export function PdcsClient({
     const q = query.trim().toLowerCase();
     return initialPdcs.filter((pdc) => {
       if (directionFilter && pdc.direction !== directionFilter) return false;
-      if (typeFilter && pdc.chequeType !== typeFilter) return false;
-      if (statusFilter && pdc.status !== statusFilter) return false;
+      if (statusFilter && chequeStatus(pdc) !== statusFilter) return false;
       if (fromDate && pdc.maturityDate < fromDate) return false;
       if (toDate && pdc.maturityDate > toDate) return false;
       if (!q) return true;
@@ -67,11 +68,10 @@ export function PdcsClient({
         pdc.pdcNumber.toLowerCase().includes(q) ||
         pdc.chequeNumber.toLowerCase().includes(q) ||
         (pdc.customerName?.toLowerCase().includes(q) ?? false) ||
-        (pdc.supplierName?.toLowerCase().includes(q) ?? false) ||
-        (pdc.chequeBankName?.toLowerCase().includes(q) ?? false)
+        (pdc.supplierName?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [initialPdcs, query, directionFilter, typeFilter, statusFilter, fromDate, toDate]);
+  }, [initialPdcs, query, directionFilter, statusFilter, fromDate, toDate]);
 
   const columns: any[] = useMemo(
     () => [
@@ -89,7 +89,7 @@ export function PdcsClient({
         id: "party",
         header: "Party",
         accessorFn: (r: PdcRecord) => r.customerName || r.supplierName || "—",
-        meta: { wrap: true },
+        meta: { name: true },
       },
       {
         accessorKey: "maturityDate",
@@ -108,15 +108,8 @@ export function PdcsClient({
       },
       {
         accessorKey: "chequeNumber",
-        header: "Cheque # / bank",
-        cell: ({ row }: { row: { original: PdcRecord } }) => (
-          <div>
-            <div className="tabular">{row.original.chequeNumber}</div>
-            {row.original.chequeBankName && (
-              <div className="text-xs text-muted-foreground">{row.original.chequeBankName}</div>
-            )}
-          </div>
-        ),
+        header: "Cheque #",
+        cell: ({ row }: { row: { original: PdcRecord } }) => <span className="tabular">{row.original.chequeNumber}</span>,
       },
       {
         accessorKey: "direction",
@@ -134,11 +127,6 @@ export function PdcsClient({
             )}
           </span>
         ),
-      },
-      {
-        accessorKey: "chequeType",
-        header: "Cheque type",
-        cell: ({ row }: { row: { original: PdcRecord } }) => CHEQUE_TYPE_LABELS[row.original.chequeType],
       },
       {
         accessorKey: "bankAccountName",
@@ -159,8 +147,8 @@ export function PdcsClient({
           const pdc = row.original;
           return (
             <div>
-              <StatusBadge status={pdc.status} />
-              {pdc.bounceReason && (
+              <StatusBadge status={chequeStatus(pdc)} />
+              {pdc.status === "bounced" && pdc.bounceReason && (
                 <div className="mt-1 text-[11px] text-danger max-w-[180px] truncate" title={pdc.bounceReason}>
                   {pdc.bounceReason}
                 </div>
@@ -196,7 +184,7 @@ export function PdcsClient({
   });
 
   const clearFilters = resetFilters;
-  const hasActiveFilter = Boolean(query || directionFilter || typeFilter || statusFilter || fromDate || toDate);
+  const hasActiveFilter = Boolean(query || directionFilter || statusFilter || fromDate || toDate);
 
   // Amounts in different currencies are never added: one total per currency.
   const openTotal = useMemo(() => {
@@ -229,7 +217,7 @@ export function PdcsClient({
         </div>
         <div className="rounded-lg border border-border bg-surface-raised p-4">
           <p className="text-xs text-muted-foreground">Overdue / bounced</p>
-          <p className="mt-1 text-lg font-semibold tabular-nums text-danger">
+          <p className={cn("mt-1 text-lg font-semibold tabular-nums", summary.overdueCount + summary.bouncedCount > 0 && "text-danger")}>
             {summary.overdueCount} overdue · {summary.bouncedCount} bounced
           </p>
         </div>
@@ -240,16 +228,6 @@ export function PdcsClient({
           value={query}
           onChange={(v) => setFilter("q", v)}
           ariaLabel="Search cheques"
-        />
-        <ToolbarSelect
-          value={typeFilter}
-          onChange={(v) => setFilter("type", v)}
-          ariaLabel="Filter by cheque type"
-          options={[
-            { value: "", label: "All types" },
-            { value: "post_dated", label: "Post-dated" },
-            { value: "current", label: "Current" },
-          ]}
         />
         <ToolbarSelect
           value={directionFilter}
@@ -275,12 +253,10 @@ export function PdcsClient({
           ariaLabel="Filter by status"
           options={[
             { value: "", label: "All statuses" },
-            { value: "held", label: "Held" },
-            { value: "deposited", label: "Deposited" },
-            { value: "cleared", label: "Cleared" },
-            { value: "bounced", label: "Bounced" },
-            { value: "cancelled", label: "Cancelled" },
-          ]}
+            ...(directionFilter === "payable" ? [] : ["held", "deposited", "cleared", "bounced"]),
+            ...(directionFilter === "receivable" ? [] : ["issued", "paid", "returned"]),
+            "cancelled",
+          ].map((option) => (typeof option === "string" ? { value: option, label: statusLabel(option) } : option))}
         />
         <div className="ml-auto flex items-center gap-2">
           <ExportCsvButton
@@ -292,13 +268,11 @@ export function PdcsClient({
               { header: "Party", accessorFn: (r) => r.customerName || r.supplierName || "" },
               { header: "Cheque Date", accessorKey: "maturityDate" },
               { header: "Cheque #", accessorKey: "chequeNumber" },
-              { header: "Bank", accessorFn: (r) => r.chequeBankName ?? "" },
               { header: "Direction", accessorFn: (r) => (r.direction === "receivable" ? "Received" : "Issued") },
-              { header: "Cheque Type", accessorFn: (r) => CHEQUE_TYPE_LABELS[r.chequeType] },
               { header: "Bank Account", accessorKey: "bankAccountName" },
               { header: "Amount", accessorFn: (r) => minorToDecimalString(r.amountMinor, r.currencyCode) },
-              { header: "Currency", accessorFn: (r) => r.currencyCode },
-              { header: "Status", accessorFn: (r) => statusLabel(r.status) },
+              { header: "Currency", accessorKey: "currencyCode", omit: onlyOwnCurrency },
+              { header: "Status", accessorFn: (r) => statusLabel(chequeStatus(r)) },
             ]}
           />
           {dropdown}
@@ -308,11 +282,6 @@ export function PdcsClient({
       {hasActiveFilter && (
         <ActiveFiltersRow onClearAll={clearFilters}>
           {query && <FilterChip onRemove={() => setFilter("q", "")}>Search: {query}</FilterChip>}
-          {typeFilter && (
-            <FilterChip onRemove={() => setFilter("type", "")}>
-              Type: {CHEQUE_TYPE_LABELS[typeFilter as ChequeType] ?? typeFilter}
-            </FilterChip>
-          )}
           {directionFilter && (
             <FilterChip onRemove={() => setFilter("direction", "")}>
               {directionFilter === "receivable" ? "Received" : "Issued"}
@@ -340,8 +309,7 @@ export function PdcsClient({
         />
         {filtered.length > 0 && (
           <TableTotalsBar
-            filteredCount={filtered.length}
-            totalCount={initialPdcs.length}
+            count={filtered.length}
             itemLabel="cheques"
             metrics={[
               {

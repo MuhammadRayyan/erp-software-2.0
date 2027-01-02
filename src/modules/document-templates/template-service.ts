@@ -1,7 +1,9 @@
+import { isPriceRequest } from "@/modules/purchase-quotes/price-request";
 import { assertAccountWritable, assertBusinessAdministrator, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { assertAccountFeature, getBusinessAccess } from "@/core/permissions/permissions";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { recordChanges, whatChanged } from "@/modules/activity-log/what-changed";
 import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
@@ -9,7 +11,7 @@ import { canPrint, templateTypeOf } from "./document-capabilities";
 import { TYPE_LABELS } from "./template-labels";
 import { PAGE_MODEL, normalizeTemplateSettings, pageModelOf, presetPage, presetByKey } from "./layout/parts";
 import { logger } from "@/core/logger";
-import { PRINT_FIELDS_VERSION, PRINT_OPTIONS, applyTypeFields, fieldStates, printOptionValue, type PrintOptionChoices } from "./print-fields";
+import { BUILTIN_TYPE_FIELDS, PRINT_FIELDS_VERSION, PRINT_OPTIONS, applyFieldChoices, applyTypeFields, fieldStates, printOptionValue, type PrintOptionChoices } from "./print-fields";
 import { gapLabels, templateGaps, type GapChoices } from "./layout/spacing";
 import {
   applyOverrides,
@@ -122,7 +124,7 @@ function parseSettings(json: string | null | undefined): TemplateSettings | null
 }
 
 /** The built-in design: always in the current print-field version (new fields on). */
-const CURRENT_DEFAULTS: TemplateSettings = { ...defaultSettings, fieldsVersion: PRINT_FIELDS_VERSION };
+const CURRENT_DEFAULTS: TemplateSettings = { ...defaultSettings, fieldsVersion: PRINT_FIELDS_VERSION, typeFields: BUILTIN_TYPE_FIELDS };
 
 /** The stored settings of a template (the built-in one is always the built-in design). */
 function storedSettings(row: TemplateRow): TemplateSettings {
@@ -205,9 +207,9 @@ function canChange(businessId: string, userId: string, template: Pick<TemplateRo
 
 function requireEditable(sqlite: Database.Database, templateId: string, businessId: string, userId: string) {
   const found = requireRow(sqlite, templateId);
-  if (found.is_builtin) throw new Error("The built-in template cannot be changed. Clone it to make your own.");
+  if (found.is_builtin) throw new Error("The built-in template cannot be changed. Duplicate it to make your own.");
   if (!canChange(businessId, userId, found)) {
-    throw new Error(`PERMISSION_DENIED: Only the person who created ${found.name}, or an administrator, can change it. Clone it to make your own.`);
+    throw new Error(`PERMISSION_DENIED: Only the person who created ${found.name}, or an administrator, can change it. Duplicate it to make your own.`);
   }
   return found;
 }
@@ -261,6 +263,15 @@ function settingsOf(sqlite: Database.Database, templateId: string, documentType:
   return applyTypeFields(settingsForDocumentType(found ? storedSettings(found) : normalizeTemplateSettings(CURRENT_DEFAULTS), documentType), documentType);
 }
 
+/** What a request for prices leaves off its paper. */
+const WITHOUT_PRICES = { "lines.unit-price": false, "lines.discount": false, "lines.vat": false, "lines.amount": false, "totals.totals": false };
+
+function asksForPrices(sqlite: Database.Database, documentType: string, documentId: string) {
+  if (documentType !== "purchase-quote") return false;
+  const totalMinor = sqlite.prepare("SELECT total_minor FROM purchase_quotes WHERE id = ?").pluck().get(documentId) as number | undefined;
+  return totalMinor !== undefined && isPriceRequest({ totalMinor });
+}
+
 /**
  * Settings one document prints with: its template, then its own field
  * choices (field-overrides.ts). Every print path comes through here: the
@@ -271,7 +282,7 @@ export function getDocumentTemplateSettings(businessId: string, userId: string, 
   const documentType = templateTypeOf(requestedType);
   const choice = choiceRowOf(sqlite, documentType, documentId);
   const settings = settingsOf(sqlite, choice?.template_id ?? defaultTemplateId(sqlite, documentType), documentType);
-  return applyOverrides(settings, overridesOf(choice, { businessId, documentType, documentId }));
+  return applyOverrides(asksForPrices(sqlite, documentType, documentId) ? applyFieldChoices(settings, WITHOUT_PRICES) : settings, overridesOf(choice, { businessId, documentType, documentId }));
 }
 
 /** Settings a new document of a type would print with (its default template). */
@@ -712,7 +723,8 @@ export function saveDocumentTemplateSettings(businessId: string, userId: string,
   sqlite
     .prepare("UPDATE document_templates SET settings_json = ?, custom_html = ?, updated_at = ? WHERE id = ?")
     .run(JSON.stringify(parsed), parsed.customHtml || null, new Date().toISOString(), templateId);
-  logTemplate(businessId, userId, sqlite, "updated", templateId, `PDF template "${template.name}" saved`);
+  const changes = whatChanged(recordChanges(storedSettings(template) as Record<string, unknown>, parsed as Record<string, unknown>), 4);
+  logTemplate(businessId, userId, sqlite, "updated", templateId, `PDF template "${template.name}" saved: ${changes || "nothing changed"}`);
 }
 
 /**

@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { asOldDraft } from "../support/draft-money";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-customer-credit-")),
@@ -26,10 +27,10 @@ const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
 const { getComparativeBalanceSheet } = await import("../../src/modules/reports/report-service");
-const { createSettlement, postPendingSettlement } = await import("../../src/modules/settlement/settlement-service");
+const { createSettlement, postDraftSettlement } = await import("../../src/modules/settlement/settlement-service");
 const { receiptConfig } = await import("../../src/modules/receipts/receipt-service");
 const {
-  applyPartyCredit, createCustomerRefund, createSupplierRefund, getCreditState, getPartyCreditOverview,
+  applyPartyCredit, createCustomerRefund, createSupplierRefund, getCreditState, getPartyCreditOverview, getUnusedMoneyOptions,
   removeCreditAllocation, voidCustomerRefund, voidSupplierRefund, getCreditActivity, resolveCreditJournalSource,
 } = await import("../../src/modules/settlement/party-credit-service");
 const { journalSourceHref } = await import("../../src/modules/accounting/journal-source");
@@ -109,7 +110,7 @@ test("receipt credit can be refunded; the receipt cannot be voided until the ref
 
   assert.throws(
     () => createCustomerRefund(businessId, adminId, { sourceKind: "payment", sourceId: receipt.id, date: "2035-02-03", bankAccountId: settings.bank, amount: "500.01" }),
-    /available to refund/,
+    /is unused/,
   );
   const refund = createCustomerRefund(businessId, adminId, { sourceKind: "payment", sourceId: receipt.id, date: "2035-02-03", bankAccountId: settings.bank, amount: "500.00" });
   assert.equal(glBalance(settings.bank) - bankBefore, -50_000);
@@ -120,8 +121,8 @@ test("receipt credit can be refunded; the receipt cannot be voided until the ref
 
   // No credit left to apply, and the receipt is locked by its refund.
   const later = invoice(customerId, "2035-02-04", "100.00");
-  assert.throws(() => applyPartyCredit(businessId, adminId, "customer", { sourceKind: "payment", sourceId: receipt.id, documentId: later, amount: "1.00" }), /No unallocated credit/);
-  assert.throws(() => voidReceipt(businessId, adminId, receipt.id), /refunded\. Void the refund first/);
+  assert.throws(() => applyPartyCredit(businessId, adminId, "customer", { sourceKind: "payment", sourceId: receipt.id, documentId: later, amount: "1.00" }), /Nothing of REC-\d+ is unused|No unallocated credit/);
+  assert.throws(() => voidReceipt(businessId, adminId, receipt.id), /was paid back with PAY-\d+\. Delete the refund first/);
 
   voidCustomerRefund(businessId, adminId, refund.id);
   assert.equal(getCreditState(sqlite, "customer", "payment", receipt.id)?.unallocatedMinor, 50_000);
@@ -145,7 +146,7 @@ test("removing an allocation reopens the invoice and returns the money to the re
 
   assert.equal(getCreditState(sqlite, "customer", "payment", receipt.id)?.unallocatedMinor, 60_000);
   const activity = getCreditActivity(businessId, adminId, "customer", "payment", receipt.id);
-  assert.deepEqual(activity.removals.map((row) => [row.documentId, row.amountMinor]), [[second, 60_000]]);
+  assert.equal(activity.applications.some((row) => row.documentId === second), false, "what was taken off leaves the list");
   assert.equal(arGap(), gapBefore);
 
   // The invoice can now be voided, and the receipt credit applied elsewhere.
@@ -217,7 +218,7 @@ test("credit-note credit applied to another invoice can be removed; its own invo
   const paid = invoice(customerId, "2035-07-01", "500.00");
   createReceipt(businessId, adminId, { customerId, date: "2035-07-02", bankAccountId: settings.bank, amount: "500.00", allocations: [{ invoiceId: paid, amount: "500.00" }] });
   const note = saveCreditNote(businessId, adminId, {
-    customerId, sourceInvoiceId: paid, date: "2035-07-03", reason: "Discount",
+    customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId: paid, date: "2035-07-03", reason: "Discount",
     lines: [{ description: "Discount", quantity: "1", unitPrice: "200.00", salesAccountId: settings.sales, taxCodeId: "tax-out-of-scope" }],
   } as never, "post") as unknown as { id: string } | string;
   const noteId = typeof note === "string" ? note : note.id;
@@ -228,7 +229,7 @@ test("credit-note credit applied to another invoice can be removed; its own invo
   const applications = getCreditActivity(businessId, adminId, "customer", "note", noteId).applications;
   const source = applications.find((row) => row.isSource);
   if (source) {
-    assert.throws(() => removeCreditAllocation(businessId, adminId, "customer", "note", source.allocationId), /Edit or void the note/);
+    assert.throws(() => removeCreditAllocation(businessId, adminId, "customer", "note", source.allocationId), /Edit or cancel the note/);
   }
   const applied = applications.find((row) => row.documentId === other)!;
   removeCreditAllocation(businessId, adminId, "customer", "note", applied.allocationId);
@@ -251,7 +252,7 @@ test("supplier payment credit: refund, removal and void keep AP tied out", () =>
   assert.equal(getCreditState(sqlite, "supplier", "payment", payment.id)?.unallocatedMinor, 90_000);
   assert.equal(apGap(), gapBefore);
 
-  assert.throws(() => voidSupplierPayment(businessId, adminId, payment.id), /Void the refund first/);
+  assert.throws(() => voidSupplierPayment(businessId, adminId, payment.id), /Delete the refund first/);
   voidSupplierRefund(businessId, adminId, refund.id);
   voidSupplierPayment(businessId, adminId, payment.id);
   assert.equal(apGap(), gapBefore);
@@ -352,18 +353,21 @@ test("debit-note credit applied to another bill at another rate keeps AP tied ou
   assert.equal(apGap(), gapBefore);
 });
 
-test("a payment already applied to an invoice is not offered for it again, with a clear message", () => {
+test("more of a receipt goes on an invoice it already paid in part: one row, one exchange entry, and Remove takes all of it off", () => {
   const customerId = newCustomer("Partial Twice LLC");
   const invoiceId = invoice(customerId, "2035-12-01", "1000.00");
   const receipt = createReceipt(businessId, adminId, { customerId, date: "2035-12-02", bankAccountId: settings.bank, amount: "1500.00", allocations: [{ invoiceId, amount: "400.00" }] });
-  assert.throws(
-    () => applyPartyCredit(businessId, adminId, "customer", { sourceKind: "payment", sourceId: receipt.id, documentId: invoiceId, amount: "100.00" }),
-    /already applied to .*Remove that allocation and apply the full amount/,
-  );
-  const overview = getPartyCreditOverview(businessId, adminId, "customer", customerId);
-  assert.deepEqual(overview.sources[0].openDocuments, [], "the invoice it already settles is not in its picker");
-  const other = invoice(customerId, "2035-12-03", "50.00");
-  assert.deepEqual(getPartyCreditOverview(businessId, adminId, "customer", customerId).sources[0].openDocuments.map((row) => row.id), [other]);
+  assert.deepEqual(getUnusedMoneyOptions(businessId, adminId, "customer", { partyId: customerId, currencyCode: "AED" }).documents.map((row) => row.id), [invoiceId], "offered for the rest of it");
+  const gapBefore = arGap();
+  applyPartyCredit(businessId, adminId, "customer", { sourceKind: "payment", sourceId: receipt.id, documentId: invoiceId, amount: "100.00" });
+  assert.throws(() => applyPartyCredit(businessId, adminId, "customer", { sourceKind: "payment", sourceId: receipt.id, documentId: invoiceId, amount: "500.01" }), /Only AED 500\.00 is still due on INV-\d+/);
+  applyPartyCredit(businessId, adminId, "customer", { sourceKind: "payment", sourceId: receipt.id, documentId: invoiceId, amount: "500.00" });
+  const used = getCreditActivity(businessId, adminId, "customer", "payment", receipt.id).applications;
+  assert.deepEqual(used.map((row) => row.amountMinor), [100_000]);
+  assert.equal(getCreditState(sqlite, "customer", "payment", receipt.id)!.unallocatedMinor, 50_000);
+  removeCreditAllocation(businessId, adminId, "customer", "payment", used[0].allocationId);
+  assert.equal(getCreditState(sqlite, "customer", "payment", receipt.id)!.unallocatedMinor, 150_000);
+  assert.equal(arGap(), gapBefore);
 });
 
 test("credit is refunded through a bank account in its own currency, and not through another foreign one", () => {
@@ -379,9 +383,9 @@ test("credit is refunded through a bank account in its own currency, and not thr
   const gapBefore = arGap();
   const customerId = newCustomer("Dollar Refund Inc", "USD");
   const receipt = createReceipt(businessId, adminId, { ...usd("2035-12-10", "3.672500"), customerId, date: "2035-12-10", bankAccountId: usdBank, amount: "200.00" });
-  const sources = getPartyCreditOverview(businessId, adminId, "customer", customerId).sources;
-  assert.ok(sources[0].bankAccounts.some((row) => row.id === usdBank));
-  assert.ok(!sources[0].bankAccounts.some((row) => row.id === eurBank), "a EUR account is not offered for a USD refund");
+  const { bankAccounts } = getUnusedMoneyOptions(businessId, adminId, "customer", { partyId: customerId, currencyCode: "USD" });
+  assert.ok(bankAccounts.some((row) => row.id === usdBank));
+  assert.ok(!bankAccounts.some((row) => row.id === eurBank), "a EUR account is not offered for a USD refund");
   assert.throws(
     () => createCustomerRefund(businessId, adminId, { sourceKind: "payment", sourceId: receipt.id, date: "2035-12-11", bankAccountId: eurBank, amount: "10.00", ...usd("2035-12-10", "3.672500") }),
     /EUR bank account can only refund in EUR/,
@@ -508,20 +512,21 @@ test("a receipt dated before the invoice it pays ties out on every date in betwe
   assert.equal(arGap(), gapBefore);
 });
 
-test("a pending receipt posted later also books early allocations on the invoice date", () => {
+test("a draft receipt posted later also books early allocations on the invoice date", () => {
   usdRates(["2036-06-01", "3.600000"], ["2036-06-15", "3.750000"]);
   const gapAt = (date: string) => getReceivablesAging(businessId, adminId, date).tieOut.differenceMinor;
   const dates = ["2036-06-10", "2036-06-15", "2036-07-31"];
   const before = dates.map(gapAt);
-  const customerId = newCustomer("Approved Later Inc", "USD");
+  const customerId = newCustomer("Posted Later Inc", "USD");
   const invoiceId = invoice(customerId, "2036-06-15", "80.00", usd("2036-06-15", "3.750000"));
-  const pending = createSettlement(sqlite, receiptConfig, {
+  const draft = createSettlement(sqlite, receiptConfig, {
     ...usd("2036-06-01", "3.600000"), customerId, date: "2036-06-01", bankAccountId: settings.bank, amount: "120.00",
     allocations: [{ invoiceId, amount: "80.00" }],
-  }, adminId, { resolveStatus: () => "pending_approval" });
-  postPendingSettlement(sqlite, receiptConfig, pending.id);
+  }, adminId);
+  asOldDraft(sqlite, "receipts", draft.id);
+  postDraftSettlement(sqlite, receiptConfig, draft.id);
   assert.deepEqual(dates.map(gapAt), before);
-  assert.equal(getCreditState(sqlite, "customer", "payment", pending.id)?.unallocatedMinor, 4_000);
+  assert.equal(getCreditState(sqlite, "customer", "payment", draft.id)?.unallocatedMinor, 4_000);
 });
 
 test("the amounts of the credit and debit note pickers equal the single ones, also while a note is edited", () => {

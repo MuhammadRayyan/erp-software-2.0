@@ -1,5 +1,6 @@
 "use client";
 
+import { recordNotice } from "@/lib/saved-notice";
 import { Fragment, useMemo, useState } from "react";
 import Link from "@/components/ui/link";
 import { ArrowDown, ArrowUp, ArrowUpDown, BookOpenText, FolderPlus, Pencil, Plus } from "lucide-react";
@@ -31,6 +32,7 @@ import {
   arrangeByGroups,
   BANK_CASH_GROUP_ID,
   sectionOfAccount,
+  stillOnAccount,
   type AccountSection,
   type AccountSubtype,
   type AccountType,
@@ -43,6 +45,7 @@ import { FormError } from "@/components/form-error";
 import { Select } from "@/components/ui/select";
 import { useActionPermission } from "@/components/permissions-provider";
 import { fieldErrorProps } from "@/lib/form-errors";
+import { saveAnswer } from "@/lib/action-result";
 
 type AccountRow = {
   id: string;
@@ -53,7 +56,16 @@ type AccountRow = {
   sortOrder: number;
   isSystem: boolean;
   isActive: boolean;
+  /** It belongs to an account under Accounts, where it is switched on and off and deleted. */
+  moneyAccount?: boolean;
+  /** Why it can't be deleted ("it has transactions"), or null. */
+  inUse?: string | null;
+  /** Built in for something the business doesn't use: folded away. */
+  unused?: boolean;
+  /** Up to today. */
   balanceMinor?: number;
+  /** What the entries dated ahead add to it. */
+  laterMinor?: number;
 };
 
 type GroupDraft = { id: string | null; name: string; section: AccountSection };
@@ -89,7 +101,7 @@ export function AccountManager({
   const router = useRouter();
   const { density } = useTableDensity();
   const canEdit = useActionPermission("edit");
-  const canViewReports = useActionPermission("view", "reports");
+  const canViewReports = useActionPermission("view", "financials");
   const hasAccountMenu = canEdit || canViewReports;
   const { ask, dialog: confirmDialog } = useConfirmDialog();
   const [editing, setEditing] = useState<AccountRow | null | undefined>(undefined);
@@ -102,6 +114,8 @@ export function AccountManager({
   const [groupError, setGroupError] = useState("");
   const [arranging, setArranging] = useState(false);
   const [hideZero, setHideZero] = useState(false);
+  const [showUnused, setShowUnused] = useState(false);
+  const unusedCount = accounts.filter((account) => account.unused).length;
 
   const arranged = useMemo(() => arrangeByGroups(accounts, groups), [accounts, groups]);
 
@@ -121,10 +135,10 @@ export function AccountManager({
   }, [arranged, accounts]);
 
   const shownAccounts = useMemo(
-    () => new Set(accounts.filter((account) => !hideZero || balanceOf(account) !== 0).map((account) => account.id)),
-    [accounts, hideZero],
+    () => new Set(accounts.filter((account) => (showUnused || !account.unused) && (!hideZero || balanceOf(account) !== 0 || account.laterMinor)).map((account) => account.id)),
+    [accounts, hideZero, showUnused],
   );
-  const isGroupShown = (group: ArrangedGroup<AccountRow>) => !hideZero || group.rows.some((row) => shownAccounts.has(row.id));
+  const isGroupShown = (group: ArrangedGroup<AccountRow>) => (group.rows.length ? group.rows.some((row) => shownAccounts.has(row.id)) : !hideZero);
   const shownGroups = new Set(arranged.filter((group) => group.id && isGroupShown(group)).map((group) => group.id as string));
 
   function openEditor(account?: AccountRow) {
@@ -141,31 +155,48 @@ export function AccountManager({
   async function save() {
     setPending(true);
     setServerError("");
-    const result = await saveAccountAction(businessId, editing?.id ?? null, values);
+    const result = await saveAnswer(saveAccountAction(businessId, editing?.id ?? null, values));
     setPending(false);
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setEditing(undefined);
-    toast.success(editing ? "Account updated" : "Account created");
+    toast.success(recordNotice("Account", !editing));
     router.refresh();
   }
 
   /** The row menu's Activate / Deactivate: the dialog's save with only "Active" changed. */
   async function setActive(account: AccountRow, active: boolean): Promise<BatchActionResult> {
-    const result = await saveAccountAction(businessId, account.id, { name: account.name, groupId: account.groupId ?? "", isActive: active });
+    const result = await saveAnswer(saveAccountAction(businessId, account.id, { name: account.name, groupId: account.groupId ?? "", isActive: active }));
     return result.error
       ? { successCount: 0, failedCount: 1, errors: [{ id: account.id, number: account.name, error: result.error }] }
       : { successCount: 1, failedCount: 0, errors: [] };
   }
 
   function confirmDeleteAccount(account: AccountRow) {
+    if (account.inUse) {
+      const left = stillOnAccount(account, balanceOf(account), currency);
+      // Neither deleting nor switching off is possible yet: only say what to do.
+      if (left) return ask({ title: `${account.name} can’t be deleted`, description: left, tone: "warning" });
+      ask({
+        title: `${account.name} can’t be deleted`,
+        description: `${account.inUse.charAt(0).toUpperCase()}${account.inUse.slice(1)}. Make it inactive instead.`,
+        confirmLabel: "Make inactive",
+        tone: "warning",
+        onConfirm: async () => {
+          const result = await saveAnswer(saveAccountAction(businessId, account.id, { name: account.name, groupId: account.groupId ?? "", isActive: false }));
+          if (result.error) throw new Error(result.error);
+          toast.success("Account deactivated");
+          router.refresh();
+        },
+      });
+      return;
+    }
     ask({
       title: `Delete ${account.name}?`,
-      description: "An account can only be deleted if no transaction or setting uses it.",
       confirmLabel: "Delete account",
       tone: "danger",
       onConfirm: async () => {
-        const result = await deleteAccountAction(businessId, account.id);
+        const result = await saveAnswer(deleteAccountAction(businessId, account.id));
         if (result.error) throw new Error(result.error);
         toast.success("Account deleted");
         router.refresh();
@@ -184,11 +215,11 @@ export function AccountManager({
     setPending(true);
     setGroupError("");
     const input = groupDraft.id ? { name: groupDraft.name } : { name: groupDraft.name, section: groupDraft.section };
-    const result = await saveAccountGroupAction(businessId, groupDraft.id, input);
+    const result = await saveAnswer(saveAccountGroupAction(businessId, groupDraft.id, input));
     setPending(false);
     setGroupErrors(result.fieldErrors ?? {});
     if (result.error) return setGroupError(result.error);
-    toast.success(groupDraft.id ? "Group renamed" : "Group created");
+    toast.success(recordNotice("Group", !groupDraft.id));
     setGroupDraft(null);
     router.refresh();
   }
@@ -199,7 +230,7 @@ export function AccountManager({
       confirmLabel: "Delete group",
       tone: "danger",
       onConfirm: async () => {
-        const result = await deleteAccountGroupAction(businessId, group.id);
+        const result = await saveAnswer(deleteAccountGroupAction(businessId, group.id));
         if (result.error) throw new Error(result.error);
         toast.success("Group deleted");
         router.refresh();
@@ -211,7 +242,7 @@ export function AccountManager({
   async function saveOrders(changes: ChartReorder[]) {
     setPending(true);
     for (const change of changes) {
-      const result = await reorderChartAction(businessId, change);
+      const result = await saveAnswer(reorderChartAction(businessId, change));
       if (result.error) {
         setPending(false);
         setArranging(false);
@@ -272,6 +303,7 @@ export function AccountManager({
     const realGroups = sectionGroups.filter((entry) => entry.id);
     const position = realGroups.indexOf(group);
     const groupId = group.id;
+    const ledgerHref = (account: AccountRow) => `/b/${businessId}/reports/general-ledger?accountId=${account.id}`;
     return (
       <Fragment key={groupId ?? `other-${group.section}`}>
         <tr data-group-row={group.name}>
@@ -306,18 +338,20 @@ export function AccountManager({
           <tr
             key={account.id}
             data-account-row={account.name}
-            className={canEdit ? "cursor-pointer" : undefined}
-            onClick={canEdit ? (event) => { if (isRowOpenClick(event)) openEditor(account); } : undefined}
+            className={canViewReports ? "cursor-pointer" : undefined}
+            onClick={canViewReports ? (event) => { if (isRowOpenClick(event)) router.push(ledgerHref(account)); } : undefined}
           >
             <td>
               <span className="flex items-center gap-2 pl-5">
-                <span className={canEdit ? "font-medium text-primary hover:underline" : "font-medium"}>{account.name}</span>
+                {canViewReports
+                  ? <Link href={ledgerHref(account)} className="font-medium text-primary hover:underline">{account.name}</Link>
+                  : <span className="font-medium">{account.name}</span>}
                 {!account.isActive && <StatusBadge status="inactive" />}
               </span>
             </td>
             <td className="money text-right">
               <Link
-                href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}
+                href={ledgerHref(account)}
                 className="tabular font-medium text-primary hover:underline"
                 title={`Open the ledger for ${account.name}`}
               >
@@ -329,18 +363,18 @@ export function AccountManager({
                 className="row-actions"
                 name={account.name}
                 onEdit={() => openEditor(account)}
-                onDelete={account.isSystem ? undefined : () => confirmDeleteAccount(account)}
+                onDelete={account.isSystem || account.moneyAccount || (account.inUse && (!account.isActive || !canEdit || !groupId)) ? undefined : () => confirmDeleteAccount(account)}
                 deletePermission="delete"
                 reserveMenuSpace={hasAccountMenu}
                 menu={hasAccountMenu ? (
                   <>
-                    <DropdownMenuItem permission="view" permissionModule="reports" asChild>
-                      <Link href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}>
+                    <DropdownMenuItem permission="view" permissionModule="financials" asChild>
+                      <Link href={ledgerHref(account)}>
                         <BookOpenText className="size-4 text-muted-foreground" /> General ledger
                       </Link>
                     </DropdownMenuItem>
                     {groupId && moveItems(index > 0, index < rows.length - 1, (direction) => moveAccount(account, direction))}
-                    {!account.isSystem && groupId ? (
+                    {!account.isSystem && !account.moneyAccount && groupId ? (
                       <RowActiveMenuItem id={account.id} active={account.isActive} noun={ACCOUNT_NOUN} setActive={(_ids, active) => setActive(account, active)} />
                     ) : null}
                   </>
@@ -357,6 +391,7 @@ export function AccountManager({
     <>
       <ListToolbar>
         <CheckboxField className="text-xs" checked={hideZero} onCheckedChange={(checked) => setHideZero(checked === true)} label="Hide zero balances" />
+        {unusedCount > 0 && <CheckboxField className="text-xs" checked={showUnused} onCheckedChange={(checked) => setShowUnused(checked === true)} label={`Show unused accounts (${unusedCount})`} />}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <RowHeightButton />
           <Button permission="edit" variant="secondary" onClick={() => setArranging(true)}><ArrowUpDown className="size-4" /> Arrange</Button>
@@ -409,7 +444,7 @@ export function AccountManager({
             <CheckboxField
               className="min-h-9 items-center sm:col-span-2"
               checked={values.isActive}
-              disabled={!!editing?.isSystem}
+              disabled={Boolean(editing?.isSystem || editing?.moneyAccount)}
               onCheckedChange={(checked) =>
                 setValues((current) => ({ ...current, isActive: Boolean(checked) }))
               }
@@ -417,7 +452,7 @@ export function AccountManager({
             />
           </div>
           {serverError && <FormError message={serverError} />}
-          <div className="mt-5 flex justify-end gap-2"><Button press variant="ghost" onClick={() => setEditing(undefined)}>Cancel</Button><Button permission={editing ? "edit" : "create"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Create account"}</Button></div>
+          <div className="mt-5 flex justify-end gap-2"><Button press variant="ghost" onClick={() => setEditing(undefined)}>Cancel</Button><Button permission={editing ? "edit" : "create"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Save"}</Button></div>
         </DialogContent>
       </DialogRoot>
 
@@ -431,7 +466,7 @@ export function AccountManager({
                 <div className="space-y-1.5"><Label htmlFor="group-section" required>Section</Label><Select id="group-section" ariaLabel="Section" value={groupDraft.section} onValueChange={(value) => setGroupDraft((current) => current && { ...current, section: value as AccountSection })} options={SECTION_OPTIONS} /></div>
               )}
               {groupError && <FormError message={groupError} />}
-              <div className="flex justify-end gap-2"><Button type="button" press variant="ghost" onClick={() => setGroupDraft(null)}>Cancel</Button><Button type="submit" permission={groupDraft.id ? "edit" : "create"} disabled={pending}>{groupDraft.id ? "Save changes" : "Create group"}</Button></div>
+              <div className="flex justify-end gap-2"><Button type="button" press variant="ghost" onClick={() => setGroupDraft(null)}>Cancel</Button><Button type="submit" permission={groupDraft.id ? "edit" : "create"} disabled={pending}>{groupDraft.id ? "Save changes" : "Save"}</Button></div>
             </form>
           ) : null}
         </DialogContent>

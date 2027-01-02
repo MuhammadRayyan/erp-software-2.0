@@ -13,7 +13,7 @@ const lineTaxCode = (page: Page, line: number) => page.getByRole("combobox", { n
 async function newQuote(page: Page) {
   await page.goto(`/b/${demoBusinessId()}/sales/quotes/new`);
   await selectComboboxByIndex(page, page.getByRole("combobox", { name: "Customer" }), 0);
-  const inclusive = page.getByRole("checkbox", { name: "Amounts are tax inclusive" });
+  const inclusive = page.getByRole("checkbox", { name: "Prices include VAT" });
   if (await inclusive.isChecked()) await inclusive.click();
 }
 
@@ -33,14 +33,14 @@ test.describe("Default tax on documents", () => {
     await page.waitForTimeout(1_600);
 
     await page.reload();
-    await page.getByRole("button", { name: "Restore draft" }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page.getByLabel("Line 1 description")).toHaveValue("Annual retainer");
     await expect(defaultTax(page)).toContainText("No VAT");
 
     await page.getByRole("button", { name: /Add line/i }).first().click();
     await page.getByLabel("Line 2 description").fill("Call-out");
     await page.getByLabel("Line 2 unit price").fill("50");
-    await expect(totalsRow(page, /^Subtotal$/)).toContainText("150.00");
+    await expect(totalsRow(page, /^Total before VAT$/)).toContainText("150.00");
     await expect(totalsRow(page, /^VAT$/)).toContainText("0.00");
     await expect(totalsRow(page, /^Total$/)).toContainText("150.00");
     await expect(defaultTax(page)).toContainText("No VAT");
@@ -59,7 +59,7 @@ test.describe("Default tax on documents", () => {
     await page.getByLabel("Line 2 unit price").fill("200");
     await page.getByRole("button", { name: "Line columns" }).click();
     for (const name of ["Discount", "Tax code"]) {
-      const box = page.getByRole("checkbox", { name: `Column ${name}` });
+      const box = page.getByRole("checkbox", { name, exact: true });
       if (!(await box.isChecked())) await box.click();
     }
     await page.keyboard.press("Escape");
@@ -74,7 +74,7 @@ test.describe("Default tax on documents", () => {
     await page.reload();
     await expect(lineTaxCode(page, 1)).toHaveCount(0);
     await expect(page.getByLabel("Line 1 discount value")).toHaveCount(0);
-    await page.getByRole("button", { name: "Restore draft" }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(lineTaxCode(page, 1)).toContainText("No VAT");
     await expect(lineTaxCode(page, 2)).toContainText("UAE VAT 5%");
     await expect(page.getByLabel("Line 2 discount value")).toHaveValue("10");
@@ -95,7 +95,7 @@ test.describe("Default tax on documents", () => {
 
     // Give line 1 its own code through the Tax code column.
     await page.getByRole("button", { name: "Line columns" }).click();
-    await page.getByRole("checkbox", { name: "Column Tax code" }).click();
+    await page.getByRole("checkbox", { name: "Tax code", exact: true }).click();
     await page.keyboard.press("Escape");
     await selectComboboxOption(page, lineTaxCode(page, 1), NO_VAT);
     await expect(defaultTax(page)).toContainText("Mixed");
@@ -109,7 +109,7 @@ test.describe("Default tax on documents", () => {
     await expect(totalsRow(page, /^VAT$/)).toContainText("11.00");
 
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+$/);
+    await expect(page.locator("h1.page-title")).toHaveText(/^SQ-\d+$/);
 
     // Editing: Default tax says Mixed and the Tax code column is shown without asking.
     await page.getByRole("link", { name: "Edit", exact: true }).click();

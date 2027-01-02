@@ -1,5 +1,6 @@
 "use client";
 
+import { useOtherCurrencies } from "@/components/other-currencies-provider";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +17,7 @@ import { OptionGroupHeading, PrintFieldChecklist } from "../components/print-fie
 import { HEX_COLOR, templateSettingsSchema, type TemplateSettings } from "../template-settings";
 import { canPrint } from "../document-capabilities";
 import { TYPE_LABELS } from "../template-labels";
-import { PRINT_FIELDS, PRINT_OPTIONS, fieldForTypes, fieldLabel, fieldStates, printOptionValue, withPrintOption, type FieldState, type PrintField, type PrintGroup, type PrintOptionChoices } from "../print-fields";
+import { CURRENCY_PRINT_FIELD, PRINT_FIELDS, PRINT_OPTIONS, fieldForTypes, fieldLabel, fieldStates, printOptionValue, withPrintOption, type FieldState, type PrintField, type PrintGroup, type PrintOptionChoices } from "../print-fields";
 import { SpacingControls, SpacingSlider } from "../components/print-spacing";
 import { SECTION_GAP_DEFAULT, SECTION_GAP_MAX, SPACE_ABOVE_MAX, holdsSections, pageSections, sectionGapShown, spaceAboveOf } from "./spacing";
 import { SPACER_HEIGHT_MAX, spacerHeightPt } from "./layout-html";
@@ -250,6 +251,7 @@ function FieldList({
   scope?: FieldScope;
   onFields?: OnFields;
 }) {
+  const otherCurrencies = useOtherCurrencies();
   return (
     <div className="space-y-3">
       {fields.map((field, index) => {
@@ -266,7 +268,7 @@ function FieldList({
             if (!panel || !scope || !onFields || !fieldVisible(field, props)) return null;
             return (
               <div key={key} className="space-y-3">
-                {panelFields(settings, scope, panel, field.group).map(({ field: print, state }) => (
+                {panelFields(settings, scope, panel, field.group).filter((entry) => otherCurrencies || entry.field.key !== CURRENCY_PRINT_FIELD).map(({ field: print, state }) => (
                   <Toggle key={print.key} label={fieldLabel(print, scope.documentType)} checked={state.on} onChange={(on) => onFields({ [print.key]: on })} />
                 ))}
               </div>
@@ -507,15 +509,13 @@ function MarginInput({ settingKey, label, max, value, onSettings }: { settingKey
       <Input
         id={id}
         type="number"
-        min={0}
-        max={max}
-        step={5}
+        inputMode="numeric"
         className="h-8 tabular"
         value={draft}
         onChange={(event) => {
           setDraft(event.target.value);
           const next = Number(event.target.value);
-          if (event.target.value !== "" && Number.isFinite(next)) onSettings({ [settingKey]: Math.min(max, Math.max(0, Math.round(next))) });
+          if (event.target.value !== "" && Number.isInteger(next) && next >= 0) onSettings({ [settingKey]: Math.min(max, next) });
         }}
         onBlur={() => setDraft(String(value))}
       />
@@ -549,7 +549,8 @@ const LETTERHEAD_OPTIONS = [
  */
 export function FieldsPanel({ settings, documentType, fieldTypes, onFields }: { settings: TemplateSettings; documentType: string; fieldTypes: readonly string[] | null; onFields: OnFields }) {
   const states = fieldStates(settings, null);
-  const fields = PRINT_FIELDS.filter((field) => fieldForTypes(field, fieldTypes) && states[field.key]);
+  const otherCurrencies = useOtherCurrencies();
+  const fields = PRINT_FIELDS.filter((field) => fieldForTypes(field, fieldTypes) && states[field.key] && (otherCurrencies || field.key !== CURRENCY_PRINT_FIELD));
   return (
     <PrintFieldChecklist
       collapsible
@@ -603,7 +604,7 @@ export function PagePanel({
           { value: "large", label: "Large" },
         ]}
       />
-      <ImageField label="Logo" imageKey="logoUrl" settings={settings} onSettings={onSettings} fallback={profileLogoUrl ? { src: profileLogoUrl, note: "From your business profile" } : undefined} />
+      <ImageField label="Logo" imageKey="logoUrl" settings={settings} onSettings={onSettings} fallback={profileLogoUrl ? { src: profileLogoUrl, note: "From your business details" } : undefined} />
 
       <GroupHeading>Letterhead</GroupHeading>
       <Choice

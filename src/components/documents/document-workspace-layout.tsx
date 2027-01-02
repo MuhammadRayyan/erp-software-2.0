@@ -4,17 +4,23 @@ import type { FormEventHandler, ReactNode } from "react";
 import { FormError } from "@/components/form-error";
 import { LineToolsPlace, LineToolsProvider } from "@/components/documents/line-tools";
 import { cn } from "@/lib/cn";
+import type { DocumentLink } from "@/lib/document-links";
 
 export interface DocumentWorkspaceLayoutProps {
   banner?: ReactNode;
   serverError?: string | null;
+  /** The documents the refusal names. */
+  serverErrorLinks?: readonly DocumentLink[];
+  /** A way on, under the refusal. */
+  serverErrorAction?: ReactNode;
   headerTitle: string;
   headerSubtitle?: string;
   header: ReactNode;
   linesTitle?: string;
   linesSubtitle?: string;
   linesActions?: ReactNode;
-  lines: ReactNode;
+  /** Left out when only the wording is edited. */
+  lines?: ReactNode;
   /** Shown between the header card and the line items (e.g. custom sections). */
   beforeLines?: ReactNode;
   /** Shown right after the line items. */
@@ -31,6 +37,8 @@ export interface DocumentWorkspaceLayoutProps {
 export function DocumentWorkspaceLayout({
   banner,
   serverError,
+  serverErrorLinks,
+  serverErrorAction,
   headerTitle,
   headerSubtitle,
   header,
@@ -55,7 +63,7 @@ export function DocumentWorkspaceLayout({
       noValidate
     >
       {banner}
-      {serverError && <div><FormError message={serverError} reveal /></div>}
+      {serverError && <div className="space-y-2"><FormError message={serverError} links={serverErrorLinks} />{serverErrorAction}</div>}
 
       <section className="form-section">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -71,7 +79,7 @@ export function DocumentWorkspaceLayout({
 
       {beforeLines}
 
-      <section className="form-section">
+      {lines && <section className="form-section">
         {/* Stays in view while the lines scroll: the buttons that format their descriptions are in it. */}
         <div className="sticky top-14 z-20 -mx-4 -mt-2 mb-3 flex flex-wrap items-center justify-between gap-3 bg-surface-raised px-4 py-2 sm:-mx-5 sm:px-5">
           <div>
@@ -84,7 +92,7 @@ export function DocumentWorkspaceLayout({
           {linesActions}
         </div>
         {lines}
-      </section>
+      </section>}
 
       {afterLines}
 

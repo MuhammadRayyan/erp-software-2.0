@@ -4,14 +4,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { approvalTest } from "../support/approvals";
+import { asOldDraft } from "../support/draft-money";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderNode } from "../support/render-node";
 
 // A refund is a document like a receipt or payment: several credits in one,
-// edited and voided the same way, approved by the rules of payments (money out
-// to a customer) and receipts (money back from a supplier), matched on the
-// bank statement. And an invoice that a credit note cancelled stays settled
+// edited and voided the same way, matched on the bank statement. And an invoice that a credit note cancelled stays settled
 // when the money on it is taken off.
 
 Object.assign(process.env, {
@@ -35,8 +33,6 @@ const { saveDebitNote, voidDebitNote } = await import("../../src/modules/debit-n
 const { getCreditActivity, getCreditState, removeCreditAllocation } = await import("../../src/modules/settlement/party-credit-service");
 const refunds = await import("../../src/modules/settlement/refund-service");
 const { getRefundFormData, refundToInput } = await import("../../src/modules/settlement/refund-form-data");
-const { saveApprovalRule } = await import("../../src/modules/approvals/approval-policy");
-const { approveDocumentRequest, listApprovalRequests, rejectDocumentRequest, withdrawApprovalRequest } = await import("../../src/modules/approvals/approval-service");
 const { getAccountingSettings, updateInvoiceNumbering } = await import("../../src/modules/accounting/services/accounting-settings-service");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
 const { getReceivablesAging, getPayablesAging } = await import("../../src/modules/reports/aging-service");
@@ -83,7 +79,7 @@ const pays = (customerId: string, amount: string, invoiceIds: string[] = [], ext
 const paysSupplier = (supplierId: string, amount: string, invoiceIds: string[] = [], extra: object = {}) =>
   payments.createSupplierPayment(b, u, { supplierId, date: DAY, bankAccountId: main.ledger, amount, currencyCode: "AED", allocations: invoiceIds.map((invoiceId) => ({ invoiceId, amount })), ...extra } as never);
 const creditNote = (customerId: string, sourceInvoiceId: string, amount: string, extra: object = {}) =>
-  idOf(saveCreditNote(b, u, { customerId, sourceInvoiceId, date: LATER, reason: "Returned", lines: [{ ...line(amount), salesAccountId: income }], ...extra } as never, "post"));
+  idOf(saveCreditNote(b, u, { customerId, einvoiceReasonCode: "DL8.61.1.D", sourceInvoiceId, date: LATER, reason: "Returned", lines: [{ ...line(amount), salesAccountId: income }], ...extra } as never, "post"));
 const debitNote = (supplierId: string, purchaseInvoiceId: string, amount: string) =>
   idOf(saveDebitNote(b, u, { supplierId, purchaseInvoiceId, date: LATER, lines: [{ ...line(amount), expenseAccountId: expense }] } as never, "post"));
 const from = (sourceKind: "payment" | "note", sourceId: string, amount: string) => ({ sourceKind, sourceId, amount });
@@ -120,8 +116,8 @@ test("one refund pays back an overpayment and a credit note: a line for each, on
   const before = balance(main.ledger);
 
   const created = refund("customer", [from("payment", receipt.id, "200.00"), from("note", note, "100.50")], { amount: "300.50", reference: "TT-9", description: "Back to you" });
-  assert.match(created.refundNumber, /^CRF-\d{4}$/);
-  assert.equal(created.documentStatus, "posted");
+  assert.match(created.refundNumber, /^PAY-\d+$/);
+  assert.equal(status("customer", created.id), "posted");
   assert.deepEqual([left("customer", "payment", receipt.id), left("customer", "note", note)], [0, 1_950]);
   assert.equal(balance(main.ledger) - before, -30_050);
   assert.deepEqual(journal("customer_refund", created.id).map(({ account, debit, credit }) => [account, debit, credit]), [[ar, 20_000, 0], [ar, 10_050, 0], [main.ledger, 0, 30_050]]);
@@ -139,10 +135,10 @@ test("one refund pays back an overpayment and a credit note: a line for each, on
   // Found by its number, and with its own page.
   assert.deepEqual(searchBusiness(b, u, created.refundNumber).map((hit) => [hit.kind, hit.path]), [["Customer refund", `/sales/refunds/${created.id}`]]);
 
-  assert.throws(() => receipts.voidReceipt(b, u, receipt.id), /Void the refund first/);
+  assert.throws(() => receipts.voidReceipt(b, u, receipt.id), /Delete the refund first/);
   refunds.voidRefund(b, u, "customer", created.id);
   assert.deepEqual([left("customer", "payment", receipt.id), left("customer", "note", note), balance(main.ledger) - before], [20_000, 12_000, 0]);
-  assert.match(summaries(note).at(-1)!, /^Voided refund CRF-\d+ \(AED 100\.50\)/);
+  assert.match(summaries(note).at(-1)!, /^Cancelled refund PAY-\d+ \(AED 100\.50\)/);
   assert.throws(() => refunds.voidRefund(b, u, "customer", created.id), /Only a posted refund/);
 });
 
@@ -156,14 +152,14 @@ test("what a refund refuses, and nothing is left behind", () => {
   const next = pluck<number>("SELECT customer_refund_next_number FROM business_accounting_settings");
   const mine = from("payment", receipt.id, "50.00");
   const cases: [ReturnType<typeof from>[], object, RegExp][] = [
-    [[from("payment", receipt.id, "100.01")], {}, /Only AED 100\.00 of REC-\d+ is available to refund/],
+    [[from("payment", receipt.id, "100.01")], {}, /Only AED 100\.00 of REC-\d+ is unused/],
     [[mine, mine], {}, /is listed twice/],
     [[mine, from("payment", theirs.id, "10.00")], {}, /belongs to another customer/],
     [[mine, from("payment", abroad.id, "10.00")], {}, /is in USD\. Make a separate refund for each currency/],
     [[mine], { amount: "49.99" }, /must be the AED 50\.00 taken from the credits/],
     [[mine], { date: "2026-03-09" }, /cannot be dated before REC-/],
     [[mine], { bankAccountId: dollars.ledger }, /USD bank account can only refund in USD/],
-    [[mine], { bankAccountId: income }, /active Bank or Cash account/],
+    [[mine], { bankAccountId: income }, /Choose an account from Accounts/],
     [[mine], { partyId: other }, /belongs to another customer/],
     [[from("payment", receipt.id, "0.00")], {}, /greater than zero|Enter/],
     [[from("payment", receipt.id, "-5.00")], {}, /./],
@@ -205,7 +201,7 @@ test("foreign currency: each credit is released at its own value, the difference
   ]);
 });
 
-test("the exchange rate is the one on file for the date, as on a receipt", () => {
+test("the exchange rate is the one on file for the date, or the one typed", () => {
   const who = customer("Rates");
   const receipt = pays(who, "300.00", [], usd("3.600000"));
   const rateOf = (id: string) => { const { refund: row } = refunds.getRefund(b, u, "customer", id)!; return [row.exchange_rate_to_base, row.exchange_rate_date]; };
@@ -214,8 +210,10 @@ test("the exchange rate is the one on file for the date, as on a receipt", () =>
   // One picked from the list keeps the day it is on file for.
   assert.deepEqual(rateOf(refund("customer", [from("payment", receipt.id, "100.00")], usd("3.700000")).id), ["3.700000", "2026-03-02"]);
   const typed = { currencyCode: "USD", exchangeRateToBase: "3.111111", exchangeRateDate: LATER, exchangeRateSource: "Manual" };
-  assert.throws(() => refund("customer", [from("payment", receipt.id, "100.00")], typed), /exchange rate is required for USD/);
-  assert.throws(() => pays(who, "100.00", [], typed), /exchange rate is required for USD/, "a receipt says the same");
+  assert.deepEqual(rateOf(refund("customer", [from("payment", receipt.id, "50.00")], typed).id), ["3.111111", LATER], "nor is another one refused");
+  // One typed on the form counts there; the dollar's rate for others stays (`rememberTypedRate`).
+  assert.deepEqual(rateOf(refund("customer", [from("payment", receipt.id, "50.00")], { ...typed, exchangeRateToBase: "3.65", exchangeRateSource: "Typed" }).id), ["3.65", LATER]);
+  assert.deepEqual(sqlite.prepare("SELECT rate_to_base FROM exchange_rates WHERE currency_code = 'USD' AND rate_date = ?").all(LATER), []);
 });
 
 test("a posted refund is edited like a receipt: reversed on its own date and posted again", () => {
@@ -226,21 +224,21 @@ test("a posted refund is edited like a receipt: reversed on its own date and pos
 
   // Wording only: the ledger is left alone.
   refunds.updateRefund(b, u, "customer", id, { date: LATER, bankAccountId: main.ledger, lines: [from("payment", one.id, "100")], reference: "New ref" });
-  assert.deepEqual([refunds.getRefund(b, u, "customer", id)!.amendmentJournals.length, refunds.getRefund(b, u, "customer", id)!.refund.reference], [0, "New ref"]);
+  assert.deepEqual([refunds.getRefund(b, u, "customer", id)!.refund.date === LATER, refunds.getRefund(b, u, "customer", id)!.refund.reference], [true, "New ref"]);
 
   const form = getRefundFormData(b, u, "customer", "AED", refunds.getRefund(b, u, "customer", id)!);
   assert.deepEqual(form.credits.filter((credit) => credit.partyId === who).map((credit) => [credit.sourceId, credit.leftMinor]), [[one.id, 10_000], [two.id, 8_000]], "its own share counts as left again");
   const input = refundToInput(refunds.getRefund(b, u, "customer", id)!, 2);
   const changed = { ...input, amount: "120.00", date: "2026-03-25", bankAccountId: second.ledger, lines: [from("payment", one.id, "40.00"), from("payment", two.id, "80.00")], version: form.editing!.version };
   refunds.updateRefund(b, u, "customer", id, changed);
-  assert.throws(() => refunds.updateRefund(b, u, "customer", id, changed), /changed after you opened it/);
+  assert.throws(() => refunds.updateRefund(b, u, "customer", id, changed), /changed this refund .*after you opened it/);
 
   const record = refunds.getRefund(b, u, "customer", id)!;
   assert.deepEqual([record.refund.refund_number, record.refund.amount_minor, record.refund.date], [refundNumber, 12_000, "2026-03-25"]);
-  assert.deepEqual(record.amendmentJournals.map((row) => row.kind), ["superseded", "reversal"]);
+  assert.equal(record.edits, 2, "the words, then the money");
   assert.deepEqual([balance(main.ledger) - start[0], balance(second.ledger) - start[1]], [0, -12_000]);
   assert.deepEqual([left("customer", "payment", one.id), left("customer", "payment", two.id)], [6_000, 0]);
-  assert.match(summaries(id).at(-1)!, /from AED 100\.00 to AED 120\.00; journal .+ reversed by .+ and posted again; pays back REC-\d+ 40\.00, REC-\d+ 80\.00 instead of REC-\d+ 100\.00/);
+  assert.match(summaries(id).at(-1)!, /from AED 100\.00 to AED 120\.00; journal entry JE-\d+ updated; pays back REC-\d+ 40\.00, REC-\d+ 80\.00 instead of REC-\d+ 100\.00/);
   assert.match(summaries(two.id).at(-1)!, /it pays back AED 80\.00 of REC-/);
   sound();
 
@@ -250,7 +248,7 @@ test("a posted refund is edited like a receipt: reversed on its own date and pos
   assert.throws(() => refunds.updateRefund(b, u, "customer", id, { ...changed, version: undefined, amount: undefined, lines: [from("payment", two.id, "80.01")] }), /Only AED 80\.00/);
   assert.deepEqual([left("customer", "payment", one.id), left("customer", "payment", two.id)], [10_000, 0]);
   refunds.voidRefund(b, u, "customer", id);
-  assert.throws(() => refunds.updateRefund(b, u, "customer", id, changed), /void refund cannot be edited/);
+  assert.throws(() => refunds.updateRefund(b, u, "customer", id, changed), /cancelled refund cannot be edited/);
 
   const abroad = pays(who, "50.00", [], usd("3.600000"));
   const kept = refund("customer", [from("payment", abroad.id, "20.00")], usd("3.672500"));
@@ -288,8 +286,8 @@ test("both refunds match the bank statement and a reconciliation with them close
   assert.deepEqual([snapshot.differenceMinor, snapshot.outstanding.length, snapshot.cleared.length], [0, 0, 4]);
   completeReconciliation(b, u, bank.id, reconciliation);
   assert.equal(getSourceBankingStatus(b, u, "customer_refund", out.id)?.reconciled, 1);
-  assert.throws(() => refunds.voidRefund(b, u, "customer", out.id), /completed bank reconciliation/);
-  assert.throws(() => refunds.updateRefund(b, u, "supplier", back.id, { date: LATER, bankAccountId: bank.ledger, lines: [from("payment", payment.id, "70.00")] }), /completed bank reconciliation/);
+  assert.throws(() => refunds.voidRefund(b, u, "customer", out.id), /in the reconciliation of .* Undo that first/);
+  assert.throws(() => refunds.updateRefund(b, u, "supplier", back.id, { date: LATER, bankAccountId: bank.ledger, lines: [from("payment", payment.id, "70.00")] }), /in the reconciliation of .* Undo that first/);
   refunds.updateRefund(b, u, "supplier", back.id, { date: LATER, bankAccountId: bank.ledger, lines: [from("payment", payment.id, "75.00")], reference: "Wording is free" });
 
   const report = getAllBankTransactionsReport(b, u, { bankAccountId: bank.id, sourceType: "customer_refund" });
@@ -303,76 +301,57 @@ test("both refunds match the bank statement and a reconciliation with them close
   assert.equal(matched("5"), "unmatched");
 });
 
-approvalTest("approval: a refund to a customer follows the rule of payments, one from a supplier the rule of receipts", async () => {
+test("a draft refund of an older business: it holds nothing back, is changed, posted and deleted by right", async () => {
   const both = ["view", "create", "edit", "delete"];
-  const maker = await createAndAddBusinessUser(b, u, { name: "Maker", email: "maker@refunds.test", password: "password123", role: "standard", requiresApproval: true, capabilities: { sales: both, purchases: both } } as never);
-  const clerk = await createAndAddBusinessUser(b, u, { name: "Clerk", email: "clerk@refunds.test", password: "password123", role: "standard", capabilities: { sales: [...both, "post"], purchases: [...both, "post"] } } as never);
-  const viewer = await createAndAddBusinessUser(b, u, { name: "Viewer", email: "viewer@refunds.test", password: "password123", role: "standard", capabilities: { sales: ["view"], purchases: ["view", "create", "post"] } } as never);
-  const [who, them] = [customer("Approval"), supplier("Approval")];
+  const member = async (name: string, sales: string[], purchases: string[]) =>
+    (await createAndAddBusinessUser(b, u, { name, email: `${name}@refunds.test`, password: "password123", role: "standard", capabilities: { sales, purchases } } as never)).userId;
+  const maker = await member("maker", both, both);
+  const clerk = await member("clerk", [...both, "post"], [...both, "post"]);
+  const viewer = await member("viewer", ["view"], ["view", "create", "post"]);
+  const [who, them] = [customer("Drafts"), supplier("Drafts")];
   const receipt = pays(who, "1000.00");
   const payment = paysSupplier(them, "1000.00");
-  const asked = (entityId: string) => listApprovalRequests(b, u, { status: "pending" }).find((row) => row.entityId === entityId);
 
-  assert.throws(() => refund("customer", [from("payment", receipt.id, "1.00")], {}, viewer.userId), /PERMISSION_DENIED/);
+  assert.throws(() => refund("customer", [from("payment", receipt.id, "1.00")], {}, viewer), /PERMISSION_DENIED/);
+  assert.throws(() => refund("customer", [from("payment", receipt.id, "1.00")], {}, maker), /PERMISSION_DENIED/, "a refund is posted as it is saved");
 
-  // Someone who needs approval for everything can't post a refund alone.
-  const pending = refund("customer", [from("payment", receipt.id, "900.00")], {}, maker.userId);
-  assert.deepEqual([pending.documentStatus, journal("customer_refund", pending.id).length, left("customer", "payment", receipt.id)], ["pending_approval", 0, 100_000], "it holds nothing back");
-  const request = asked(pending.id)!;
-  assert.deepEqual([request.entityLabel, request.entityNumber, request.module, request.entityUrl], ["Customer refund", pending.refundNumber, "sales", `/b/${b}/sales/refunds/${pending.id}`]);
-  assert.throws(() => approveDocumentRequest(b, maker.userId, request.id), /cannot approve|PERMISSION_DENIED/);
-  assert.throws(() => refunds.updateRefund(b, maker.userId, "customer", pending.id, { date: LATER, bankAccountId: main.ledger, lines: [from("payment", receipt.id, "1.00")] }), /waiting for approval/);
-  assert.throws(() => refunds.voidRefund(b, u, "customer", pending.id), /Only a posted refund/);
+  const draft = asOldDraft(sqlite, "customer_refunds", refund("customer", [from("payment", receipt.id, "900.00")]).id);
+  assert.deepEqual([journal("customer_refund", draft).length, left("customer", "payment", receipt.id)], [0, 100_000], "it holds nothing back");
+  assert.throws(() => refunds.voidRefund(b, u, "customer", draft), /Only a posted refund/);
+  assert.throws(() => refunds.postDraftRefund(b, maker, "customer", draft), /PERMISSION_DENIED/);
 
-  // Meanwhile part of the credit goes elsewhere: approving checks again.
+  // Meanwhile part of the credit goes elsewhere: posting checks again.
   const quick = refund("customer", [from("payment", receipt.id, "200.00")]);
-  assert.throws(() => approveDocumentRequest(b, clerk.userId, request.id), /Only AED 800\.00 of REC-\d+ is available/);
-  assert.deepEqual([asked(pending.id)?.status, status("customer", pending.id)], ["pending", "pending_approval"]);
+  assert.throws(() => refunds.postDraftRefund(b, clerk, "customer", draft), /Only AED 800\.00 of REC-\d+ is unused/);
+  assert.equal(status("customer", draft), "draft");
   refunds.voidRefund(b, u, "customer", quick.id);
-  approveDocumentRequest(b, clerk.userId, request.id);
-  assert.deepEqual([status("customer", pending.id), left("customer", "payment", receipt.id)], ["posted", 10_000]);
+  refunds.postDraftRefund(b, clerk, "customer", draft);
+  assert.deepEqual([status("customer", draft), left("customer", "payment", receipt.id)], ["posted", 10_000]);
   assert.match(summaries(receipt.id).at(-1)!, /^Refunded AED 900\.00 to customer/);
+  assert.throws(() => refunds.postDraftRefund(b, clerk, "customer", draft), /Only a draft refund/, "once only");
 
-  // Rejected: a draft, which can be changed, submitted again, withdrawn and deleted.
-  const draft = refund("supplier", [from("payment", payment.id, "50.00")], {}, maker.userId);
-  rejectDocumentRequest(b, clerk.userId, asked(draft.id)!.id, "Wrong amount");
-  assert.equal(status("supplier", draft.id), "draft");
-  refunds.updateRefund(b, maker.userId, "supplier", draft.id, { date: LATER, bankAccountId: second.ledger, lines: [from("payment", payment.id, "60.00")] });
-  assert.equal(refunds.submitOrPostDraftRefund(b, maker.userId, "supplier", draft.id).documentStatus, "pending_approval");
-  assert.equal(asked(draft.id)!.amountMinor, 6_000);
-  assert.throws(() => refunds.deleteDraftRefund(b, maker.userId, "supplier", draft.id), /Only a draft/);
-  withdrawApprovalRequest(b, maker.userId, asked(draft.id)!.id);
-  assert.equal(status("supplier", draft.id), "draft");
-  refunds.deleteDraftRefund(b, maker.userId, "supplier", draft.id);
-  assert.deepEqual([refunds.getRefund(b, u, "supplier", draft.id), pluck("SELECT COUNT(*) FROM supplier_refund_lines WHERE refund_id = ?", draft.id)], [null, 0]);
-
-  // The rules by amount, crosswise: the clerk may post both until a rule says otherwise.
-  assert.equal(refund("customer", [from("payment", receipt.id, "10.00")], {}, clerk.userId).documentStatus, "posted");
-  const rule = (entityType: string, isEnabled: boolean) => saveApprovalRule(b, u, { entityType, isEnabled, thresholdMinor: 2_000, requireCheckerSeparation: true });
-  rule("supplier_payment", true);
-  assert.deepEqual([
-    refund("customer", [from("payment", receipt.id, "19.99")], {}, clerk.userId).documentStatus,
-    refund("customer", [from("payment", receipt.id, "20.00")], {}, clerk.userId).documentStatus,
-    refund("supplier", [from("payment", payment.id, "20.00")], {}, clerk.userId).documentStatus,
-  ], ["posted", "pending_approval", "posted"]);
-  rule("supplier_payment", false);
-  rule("receipt", true);
-  const [free, held] = [refund("customer", [from("payment", receipt.id, "20.00")], {}, clerk.userId), refund("supplier", [from("payment", payment.id, "20.00")], {}, clerk.userId)];
-  assert.deepEqual([free.documentStatus, held.documentStatus], ["posted", "pending_approval"]);
-  // Raising a posted one past the limit is not a way around it.
-  assert.throws(() => refunds.updateRefund(b, clerk.userId, "supplier", refund("supplier", [from("payment", payment.id, "5.00")], {}, clerk.userId).id, { date: LATER, bankAccountId: main.ledger, lines: [from("payment", payment.id, "25.00")] }), /needs approval/);
-  rule("receipt", false);
+  const other = asOldDraft(sqlite, "supplier_refunds", refund("supplier", [from("payment", payment.id, "50.00")]).id);
+  refunds.updateRefund(b, maker, "supplier", other, { date: LATER, bankAccountId: second.ledger, lines: [from("payment", payment.id, "60.00")] });
+  assert.equal(pluck("SELECT amount_minor FROM supplier_refunds WHERE id = ?", other), 6_000);
+  refunds.deleteDraftRefund(b, maker, "supplier", other);
+  assert.deepEqual([refunds.getRefund(b, u, "supplier", other), pluck("SELECT COUNT(*) FROM supplier_refund_lines WHERE refund_id = ?", other)], [null, 0]);
 });
 
-test("numbers come from Settings → Numbering, one series for each refund", () => {
-  const who = customer("Numbers");
+test("refunds take the numbers of payments and receipts: no number twice, a draft reference until it is posted, old numbers stay", () => {
+  const [who, theirs] = [customer("Numbers"), supplier("Numbers")];
   const receipt = pays(who, "100.00");
+  const paid = paysSupplier(theirs, "100.00");
   const now = getAccountingSettings(b, u);
   const base = { ...now, prefix: now.invoicePrefix, nextNumber: now.invoiceNextNumber, padding: now.invoicePadding } as never as Parameters<typeof updateInvoiceNumbering>[2];
-  updateInvoiceNumbering(b, u, { ...base, customerRefundPrefix: "RF/", customerRefundNextNumber: 41, customerRefundPadding: 3 });
-  assert.deepEqual([1, 2].map(() => refund("customer", [from("payment", receipt.id, "1.00")]).refundNumber), ["RF/041", "RF/042"]);
-  assert.throws(() => updateInvoiceNumbering(b, u, { ...base, customerRefundPrefix: "SRF-", supplierRefundPrefix: "SRF-" }), /already used by/);
-  assert.throws(() => updateInvoiceNumbering(b, u, { ...base, supplierRefundPrefix: "REC-" }), /already used by/);
+  updateInvoiceNumbering(b, u, { ...base, supplierPaymentPrefix: "OUT/", supplierPaymentNextNumber: 41, supplierPaymentPadding: 3, receiptPrefix: "IN/", receiptNextNumber: 7, receiptPadding: 2 });
+  const give = () => refund("customer", [from("payment", receipt.id, "1.00")]).refundNumber;
+  assert.equal(give(), "OUT/041");
+  assert.equal(sqlite.prepare("SELECT payment_number FROM supplier_payments WHERE id = ?").pluck().get(paysSupplier(theirs, "5.00").id), "OUT/042");
+  assert.equal(give(), "OUT/043");
+  assert.equal(refund("supplier", [from("payment", paid.id, "1.00")]).refundNumber, "IN/07");
+  // Setting the next number back below one that a refund has is refused, as for payments themselves.
+  assert.throws(() => updateInvoiceNumbering(b, u, { ...base, supplierPaymentPrefix: "OUT/", supplierPaymentNextNumber: 43, supplierPaymentPadding: 3, receiptPrefix: "IN/", receiptNextNumber: 8, receiptPadding: 2 }), /43/);
+  updateInvoiceNumbering(b, u, base);
 });
 
 test("closed periods: neither posting, editing nor voiding a refund reaches into one", () => {
@@ -381,7 +360,7 @@ test("closed periods: neither posting, editing nor voiding a refund reaches into
   const { id } = refund("customer", [from("payment", receipt.id, "10.00")], { date: "2026-01-06" });
   setFinancialLockDate(b, u, "2026-01-31");
   const edit = (date: string) => () => refunds.updateRefund(b, u, "customer", id, { date, bankAccountId: main.ledger, lines: [from("payment", receipt.id, "11.00")] });
-  for (const attempt of [() => refund("customer", [from("payment", receipt.id, "1.00")], { date: "2026-01-07" }), edit(LATER), () => refunds.voidRefund(b, u, "customer", id)]) assert.throws(attempt, /is closed/);
+  for (const attempt of [() => refund("customer", [from("payment", receipt.id, "1.00")], { date: "2026-01-07" }), edit(LATER), () => refunds.voidRefund(b, u, "customer", id, { day: "2026-01-06" })]) assert.throws(attempt, /Books are closed/);
   setFinancialLockDate(b, u, null);
 });
 
@@ -400,7 +379,7 @@ test("a credit note covers its invoice again when the money is taken off: voided
     assert.deepEqual([owed(paid), left("customer", "note", note)], [0, 105_000]);
     takeOff(receipt.id, who);
     assert.deepEqual([owed(paid), left("customer", "note", note)], [0, 0], "still settled, by the note");
-    assert.match(summaries(note).at(-1)!, /^Applied AED 1050\.00 of CN-\d+ credit to INV-\d+, which it was issued against$/);
+    assert.match(summaries(note).at(-1)!, /^Used AED 1,050\.00 of CN-\d+ on INV-\d+, which it was issued against$/);
     assert.match(summaries(paid).at(-1)!, /which was open again$/);
     sound();
   }
@@ -450,7 +429,7 @@ test("foreign rounding differences are booked, and undone when the note is edite
   assert.deepEqual(live, [1, 0, 1], "one entry holds the whole difference, however often the note stepped in");
   const before = balance(settings().gain) + balance(settings().loss);
   voidCreditNote(b, u, note);
-  assert.deepEqual([entries("customer", note, "_void"), balance(settings().gain) + balance(settings().loss) - before], [1, -1]);
+  assert.deepEqual([entries("customer", note), balance(settings().gain) + balance(settings().loss) - before], [0, -1]);
   assert.equal(owed(target), 135, "the invoice stands alone again");
 
   const them = supplier("Rounding");
@@ -489,7 +468,7 @@ test("a refund's page links its party, what it pays back, the bank account, its 
   const { RefundView } = await import("../../src/modules/settlement/refund-view");
   const both = ["view", "create", "edit", "delete", "post", "export"];
   const seller = (await createAndAddBusinessUser(b, u, { name: "Seller", email: "seller@refunds.test", password: "password123", role: "standard", capabilities: { sales: both } } as never)).userId;
-  const page = (side: "customer" | "supplier", refundId: string, userId = u, tab = "") => {
+  const page = async (side: "customer" | "supplier", refundId: string, userId = u, tab = "") => {
     const access = getBusinessAccess(b, userId)!;
     const root = side === "customer" ? "sales" : "purchases";
     const permissions: Parameters<typeof PermissionsProvider>[0] = {
@@ -497,7 +476,7 @@ test("a refund's page links its party, what it pays back, the bank account, its 
       isAdministrator: access.membership.role === "administrator",
       children: createElement(TooltipProvider, null, createElement(RefundView, { businessId: b, userId, access, side, refundId })),
     };
-    return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never },
+    return renderNode(createElement(AppRouterContext.Provider, { value: {} as never },
       createElement(PathnameContext.Provider, { value: `/b/${b}/${root}/refunds/${refundId}` },
         createElement(SearchParamsContext.Provider, { value: new URLSearchParams(tab) },
           createElement(PermissionsProvider, permissions)))));
@@ -509,27 +488,32 @@ test("a refund's page links its party, what it pays back, the bank account, its 
   pays(who, "200.00", [paid]);
   const note = creditNote(who, paid, "200.00");
   const made = refund("customer", [from("payment", receipt.id, "100.00"), from("note", note, "50.00")]);
-  const html = page("customer", made.id);
+  const html = await page("customer", made.id);
+  // What it pays back stands in Details; everything else is on the page one lands on.
+  const whole = html + await page("customer", made.id, u, "tab=operations");
   const hrefs = (markup: string) => new Set([...markup.matchAll(/href="([^"]+)"/g)].map((match) => match[1].replace(`/b/${b}/`, "")));
-  for (const href of [`customers/${who}`, `sales/receipts/${receipt.id}`, `sales/credit-notes/${note}`, "purchases/payments", `sales/refunds/${made.id}/edit`, `/api/businesses/${b}/documents/customer-refund/${made.id}/pdf`]) assert.ok(hrefs(html).has(href), href);
-  assert.match(html, new RegExp(`${made.refundNumber}[\\s\\S]*AED.150\\.00[\\s\\S]*PAID TO`));
+  for (const href of [`customers/${who}?returnTo=${encodeURIComponent(`/sales/refunds/${made.id}`)}`, `sales/receipts/${receipt.id}`, `sales/credit-notes/${note}`, "purchases/payments", `sales/refunds/${made.id}/edit`, `/api/businesses/${b}/documents/customer-refund/${made.id}/pdf`]) assert.ok(hrefs(whole).has(href), href);
+  assert.match(html, new RegExp(`${made.refundNumber}[\\s\\S]*PAID TO`));
+  assert.match(html, /150\.00/, "on the paper");
   assert.match(html, />\s*Email</);
 
-  const details = page("customer", made.id, u, "tab=operations");
-  for (const expected of ["Pays back", "2 credits", "Credit note ", "Refunds main", "Not matched", "Journal entry"]) assert.ok(details.includes(expected), expected);
+  assert.ok(!(await page("customer", made.id, u, "tab=operations")).includes("Bank statement"), "without a statement nothing is said about one");
+  importBankStatement(b, u, main.id, "main.csv", "Date,Description,Amount\n2020-01-01,FIRST,1.00", { date: "Date", description: "Description", amount: "Amount" });
+  const details = await page("customer", made.id, u, "tab=operations");
+  for (const expected of ["Pays back", "2 credits", "Credit note ", "Refunds main", "Not on the statement yet", "Journal entry"]) assert.ok(details.includes(expected), expected);
   assert.ok([...hrefs(details)].some((href) => href.startsWith("accounting/journal/")));
 
   // Someone with sales only: back to Payments, which lists their refunds, no journal and no link to the bank account.
-  const theirs = page("customer", made.id, seller, "tab=operations");
+  const theirs = await page("customer", made.id, seller, "tab=operations");
   assert.ok(hrefs(theirs).has("purchases/payments") && ![...hrefs(theirs)].some((href) => /^(accounting|banking)\//.test(href)));
 
   refunds.voidRefund(b, u, "customer", made.id);
-  const voided = page("customer", made.id);
+  const voided = await page("customer", made.id);
   assert.ok(!hrefs(voided).has(`sales/refunds/${made.id}/edit`) && !/>\s*Email</.test(voided), "a void refund is not edited or emailed");
 
   const them = supplier("Page");
   const back = refund("supplier", [from("payment", paysSupplier(them, "70.00").id, "70.00")]);
-  const supplierPage = page("supplier", back.id);
-  assert.ok(hrefs(supplierPage).has(`suppliers/${them}`) && hrefs(supplierPage).has("sales/receipts") && supplierPage.includes("RECEIVED FROM"));
-  assert.throws(() => page("customer", back.id), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/, "a supplier refund has no page under Sales");
+  const supplierPage = await page("supplier", back.id);
+  assert.ok(hrefs(supplierPage).has(`suppliers/${them}?returnTo=${encodeURIComponent(`/purchases/refunds/${back.id}`)}`) && hrefs(supplierPage).has("sales/receipts") && supplierPage.includes("RECEIVED FROM"));
+  await assert.rejects(() => page("customer", back.id), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/, "a supplier refund has no page under Sales");
 });

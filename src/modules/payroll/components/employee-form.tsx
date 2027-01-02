@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
-import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
+import { Controller, useFieldArray, useWatch } from "react-hook-form";
+import { DetourLink } from "@/components/detour-link";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
@@ -19,17 +19,24 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FormSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/core/format";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { actionErrorMessage } from "@/lib/action-result";
+import { UnfinishedBanner } from "@/components/unfinished-banner";
+import { useSaveForm } from "@/hooks/use-save-form";
+import { useOpenSaved } from "@/hooks/use-way-back";
+import { recordNotice } from "@/lib/saved-notice";
+import { actionErrorMessage, saveAnswer } from "@/lib/action-result";
 import { applyServerFieldErrors, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
 import { toast } from "@/lib/toast";
 import { buildInitialCustomFieldValues, firstMissingRequiredCustomField, haveCustomFieldValuesChanged } from "@/modules/custom-fields/custom-field-display";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { createDepartmentAction, saveEmployeeAction } from "../actions/payroll-actions";
+import { comesUnderPensionLaw, nationalityOptions } from "../nationality";
 import { EMPLOYEE_DOCUMENT_LABELS, EMPLOYEE_DOCUMENT_TYPES, PAY_METHOD_LABELS, PAY_METHODS, type EmployeeDocumentType, type PayMethod } from "../payroll-input";
+import { periodLabel } from "../payroll-periods";
 import { amountOf, readAmount } from "./money-text";
 
 export type EmployeeFormValues = {
+  /** Of an existing employee (`recordVersion`). */
+  version?: string;
   name: string;
   code: string;
   designation: string;
@@ -49,6 +56,7 @@ export type EmployeeFormValues = {
   /** Days, as typed. */
   annualLeaveDays: string;
   notes: string;
+  /** Not a field: the leaving date says who left. Kept as it is. */
   isActive: boolean;
   /** Amounts as typed. */
   payItems: { itemId: string; amount: string }[];
@@ -57,31 +65,41 @@ export type EmployeeFormValues = {
 
 type Item = { id: string; name: string; type: "earnings" | "deduction" };
 
-export function EmployeeForm({ businessId, employeeId, initial, departments: initialDepartments, items, currency, minorUnit, customFields = [], customFieldValues }: {
+export function EmployeeForm({ businessId, employeeId, initial, departments: initialDepartments, items, salaries = [], currency, minorUnit, customFields = [], customFieldValues }: {
   businessId: string;
   employeeId?: string;
   initial: EmployeeFormValues;
   departments: { value: string; label: string }[];
   items: Item[];
+  /** Of an existing employee: the one of now and the next one; `from`: the month it starts, while that is still to come. */
+  salaries?: { monthlyMinor: number; from: string | null }[];
   currency: string;
   minorUnit: number;
   customFields?: CustomFieldInputDefinition[];
   customFieldValues?: Record<string, string>;
 }) {
-  const router = useRouter();
+  const openSaved = useOpenSaved();
   const [serverError, setServerError] = useState("");
-  const [saved, setSaved] = useState(false);
   const [departments, setDepartments] = useState(initialDepartments);
   const initialCustom = useMemo(() => buildInitialCustomFieldValues(customFields, customFieldValues), [customFields, customFieldValues]);
   const [custom, setCustom] = useState(initialCustom);
-  const form = useForm<EmployeeFormValues>({ defaultValues: initial });
-  const { register, control, handleSubmit, setValue, setError, formState: { errors, isDirty, isSubmitting } } = form;
-  useUnsavedChanges((isDirty || haveCustomFieldValuesChanged(initialCustom, custom)) && !saved);
+  const form = useSaveForm<EmployeeFormValues>({ defaultValues: initial }, {
+    beside: { dirty: haveCustomFieldValuesChanged(initialCustom, custom), values: custom, restore: (values) => setCustom(values as Record<string, string>) },
+  });
+  const { register, control, handleSubmit, setValue, setError, formState: { errors, isSubmitting } } = form;
   const pay = useFieldArray({ control, name: "payItems" });
   const documents = useFieldArray({ control, name: "documents" });
   const [showDocuments, setShowDocuments] = useState(initial.documents.length > 0);
   const payItems = useWatch({ control, name: "payItems" });
   const payMethod = useWatch({ control, name: "payMethod" });
+  const gratuityEligible = useWatch({ control, name: "gratuityEligible" });
+  const isPension = comesUnderPensionLaw(useWatch({ control, name: "nationality" }));
+  /** Choosing says whether there is gratuity, until the box is ticked otherwise. */
+  const chooseNationality = (nationality: string) => {
+    const [was, is] = [comesUnderPensionLaw(form.getValues("nationality")), comesUnderPensionLaw(nationality)];
+    setValue("nationality", nationality, { shouldDirty: true });
+    if (was !== is) setValue("gratuityEligible", !is, { shouldDirty: true });
+  };
 
   const itemOf = new Map(items.map((item) => [item.id, item]));
   const sum = (type: Item["type"]) => payItems.reduce((total, row) => (itemOf.get(row.itemId)?.type === type ? total + amountOf(row.amount, minorUnit) : total), 0);
@@ -90,14 +108,13 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
   const cancelHref = `/b/${businessId}/payroll/employees${employeeId ? `/${employeeId}` : ""}`;
 
   async function addDepartment(name: string) {
-    const result = await createDepartmentAction(businessId, name);
+    const result = await saveAnswer(createDepartmentAction(businessId, name));
     if (result.error) return void toast.error(result.error);
     setDepartments((current) => [...current, { value: result.id!, label: name.trim() }].sort((a, b) => a.label.localeCompare(b.label)));
     setValue("departmentId", result.id!, { shouldDirty: true });
   }
 
   async function submit(values: EmployeeFormValues) {
-    if (saved) return;
     setServerError("");
     const missing = firstMissingRequiredCustomField(customFields, custom);
     if (missing) return setServerError(`"${missing}" is required.`);
@@ -115,28 +132,29 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
     } catch (error) {
       return setServerError(actionErrorMessage(error, "Check the salary amounts."));
     }
-    const result = await saveEmployeeAction(businessId, input, custom);
+    const result = await saveAnswer(saveEmployeeAction(businessId, input, custom));
     if (result.error) {
       applyServerFieldErrors(setError, result.fieldErrors);
       return setServerError(result.error);
     }
-    setSaved(true);
-    router.push(`/b/${businessId}/payroll/employees/${result.id}?notice=${employeeId ? "Employee updated" : "Employee added"}`);
+    openSaved({ path: `/b/${businessId}/payroll/employees/${result.id}`, notice: recordNotice("Employee", !employeeId), created: !employeeId && `employee:${result.id}` });
+    return true;
   }
 
   return (
     <form
       onSubmit={handleSubmit(submit, focusFirstInvalidField)}
-      className="max-w-4xl space-y-7"
+      className="max-w-4xl space-y-5"
       noValidate
     >
-      <FormError message={serverError} reveal />
+      <UnfinishedBanner unfinished={form.unfinished} />
+      <FormError message={serverError} />
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Details</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <FormField label="Name" htmlFor="name" required error={errors.name?.message}>
-            <Input id="name" autoFocus={!employeeId} {...register("name", { validate: (value) => value.trim().length > 1 || "Enter the employee's name" })} {...fieldErrorProps("name", errors.name)} />
+            <Input id="name" {...register("name", { validate: (value) => value.trim().length > 1 || "Enter the employee's name" })} {...fieldErrorProps("name", errors.name)} />
           </FormField>
           <FormField label="Employee ID" htmlFor="code" info={employeeId ? undefined : "Leave it empty to number it automatically."} error={errors.code?.message}>
             <Input id="code" {...register("code")} {...fieldErrorProps("code", errors.code)} />
@@ -165,8 +183,22 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
           <FormField label="Joining date" htmlFor="joiningDate" error={errors.joiningDate?.message}>
             <Input id="joiningDate" type="date" className={FIELD_WIDTH.sm} {...register("joiningDate")} {...fieldErrorProps("joiningDate", errors.joiningDate)} />
           </FormField>
-          <FormField label="Nationality" htmlFor="nationality" error={errors.nationality?.message}>
-            <Input id="nationality" {...register("nationality")} {...fieldErrorProps("nationality", errors.nationality)} />
+          <FormField label="Nationality" htmlFor="nationality" hint={isPension && !gratuityEligible ? "Comes under the pension law. Tick gratuity below if you pay it." : undefined} error={errors.nationality?.message}>
+            <Controller control={control} name="nationality" render={({ field }) => (
+              <Combobox
+                ref={field.ref}
+                id="nationality"
+                options={nationalityOptions(field.value)}
+                value={field.value}
+                onValueChange={chooseNationality}
+                placeholder="None"
+                allowClear
+                clearLabel="None"
+                searchable
+                emptyText="Not in the list."
+                createAction={{ label: "Use", requiresQuery: true, onTrigger: (query) => { if (query.trim()) chooseNationality(query.trim().slice(0, 80)); } }}
+              />
+            )} />
           </FormField>
           <FormField label="Phone" htmlFor="phone" error={errors.phone?.message}>
             <Input id="phone" type="tel" {...register("phone")} {...fieldErrorProps("phone", errors.phone)} />
@@ -177,8 +209,19 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
         </div>
       </section>
 
+      {employeeId && (
+        <section className="form-section">
+          <h2 className="text-base font-semibold">Monthly salary</h2>
+          <p className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            {salaries.map(({ monthlyMinor, from }) => <span key={from ?? ""}><span className="money font-medium">{formatMoney(monthlyMinor, currency, minorUnit)}</span>{from && ` from ${periodLabel(from)}`}</span>)}
+            {!salaries.length && "No salary set"}
+            <DetourLink back="resume" href={`/b/${businessId}/payroll/employees/${employeeId}?tab=salary`} className="text-primary hover:underline">{salaries.length ? "Change salary" : "Set salary"}</DetourLink>
+          </p>
+        </section>
+      )}
+
       {!employeeId && (
-        <section className="border-b border-border pb-7">
+        <section className="form-section">
           <h2 className="text-base font-semibold">Monthly salary</h2>
           <div className="mt-5 max-w-xl">
             <table className="line-item-table w-full">
@@ -229,7 +272,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
         </section>
       )}
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Payment</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
@@ -259,7 +302,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
         </div>
       </section>
 
-      <section className="border-b border-border pb-7">
+      <section className="form-section">
         <h2 className="text-base font-semibold">Additional options</h2>
         <div className="mt-5 space-y-5">
           <RevealField label="Emirates ID, visa and other documents" checked={showDocuments} onCheckedChange={(next) => {
@@ -313,12 +356,11 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
             <Controller control={control} name="gratuityEligible" render={({ field }) => <CheckboxField checked={field.value} onCheckedChange={(value) => field.onChange(value === true)} label="Gets end-of-service gratuity" />} />
             <InfoTip label="About end-of-service gratuity">Untick it for UAE and GCC nationals, who come under pension law, and for staff in a savings scheme.</InfoTip>
           </div>
-          <Controller control={control} name="isActive" render={({ field }) => <CheckboxField checked={field.value} onCheckedChange={(value) => field.onChange(value === true)} label="Active employee" />} />
         </div>
       </section>
 
       {customFields.length > 0 && (
-        <section className="border-b border-border pb-7">
+        <section className="form-section">
           <h2 className="text-base font-semibold">Custom fields</h2>
           <CustomFieldInputs
             definitions={customFields}
@@ -331,7 +373,7 @@ export function EmployeeForm({ businessId, employeeId, initial, departments: ini
       )}
 
       <DocumentFormFooter cancelHref={cancelHref}>
-        <Button permission="save" type="submit" loading={isSubmitting || saved}>{employeeId ? "Save changes" : "Save employee"}</Button>
+        <Button permission="save" type="submit" loading={isSubmitting}>{employeeId ? "Save changes" : "Save"}</Button>
       </DocumentFormFooter>
     </form>
   );

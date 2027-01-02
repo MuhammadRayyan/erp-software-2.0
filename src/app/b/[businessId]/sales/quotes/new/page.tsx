@@ -1,3 +1,9 @@
+import { startCurrency } from "@/modules/currency/rates";
+import { pricesIncludeVatByDefault } from "@/modules/tax/tax-settings-service";
+import { withMade } from "@/lib/way-back";
+import { VatQuestion } from "@/modules/tax/vat-question";
+import { defaultTaxCodeId } from "@/modules/tax/default-tax-code";
+import { getTaxDefaults } from "@/modules/tax/tax-defaults-service";
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
@@ -8,7 +14,6 @@ import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-ser
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { SalesQuoteForm } from "@/modules/sales-quotes/quote-form";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getBusinessTodayIso } from "@/core/format";
@@ -21,14 +26,14 @@ export default async function NewQuotePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ customerId?: string; projectId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ made?: string; customerId?: string; projectId?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
-  const query = await searchParams;
+  const query = withMade(await searchParams);
   const { user, access } = await requireModule(businessId, "sales");
   const formDefaults = getFormDefaults(businessId, user.id, "sales-quote");
 
-  const customers = listCustomers(businessId, user.id);
+  const customers = listCustomers(businessId, user.id, true);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (tax) => taxCodeUsableFor(tax, "sales") && tax.vatCategory,
   );
@@ -41,15 +46,12 @@ export default async function NewQuotePage({
 
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const today = getBusinessTodayIso();
-  const defaultTax =
-    (formDefaults.defaultTaxCodeId ? taxes.find((tax) => tax.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
-    taxes.find((tax) => tax.rateBasisPoints === 500 && tax.vatCategory === "standard")?.id ??
-    taxes[0]?.id ??
-    "";
+  const taxDefaults = getTaxDefaults(businessId, user.id, "sales", formDefaults.defaultTaxCodeId);
+  const defaultTax = defaultTaxCodeId(taxDefaults, today);
   const projectId = projects.some((project) => project.id === query.projectId) ? query.projectId! : "";
-  const customerId = customers.some((customer) => customer.id === query.customerId) ? query.customerId! : "";
+  const customerId = customers.some((customer) => customer.isActive && customer.id === query.customerId) ? query.customerId! : "";
   const documentCurrency =
-    customers.find((customer) => customer.id === customerId)?.defaultCurrencyCode ?? access.business.currency;
+    startCurrency(currencySettings.currencies, customers.find((customer) => customer.id === customerId)?.defaultCurrencyCode, access.business.currency);
 
   return (
     <div className="page-container">
@@ -60,20 +62,21 @@ export default async function NewQuotePage({
           { label: "New sales quote" },
         ]}
       />
-      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New sales quote" />
+      <VatQuestion businessId={businessId} userId={user.id} />
       <SalesQuoteForm
         formExtras={getDocumentFormExtras(businessId, user.id, "sales-quote", null)}
         key={query.fresh ?? "new"}
         businessId={businessId}
-        isPrefilled={Boolean(query.customerId || query.projectId)}
-        customers={customers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
+        taxDefaults={taxDefaults}
+        customers={customers.map(({ id, name, isActive, defaultCurrencyCode, creditLimitMinor }) => ({ id, name, isActive, defaultCurrencyCode, creditLimitMinor }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
-        items={items.map(({ id, sku, name, salesPriceMinor }) => ({
+        items={items.map(({ id, sku, name, description, salesPriceMinor }) => ({
           id,
           sku,
           name,
+          description,
           salesPriceMinor,
         }))}
         currency={access.business.currency}
@@ -102,7 +105,7 @@ export default async function NewQuotePage({
           reference: "",
           contentSections: [],
           termsSections: defaultTermsSections(termsOptions),
-          amountsIncludeTax: Boolean(formDefaults.amountsIncludeTax),
+          amountsIncludeTax: pricesIncludeVatByDefault(businessId, user.id, formDefaults),
           lines: [
             {
               itemId: "",

@@ -67,8 +67,7 @@ test("fixes from the production-copy release check", async (t) => {
     assert.equal(ar.customer_id, customerId);
 
     voidReceipt(businessId, adminId, receipt.id);
-    const reversal = journal("receipt_void", receipt.id);
-    assert.equal(reversal.lines.find((line) => line.account_id === settings.accountsReceivableAccountId)!.customer_id, customerId);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) FROM journal_entries WHERE source_id = ?").pluck().get(receipt.id), 0, "a void receipt is out of the books");
   });
 
   await t.test("supplier payments post with their number and the supplier on the AP line", () => {
@@ -114,15 +113,15 @@ test("fixes from the production-copy release check", async (t) => {
     assert.throws(() => deleteUnitOfMeasure(businessId, adminId, unitId), /used by items or documents/);
   });
 
-  await t.test("Find & Recode supersedes the invoice journal instead of rewriting it", () => {
+  await t.test("Find & Recode overwrites the entry of the invoice", () => {
     const invoiceId = invoice();
     const original = journal("sales_invoice", invoiceId);
     const lineId = (sqlite.prepare("SELECT id FROM sales_invoice_lines WHERE invoice_id = ?").get(invoiceId) as { id: string }).id;
     recodeSelectedLines(businessId, adminId, { lines: [{ lineId, sourceType: "sales_invoice", sourceId: invoiceId }], action: { type: "taxCode", targetTaxCodeId: zeroOut } });
     const types = (sqlite.prepare("SELECT source_type FROM journal_entries WHERE source_id = ? OR source_id LIKE ? ORDER BY entry_number").all(invoiceId, `${invoiceId}:%`) as { source_type: string }[]).map((row) => row.source_type).sort();
-    assert.deepEqual(types, ["sales_invoice", "sales_invoice_amendment", "sales_invoice_superseded"]);
-    const superseded = sqlite.prepare("SELECT id FROM journal_entries WHERE source_type = 'sales_invoice_superseded' AND source_id LIKE ?").get(`${invoiceId}:%`) as { id: string };
-    assert.equal(superseded.id, original.id, "the original entry is kept, not rewritten");
+    assert.deepEqual(types, ["sales_invoice"]);
+    assert.equal(journal("sales_invoice", invoiceId).id, original.id);
+    assert.deepEqual(sqlite.prepare("SELECT action, reason FROM document_history WHERE document_id = ?").all(invoiceId), [{ action: "edited", reason: "Change accounts in bulk" }]);
     const vat = sqlite.prepare("SELECT COALESCE(SUM(credit_minor - debit_minor), 0) AS n FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_entry_id WHERE (je.source_id = ? OR je.source_id LIKE ?) AND jl.account_id = ?").get(invoiceId, `${invoiceId}:%`, settings.vatOutputAccountId) as { n: number };
     assert.equal(vat.n, 0, "net output VAT is zero after recoding to zero-rated");
   });

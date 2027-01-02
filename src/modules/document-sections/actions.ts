@@ -21,7 +21,7 @@ type Result = ActionResult;
 const sectionIdSchema = z.string().trim().min(1, "Choose a section.");
 const moveInputSchema = z.object({ id: sectionIdSchema, direction: z.enum(["up", "down"]) });
 
-const settingsPath = (businessId: string) => `/b/${businessId}/settings/form-defaults`;
+const settingsPath = (businessId: string) => `/b/${businessId}/settings/terms`;
 
 export async function saveTermsSectionSettingAction(businessId: string, id: string | null, input: TermsSectionSettingInput): Promise<Result> {
   try {

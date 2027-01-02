@@ -1,14 +1,14 @@
 "use client";
 
+import { DetourLink } from "@/components/detour-link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRightLeft, SlidersHorizontal } from "lucide-react";
-import Link from "@/components/ui/link";
+import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -19,6 +19,7 @@ import { getBusinessTodayIso } from "@/core/format";
 import type { ActionKey } from "@/core/permissions/module-access";
 import { formatQuantityMicros } from "./inventory-format";
 import { createStockTransferAction, deleteStockTransferAction } from "./stock-transfer-actions";
+import { saveAnswer } from "@/lib/action-result";
 
 export type TransferLocation = { id: string; code: string; name: string; isActive: boolean; quantityMicros: number };
 type TransferItem = { id: string; name: string; unit: string };
@@ -57,7 +58,7 @@ function StockTransferDialog({
     event.preventDefault();
     setPending(true);
     setError("");
-    const result = await createStockTransferAction(businessId, { date, itemId: item.id, fromLocationId: from, toLocationId: to, quantity });
+    const result = await saveAnswer(createStockTransferAction(businessId, { date, itemId: item.id, fromLocationId: from, toLocationId: to, quantity }));
     setPending(false);
     setFieldErrors(result.fieldErrors ?? {});
     if (result.error) return setError(result.error);
@@ -112,50 +113,42 @@ function StockTransferDialog({
   );
 }
 
-/** The item page's "Transfer stock", once a location holds the item and there is another to send it to. */
-export function TransferStockButton({ businessId, item, locations }: { businessId: string; item: TransferItem; locations: TransferLocation[] }) {
+/** The item page's one Stock button: everything that changes how many there are, or where they are. */
+export function StockMenu({ businessId, item, locations, tracked }: { businessId: string; item: TransferItem; locations: TransferLocation[]; /** Goods are received and delivered on papers of their own. */ tracked: boolean }) {
   const [open, setOpen] = useState(false);
-  if (!locations.some((location) => canLeave(location, locations))) return null;
+  const canCreate = useActionPermission("create");
+  const canTransfer = useActionPermission(TRANSFER_PERMISSIONS) && locations.some((location) => canLeave(location, locations));
+  if (!canCreate && !canTransfer) return null;
+  const entries = [
+    ...(tracked ? [
+      { label: "Receive", icon: ArrowDownToLine, href: `purchases/goods-receipts/new?itemId=${item.id}` },
+      { label: "Deliver", icon: ArrowUpFromLine, href: `sales/delivery-notes/new?itemId=${item.id}` },
+    ] : []),
+    { label: "Adjust", icon: SlidersHorizontal, href: `inventory/adjustments/new?itemId=${item.id}` },
+  ];
   return (
     <>
-      <Button press permission={TRANSFER_PERMISSIONS} variant="secondary" onClick={() => setOpen(true)}>
-        <ArrowRightLeft className="size-4" /> Transfer stock
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild><Button press variant="secondary">Stock <ChevronDown className="size-4" /></Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          {canCreate && entries.map(({ label, icon: Icon, href }) => (
+            <DropdownMenuItem key={label} asChild><DetourLink back="cancel" href={`/b/${businessId}/${href}`}><Icon className="size-4 text-muted-foreground" /> {label}</DetourLink></DropdownMenuItem>
+          ))}
+          {canTransfer && <DropdownMenuItem onSelect={() => setOpen(true)}><ArrowRightLeft className="size-4 text-muted-foreground" /> Transfer</DropdownMenuItem>}
+        </DropdownMenuContent>
+      </DropdownMenu>
       {open ? <StockTransferDialog businessId={businessId} item={item} locations={locations} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
-/** Row menu for one item at one location: adjust it there, or transfer it to another location. */
-export function StockAtLocationActions({ businessId, item, locations, locationId }: { businessId: string; item: TransferItem; locations: TransferLocation[]; locationId: string }) {
+/** On a location's page: sends one of its items to another location. Nothing where there is no other one. */
+export function TransferFromLocationButton({ businessId, item, locations, locationId }: { businessId: string; item: TransferItem; locations: TransferLocation[]; locationId: string }) {
   const [open, setOpen] = useState(false);
-  const canCreate = useActionPermission("create");
-  const canTransfer = useActionPermission(TRANSFER_PERMISSIONS);
-  const location = locations.find((entry) => entry.id === locationId);
-  const mayAdjust = canCreate && Boolean(location?.isActive);
-  const mayTransfer = canTransfer && canLeave(location, locations);
-  if (!mayAdjust && !mayTransfer) return null;
+  if (!canLeave(locations.find((entry) => entry.id === locationId), locations)) return null;
   return (
     <>
-      <ListRowActions
-        name={`${item.name} at ${location?.name ?? "this location"}`}
-        menu={
-          <>
-            {mayAdjust ? (
-              <DropdownMenuItem asChild>
-                <Link href={`/b/${businessId}/inventory/adjustments/new?itemId=${item.id}&locationId=${locationId}`}>
-                  <SlidersHorizontal className="size-4 text-muted-foreground" /> Adjust stock
-                </Link>
-              </DropdownMenuItem>
-            ) : null}
-            {mayTransfer ? (
-              <DropdownMenuItem onSelect={() => setOpen(true)}>
-                <ArrowRightLeft className="size-4 text-muted-foreground" /> Transfer stock
-              </DropdownMenuItem>
-            ) : null}
-          </>
-        }
-      />
+      <Button press permission={TRANSFER_PERMISSIONS} variant="ghost" size="sm" aria-label={`Transfer ${item.name}`} onClick={() => setOpen(true)}><ArrowRightLeft className="size-4" /> Transfer</Button>
       {open ? <StockTransferDialog businessId={businessId} item={item} locations={locations} fromLocationId={locationId} onClose={() => setOpen(false)} /> : null}
     </>
   );
@@ -176,7 +169,7 @@ export function DeleteStockTransferButton({ businessId, transferId, description 
           confirmLabel: "Delete transfer",
           tone: "danger",
           onConfirm: async () => {
-            const result = await deleteStockTransferAction(businessId, transferId);
+            const result = await saveAnswer(deleteStockTransferAction(businessId, transferId));
             if (result.error) throw new Error(result.error);
             toast.success("Transfer deleted");
             router.refresh();

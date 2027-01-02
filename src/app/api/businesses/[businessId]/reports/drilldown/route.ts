@@ -12,7 +12,7 @@ export async function GET(
   const { businessId } = await params;
   const { session, access, error: authError } = await requireApiAuth(request, {
     businessId,
-    module: "reports",
+    module: "any-report",
     action: "view",
   });
   if (authError || !session || !access) return authError;

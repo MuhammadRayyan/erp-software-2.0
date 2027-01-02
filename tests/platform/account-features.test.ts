@@ -11,6 +11,7 @@ Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "account-features-")),
   BETTER_AUTH_SECRET: "account-features-secret-account-features-secret-0123456789",
   SETUP_KEY: "account-features-key",
+  GEMINI_API_KEY: "test-key",
   NODE_ENV: "test",
 });
 

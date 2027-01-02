@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Copy, ExternalLink, FileText, Trash2, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,16 +10,22 @@ import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/lib/toast";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { partyIdentityFormValues } from "@/modules/shared/party-identity";
-import { SupplierForm } from "@/modules/suppliers/supplier-form";
-import { announceSupplierCreated } from "@/modules/suppliers/supplier-events";
+import { announceSupplierCreated, createdSupplier } from "@/modules/suppliers/supplier-events";
+import type { PaymentTermRules } from "@/modules/payment-terms/terms";
 import { discardBillScanAction } from "./actions";
+import { saveAnswer } from "@/lib/action-result";
+import { DOCUMENT_WORDS } from "@/modules/documents/document-words";
+
+/** Only a bill from a supplier who is not in the list yet needs it. */
+const SupplierForm = dynamic(() => import("@/modules/suppliers/supplier-form").then((module) => module.SupplierForm), { ssr: false });
 
 type SupplierFromBill = { name: string; trn: string; address: string; email: string; phone: string; paymentTermsDays: number | null };
 
 const UAE_ADDRESS = /\b(u\.?a\.?e\.?|united arab emirates|dubai|sharjah|abu dhabi|ajman|fujairah|ras al khaimah|umm al quwain|al ain)\b/i;
 
 /** The supplier form's starting values, from what the bill says about its supplier. */
-function supplierInitial(read: SupplierFromBill) {
+function supplierInitial(read: SupplierFromBill, terms: PaymentTermRules) {
+  const term = read.paymentTermsDays ? terms.terms.find((entry) => !entry.isEom && entry.days === read.paymentTermsDays) : undefined;
   const inUae = /^1\d{14}$/.test(read.trn) || UAE_ADDRESS.test(read.address);
   return {
     name: read.name.slice(0, 160),
@@ -26,6 +33,7 @@ function supplierInitial(read: SupplierFromBill) {
     phone: read.phone,
     ...partyIdentityFormValues({ trn: read.trn, addressLine1: read.address.slice(0, 160), countryCode: inUae ? "AE" : "" }),
     notes: "",
+    paymentTermsId: term?.id ?? "",
     paymentTermsDays: read.paymentTermsDays ?? 0,
     isActive: true,
   };
@@ -47,6 +55,8 @@ export function BillScanPanel({
   printed,
   calculated,
   supplierToCreate,
+  dueDatePrinted,
+  paymentTerms,
   otherFields,
   supplierCustomFields = [],
 }: {
@@ -58,6 +68,9 @@ export function BillScanPanel({
   printed: Amounts & { currency: string | null };
   calculated: { subtotal: number; vat: number; total: number } | null;
   supplierToCreate: SupplierFromBill | null;
+  /** Else the due date follows the terms of the supplier that is added. */
+  dueDatePrinted: boolean;
+  paymentTerms: PaymentTermRules;
   otherFields: { label: string; value: string }[];
   supplierCustomFields?: CustomFieldInputDefinition[];
 }) {
@@ -149,7 +162,7 @@ export function BillScanPanel({
                     const differs = calculated && printed[key] !== null && Math.abs(calculated[key] - printed[key]!) > 0.0051;
                     return (
                       <tr key={key} className={key === "total" ? "font-semibold" : undefined}>
-                        <td className="py-1">{{ subtotal: "Subtotal", vat: "VAT", total: "Total" }[key]}</td>
+                        <td className="py-1">{{ subtotal: DOCUMENT_WORDS.beforeVat, vat: "VAT", total: "Total" }[key]}</td>
                         <td className="money py-1 text-right">{amount(printed[key])}</td>
                         <td className={`money py-1 text-right ${differs ? "text-danger" : ""}`}>{amount(calculated?.[key])}</td>
                       </tr>
@@ -198,14 +211,15 @@ export function BillScanPanel({
             <div className="mt-4">
               <SupplierForm
                 businessId={businessId}
-                initial={supplierInitial(supplierToCreate)}
+                paymentTerms={paymentTerms}
+                initial={supplierInitial(supplierToCreate, paymentTerms)}
                 customFields={supplierCustomFields}
                 onCancel={() => setSupplierOpen(false)}
                 onCreated={(id, values) => {
                   setSupplierOpen(false);
                   setSupplierAdded(true);
                   // The form selects it in place, so nothing typed so far is lost.
-                  announceSupplierCreated({ id, name: values.name, paymentTermsDays: Number(values.paymentTermsDays ?? 0), defaultCurrencyCode: null });
+                  announceSupplierCreated({ supplier: createdSupplier(id, values), keepDueDate: dueDatePrinted });
                   toast.success("Supplier added");
                 }}
               />
@@ -223,7 +237,7 @@ export function BillScanPanel({
         error={discardError}
         onConfirm={async () => {
           setDiscarding(true);
-          const result = await discardBillScanAction(businessId, scanId);
+          const result = await saveAnswer(discardBillScanAction(businessId, scanId));
           if (result?.error) {
             setDiscardError(result.error);
             setDiscarding(false);

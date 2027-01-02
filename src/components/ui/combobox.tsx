@@ -5,7 +5,6 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Check, ChevronDown, Plus, X } from "lucide-react";
 import {
   Command,
-  CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
@@ -22,6 +21,8 @@ export interface ComboboxOption {
   badge?: string;
   keywords?: string[];
   disabled?: boolean;
+  /** Listed only once something is typed. */
+  onlyWhenTyped?: boolean;
   /** Consecutive options with the same group render under that heading (non-virtualized lists only). */
   group?: string;
 }
@@ -47,6 +48,8 @@ export interface ComboboxProps {
   placeholder?: string;
   searchPlaceholder?: string;
   emptyText?: string;
+  /** Said while there is nothing to choose from at all, with the way to the first one (`NoneYet`). */
+  noneYet?: React.ReactNode;
   clearLabel?: string;
   allowClear?: boolean;
   searchable?: boolean;
@@ -142,16 +145,40 @@ function focusAdjacentOutsideTrigger(trigger: HTMLButtonElement | null, shiftKey
   return true;
 }
 
+/**
+ * The options that contain every typed word, best match first: names that begin
+ * with what was typed, names with words that begin so, names that contain it,
+ * then the rest (description, badge, keywords). Groups stay together.
+ */
 export function filterComboboxOptions(options: ComboboxOption[], search: string): ComboboxOption[] {
   const q = search.trim().toLowerCase();
-  if (!q) return options;
+  if (!q) return options.filter((opt) => !opt.onlyWhenTyped);
   const tokens = q.split(/\s+/).filter(Boolean);
-  return options.filter((opt) => {
-    const haystack = [opt.label, opt.description ?? "", opt.badge ?? "", ...(opt.keywords ?? [])]
-      .join(" ")
-      .toLowerCase();
-    return tokens.every((tok) => haystack.includes(tok));
-  });
+  const ranks = new Map<ComboboxOption, number>();
+  for (const opt of options) {
+    const label = opt.label.toLowerCase();
+    const haystack = [label, opt.description ?? "", opt.badge ?? "", ...(opt.keywords ?? [])].join(" ").toLowerCase();
+    if (!tokens.every((tok) => haystack.includes(tok))) continue;
+    const words = label.split(/[^\p{L}\p{N}]+/u);
+    ranks.set(opt, label.startsWith(q) ? 0 : tokens.every((tok) => words.some((word) => word.startsWith(tok))) ? 1 : tokens.every((tok) => label.includes(tok)) ? 2 : 3);
+  }
+  const found = [...ranks.keys()].sort((a, b) => ranks.get(a)! - ranks.get(b)!);
+  if (!found.some((opt) => opt.group)) return found;
+  const groups = [...new Set(found.map((opt) => opt.group))];
+  return found.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group));
+}
+
+/** "Select customer…" is a request, not something to find. */
+const PROMPT = /^(select|choose)\b/i;
+
+/**
+ * Whether the row that chooses nothing ("No project", "All customers") is shown.
+ * While something is typed it stands below what was found, so Enter chooses the
+ * best match; typing "no pro" still finds it.
+ */
+export function showsClearRow(clearLabel: string, search: string) {
+  if (!search.trim()) return true;
+  return !PROMPT.test(clearLabel) && filterComboboxOptions([{ value: "", label: clearLabel }], search).length > 0;
 }
 
 function groupConsecutiveOptions(options: ComboboxOption[]) {
@@ -173,6 +200,7 @@ export function Combobox({
   placeholder = "Select option…",
   searchPlaceholder = "Type to search…",
   emptyText = "No matching option.",
+  noneYet,
   clearLabel = "Clear selection",
   allowClear = false,
   searchable: searchableProp,
@@ -213,10 +241,8 @@ export function Combobox({
 
   const shouldVirtualize = options.length > VIRTUALIZATION_THRESHOLD;
 
-  const filteredOptions = React.useMemo(() => {
-    if (!shouldVirtualize) return options;
-    return filterComboboxOptions(options, search);
-  }, [options, search, shouldVirtualize]);
+  // The app's own search: cmdk's accepts letters scattered over the text ("dewa" finds "Owner's equity wages").
+  const filteredOptions = React.useMemo(() => filterComboboxOptions(options, search), [options, search]);
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual returns imperative scroll helpers; component opts out via "use no memo"
   const virtualizer = useVirtualizer({
@@ -254,7 +280,7 @@ export function Combobox({
 
   /** Something is typed and the list shows nothing for it. */
   const nothingMatches = () =>
-    Boolean(search.trim()) && (!shouldVirtualize || filteredOptions.length === 0) && !contentRef.current?.querySelector("[cmdk-item]");
+    Boolean(search.trim()) && filteredOptions.length === 0 && !contentRef.current?.querySelector("[cmdk-item]");
 
   function handleTabKey(event: React.KeyboardEvent) {
     if (event.key !== "Tab") return;
@@ -277,25 +303,40 @@ export function Combobox({
     setOpen(false);
   }
 
+  const nothingYet = options.length === 0 && Boolean(noneYet);
+  const clearRow = allowClear && !nothingYet && showsClearRow(clearLabel, search) ? (
+    <CommandGroup>
+      <CommandItem
+        value={`__clear__ ${clearLabel}`}
+        onSelect={() => handleSelect("")}
+        className="text-muted-foreground"
+      >
+        <div className="flex items-center gap-2">
+          <Check
+            className={cn(
+              "size-3.5 shrink-0 text-primary transition-opacity",
+              !value ? "opacity-100" : "opacity-0",
+            )}
+          />
+          <span>{clearLabel}</span>
+        </div>
+      </CommandItem>
+    </CommandGroup>
+  ) : null;
+
   const renderOption = (opt: ComboboxOption) => {
     const isSelected = opt.value === value;
-    const searchKeywords = [
-      opt.label,
-      opt.description ?? "",
-      opt.badge ?? "",
-      ...(opt.keywords ?? []),
-    ].filter(Boolean);
 
     return (
       <CommandItem
         key={opt.value}
         value={`${opt.label} ${opt.value}`}
-        keywords={searchKeywords}
         disabled={opt.disabled}
         data-value={opt.value}
         data-option-value={opt.value}
         onSelect={() => handleSelect(opt.value)}
-        className="w-full"
+        // One that can't be chosen, but says what to use instead, has to be readable.
+        className={cn("w-full", opt.description && "data-[disabled=true]:opacity-100")}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Check
@@ -305,9 +346,9 @@ export function Combobox({
             )}
           />
           <div className="min-w-0 flex-1">
-            <div className="truncate font-medium">{opt.label}</div>
+            <div className={cn("truncate font-medium", opt.disabled && opt.description && "text-muted-foreground")}>{opt.label}</div>
             {opt.description && (
-              <div className="truncate text-[11px] text-muted-foreground">{opt.description}</div>
+              <div className={cn("text-[11px] text-muted-foreground", !opt.disabled && "truncate")}>{opt.description}</div>
             )}
           </div>
         </div>
@@ -411,7 +452,7 @@ export function Combobox({
               onValueChange("");
               triggerRef.current?.focus();
             }}
-            className="absolute right-6 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
+            className="disabled:hidden absolute right-6 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
           >
             <X className="size-3" />
           </button>
@@ -454,6 +495,14 @@ export function Combobox({
               runCreate();
               return;
             }
+            // The link to the first record: Enter follows it (the list would swallow the key), Tab goes to it as the browser does.
+            const firstOne = nothingYet ? contentRef.current?.querySelector<HTMLAnchorElement>("a[href]") : null;
+            if (firstOne && event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              firstOne.click();
+              return;
+            }
+            if (firstOne && event.key === "Tab" && !event.shiftKey && event.target !== firstOne) return;
             if (event.key === "Tab") {
               if (
                 !event.shiftKey &&
@@ -470,7 +519,7 @@ export function Combobox({
           }}
         >
           <div ref={contentRef}>
-            <Command ref={commandRef} tabIndex={searchable ? undefined : -1} shouldFilter={!shouldVirtualize} loop>
+            <Command ref={commandRef} tabIndex={searchable ? undefined : -1} shouldFilter={false} loop>
             {searchable ? (
               <CommandInput
                 placeholder={searchPlaceholder}
@@ -485,39 +534,14 @@ export function Combobox({
               onWheel={(event) => event.stopPropagation()}
               className={shouldVirtualize ? "max-h-none overflow-hidden p-0" : undefined}
             >
-              {allowClear &&
-                (!shouldVirtualize ||
-                  !search.trim() ||
-                  clearLabel.toLowerCase().includes(search.trim().toLowerCase())) && (
-                <CommandGroup>
-                  <CommandItem
-                    value={`__clear__ ${clearLabel} none empty`}
-                    keywords={[clearLabel]}
-                    onSelect={() => handleSelect("")}
-                    className="text-muted-foreground"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Check
-                        className={cn(
-                          "size-3.5 shrink-0 text-primary transition-opacity",
-                          !value ? "opacity-100" : "opacity-0",
-                        )}
-                      />
-                      <span>{clearLabel}</span>
-                    </div>
-                  </CommandItem>
-                </CommandGroup>
-              )}
+              {search.trim() ? null : clearRow}
 
-              {shouldVirtualize ? (
-                filteredOptions.length === 0 ? (
-                  <div className="px-3 py-6 text-center text-xs text-muted-foreground">
-                    {emptyText}
-                  </div>
-                ) : (
+              {filteredOptions.length === 0 ? (search.trim() && clearRow ? null :
+                <div className="px-3 py-6 text-center text-xs text-muted-foreground">{nothingYet ? noneYet : emptyText}</div>
+              ) : shouldVirtualize ? (
                   <div
                     ref={setScrollElement}
-                    className="max-h-[250px] overflow-y-auto p-1"
+                    className="max-h-[max(6rem,min(250px,calc(var(--radix-popover-content-available-height,100dvh)-5.5rem)))] overflow-y-auto p-1"
                   >
                     <div
                       style={{
@@ -547,10 +571,8 @@ export function Combobox({
                       })}
                     </div>
                   </div>
-                )
               ) : (
                 <>
-                  <CommandEmpty>{emptyText}</CommandEmpty>
                   {groupConsecutiveOptions(filteredOptions).map((run, index) => (
                     <CommandGroup key={`${run.group ?? ""}-${index}`} heading={run.group}>
                       {run.options.map(renderOption)}
@@ -558,6 +580,7 @@ export function Combobox({
                   ))}
                 </>
               )}
+              {search.trim() ? clearRow : null}
             </CommandList>
             {createAction && (!createAction.requiresQuery || search.trim()) ? (
               <div className="border-t border-border bg-surface/60 p-1">

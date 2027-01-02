@@ -3,13 +3,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useActionPermission } from "@/components/permissions-provider";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/lib/toast";
 import { setBillReadingEnabledAction } from "./actions";
+import { saveAnswer } from "@/lib/action-result";
 
-/** Settings → Document defaults → Bill reading: the per-business switch for Upload bill. */
-export function BillReadingSettings({ businessId, enabled, configured }: { businessId: string; enabled: boolean; configured: boolean }) {
+/** Settings → Defaults: the per-business switch for Upload bill. */
+export function BillReadingSettings({ businessId, enabled }: { businessId: string; enabled: boolean }) {
   const router = useRouter();
   const canEdit = useActionPermission("edit");
   const [on, setOn] = useState(enabled);
@@ -18,7 +20,7 @@ export function BillReadingSettings({ businessId, enabled, configured }: { busin
   async function change(next: boolean) {
     setOn(next);
     setSaving(true);
-    const result = await setBillReadingEnabledAction(businessId, next);
+    const result = await saveAnswer(setBillReadingEnabledAction(businessId, next));
     setSaving(false);
     if (result.error) {
       setOn(!next);
@@ -30,16 +32,12 @@ export function BillReadingSettings({ businessId, enabled, configured }: { busin
   }
 
   return (
-    <div className="max-w-xl space-y-3 rounded-lg border border-border bg-surface p-5">
-      <div className="flex items-center justify-between gap-4">
+    <div className="flex items-center justify-between gap-4 border-t border-border pt-5">
+      <span className="flex items-center gap-1.5">
         <Label htmlFor="aiBillReading">Read uploaded bills with AI</Label>
-        <Switch id="aiBillReading" checked={on} disabled={!canEdit || saving || (!configured && !on)} onCheckedChange={change} />
-      </div>
-      <p className="text-sm text-muted-foreground">
-        Adds <strong className="font-medium text-foreground">Upload bill</strong> to Purchases → Purchase invoices. The bill is sent to
-        Google Gemini to be read, and you check the filled-in draft before saving.
-      </p>
-      {!configured && <p className="text-sm text-warning">Not available: this server has no reader key (GEMINI_API_KEY).</p>}
+        <InfoTip label="About reading bills">Adds Upload bill to Purchase invoices. The bill is sent to Google Gemini to be read, and you check the draft before saving.</InfoTip>
+      </span>
+      <Switch id="aiBillReading" checked={on} disabled={!canEdit || saving} onCheckedChange={change} />
     </div>
   );
 }

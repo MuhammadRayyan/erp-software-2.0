@@ -5,6 +5,7 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { isValidIban, normalizeIban } from "@/modules/banking/iban";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { getBaseCurrency } from "@/modules/currency/currency";
+import { wpsCompanyInputSchema, type WpsCompanyInput } from "../payroll-input";
 import { WPS_PAID_SHARE, wageOf } from "../payroll-rules";
 import { daysInPeriod, periodEnd, periodLabel, periodStart } from "../payroll-periods";
 import { payslipPaidSql } from "./payroll-sql";
@@ -29,7 +30,8 @@ import { payslipPaidSql } from "./payroll-sql";
  * file holds what the payments before it did not.
  */
 
-export type WpsIssue = { message: string; employeeId?: string };
+/** `company`: one of the company's own numbers, typed in the window where the file is made. */
+export type WpsIssue = { message: string; employeeId?: string; company?: "establishmentId" | "routingCode" };
 type WpsRow = {
   employeeId: string;
   employeeName: string;
@@ -64,7 +66,7 @@ type SourceLine = {
   payslipId: string; period: string; netMinor: number; settledMinor: number; amountMinor: number;
   employeeId: string; employeeName: string; payMethod: string; molPersonId: string | null; routingCode: string | null; iban: string | null; joiningDate: string | null; leavingDate: string | null;
 };
-type PayLine = { payslipId: string; type: "earnings" | "deduction"; itemKind: string | null; isVariable: number; amountMinor: number; quantityMicros: number | null; /** Corrects another month: no days of leave in this one. */ isCorrection: number };
+type PayLine = { payslipId: string; type: "earnings" | "deduction"; itemKind: string | null; isVariable: number; amountMinor: number; quantityMicros: number | null; /** The month it corrects, when that is another: no days of leave in this one. */ correctsPeriod: string | null };
 
 /** The file is in AED with two decimals, whatever the business shows. */
 const aed = (minor: number) => minorToDecimalString(minor, "AED", 2);
@@ -76,6 +78,9 @@ function employerId(raw: string | null | undefined) {
   if (/^\d{1,13}$/.test(value)) return value.padStart(13, "0");
   return /^(?=.*[A-Z])[A-Z0-9]{5,35}$/.test(value) ? value : "";
 }
+const isRoutingCode = (value: string) => /^\d{9}$/.test(value);
+const COMPANY_NUMBERS = { establishmentId: "the company's MOHRE establishment ID, up to 13 digits", routingCode: "the 9-digit routing code of the bank that pays the salaries" };
+
 /** A short number is a typing mistake: padding it would pay under somebody else's ID. */
 function employeeUniqueId(raw: string | null | undefined) {
   const value = compact(raw);
@@ -88,7 +93,7 @@ function readPayment(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], payment
     FROM salary_payments sp INNER JOIN bank_accounts ba ON ba.id = sp.bank_account_id WHERE sp.id = ?
   `).get(paymentId) as { number: string; status: string; reference: string | null; account: string; isCash: number } | undefined;
   if (!payment) throw new Error("Salary payment not found.");
-  if (payment.status === "void") throw new Error("This salary payment is void.");
+  if (payment.status === "void") throw new Error("This salary payment is cancelled.");
   const lines = sqlite.prepare(`
     SELECT p.id AS payslipId, p.period, p.net_amount_minor AS netMinor, p.settled_minor AS settledMinor, l.amount_minor AS amountMinor, e.id AS employeeId, e.name AS employeeName, e.pay_method AS payMethod,
       e.mol_person_id AS molPersonId, e.bank_routing_code AS routingCode, e.iban, e.joining_date AS joiningDate, e.leaving_date AS leavingDate
@@ -97,7 +102,7 @@ function readPayment(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], payment
   `).all(paymentId) as SourceLine[];
   const payLines = new Map<string, PayLine[]>();
   for (const line of sqlite.prepare(`
-    SELECT l.payslip_id AS payslipId, l.type, i.kind AS itemKind, COALESCE(i.is_variable, 0) AS isVariable, l.amount_minor AS amountMinor, l.quantity_micros AS quantityMicros, l.corrects_period IS NOT NULL AS isCorrection
+    SELECT l.payslip_id AS payslipId, l.type, i.kind AS itemKind, COALESCE(i.is_variable, 0) AS isVariable, l.amount_minor AS amountMinor, l.quantity_micros AS quantityMicros, l.corrects_period AS correctsPeriod
     FROM payslip_lines l LEFT JOIN payslip_items i ON i.id = l.item_id WHERE l.payslip_id IN (SELECT payslip_id FROM salary_payment_lines WHERE payment_id = ?)
   `).all(paymentId) as PayLine[]) payLines.set(line.payslipId, [...(payLines.get(line.payslipId) ?? []), line]);
   // Every payment of these payslips, in the order they were posted; a draft comes last.
@@ -123,7 +128,7 @@ type Part = { paymentId: string; amountMinor: number };
  */
 function split(source: SourceLine, lines: readonly PayLine[], paymentId: string, made: readonly Part[]) {
   const sum = (matches: (line: PayLine) => boolean) => lines.reduce((total, line) => (line.type === "earnings" && matches(line) ? total + line.amountMinor : total), 0);
-  const { wageMinor, gratuityMinor } = wageOf(lines);
+  const { wageMinor, gratuityMinor } = wageOf(lines, source.period);
   const wage = wageMinor - gratuityMinor;
   const throughWps = Math.max(0, Math.min(source.netMinor, wage));
   const overtime = sum((line) => line.itemKind === "overtime");
@@ -146,7 +151,7 @@ function split(source: SourceLine, lines: readonly PayLine[], paymentId: string,
     gratuityLeft -= part.amountMinor - share;
   }
   const [before, after] = [upTo(mine.from), upTo(mine.to)];
-  const unpaid = mine.from === 0 ? lines.filter((line) => line.itemKind === "unpaid_leave" && !line.isCorrection && line.amountMinor > 0) : [];
+  const unpaid = mine.from === 0 ? lines.filter((line) => line.itemKind === "unpaid_leave" && !line.correctsPeriod && line.amountMinor > 0) : [];
   return {
     fixedMinor: after.fixed - before.fixed, overtimeMinor: after.overtime - before.overtime, leaveMinor: after.leave - before.leave, otherMinor: after.other - before.other,
     outsideMinor: source.amountMinor - (mine.to - mine.from),
@@ -176,8 +181,8 @@ export function generateWpsSifFile(businessId: string, userId: string, options: 
   const profile = getBusinessProfile(businessId, userId);
   const employer = employerId(profile.molEstablishmentId);
   const employerRouting = compact(profile.wpsBankRoutingCode);
-  if (!employer) errors.push({ message: "Enter the company's MOHRE establishment ID (up to 13 digits) in Settings > Business profile." });
-  if (!/^\d{9}$/.test(employerRouting)) errors.push({ message: "Enter the routing code (9 digits) of the bank that pays the salaries in Settings > Business profile." });
+  if (!employer) errors.push({ message: `Enter ${COMPANY_NUMBERS.establishmentId}.`, company: "establishmentId" });
+  if (!isRoutingCode(employerRouting)) errors.push({ message: `Enter ${COMPANY_NUMBERS.routingCode}.`, company: "routingCode" });
 
   const rows = new Map<string, WpsRow>();
   const under: string[] = [];
@@ -259,6 +264,35 @@ export function generateWpsSifFile(businessId: string, userId: string, options: 
     content: `${records.map((record) => record.join(",")).join("\r\n")}\r\n`,
     employeeCount: rows.size, totalMinor,
   };
+}
+
+/**
+ * The company's own numbers for the WPS file, kept in the business profile.
+ * Whoever may post payroll fills in what is missing or can't be used; a number
+ * that is right already is changed in Settings, by an administrator.
+ */
+export function saveWpsCompany(businessId: string, userId: string, input: WpsCompanyInput) {
+  assertMutationPermission(businessId, userId, "payroll", "post");
+  const data = wpsCompanyInputSchema.parse(input);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  sqlite.transaction(() => {
+    // The profile has no row before anything of it is saved: it starts with what is shown until then.
+    const now = new Date().toISOString();
+    const { country, countryCode, dateFormat, financialYearStartMonth } = getBusinessProfile(businessId, userId);
+    sqlite.prepare("INSERT OR IGNORE INTO business_profile (id, country, country_code, date_format, financial_year_start_month, created_at, updated_at) VALUES ('default', ?, ?, ?, ?, ?, ?)").run(country, countryCode, dateFormat, financialYearStartMonth, now, now);
+    const current = sqlite.prepare("SELECT mol_establishment_id AS establishmentId, wps_bank_routing_code AS routingCode FROM business_profile WHERE id = 'default'").get() as { establishmentId: string | null; routingCode: string | null };
+    const isRight = { establishmentId: (value: string | null) => employerId(value) !== "", routingCode: (value: string | null) => isRoutingCode(compact(value)) };
+    const next = { ...current };
+    for (const key of ["establishmentId", "routingCode"] as const) {
+      const value = data[key];
+      if (!value) continue;
+      if (!isRight[key](value)) throw new Error(`Enter ${COMPANY_NUMBERS[key]}.`);
+      if (isRight[key](current[key]) && compact(current[key]) !== compact(value)) throw new Error("This number was entered meanwhile. An administrator can change it in Settings > Salary file (WPS).");
+      next[key] = compact(value);
+    }
+    sqlite.prepare("UPDATE business_profile SET mol_establishment_id = ?, wps_bank_routing_code = ?, updated_at = ? WHERE id = 'default'").run(next.establishmentId, next.routingCode, now);
+    recordActivity(businessId, { userId, action: "settings_changed", entityType: "business_profile", entityId: "default", entityNumber: "WPS", summary: "Entered the company's numbers for the WPS file", sqlite });
+  }).immediate();
 }
 
 /** Notes in the activity log that a file left the app. */

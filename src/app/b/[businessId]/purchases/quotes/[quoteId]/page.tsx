@@ -1,8 +1,15 @@
+import { isPriceRequest, purchaseQuoteStatusLabel } from "@/modules/purchase-quotes/price-request";
+import { supplierPaperTab } from "@/modules/attachments/supplier-paper-tab";
+import { purchaseDocumentName } from "@/modules/documents/engine/purchase-document-name";
+import { supplierPaperName } from "@/modules/documents/record-names";
+import { RelatedDocuments } from "@/components/documents/related-documents";
+import { listQuoteDeliveries } from "@/modules/documents/quote-deliveries";
+import { DocumentFactLine } from "@/modules/documents/document-fact-line";
+import { documentFacts } from "@/modules/documents/document-facts";
+import { DetourLink } from "@/components/detour-link";
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
-import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
-import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
 import { getPurchaseQuote, listPurchaseQuoteInvoices, listPurchaseQuoteRevisions } from "@/modules/purchase-quotes/purchase-quote-service";
@@ -12,10 +19,11 @@ import { DocumentRevisionSwitcher } from "@/components/documents/document-revisi
 import { toRevisionItems } from "@/components/documents/revision-items";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
+import { quoteStatus } from "@/modules/documents/quote-status";
+import { RevisionBanner } from "@/components/documents/revision-banner";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DocumentDetails } from "@/components/documents/document-details";
-import { DONE_INVOICE_STATUSES, DONE_ORDER_STATUSES, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
+import { goodsFlowStep, linkedDocumentsFlowStep, proformaFlowStep } from "@/components/documents/flow-steps";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
@@ -23,20 +31,14 @@ import { RelatedPurchaseInvoices } from "@/components/documents/related-purchase
 import { LinkedOrders } from "@/components/documents/linked-orders";
 import { listPurchaseProformasFor } from "@/modules/purchase-proformas/proforma-service";
 
-export default async function PurchaseQuoteViewPage({
-  params,
-  searchParams,
-}: {
+export default async function PurchaseQuoteViewPage({ params }: {
   params: Promise<{ businessId: string; quoteId: string }>;
-  searchParams: Promise<{ notice?: string }>;
 }) {
   const { businessId, quoteId } = await params;
-  const { notice } = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getPurchaseQuote(businessId, user.id, quoteId);
   if (!record) notFound();
   const { quote, supplier } = record;
-  const currency = quote.currencyCode;
   const proformas = listPurchaseProformasFor(businessId, user.id, "quote", quoteId);
 
   const viewBundle = getDocumentViewData(
@@ -48,7 +50,8 @@ export default async function PurchaseQuoteViewPage({
     quoteId
   );
 
-  const revisions = listPurchaseQuoteRevisions(businessId, user.id, quoteId);
+  const facts = documentFacts(businessId, user.id, "purchase-quote", quoteId);
+  const revisions = toRevisionItems(listPurchaseQuoteRevisions(businessId, user.id, quoteId));
   const emailContext = buildDocumentEmailContext(
     access.business.name,
     "Purchase Quote",
@@ -64,81 +67,61 @@ export default async function PurchaseQuoteViewPage({
   );
   const emailDefaults = buildDocumentEmailDefaults(emailContext, record.supplier.email ?? "", { businessId, userId: user.id });
 
-  // One order: a link to it; several: the flow strip lists them.
-  const linkedOrder = record.linkedOrders.length === 1 ? record.linkedOrders[0] : undefined;
-  // Cancelled by its notes: shown as such on the strip, and left out of the total.
   const invoiceRows = listPurchaseQuoteInvoices(businessId, user.id, quoteId);
-  const cancelled = new Set(invoiceRows.filter((invoice) => invoice.payment_status === "debited").map((invoice) => invoice.id));
-  const flowSteps: FlowStep[] = [
+  const deliveries = listQuoteDeliveries(businessId, user.id, "purchases", quoteId);
+  const request = isPriceRequest(quote);
+  const shownStatus = quoteStatus(quote.documentStatus, quote.expiryDate);
+  const name = supplierPaperName({ reference: quote.reference, number: quote.quoteNumber });
+  const flowSteps: (FlowStep | null)[] = [
     {
       key: "quote",
       label: "Purchase quote",
-      documentNumber: quote.quoteNumber,
-      statusLabel: quote.documentStatus,
+      documentNumber: name,
       state: "current",
     },
-    // Invoiced straight from the quote: there is no order step to take.
-    record.linkedOrders.length === 0 && record.linkedInvoices.length > 0
-      ? { key: "order", label: "Purchase order", documentNumber: "Not required", state: "skipped" }
-      : linkedDocumentsFlowStep(
-          record.linkedOrders.map((order) => ({ id: order.id, number: order.order_number, status: order.status, amount: formatMoney(order.total_minor, order.currency_code) })),
-          { key: "order", label: "Purchase order", href: (id) => `/b/${businessId}/purchases/orders/${id}`, listHref: `/b/${businessId}/purchases/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined, total: formatMoney(record.linkedOrders.filter((order) => order.currency_code === quote.currencyCode).reduce((sum, order) => sum + order.total_minor, 0), quote.currencyCode) }
-        ),
     linkedDocumentsFlowStep(
-      record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: cancelled.has(invoice.id) ? "debited" : invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
-      { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, total: formatMoney(record.linkedInvoices.filter((invoice) => invoice.currency_code === quote.currencyCode && !cancelled.has(invoice.id)).reduce((sum, invoice) => sum + invoice.total_minor, 0), quote.currencyCode) }
+      record.linkedOrders.map((order) => ({ id: order.id, number: order.order_number, href: `/b/${businessId}/purchases/orders/${order.id}`, status: order.status, amount: formatMoney(order.total_minor, order.currency_code) })),
+      { key: "order", label: "Purchase order", many: "orders" },
     ),
-    {
-      key: "receipt",
-      label: "Goods receipt",
-      state: "pending",
-    },
+    proformaFlowStep(proformas, "purchases", businessId, formatMoney),
+    goodsFlowStep(deliveries.map((note) => ({ ...note, href: `/b/${businessId}/purchases/goods-receipts/${note.id}` })), { kind: "receipt", complete: null }),
+    linkedDocumentsFlowStep(
+      invoiceRows.map((invoice) => ({ id: invoice.id, number: purchaseDocumentName({ supplierInvoiceNumber: invoice.supplier_invoice_number, internalNumber: invoice.internal_number }), href: `/b/${businessId}/purchases/invoices/${invoice.id}`, status: invoice.payment_status ?? invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+      { key: "invoice", label: "Purchase invoice", many: "invoices" },
+    ),
   ];
 
   return (
     <div className="page-container">
-      <NoticeToast message={notice} />
       <Breadcrumbs
         businessId={businessId}
         items={[
           { label: "Purchase quotes", href: `/b/${businessId}/purchases/quotes` },
-          { label: quote.quoteNumber },
+          { label: name },
         ]}
       />
 
-      <OlderRevisionBanner viewingId={quote.id} revisionNumber={quote.revisionNumber} status={quote.documentStatus} revisions={revisions} numberOf={(r) => r.quote_number} baseHref={`/b/${businessId}/purchases/quotes`} noun="quote" />
+      <RevisionBanner viewingId={quote.id} revisions={revisions} baseHref={`/b/${businessId}/purchases/quotes`} />
 
       <PageHeader
         stacked
-        title={quote.quoteNumber}
+        title={name}
         titleClassName="tabular"
         badges={<>
-          <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/purchases/quotes`} revisions={toRevisionItems(revisions)} />
-          <StatusBadge status={quote.documentStatus} />
-        </>}
-        meta={<>
-          <p className="mt-2 text-base font-medium">
-            <Link href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
-              {supplier.name}
-            </Link>
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Quote date: {formatDate(quote.quoteDate)}
-            {quote.expiryDate ? ` · Valid until: ${formatDate(quote.expiryDate)}` : ""}
-          </p>
-          <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-            <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
-          </div>
+          <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/purchases/quotes`} revisions={revisions} />
+          <StatusBadge status={shownStatus} label={shownStatus === quote.documentStatus ? purchaseQuoteStatusLabel(quote.documentStatus, quote) : undefined} />
+          {request && <span className="text-sm font-medium text-muted-foreground">Request for prices</span>}
         </>}
       >
         <PurchaseQuoteViewActions
           businessId={businessId}
           quoteId={quote.id}
-          quoteNumber={quote.quoteNumber}
+          quoteNumber={name}
           documentStatus={quote.documentStatus}
+          request={request}
           emailDefaults={emailDefaults}
-          linkedOrder={linkedOrder ? { id: linkedOrder.id, order_number: linkedOrder.order_number } : undefined}
           hasOrders={record.linkedOrders.length > 0}
+          state={record.state}
         />
       </PageHeader>
 
@@ -148,12 +131,30 @@ export default async function PurchaseQuoteViewPage({
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
-        documentNumber={quote.quoteNumber}
+        documentNumber={name}
+        leadTab={supplierPaperTab(businessId, user.id, "purchase_quote", quoteId)}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_quote", quoteId)}
       >
-        <DocumentDetails flow={flowSteps}>
+        <DocumentDetails flow={flowSteps} about={<>
+          <p className="font-medium">
+            <DetourLink href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
+              {supplier.name}
+            </DetourLink>
+          </p>
+          <DocumentFactLine businessId={businessId} userId={user.id} kind="purchase-quote" id={quoteId} facts={facts}>
+            {`Quote date: ${formatDate(quote.quoteDate)}`}
+            {quote.expiryDate && `Valid until: ${formatDate(quote.expiryDate)}`}
+          </DocumentFactLine>
+        </>}>
           <LinkedOrders businessId={businessId} side="purchases" rows={record.linkedOrders} />
           <RelatedPurchaseInvoices businessId={businessId} rows={invoiceRows} showOrder />
+          <RelatedDocuments
+            title="Goods receipts"
+            numberLabel="Goods receipt"
+            basePath={`/b/${businessId}/purchases/goods-receipts`}
+            rows={deliveries}
+            columns={["status"]}
+          />
           <LinkedProformas businessId={businessId} side="purchases" rows={proformas} />
         </DocumentDetails>
       </DocumentViewLayout>
