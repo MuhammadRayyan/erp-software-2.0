@@ -109,7 +109,7 @@ export default async function SupplierPaymentViewPage({ params }: {
       <PageHeader
         stacked
         title={<>{paymentName("")}<DetourLink href={`/b/${businessId}/suppliers/${String(payment.supplier_id)}`} className="hover:text-primary hover:underline transition-colors">{String(payment.supplier_name)}</DetourLink></>}
-        badges={<StatusBadge status={status} />}
+        badges={<><StatusBadge status={status} />{!isDraftNumber(number) && <span className="tabular text-sm text-muted-foreground">{number}</span>}</>}
       >
         <SettlementDocumentViewActions
           kind="supplier-payment"
@@ -140,7 +140,6 @@ export default async function SupplierPaymentViewPage({ params }: {
         <DocumentDetails flow={flowSteps} about={<>
           <DocumentFactLine businessId={businessId} userId={user.id} kind="supplier-payment" id={paymentId} facts={facts} edits={record.edits}>
             {formatDate(String(payment.date))}
-            {!isDraftNumber(number) && number}
           </DocumentFactLine>
           {payment.closed_minor > 0 && (
             <p className="mt-1 text-sm text-muted-foreground">

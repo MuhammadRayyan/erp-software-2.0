@@ -259,6 +259,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await rate.fill("820.00");
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await page.waitForURL((url) => url.pathname.endsWith(`/sales/invoices/${overdueId}`));
+    await page.getByRole("tab", { name: "Details", exact: true }).click();
     await page.getByRole("link", { name: /Amended 1×/ }).click();
     await expect(page).toHaveURL(/tab=operations/);
     await expect(page.getByRole("region", { name: "History" })).toContainText("Changed");

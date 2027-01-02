@@ -1,4 +1,5 @@
 import { refundName } from "@/modules/documents/record-names";
+import { isDraftNumber } from "@/lib/document-name";
 import { DocumentFactLine } from "@/modules/documents/document-fact-line";
 import { documentFacts } from "@/modules/documents/document-facts";
 import { DetourLink } from "@/components/detour-link";
@@ -103,7 +104,7 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
       <PageHeader
         stacked
         title={<>{refundName(side, "")}<DetourLink href={partyHref} className="hover:text-primary hover:underline transition-colors">{refund.party_name}</DetourLink></>}
-        badges={<StatusBadge status={status} />}
+        badges={<><StatusBadge status={status} />{!isDraftNumber(number) && <span className="tabular text-sm text-muted-foreground">{number}</span>}</>}
       >
         <SettlementDocumentViewActions
           kind={text.document}
@@ -131,7 +132,6 @@ export function RefundView({ businessId, userId, access, side, refundId }: {
         <DocumentDetails flow={flow} about={<>
           <DocumentFactLine businessId={businessId} userId={userId} kind={text.document} id={refundId} facts={facts} edits={record.edits}>
             {formatDate(refund.date)}
-            {number}
             <>
               Refund of{" "}
               {credits.map((credit, index) => (

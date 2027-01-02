@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { documentPaper } from "./helpers/paper";
 import { selectComboboxOption } from "./helpers/combobox";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 
@@ -91,7 +92,7 @@ test.describe("Money in and out", () => {
     await page.waitForURL(/\/purchases\/refunds\/[0-9a-f-]{36}/);
     await expect(page.locator("h1.page-title")).toHaveText(`Refund from ${supplier.name}`);
     const number = (await page.getByText(/REC-\d+/).first().textContent())!.match(/REC-\d+/)![0];
-    await expect(page.getByText("AED 375.00").first()).toBeVisible();
+    await expect(documentPaper(page)).toContainText("375.00");
     await shot(page, "supplier-refund-page");
     await page.getByRole("tab", { name: "Details", exact: true }).click();
     await shot(page, "supplier-refund-details");
@@ -126,7 +127,7 @@ test.describe("Money in and out", () => {
     await expect(page.getByLabel(/^Amount to refund: REC-/)).toHaveValue("200.00");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(/\/sales\/refunds\/[0-9a-f-]{36}(\?|$)/);
-    await expect(page.getByText("AED 200.00").first()).toBeVisible();
+    await expect(documentPaper(page)).toContainText("200.00");
 
     await page.goto(`${base}/purchases/payments?type=customer&q=${number}`);
     await expect(page.locator("tbody tr", { hasText: number })).toContainText(customer.name);

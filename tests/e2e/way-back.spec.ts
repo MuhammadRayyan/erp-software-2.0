@@ -51,6 +51,7 @@ const cancel = (page: Page) => page.getByRole("main").getByRole("link", { name: 
 test("completing the customer of an invoice comes back to the invoice, on Save and on Cancel", async ({ page }) => {
   for (const leave of ["save", "cancel"] as const) {
     await page.goto(`${own.base}/sales/invoices/${own.invoiceId}`);
+    await page.getByRole("tab", { name: "Details", exact: true }).click();
     await page.getByRole("main").getByRole("link", { name: own.customerName }).first().click();
     // The invoice has an Edit of its own.
     await at(page, `/customers/${own.customerId}`);

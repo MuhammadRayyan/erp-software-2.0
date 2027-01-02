@@ -38,12 +38,12 @@ test.describe("Customer credit", () => {
     test.setTimeout(120_000);
     const { businessId, customerId, invoiceId, receiptId, receiptNumber } = await overpaidCustomer();
 
-    // One line on the customer's page, with where it comes from.
-    await page.goto(`/b/${businessId}/customers/${customerId}`);
+    // The Credits tab of the customer: each receipt or note with what is left of it.
+    await page.goto(`/b/${businessId}/customers/${customerId}?tab=credits`);
     const figures = page.getByRole("region", { name: "Customer accounting summary" });
     await expect(figures).toContainText(/Owes you\s*AED\s0\.00/);
     await expect(figures).not.toContainText("Unused");
-    const credit = page.getByRole("region", { name: "Unused" });
+    const credit = page.getByRole("region", { name: "Credits" });
     await expect(credit).toContainText(receiptNumber);
     await expect(credit).toContainText("2,000.00");
     await shot(page, "01-customer-unused");

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { documentPaper } from "./helpers/paper";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 
 test("a posted receipt is edited in place: new amount and date, same number, with its posting history", async ({ page }) => {
@@ -29,7 +30,8 @@ test("a posted receipt is edited in place: new amount and date, same number, wit
   await expect(page).toHaveURL(new RegExp(`/sales/receipts/[a-f0-9-]{36}(\\?.*)?$`));
   await expect(title).toBeVisible();
   await expect(page.getByRole("main").getByText(number).first()).toBeVisible();
-  await expect(page.locator("header, main").getByText("AED 80.50").first()).toBeVisible();
+  await expect(documentPaper(page)).toContainText("80.50");
+  await page.getByRole("tab", { name: "Details", exact: true }).click();
   await page.getByRole("link", { name: /Amended 1×/ }).click();
   await expect(page.getByRole("region", { name: "History" })).toContainText("Changed");
 });

@@ -111,7 +111,7 @@ export default async function ReceiptViewPage({ params }: {
       <PageHeader
         stacked
         title={<>{receiptName("")}<DetourLink href={`/b/${businessId}/customers/${String(receipt.customer_id)}`} className="hover:text-primary hover:underline transition-colors">{String(receipt.customer_name)}</DetourLink></>}
-        badges={<StatusBadge status={status} />}
+        badges={<><StatusBadge status={status} />{!isDraftNumber(number) && <span className="tabular text-sm text-muted-foreground">{number}</span>}</>}
       >
         <SettlementDocumentViewActions
           kind="sales-receipt"
@@ -144,7 +144,6 @@ export default async function ReceiptViewPage({ params }: {
         <DocumentDetails flow={flowSteps} about={<>
           <DocumentFactLine businessId={businessId} userId={user.id} kind="sales-receipt" id={receiptId} facts={facts} edits={record.edits}>
             {formatDate(String(receipt.date))}
-            {!isDraftNumber(number) && number}
           </DocumentFactLine>
           {receipt.closed_minor > 0 && (
             <p className="mt-1 text-sm text-muted-foreground">

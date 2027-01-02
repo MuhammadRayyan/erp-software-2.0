@@ -58,7 +58,8 @@ test.describe("Overview financial summary", () => {
     await openDemoBusiness(page);
     const businessId = demoBusinessId();
     const period = page.getByRole("button", { name: /^Filter by date/ });
-    await expect(period).toHaveText("This year");
+    const quick = page.getByRole("radiogroup", { name: "Quick period" });
+    await expect(quick.getByRole("radio", { name: "This year" })).toBeChecked();
     await period.click();
     await page.getByLabel("Period from").fill("2026-01-01");
     await page.getByLabel("Period to").fill("2026-01-31");
@@ -73,8 +74,13 @@ test.describe("Overview financial summary", () => {
     // The choice is there on the next visit; back to this year for the other specs.
     await page.goto(`/b/${businessId}/overview`);
     await expect(page.getByText("As of 31 Jan 2026", { exact: true })).toBeVisible();
-    await period.click();
-    await page.getByRole("button", { name: "This year", exact: true }).click();
-    await expect(period).toHaveText("This year");
+    // Typed dates are none of the quick ones.
+    await expect(quick.getByRole("radio", { checked: true })).toHaveCount(0);
+    await quick.getByRole("radio", { name: "Last month" }).click();
+    await expect(page.getByText("As of 31 Jan 2026", { exact: true })).toHaveCount(0);
+    await expect(quick.getByRole("radio", { name: "Last month" })).toBeChecked();
+    await quick.getByRole("radio", { name: "This year" }).click();
+    await expect(quick.getByRole("radio", { name: "This year" })).toBeChecked();
+    await expect(page).toHaveURL(new RegExp(`from=${new Date().getFullYear()}-01-01`));
   });
 });
