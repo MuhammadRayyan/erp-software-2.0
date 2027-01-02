@@ -359,10 +359,11 @@ test("settings hub lists one entry per page; search also reaches each page's oth
   assert.equal(new Set(cards.map((item) => item.href)).size, cards.length, "One card per page");
 
   const flat = getFlatSettingsItems({ businessId: "biz-1", isAdmin: true, hasSettingsModule: true });
-  const branding = flat.find((item) => item.id === "business-branding");
-  assert.equal(branding?.href, "/b/biz-1/settings/business-profile?tab=branding");
-  assert.equal(branding?.pageTitle, "Business details");
-  assert.ok(matchesSettingQuery(branding!, "logo"));
+  const contact = flat.find((item) => item.id === "business-contact");
+  assert.equal(contact?.href, "/b/biz-1/settings/business-profile?tab=contact");
+  assert.equal(contact?.pageTitle, "Business details");
+  // The first tab is the page itself: the logo is in it.
+  assert.equal(flat.find((item) => matchesSettingQuery(item, "logo"))?.href, "/b/biz-1/settings/business-profile");
   assert.ok(matchesSettingQuery(flat.find((item) => item.id === "numbering")!, "invoice prefix"));
   assert.equal(flat.find((item) => item.id === "email-templates")?.href, "/b/biz-1/settings/email?tab=templates");
   assert.deepEqual(flat.filter((item) => matchesSettingQuery(item, "email templates")).map((item) => item.id), ["email-templates"]);

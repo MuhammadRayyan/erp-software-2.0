@@ -446,7 +446,10 @@ test("a void invoice says why, once; a cancelled one offers nothing more to make
     const note = text(await html(u, await open(p.note, { [p.noteKey]: noteId })));
     assert.match(note, /AED 100\.00 unused/);
     assert.ok(!/credit not yet used|Applied to/.test(note), note);
-    if (side === "customer") assert.match(note, /INV-\d/);
+    if (side === "customer") {
+      const about = propsWith(await open(p.note, { [p.noteKey]: noteId }), "about")!.about as ReactNode;
+      assert.match(text(await html(u, about)), /For invoice INV-/, "in its Details");
+    }
   }
 });
 

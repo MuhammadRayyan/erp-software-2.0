@@ -447,8 +447,8 @@ test.describe("Phase 3 UX Unification", () => {
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
     await expect(page.getByText("Legal name, tax number and registration")).toHaveCount(0);
     await page.getByPlaceholder("Search settings", { exact: true }).fill("logo");
-    await page.locator("main").getByRole("link", { name: /Business details › Details/ }).click();
-    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/business-profile\\?tab=details$`));
+    await page.locator("main").getByRole("link", { name: "Business details", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/business-profile$`));
     await expect(page.getByLabel("Jump to setting", { exact: true })).toHaveCount(0);
 
     expect(errors).toEqual([]);
