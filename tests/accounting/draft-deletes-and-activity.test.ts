@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 // Drafts of bank transactions and payslips can be deleted; a copied bill waits
 // for its own supplier number; receipts, payments and delivery notes can be
@@ -47,7 +48,7 @@ const userId = seeded.admin.id;
 const { sqlite } = getBusinessDb(businessId, userId);
 const pluck = <T>(sql: string, ...params: unknown[]) => sqlite.prepare(sql).pluck().get(...params) as T;
 const idOf = (value: unknown) => (typeof value === "string" ? value : (value as { id: string }).id);
-const today = new Date().toISOString().slice(0, 10);
+const today = businessDay();
 const expense = pluck<string>("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1");
 const income = pluck<string>("SELECT id FROM accounts WHERE type = 'income' LIMIT 1");
 const customerId = createCustomer(businessId, userId, { name: "Log Customer", email: "ar@customer.example", isActive: true });

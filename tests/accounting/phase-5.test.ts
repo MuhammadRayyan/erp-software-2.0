@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-phase-5-")),
@@ -89,7 +90,7 @@ test("Phase 5 banking invariants", async (suite) => {
   await suite.test("unmatched lines create balanced expense and income Bank Transactions", () => {
     const expenseLine = sqlite.prepare("SELECT id FROM bank_statement_lines WHERE external_id = 'DEMO-STMT-003'").get() as { id: string };
     const expenseId = saveBankTransaction(businessId, adminId, {
-      bankAccountId: bank.id, date: new Date().toISOString().slice(0, 10), type: "money_out",
+      bankAccountId: bank.id, date: businessDay(), type: "money_out",
       reference: "STMT-EXPENSE", description: "Office supplies", statementLineId: expenseLine.id,
       lines: [{ accountId: settings.default_purchase_expense_account_id, taxCodeId: vat.id,
         projectId: "", description: "Office supplies", amount: "105.00" }],

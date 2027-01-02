@@ -1,10 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
+import { businessDay } from "../support/business-day";
 
 // Editing after posting: the one question of an emailed invoice, a paid one
 // that is lowered, and a receipt the bank took back.
 
-const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+const day = (offset: number) => businessDay(offset);
 
 async function services() {
   const { getBusinessDb } = await import("../../src/core/db/business");

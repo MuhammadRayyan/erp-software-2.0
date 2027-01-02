@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-named-templates-")),
@@ -22,7 +23,7 @@ const seeded = await seedDemoData();
 const businessId = seeded.business.id;
 const adminId = seeded.admin.id;
 const { sqlite } = getBusinessDb(businessId, adminId);
-const today = new Date().toISOString().slice(0, 10);
+const today = businessDay();
 
 function newQuote(extra: Record<string, unknown> = {}) {
   const customer = sqlite.prepare("SELECT id FROM customers WHERE is_active = 1 LIMIT 1").get() as { id: string };

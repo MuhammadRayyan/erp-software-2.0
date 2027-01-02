@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import Database from "better-sqlite3";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-pre-phase-5-")),
@@ -326,7 +327,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
         supplierId: supplier.id,
         purchaseOrderId: "",
         purchaseInvoiceId: "",
-        date: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10),
+        date: businessDay(-5),
         locationId: location.id,
         reference: "REG-BACKDATED",
         projectId: "",
@@ -355,7 +356,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
       INNER JOIN purchase_order_lines pol ON pol.purchase_order_id = po.id
       WHERE po.reference = 'DEMO-INVENTORY-PO'
     `).get() as { id: string; supplier_id: string; line_id: string; item_id: string };
-    const today = new Date().toISOString().slice(0, 10);
+    const today = businessDay();
     saveGoodsReceipt(businessId, adminId, {
       supplierId: po.supplier_id,
       purchaseOrderId: po.id,

@@ -43,6 +43,7 @@ const { listCustomers } = await import("../../src/modules/customers/customer-ser
 const JSZip = (await import("jszip")).default;
 
 const { createHash } = await import("node:crypto");
+const { getBusinessTodayIso } = await import("../../src/core/format");
 
 
 test("Remediation 1: SQLite busy timeout and synchronous pragmas configured on both connections", async () => {
@@ -503,7 +504,8 @@ test("Remediation 9: Financial lock date enforcement on stock adjustment, bank t
       quantityChange: "1",
       unitCost: "10.00",
       reason: "Opening Balance",
-      date: "2026-12-31",
+      // The demo data is dated around today, so a fixed day is too early sooner or later.
+      date: getBusinessTodayIso(),
       notes: "Unlocked adjustment",
     },
     "post"

@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-line-cf-")),
@@ -55,7 +56,7 @@ test("line-item custom fields persist and PDF extraction filters by showOnPdf", 
   const customer = sqlite.prepare("SELECT id FROM customers WHERE is_active = 1 LIMIT 1").get() as { id: string };
   const incomeAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' AND is_active = 1 LIMIT 1").get() as { id: string };
   const taxCode = sqlite.prepare("SELECT id FROM tax_codes WHERE direction IN ('sales', 'both') AND is_active = 1 LIMIT 1").get() as { id: string };
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessDay();
 
   const invoiceId = createInvoice(
     businessId,
@@ -156,7 +157,7 @@ test("purchase order line custom fields persist and filter on PDF extraction", (
 
   const supplier = sqlite.prepare("SELECT id FROM suppliers WHERE is_active = 1 LIMIT 1").get() as { id: string };
   const taxCode = sqlite.prepare("SELECT id FROM tax_codes WHERE direction IN ('purchases', 'both') AND is_active = 1 LIMIT 1").get() as { id: string };
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessDay();
 
   const orderId = savePurchaseOrder(
     businessId,

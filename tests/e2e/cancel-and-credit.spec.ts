@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { saveDraftThen } from "./helpers/document-actions";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
+import { businessDay } from "../support/business-day";
 
 // Cancel a posted invoice, credit a part of it and give the money back, and
 // delivery notes linked from the invoice. SHOTS=<dir> saves a screenshot of each step.
@@ -8,7 +9,7 @@ import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 async function shot(page: Page, name: string) {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true });
 }
-const date = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+const date = businessDay(-1);
 
 async function services() {
   const { getBusinessDb } = await import("../../src/core/db/business");

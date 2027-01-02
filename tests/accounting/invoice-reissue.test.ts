@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-invoice-reissue-")),
@@ -33,7 +34,7 @@ const headerField = createCustomFieldDefinition(businessId, userId, { entityType
 const lineField = createCustomFieldDefinition(businessId, userId, { entityType: "sales_invoice_line", name: "Serial", fieldType: "text" });
 const creditLineField = createCustomFieldDefinition(businessId, userId, { entityType: "sales_credit_note_line", name: "Return ref", fieldType: "text" });
 
-const today = new Date().toISOString().slice(0, 10);
+const today = businessDay();
 const invoiceInput = (extra: Record<string, unknown> = {}) =>
   ({
     customerId, invoiceDate: today, dueDate: today, currencyCode: "AED",

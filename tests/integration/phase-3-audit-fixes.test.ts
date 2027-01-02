@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 const testDataDir = mkdtempSync(path.join(tmpdir(), "phase3-audit-fixes-"));
 
@@ -178,7 +179,7 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
     const location = sqlite.prepare("SELECT id FROM inventory_locations WHERE is_active = 1 LIMIT 1").get() as { id: string };
 
     // First post an opening positive adjustment so weighted cost > 0 exists, then post a negative adjustment
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = businessDay();
     saveStockAdjustment(
       businessId,
       adminId,

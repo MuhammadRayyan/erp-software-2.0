@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
 import { login } from "./helpers/session";
+import { businessDay } from "../support/business-day";
 
 // A save answers in about 100 ms, but the next page takes a moment longer, and a dialog fades
 // out. A second click in between must not save again (src/hooks/use-save-form.ts and the
@@ -33,7 +34,7 @@ test.beforeAll(async () => {
   saveBankAccount(businessId, admin, { name: "Current account", currencyCode: "AED" } as never);
   saveBankAccount(businessId, admin, { name: "Petty cash", currencyCode: "AED", isCashAccount: true } as never);
   const { sqlite, paths } = getBusinessDb(businessId, admin);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessDay();
   const BASIC = "item-basic-salary";
   const employeeName = "Double click employee";
   const savedEmployee = saveEmployee(businessId, admin, { name: employeeName, joiningDate: "2024-01-01", payItems: [{ itemId: BASIC, amountMinor: 900_000 }] } as never) as unknown;

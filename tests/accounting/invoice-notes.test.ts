@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-invoice-notes-")),
@@ -39,7 +40,7 @@ const customer = createCustomer(b, u, { name: "Notes Customer", isActive: true }
 const otherCustomer = createCustomer(b, u, { name: "Other Customer", isActive: true });
 const supplier = createSupplier(b, u, { name: "Notes Supplier", isActive: true } as never);
 const otherSupplier = createSupplier(b, u, { name: "Other Supplier", isActive: true } as never);
-const today = new Date().toISOString().slice(0, 10);
+const today = businessDay();
 
 const line = (price: string, account: Record<string, string>) => ({ description: "Work", quantity: "1", unitPrice: price, discountType: "none", discountValue: "0", taxCodeId: VAT5, ...account });
 const invoiceInput = (price: string, extra: Record<string, unknown> = {}) => ({ customerId: customer, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [line(price, { salesAccountId: INCOME })], ...extra }) as never;

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { businessDay } from "../support/business-day";
 
 // Files on bank transactions and transfers, and custom fields on delivery notes and goods receipts (2026-12-23).
 
@@ -32,7 +33,7 @@ const seeded = await seedDemoData();
 const b = seeded.business.id;
 const owner = seeded.admin.id;
 const { sqlite, paths } = getBusinessDb(b, owner);
-const today = new Date().toISOString().slice(0, 10);
+const today = businessDay();
 const pluck = <T>(sql: string, ...params: unknown[]) => sqlite.prepare(sql).pluck().get(...params) as T;
 const expense = pluck<string>("SELECT id FROM accounts WHERE type = 'expense' AND is_active = 1 LIMIT 1");
 const idOf = (value: unknown) => (typeof value === "string" ? value : (value as { id: string }).id);

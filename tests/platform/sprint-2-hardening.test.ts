@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import JSZip from "jszip";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-sprint-2-")),
@@ -69,15 +70,8 @@ after(async () => {
   await closeHtmlPdfBrowser();
 });
 
-function isoDateDaysAgo(daysAgo: number): string {
-  const d = new Date(Date.now() - daysAgo * 86_400_000);
-  return d.toISOString().slice(0, 10);
-}
-
-function isoDateDaysAhead(daysAhead: number): string {
-  const d = new Date(Date.now() + daysAhead * 86_400_000);
-  return d.toISOString().slice(0, 10);
-}
+const isoDateDaysAgo = (daysAgo: number) => businessDay(-daysAgo);
+const isoDateDaysAhead = (daysAhead: number) => businessDay(daysAhead);
 
 test("Sprint 2 hardening verification suite", async (t) => {
   const incomeAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' LIMIT 1").get() as { id: string };

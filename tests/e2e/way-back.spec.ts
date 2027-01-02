@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import Database from "better-sqlite3";
 import { login } from "./helpers/session";
 import { convertTo } from "./helpers/convert";
+import { businessDay } from "../support/business-day";
 
 // Going away and coming back (docs/ARCHITECTURE.md, "The way back"), in a business of its own.
 let own: { base: string; file: string; customerId: string; customerName: string; invoiceId: string; invoiceNumber: string; quoteId: string; quoteNumber: string };
@@ -19,7 +20,7 @@ test.beforeAll(async () => {
   // A new business has no account to be paid into.
   saveBankAccount(id, admin, { name: "Way back bank", currencyCode: "AED" } as never);
   const { sqlite, paths } = getBusinessDb(id, admin);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessDay();
   const customerName = "Way back customer";
   const customerId = createCustomer(id, admin, { name: customerName, isActive: true } as never);
   const line = { itemId: "", description: "Work", quantity: "1", unitPrice: "100.00", taxCodeId: "tax-out-of-scope", projectId: "", discountType: "none", discountValue: "0" };
@@ -306,7 +307,7 @@ test("what arrived in the bank, typed beside an invoice, goes along to the full 
   const { setOtherCurrencies } = await import("../../src/modules/currency/exchange-rate");
   const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
   const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessDay();
   const line = { itemId: "", description: "Dollars", quantity: "1", unitPrice: "100.00", taxCodeId: "tax-out-of-scope", projectId: "", discountType: "none", discountValue: "0", salesAccountId: read("SELECT id FROM accounts WHERE type = 'income' LIMIT 1") };
   setOtherCurrencies(own.base.replace("/b/", ""), admin, true);
   createInvoice(own.base.replace("/b/", ""), admin, { customerId: own.customerId, invoiceDate: today, dueDate: today, currencyCode: "USD", lines: [line] } as never, "post");
@@ -345,7 +346,7 @@ test("a rate typed by hand is a change of the form; one the app fills in is not"
   const { saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
   const admin = (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get("admin@demo.local") as { id: string }).id;
   const business = own.base.replace("/b/", "");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessDay();
   saveCurrency(business, admin, { code: "EUR", name: "Euro", symbol: "", minorUnit: 2, isActive: true });
   const supplierId = createSupplier(business, admin, { name: "Euro supplier", isActive: true } as never) as unknown as string | { id: string };
   const line = { itemId: "", description: "Euros", quantity: "1", unitPrice: "100.00", taxCodeId: "tax-out-of-scope", projectId: "", discountType: "none", discountValue: "0" };
