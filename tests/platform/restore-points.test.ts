@@ -212,6 +212,8 @@ test("a missing data file closes the business too, and a restore brings it back"
 test("daily points are made once a day, only after a change, and old ones go", async () => {
   const id = newBusiness("Daily LLC");
   const daily = () => getSystemDb().select().from(businessRestorePoints).where(eq(businessRestorePoints.businessId, id)).all().filter((row) => row.kind === "daily");
+  // A file written in the same millisecond counts as changed after the point: rather one too many.
+  await new Promise((resolve) => setTimeout(resolve, 5));
   await makeDailyRestorePoints();
   assert.equal(daily().length, 1);
   await makeDailyRestorePoints();

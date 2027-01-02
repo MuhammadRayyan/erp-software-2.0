@@ -161,7 +161,9 @@ test.describe("Document paper view: changes morph in place", () => {
       await remembered;
       await page.reload();
       await expect(paper(page)).toBeVisible();
-      await expect(page.getByRole("region", { name: "Fields" })).toBeHidden();
+      // Closed, the panel stays in the page, folded away and switched off, so it can slide open.
+      await expect(page.locator("[inert] #document-fields-panel")).toHaveCount(1);
+      await expect(fieldsButton).toHaveAttribute("aria-expanded", "false");
     } finally {
       await removeTemplates(businessId, admin, templateIds);
     }
