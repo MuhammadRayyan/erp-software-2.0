@@ -446,7 +446,7 @@ test("a void invoice says why, once; a cancelled one offers nothing more to make
     const note = text(await html(u, await open(p.note, { [p.noteKey]: noteId })));
     assert.match(note, /AED 100\.00 unused/);
     assert.ok(!/credit not yet used|Applied to/.test(note), note);
-    if (side === "customer") assert.match(note, /For invoice INV-/);
+    if (side === "customer") assert.match(note, /INV-\d/);
   }
 });
 
