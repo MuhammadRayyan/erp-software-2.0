@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { businessDay } from "../support/business-day";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-reports-drilldown-")),
@@ -28,8 +29,9 @@ const businessId = seeded.business.id;
 const adminId = seeded.admin.id;
 
 test("comparative P&L periods and variance math match underlying single-period reports", () => {
-  const dateFrom = "2026-01-01";
-  const dateTo = "2026-12-31";
+  // The demo data is dated around today: a fixed year is empty sooner or later.
+  const dateFrom = businessDay(-364);
+  const dateTo = businessDay();
   const periods = resolveComparativePnlPeriods({ dateFrom, dateTo, compareMode: "prior_period" });
   assert.equal(periods.length, 2);
 
@@ -58,8 +60,9 @@ test("comparative Balance Sheet resolves comparison dates cleanly", () => {
     ["2026-12-31", "2025-12-31"],
   );
 
-  const compBs = getComparativeBalanceSheet(businessId, adminId, dates);
-  const tb = getTrialBalance(businessId, adminId, "2026-12-31");
+  const now = resolveComparativeBalanceDates({ throughDate: businessDay(), compareMode: "prior_year" });
+  const compBs = getComparativeBalanceSheet(businessId, adminId, now);
+  const tb = getTrialBalance(businessId, adminId, businessDay());
   const assetAcc = tb.accounts.find((a) => a.type === "asset" && (a.debit_total - a.credit_total) !== 0);
   assert.ok(assetAcc);
   const compAcc = compBs.accounts.find((a) => a.id === assetAcc.id)!;
